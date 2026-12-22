@@ -21,6 +21,12 @@ body:
     validations:
       required: true
   - type: input
+    id: where
+    attributes:
+      label: where you use it
+      description: the browser, a phone, or the windows app. the app's version is in windows' settings, under apps.
+      placeholder: the windows app 1.0.0
+  - type: input
     id: system
     attributes:
       label: the server's system

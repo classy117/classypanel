@@ -1,8 +1,8 @@
 <p align="center"><img src="brand/banner.svg" alt="classypanel" width="640"></p>
 
-<p align="center">your game servers, from your pc and your phone. status, console, players, mods and plugins, backups and restores.</p>
+<p align="center">your game servers, from your pc and your phone. a self-hosted panel for minecraft and project zomboid, with backups you can trust.</p>
 
-<p align="center"><a href="BETA.md">beta guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">security</a> &nbsp;·&nbsp; <a href="SCOPE.md">scope</a> &nbsp;·&nbsp; <a href="API.md">api</a> &nbsp;·&nbsp; <a href="app/static/patch-notes.md">patch notes</a> &nbsp;·&nbsp; <a href="LICENSE">license</a></p>
+<p align="center"><b><a href="#1-put-the-panel-on-your-server">install the panel</a></b> &nbsp;·&nbsp; <b><a href="https://classy117.github.io/classypanel/">get the windows app</a></b> &nbsp;·&nbsp; <a href="BETA.md">step-by-step guide</a> &nbsp;·&nbsp; <a href="#if-something-goes-wrong">help</a></p>
 
 <br>
 
@@ -14,15 +14,19 @@
 
 <br>
 
-classypanel is a web panel for running your own game servers from your PC and your phone. systemd, journald and small
-scripts do the work, so if the panel breaks, the servers keep running and SSH still works.
+## get started
 
-It can build a Minecraft server from nothing, or bring in one you already have. It's in beta: what it covers, and what
-waits, is in [SCOPE.md](SCOPE.md).
+| you want to | you need |
+| --- | --- |
+| **run your own server** | the panel, on a Linux computer that stays on. Start with step 1. |
+| **open your panel on a Windows PC** | [the Windows app](https://classy117.github.io/classypanel/), or any browser. That's step 2. |
+| **join a friend's panel** | only the invite they sent you. Open it in your browser, or paste it into the Windows app. |
 
-## install
+New to Linux or to servers? The [guide](BETA.md) explains every step, from an empty computer to friends playing on it.
 
-On a computer with Ubuntu or Debian, 4 GB of memory and 10 GB free:
+### 1. put the panel on your server
+
+On a computer with **Ubuntu or Debian**, **4 GB of memory** and **10 GB free**, paste these three lines in a terminal:
 
 ```
 sudo apt update && sudo apt install -y git python3-cryptography
@@ -30,387 +34,58 @@ git clone https://github.com/classy117/classypanel.git ~/classypanel
 sudo bash ~/classypanel/install.sh
 ```
 
-It offers to set up Tailscale, so only your own devices can reach the panel, and opens nothing to the internet. At the
-end it prints the address and a one-time setup code. The [beta guide](BETA.md) goes through it step by step.
+- It offers to set up **Tailscale**, which is free for personal use. Press Enter for yes, and sign in with the link it shows. Then your own devices can
+  open the panel from anywhere, and nothing is opened to the internet.
+- It ends with **the panel's address** and **a one-time code**. Put [Tailscale](https://tailscale.com/download) on your own computer
+  too, with the same account, and go to that address. Type the code and choose your password.
+- The Minecraft tab then **builds your server**: pick the version, mods, plugins or neither, and the memory. Already have a server?
+  [Bring it in](BETA.md#4-build-your-server-or-bring-yours-in). The panel uses a copy, and yours stays as it was.
 
-- **Something's wrong?** [Report a bug](https://github.com/classy117/classypanel/issues/new/choose).
-- **Found a security problem?** Please don't open an issue. [SECURITY.md](SECURITY.md) says how to report it privately.
+### 2. open it on your pc and your phone
 
-## using it
+- **Windows app:** [download it](https://classy117.github.io/classypanel/), run the installer, and paste your panel's address in it. It has your
+  panels in a window of their own, and tells you when something is wrong. Windows warns about it, because the app isn't signed: press
+  "More info", then "Run anyway".
+- **Phone:** put the Tailscale app on it, with the same account. In the panel's settings, open "devices and sign-in", press "show a code" and scan it with the
+  phone's camera. On an iPhone, "share", then "add to home screen" makes it an app.
+- **Anything else:** any browser works, on a Mac and on Linux too.
 
-- On a computer with no Minecraft server, `sudo bash install.sh` puts in only the panel. Its first page, after the setup
-  code, builds the server: choose the version, Fabric for mods, Paper for plugins or vanilla, and memory, and agree to Mojang's EULA. It runs the same
-  installer as below, as root through `classypanel-build.service`, and shows its progress.
-- New Minecraft server and the panel from the terminal instead: `sudo bash deploy/minecraft/new-minecraft.sh`.
-  It asks for the version, Fabric, Paper or neither, memory, and your yes to [Mojang's EULA](https://aka.ms/MinecraftEULA), and
-  gets Java if it's missing. Every file from Mojang and Paper is checked against its fingerprint. It never touches a server that's there.
-- Bring in a server you already have, wherever it is: stop it, then
-  `sudo bash deploy/minecraft/new-minecraft.sh --adopt /home/you/my-server`. The panel runs a copy of it in
-  `/opt/minecraft/server`, and the folder you had stays exactly as it was, so you can always go back.
-  - It reads the version from the world's own `level.dat`, and whether it runs Fabric mods or Paper, Spigot or
-    Purpur plugins (those become Paper, which runs them). Its world, settings, port, whitelist, ops, mods and plugins
-    come along. The memory comes from its start script, if it has one.
-  - It downloads checked files for that same version, turns on the console for the panel on this computer only,
-    and gives it the panel's backups. A service that started the old copy at boot is turned off if you say yes.
-  - Forge, NeoForge and Quilt servers aren't supported yet. Say `--version`, `--fabric`, `--paper` or `--plain` if
-    it guesses wrong, and `--memory 6G` for the memory.
-- Install or update the panel for a server you already have: `sudo bash install.sh`
-- Remove: `sudo bash uninstall.sh`
-- Open: on a new panel, `install.sh` offers to set up Tailscale and ends with the address. Without it, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your own computer, then go to http://localhost:8090
-- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "devices and sign-in" on
-  the settings page shows a code to scan, and the phone opens the panel signed in. See reaching it from anywhere below.
-- Or, through a Cloudflare login, at an address you list in `hosts` (installable as an app). See security below.
-- First sign-in: a new install prints a one-time setup code. The panel's first page asks for it, then for the owner's
-  password, so nobody who finds the page first can claim it. Once a password is set, the code no longer works.
-- Change the password (this signs every device out): `sudo python3 /opt/classypanel/panel.py set-password`. A password
-  set this way goes before the one chosen on the first page.
-- Panel log: `journalctl -u classypanel`
-- Test: `python3 -m unittest discover tests` (uses fake servers, never the real one)
-- Icon: `python3 icon.py capsule` (or `round`, `last-stroke`, `in-between`) draws the icon files again, then run `install.sh`.
-- Logo animation for videos: `brand/logo-animation.svg`. `python3 brand/logo.py` makes it again from the styles in the panel, with a picture of its steps.
-- Name animation for videos: `brand/name.html` plays it in a browser, `brand/letters.py` draws its letters, and `brand/name.py` saves it as MP4 (both say what they need).
-- Banner at the top of this page: `python3 brand/banner.py` draws `brand/banner.svg` again from the name animation's letters.
-- Opening fast: fonts are served from here, and the page names its files by version so browsers keep them.
-  `sw.js` also keeps the page itself on the device. Only "/" comes from there, so the Cloudflare login still works.
-  The page itself is always checked, so an update shows up on the next open.
-  Files and long answers go out packed (gzip). `panel.py` reads each file once, so restart it to see a change.
+### 3. let friends in
 
-## this computer's settings
+- **To play:** give them your address. Players outside your home need your router to forward port `25565` (TCP) to the server.
+- **To help you run it:** in settings, open "who has access", and invite them as a moderator or a viewer. Everyone gets an account of
+  their own. A switch there makes invite links work from anywhere. That part is new, so
+  [tell me](https://github.com/classy117/classypanel/issues/new/choose) if it gives trouble.
 
-Nothing about one computer is written into the units or scripts. They say `@BASE@`, `@USER@` and so on, and
-`install.sh` fills them in from `/etc/classypanel/servers.json`, through `deploy/render.py`:
+## what it does
 
-| setting | in servers.json | if not set |
-| --- | --- | --- |
-| the Minecraft folder, with `server/`, `backups/` and `tools/` | `base` | `/opt/minecraft` |
-| the user Minecraft runs as | `user` | `minecraft` |
-| Minecraft's own systemd unit | `unit` | `minecraft.service` |
-| the port players join on | `game_port` | `25565` |
-| the console port, on 127.0.0.1 only | `rcon_port` | `25575` |
-| the panel's port, on 127.0.0.1 only | `port`, at the top | `8090` |
+- **Overview:** start, stop and restart with a countdown for players, who's online, memory, and the console with search and chat.
+- **Backups:** made at the times you pick and checked before they count. Restore or download one, and keep copies on up to ten other computers.
+- **Mods, plugins and datapacks:** changes are tried on a copy of your world first, after a backup. If the server doesn't come back, the old ones do.
+- **Players:** kick, ban and the whitelist, and a page for each player with time played and visits.
+- **Your say in it:** game settings and rules without editing files, restarts on a schedule when nobody is online, and two-step sign-in.
+- **Updates:** new versions show up in settings and go in with one press. They're signed and checked, and Minecraft keeps running.
 
-The scripts read the same values from `/opt/classypanel/minecraft.env`, which `install.sh` also writes. A setting your
-servers.json doesn't have yet comes from the one in `deploy/`. Change one, then run `install.sh` again.
+It's made of systemd and small scripts, so if the panel breaks, the servers keep running. It's in beta: Minecraft can be vanilla, Fabric or
+Paper, and [SCOPE.md](SCOPE.md) says what's in and what waits.
 
-## versions
+## if something goes wrong
 
-`app/static/patch-notes.md` lists every version, newest first. The panel takes its version number from the top one and
-shows the list at the bottom of the page, so each update needs an entry there. In 1.2.3, the last number goes up for
-fixes, the middle one for something new, and the first for a milestone, like a second game server.
+Your server keeps running without the panel. On the server, in a terminal:
 
-## updates of the panel
+| | |
+| --- | --- |
+| see what the panel said | `journalctl -u classypanel -n 50` |
+| repair or update it (your settings stay) | `cd ~/classypanel && git pull && sudo bash install.sh` |
+| forgot the password | `sudo python3 /opt/classypanel/panel.py set-password` |
+| take it out (worlds and backups stay) | `sudo bash ~/classypanel/uninstall.sh` |
 
-The settings page's "updates" offers each new release of classypanel from GitHub, and puts it in with one press.
-It checks every 6 hours, or straight away with "check now". Minecraft keeps running.
+Still stuck? [Report it](https://github.com/classy117/classypanel/issues/new/choose). Found a security problem? Please don't open an issue:
+[SECURITY.md](SECURITY.md) says how to report it privately.
 
-- A release is a tag, like `v1.31.0`, signed with the release key. Its message holds the version and the git tree of
-  its files. Before anything goes in, the signature is checked against `deploy/release-signers`, from the copy you
-  have, and every file downloaded from GitHub against that tree. A tag nobody signed isn't offered, and a release that
-  doesn't match is never unpacked. Only newer versions are offered.
-- `classypanel-self-update.service` does it as root, with `deploy/self-update.sh`, which checks it all again itself
-  instead of trusting the panel. Releases are kept in `/var/lib/classypanel/releases`, the newest two. By hand:
-  `sudo /opt/classypanel/self-update.sh 1.31.0`. What happened: `journalctl -t classypanel-update`.
-- Making a release: on a clean, pushed `main`, `bash deploy/release.sh`. It takes the version from the newest patch
-  note, asks for the release key's password, and pushes the tag. The first time, `bash deploy/release.sh --new-key`
-  makes the key in `~/.ssh/classypanel-release` and writes its public half to `deploy/release-signers`, to commit.
-  Keep a list of what must never get out, such as your computers' names, one on each line in
-  `~/.config/classypanel/private-names`, and nothing is released while a file or commit says any of them.
-- It needs the repository to be public, since GitHub hides a private one.
+## more
 
-## security
-
-The panel listens on 127.0.0.1 only and runs as the `classypanel` user. A polkit rule lets that
-user start, stop and restart `minecraft.service`, and start the backup and restore jobs. The owner, and the
-moderators the owner gave the console, can run any Minecraft console command, so give that only to people you trust.
-
-To reach it from away from home, put it behind a Cloudflare Tunnel with Cloudflare Access in front, letting only
-your own email in, and list that address in `hosts` in servers.json. Turn on "Protect with Access" for the tunnel's
-route, so the tunnel checks that login too. The panel itself refuses any address in `hosts` if the login is missing,
-and any address not listed there at all. Sign-ins
-last 30 days and are stored as fingerprints in `/var/lib/classypanel-sessions`.
-
-After five wrong passwords or codes there's a wait, from 30 seconds up to 15 minutes. Each device an account has signed in
-on before (`known.json`) has a count of its own, and everyone else shares one that is forgotten after an hour without a
-wrong try. So strangers can't keep you out on your own devices. On a new device you may have to wait, or pair it.
-
-## reaching it from anywhere
-
-`sudo bash deploy/tailscale.sh` puts the panel on [Tailscale](https://tailscale.com), free for personal use. Only
-devices signed in to your own Tailscale account can reach it, and nothing is opened to the internet.
-
-- It asks before it installs Tailscale, signs this computer in (open the link it shows), and shares the panel at
-  `https://<this computer>.<your tailnet>.ts.net` with `tailscale serve`, never Funnel. Tailscale makes the HTTPS
-  certificate. If your tailnet hasn't turned on MagicDNS and HTTPS yet, it says where.
-- It writes that name into `tailnet_hosts` in servers.json and restarts the panel, which then answers on it. Minecraft
-  keeps running. `sudo bash deploy/tailscale.sh --off` undoes it, and leaves Tailscale itself alone.
-- **Pairing a phone:** put Tailscale on the phone and sign in. Then, on a page that's signed in, open "your phone and
-  computers" in settings and press "show a code". Point the phone's camera at it, and it opens the panel signed in as the owner, ready
-  to add to the home screen. A code works once, for ten minutes, and "cancel" takes it back. Only the owner makes them.
-- Two-step sign-in shows its key as a code to scan too, on a computer.
-
-## two-step sign-in
-
-Anyone can turn it on for their own account under "two-step sign-in" on the settings page: put the key in an
-authenticator app, then type the code it shows. From then on, signing in asks for a code after the password. Codes
-change every 30 seconds and each works once. A lost phone: `sudo python3 /opt/classypanel/panel.py two-step-off` turns
-it off for the owner, and a new invite code clears a helper's. The keys are in `/var/lib/classypanel-sessions/two-step.json`.
-
-## who has access
-
-The owner can let other people in, under "who has access" on the settings page. The code and the files call them helpers. Add a name and a role, and the panel shows a
-one-time invite: for a day if it's a moderator, a week if it's a viewer. If friends can come in from anywhere (below),
-it's a link. Otherwise it's a code: the helper presses "i have an invite code" on the sign-in page, types it, and picks a
-password. After that they sign in under "i'm not the owner", with their name.
-
-- **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
-  players. They read the console, but typing any command, and making operators, is a switch of its own for each of them.
-- **viewer:** sees the overview, console, players and logs, and can't press anything.
-- **only the owner:** stop, files, mods, datapacks, versions, backups and restores, settings, notifications and who
-  has access.
-
-Helpers don't see players' internet addresses, which Minecraft writes in its log.
-The panel refuses everything a role may not do, not only the page. The logs name the helper who did something.
-Removing a helper, or giving them a new code, signs them out everywhere at once. Changing the owner's password signs
-everyone out. Helpers are kept in `/var/lib/classypanel-sessions/helpers.json`, with only fingerprints of their passwords
-and codes. Behind Cloudflare Access, add each helper's email to the Access rule too, or they can't reach the sign-in page.
-
-### friends from anywhere
-
-Off until you turn it on, with "invite links work from anywhere" under "who has access". Then an invite is a link, and a
-friend needs nothing but a browser. It needs [Tailscale](#reaching-it-from-anywhere) on the server, which carries the connection with its
-Funnel. The first time, Tailscale asks you to allow that on its own page. By hand: `sudo /opt/classypanel/door.sh on`, or `off`.
-
-- **The address** is `https://<this computer>.<your tailnet>.ts.net:8443`, on the internet. Strangers can find the sign-in
-  page. Tailscale passes the traffic along without being able to read it.
-- **Who gets in:** helpers only. The owner's account doesn't work there, and what's the owner's isn't there at all.
-- **How they sign in:** with a passkey, or with a password of 15 letters or more for a viewer, and one of 8 or more with
-  an authenticator app for a moderator. Helpers from before whose sign-in is weaker need a new invite.
-- **What stands in front:** `app/door.py`, a small program with no network, files or rights of its own. It passes on only
-  a short list of requests, over a socket the panel knows is the door, and the panel checks them all again.
-- **It closes itself** when a newer release fixes a security problem, until you've updated and turned it on again.
-
-## suggestions in the console
-
-The suggestions are made on your own computer, because nothing of Mojang's comes with classypanel. When the panel sees a
-Minecraft version it has no lists for, `classypanel-lists@VERSION.service` runs `app/lists.py`: it downloads that version's
-server file from Mojang, checks its fingerprint, runs Mojang's own data generator, and writes `commands.js` (every command)
-and `names.js` (items, mobs, sounds and so on) to `/var/lib/classypanel-lists/now`. It runs with the lowest priority and at
-most 1.5 GB of memory. Until it's done the console works without suggestions, and an old list does no harm. To try again by
-hand: `sudo systemctl start classypanel-lists@26.4.service`, and `journalctl -t classypanel-lists` says how it went.
-
-`names.js` is only loaded when you go to the console. `files.py` adds what only this server knows: teams, objectives,
-datapacks, their functions and banned addresses. `suggest.js` decides what fits, and `app.js` shows it. Names from mods
-aren't in the lists, but can be typed as always. `node tests/page.js` opens the page in a made-up browser and tries all of
-this. It needs the lists once: `python3 app/lists.py make 26.4 tests/lists`.
-
-What you use most comes first. The browser keeps that (`used` in its storage), and only commands and names from the game go in.
-
-## vibration
-
-Android phones vibrate when the page asks. iPhones only give a haptic for a finger on a real switch (`<input type="checkbox" switch>`), since
-iOS 26.5 no longer for a script. So the toggles are real switches there, and `feelable()` in `app.js` puts an invisible one over a few buttons.
-Anything that isn't a press, like a message that comes in, stays silent on an iPhone.
-The same goes for `knock()`, the three taps when the server changes: newer iPhones only give the first.
-Safari drops the click, and the haptic with it, when the page changes between lifting the finger and the click. So there the button's own work
-waits for the switch's click.
-
-## players
-
-The players page lists everyone in Minecraft's own files: who has played, the whitelist, operators and bans. Changes go
-through the server's console, so it has to be online. Faces come from the skins at Mojang, which `updates.py` asks for at
-most once a day per player. Until one is there, a letter stands in.
-
-Each player has a page. Time played, deaths and distance come from Minecraft's own `stats`, and the first visit from the oldest date in their
-`advancements`. When someone was on comes from the server's log. The panel writes that down every hour in
-`/var/lib/classypanel-sessions/visits.json`, because the log only goes back so far, and keeps the last 100 visits of each player.
-Viewers don't see visits. "Remove" on the players page deletes them.
-
-## backups
-
-`minecraft-backup.timer` starts `/opt/minecraft/tools/backup.sh` at noon and midnight. `install.sh` moved that here from the
-minecraft user's crontab, and kept a copy in `/etc/classypanel/minecraft-crontab.before`. While a backup runs, the panel
-won't stop or restart the server.
-
-Other times are picked under "backups and restarts" on the settings page, or when a server is built from the first page. The panel
-can only start `classypanel-backup-times.service`, which runs `/opt/classypanel/backup-times.sh` as root: it checks the
-hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf`. Delete that file
-(then `sudo systemctl daemon-reload`) to go back to noon and midnight. By hand:
-`sudo /opt/classypanel/backup-times.sh minecraft-backup.timer 0,6,12,18`. Zomboid's work the same way.
-
-"Download" in a backup's menu sends the file to the browser. The panel itself can't read the backups:
-`classypanel-download.socket` starts `download-backup.sh` as the `minecraft` user for each one, which can read the two backup folders
-and change nothing. The whole world is in a backup, so only the owner can do this, never a helper and never at the friends' address.
-The logs say when it happened. Zomboid's backups can't be downloaded yet.
-
-Planned restarts are under "backups and restarts" too. The panel does those by itself, without a timer: at that hour it does the same
-as "restart when empty". It skips one if the server is off, or was restarted less than six hours before.
-
-## restores
-
-The old world is renamed to `/opt/minecraft/server-before-restore-<time>`. These copies are never
-deleted for you, so remove old ones by hand when you're sure.
-
-"Delete" in the panel starts `minecraft-delete@<time>.service`, which can only change the two backup
-folders. The last backup that passed its check is never deleted. Copies on another computer aren't touched.
-
-To test a backup without stopping or changing anything:
-`sudo /opt/classypanel/mc-restore.sh --check 2026-12-18-12-00`
-
-`minecraft-check.timer` does that with the newest backup on the first of every month, at 4 AM, and only with computer time
-that Minecraft doesn't need. To run it now: `sudo systemctl start minecraft-check`, then look at the logs in the panel.
-
-## files, mods, plugins and datapacks
-
-`files.py` runs as the `minecraft` user with no network, and only the panel can reach it. Config
-edits are saved right away. The last 20 versions are kept in `panel-files/versions`, only for repairs by hand. The
-page only shows `server.properties`, as switches, menus and numbers (`SETTINGS` in `app.js`). Mod, plugin and datapack changes are queued,
-and applied only by "back up, test and restart". World data, logs and the RCON settings are off limits.
-
-Old versions, the trash and the queue are in `/opt/minecraft/panel-files`. The trash stays
-until you press "empty trash", and after that the last changes can't be undone. If a mod stops the server from starting, use "undo them" in the version box, then start.
-To start without the queued changes, empty the queue by writing `[]` to `pending.json` there.
-
-"Back up, test and restart" goes like this, and stops without changing anything if a step fails:
-
-1. Every mod's own list of what it needs and clashes with is checked for the whole set (`compat.py`).
-2. A checked backup is made while the server is online.
-3. `minecraft-test.service` unpacks that backup into `/opt/minecraft/panel-test`, puts the changes in and
-   boots it with no network (`trial.py`). This needs nobody online. If there's too little memory for
-   two servers, the real one is off during the test. The log is `panel-files/test-log.txt`.
-4. If someone joined since the backup of a version or mode change, even briefly, a new one is made first.
-   If anyone is still on who wasn't agreed to, it stops here.
-5. The real server restarts, with the changes put in while it's stopped.
-6. If it doesn't come back, the old mods are put back. After a version or mode change, the backup from
-   step 2 is restored instead, and the failed copy stays in `server-before-restore-<time>`.
-
-Plain restarts and crashes leave the queue alone. If the panel itself is restarted halfway through a job,
-it says so afterwards, and `install.sh` refuses to run until a job is done.
-
-### datapacks from Vanilla Tweaks
-
-Their site asks programs to stay out of the version lists and downloads, so picking packs is done by
-hand. The rest is in `packs.py`:
-
-- "add datapacks" takes the zip from their site as it is. Packs that are new or newer are queued and
-  replace the old version. The same or older ones are skipped, and packs that aren't in the zip stay.
-- The file names say which Minecraft a pack was made for. The panel lists the ones that are behind
-  (26.4 is fine on 26.4.1).
-- The test start reads Minecraft's log for datapack errors and names the pack. Errors the real server
-  already had at its last start don't count. If Minecraft does start, "use them anyway" lets it through.
-
-### plugins on a Paper server
-
-A Paper server lists plugins where a Fabric server lists mods, from `server/plugins`. Each one's name and version come
-from its `plugin.yml`, and a Fabric mod is refused there, like a plugin is on a Fabric server. Plugins are queued,
-tested and turned off like mods. Their settings, in the folders next to them, stay when a plugin is updated or removed.
-Paper starts without a plugin that doesn't load, so the test start reads its log and names the plugin. Plugins that were
-already in don't count, unless the version changes. "Use them anyway" lets it through.
-
-## mod updates
-
-`updates.py` is the only part that goes online. Once a day, or when asked, it sends Modrinth the
-SHA-512 of each mod, plugin and datapack that is on, plus the Minecraft version and loader. It can't see
-the server's files. Downloads are checked against Modrinth's SHA-512, then queued like any other
-change. Nothing is updated without a click.
-
-## logs
-
-The logs on the overview come straight from systemd's journal: what Minecraft's service did, the last line of each
-backup script, and what was done in the panel, which the panel logs itself as `did minecraft: ...`. Nothing extra is stored.
-
-## what players see
-
-- Chat messages from a red [Server]: when an update is being prepared, when a backup starts, and a countdown
-  with the reason at 30, 10 and 5 seconds before the server goes down with people on. The panel counts down for
-  its own stops and restarts. For all others (SSH, a restore, a reboot) `mc-save.sh` does it, when systemd stops
-  Minecraft. Only a crash, or `/stop` typed in the game, gives no warning.
-- When they're disconnected, the reason (`mc-save.sh` kicks with it, just before the save).
-- While Minecraft is off, `minecraft-doorman.service` answers on its port with the same reason, in the
-  server list and on joining. systemd always stops it before Minecraft starts. For the last ten
-  seconds or so, while Minecraft loads, nothing answers.
-
-## minecraft versions and modes
-
-`minecraft.service` runs `start.py`, which starts the version and mode in `server/.classypanel.json`.
-That file is inside the server folder, so every backup goes with the version it was made on. Without
-it, the jar in `minecraft.service` is used. The memory limit comes from `minecraft.service` too:
-change it there, then run `install.sh` again.
-
-- Modded: Fabric, with all mods and datapacks that aren't turned off one by one.
-- Datapacks: Mojang's own server, so no mods. They stay installed.
-- Vanilla: the same, with Minecraft's `--safeMode`, so no datapacks either.
-- Paper: Paper's own server, with plugins and datapacks. Paper keeps the nether and the end in folders of their own,
-  so a Paper server stays one, and a Fabric or vanilla server can't become one. Choose it when the server is built.
-
-Paper comes from [Paper's download service](https://docs.papermc.io/misc/downloads-service/): only stable builds, and
-only from the address it gives, checked against its SHA-256. The panel offers a newer build of the same Minecraft
-("paper build 133 is out"), and a newer Minecraft once Paper has a stable build for it, which is often a few weeks
-after Mojang. Either goes through the same test start. Paper builds itself from Mojang's server on its first start;
-the test start does that part with network, so the real server doesn't have to.
-
-A world can't go back to an older version. The backup from before a version or mode change is kept in
-`/opt/minecraft/kept-backups` until you delete it in the panel.
-
-## copies on another computer
-
-Up to ten computers can keep their own copies of the Minecraft backups: a Windows PC, a Mac or another Linux
-computer. Each one runs its copy script at 12:30 and 18:30, or when it's next on. The script downloads the newest
-checked backup over SSH, compares its SHA-256 with the original, and keeps three copies in their own folders:
-`daily` (the newest), `weekly` (0 to 7 days old) and `monthly` (about 7 to 37 days old). Saved copies are
-rechecked weekly, and before they move up. Put a copy you want to keep forever in any other folder.
-
-- Set up: open "backups" on the settings page, press "add a computer" and download the script for that computer. It
-  comes with this computer's address already in it. Run it there, and paste the key it prints into the panel.
-  - Windows: unzip it, then right-click `install-copies.ps1` and choose "Run with PowerShell". Copies go in
-    `%USERPROFILE%\classypanel-backups`.
-  - Mac or Linux: `bash classypanel-copies.sh` in a terminal. Copies go in `~/classypanel-backups`. A Mac uses
-    a LaunchAgent; Linux a systemd user timer, or cron where there's no systemd.
-- Each computer has a key of its own, named after it, and that key can only fetch backups. The panel lists every
-  computer with when it last made a verified copy, and tells you when one falls behind.
-- From a terminal instead: `sudo /opt/classypanel/allow-copies.sh 'ssh-ed25519 AAAA... laptop'`.
-- What happened: `log.txt` in the copy folder on that computer (`%LOCALAPPDATA%\classypanel-copies` on
-  Windows, `~/.classypanel-copies` on a Mac or Linux). The 7 and 30 days are at the top of the script.
-- Remove a computer: "remove" next to it on the panel stops the server letting it in. Then on the computer,
-  delete the "classypanel backup copy" task in Task Scheduler and that folder, or run
-  `bash classypanel-copies.sh remove` on a Mac or Linux.
-- A PC set up before 1.29.0 keeps the `-backup-copy` folder and the task it has, and keeps working.
-
-## adding a server, such as Zomboid
-
-1. Give it a systemd service, and backup and restore jobs like the ones in `deploy/`, with its folder, user and ports as
-   settings in `servers.json` (see above), never written into the files.
-2. Fill in its entry in `servers.json`, using the Minecraft one as the example.
-3. Add its unit names to `50-classypanel.rules`, and its RCON password as a `LoadCredential`.
-
-What is different about each game lives in `app/games.py`: how to ask who's online, how to tell players something,
-which console command would stop it without a warning, and which parts of the panel it can use. Set `players` in its
-`servers.json` entry to that game's name, such as `"zomboid"`. A game it doesn't know yet is a new class there.
-
-## zomboid
-
-`deploy/zomboid/install-zomboid.sh` builds a Project Zomboid server from nothing: a `zomboid` user, the server from
-Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel and an admin password for the game
-(`sudo cat /opt/zomboid/admin.pass`). It's off until you start it in the panel, and doesn't start at boot.
-
-- Memory: Zomboid's heap is in `/opt/zomboid/heap` (4g to start). It's put back after every Steam update.
-- One at a time: Minecraft and Zomboid each refuse to start while the other runs, so they never fight over memory.
-  Stop one in the panel before you start the other.
-- Ports: 16261 and 16262 (UDP), opened in ufw by the installer. Friends outside need them forwarded on the router too.
-- Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
-  world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
-  newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`
-- Restores: from the zomboid tab. The backup is checked and unpacked first, anyone playing gets a 30 second countdown,
-  and the world from before is set aside in `/opt/zomboid/data-before-restore-<time>`, never deleted.
-  To only test one: `sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00`
-- Update Zomboid: run the installer again, with Zomboid stopped.
-- Remove: `sudo bash deploy/zomboid/uninstall-zomboid.sh` (the world and its backups stay in `/opt/zomboid`).
-
-## for other apps
-
-`API.md` describes what the page asks the panel, so an app for a phone or computer can use the same things. Names that
-belong to this setup are in `servers.json`: `name` is what the page calls this computer, and `copy_to` where backup copies go.
-
-<br>
+[guide](BETA.md) &nbsp;·&nbsp; [how it works, in detail](DETAILS.md) &nbsp;·&nbsp; [security](SECURITY.md) &nbsp;·&nbsp; [what's in and what waits](SCOPE.md) &nbsp;·&nbsp; [api](API.md) &nbsp;·&nbsp; [patch notes](app/static/patch-notes.md)
 
 ## license
 

@@ -1,6 +1,6 @@
 # Sets up the daily backup copy on this PC. It needs no administrator rights. Right-click it and choose
 # "Run with PowerShell". It adds a folder in your local app data, a key that can only download backups,
-# and one scheduled task. To undo it, see "copies on another computer" in README.md.
+# and one scheduled task. To undo it, see "copies on another computer" in DETAILS.md.
 # Get it from the panel (settings, backups), so the server's address is filled in.
 param(
     [string]$Server,  # the address of the computer running classypanel; asked for if not given

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws brand/banner.svg, the name as it looks at the end of the name animation, on the panel's black glass.
-The README and SCOPE.md show it at the top.
+The README and other pages show it at the top.
 
     python3 brand/banner.py
 

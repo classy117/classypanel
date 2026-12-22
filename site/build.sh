@@ -12,5 +12,5 @@ cp brand/screens/{overview,phone}.png "$out/brand/screens/"
 # everything the pages point at has to be there
 missing=0
 while IFS= read -r file; do [ -e "$out/$file" ] || { echo "missing: $file"; missing=1; }; done < <(
-  grep -ohE '(app/static|brand/screens)/[A-Za-z0-9._-]+' "$out/index.html" "$out/guide/index.html" | sort -u)
+  sed -E 's#https://github.com/[^"]*##g' "$out/index.html" "$out/guide/index.html" | grep -oE '(app/static|brand/screens)/[A-Za-z0-9._-]+' | sort -u)
 exit "$missing"

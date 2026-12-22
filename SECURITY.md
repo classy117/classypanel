@@ -32,7 +32,7 @@ The newest release. Fixes come as a new one, offered in settings under "updates"
 - It runs as its own limited user, and can start only the few jobs listed in `deploy/50-classypanel.rules`.
 - Releases are signed, and every file is checked before an update goes in.
 
-More on each is in the [readme](README.md#security).
+More on each is in [how it works](DETAILS.md#security).
 
 <br>
 

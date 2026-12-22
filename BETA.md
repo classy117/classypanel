@@ -1,65 +1,112 @@
 <p align="center"><img src="brand/banner.svg" alt="classypanel" width="640"></p>
 
-<p align="center"><b>beta guide</b> &nbsp;·&nbsp; your server, from your pc and your phone, in about twenty minutes</p>
+<p align="center"><b>step by step</b> &nbsp;·&nbsp; your server, from your pc and your phone, in about twenty minutes</p>
 
 <br>
 
-Thanks for trying classypanel early. This puts it on your own computer, builds a Minecraft server or brings in the
-one you have, and opens it on your PC and your phone. The same guide as a page: [guide/index.html](guide/index.html).
+This puts classypanel on your own computer, builds a Minecraft server or brings in the one you have, and opens it on
+your PC and your phone. You don't need to know Linux: every line to type is here. The same guide as a page:
+[classy117.github.io/classypanel/guide](https://classy117.github.io/classypanel/guide/).
+
+**Were you invited to a friend's panel?** Then you don't need any of this. Open the invite in your browser, or paste it into the
+[Windows app](https://classy117.github.io/classypanel/).
 
 ## what you need
 
-- **Ubuntu or Debian:** 64-bit. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet.
+- **A computer that stays on:** an old PC or a mini PC is perfect. It doesn't need a screen once it's set up.
+- **Ubuntu or Debian on it:** 64-bit. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet. Starting
+  with an empty computer? Put [Ubuntu Server](https://ubuntu.com/download/server) on it, and tick "install OpenSSH server" on the way.
 - **4 GB of memory:** 8 GB or more is better, for mods or more than a few players.
 - **10 GB free:** for the server, its world and twelve backups.
-- **SSH and sudo:** you sign in to it from another computer, and can run commands as root.
 
 ## install it
 
-On the server, in a terminal or over SSH. Nothing here stops anything already running.
+### 1. get to your server
 
-1. **Get classypanel.** Git fetches it, and the second package lets the panel send notifications.
-   ```
-   sudo apt update && sudo apt install -y git python3-cryptography
-   git clone https://github.com/classy117/classypanel.git ~/classypanel
-   ```
-2. **Run the installer.** It adds a limited `classypanel` user, the panel and a few small services, and opens no
-   ports. It offers to set up Tailscale, which lets your own devices reach the panel from anywhere without opening it to
-   the internet, and is free for personal use. Say yes, and sign in with the link it shows. At the end it prints the
-   panel's address and a one-time setup code.
-   ```
-   sudo bash ~/classypanel/install.sh
-   ```
-3. **Open it the first time.** Install Tailscale on your own computer, sign in with the same account, and go to the
-   address it printed. Type the setup code, and choose the owner's password (ten letters or more).
-   Without Tailscale, run the `ssh -L` line it printed on your own computer, leave it open, and go to
-   http://localhost:8090.
-4. **Build your server, or bring yours in.**
-   - A new one: the Minecraft tab asks for the version, Fabric for mods, Paper for plugins or plain vanilla, the
-     memory, and your yes to [Mojang's EULA](https://aka.ms/MinecraftEULA). It gets Java too if it's missing.
-   - One you have already: stop it, then run the line below. The panel runs a copy, and your folder stays exactly
-     as it was. Forge, NeoForge and Quilt aren't supported yet, and it says so before it changes anything.
-     ```
-     sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server
-     ```
-5. **Let your friends join.** If ufw is on, the installer already opened Minecraft's port. Players outside your home
-   also need your router to forward port `25565` (TCP) to this computer.
-6. **Put it on your phone.** If you skipped Tailscale before: `sudo bash ~/classypanel/deploy/tailscale.sh`. Put the Tailscale app on your phone and sign in with the same account. In the panel, open settings, then
-   **your phone and computers**, and press **show a code**. Scan it with the phone's camera, and it opens signed in. On an
-   iPhone, share, then add to home screen, makes it an app with notifications.
-7. **Make it yours:** two-step sign-in, backup copies on another Windows, Mac or Linux computer, helpers (a friend as
-   a moderator or a viewer), and notifications when the server is down or a backup fails. All in settings.
+You can type at the server itself, or from your own computer over SSH, which is easier because you can paste.
 
-Updates come to you: settings, then updates, says when a new classypanel is out. Every release is signed and
-checked file by file before it goes in, and Minecraft keeps running while it does.
+1. At the server, type `hostname -I`. The first number, like `192.168.1.20`, is its address at home.
+2. On your own computer, open Terminal (PowerShell on Windows 10) and type this, with your user name on the server and that
+   address. Type `yes` if it asks about a fingerprint, then your password. You don't see it while you type.
+   ```
+   ssh you@192.168.1.20
+   ```
+
+### 2. install classypanel
+
+Paste these three lines. Nothing here stops anything already running on that computer.
+
+```
+sudo apt update && sudo apt install -y git python3-cryptography
+git clone https://github.com/classy117/classypanel.git ~/classypanel
+sudo bash ~/classypanel/install.sh
+```
+
+It adds a limited `classypanel` user, the panel and a few small services, and opens no ports. Then it offers to set up Tailscale. That lets your own
+devices open the panel from anywhere, without opening it to the internet, and is free for personal use. Press Enter for yes, and sign in with the link it
+shows.
+
+At the end it prints two things you need next: **the panel's address** and **a one-time setup code**.
+
+### 3. open it the first time
+
+Put [Tailscale](https://tailscale.com/download) on your own computer and sign in with the same account. Then go to the address it printed, like
+`https://your-server.tail1234.ts.net`. Type the setup code, and choose your password: ten letters or more.
+
+Without Tailscale: run the `ssh -L` line it printed on your own computer, leave it open, and go to http://localhost:8090.
+
+### 4. build your server or bring yours in
+
+- **A new one:** the Minecraft tab asks for the version, Fabric for mods, Paper for plugins or plain vanilla, the memory, and your yes to
+  [Mojang's EULA](https://aka.ms/MinecraftEULA). It gets Java too if it's missing.
+- **One you have already:** stop it, then run the line below on the server, with the folder it's in. The panel runs a copy, and your folder stays exactly as it was.
+  Forge, NeoForge and Quilt aren't supported yet, and it says so before it changes anything.
+  ```
+  sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server
+  ```
+
+### 5. let your friends play
+
+If ufw is on, the installer already opened Minecraft's port. Players outside your home also need your router to send port `25565` (TCP) to this
+computer. That's called port forwarding, and it's in your router's settings.
+
+### 6. put the app on your windows pc
+
+The app is optional, because any browser can open the panel. It gives your panels a window of their own, and tells you when something is wrong.
+
+1. [Download it](https://classy117.github.io/classypanel/) and open the file. Windows warns about it, because the app is new and isn't signed: press "More info", then "Run
+   anyway". Some PCs have "Smart App Control" on, which blocks it completely. Use your browser there.
+2. In the panel, open settings, then **devices and sign-in**. Press **show a code**, then **copy link**.
+3. Paste that link into the app, and it opens signed in. Pasting the panel's address works too, and then you sign in with your password.
+4. In the app, settings, then **notifications**, has the switches, and a test to see what one looks like.
+
+### 7. put it on your phone
+
+Put the Tailscale app on your phone and sign in with the same account. In the panel, open settings, then **devices and sign-in**, and press **show a
+code**. Scan it with the phone's camera, and it opens signed in. On an iPhone, "share", then "add to home screen", makes it an app with notifications.
+
+Skipped Tailscale before? `sudo bash ~/classypanel/deploy/tailscale.sh` on the server sets it up.
+
+### 8. make it yours
+
+All in settings:
+
+- **backups and restarts:** when backups are made, copies on another Windows, Mac or Linux computer, and restarts when nobody is online.
+- **who has access:** a friend as a moderator or a viewer, with an account of their own. "Invite links work from anywhere" lets them in without Tailscale. That
+  part is new, so please report it if it gives trouble.
+- **notifications:** when the server is down or a backup fails.
+- **devices and sign-in:** two-step sign-in, with any authenticator app.
+- **updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and Minecraft keeps running.
 
 ## what's new
 
-- **1.33.0, an easier first visit:** no SSH tunnel, and settings in three clear parts.
-- **1.32.0, the panel from anywhere:** Tailscale in one script, and pairing: scan a code and your phone is signed in.
-- **1.31.0, updates from GitHub:** new versions show up in settings and go in with one press, signed and checked.
-- **1.30.0, bring in your server:** the panel takes in a copy of the one you have, world, mods, plugins and all.
-- **1.29.0, copies on any computer:** up to ten Windows, Mac or Linux computers keep checked copies of your backups.
+- **The Windows app:** your panels in a window of their own, with notifications. There's a demo in it to look around in.
+- **1.38, clearer settings:** on a computer, the list of settings stays next to the page you have open.
+- **1.37, regulars:** a page for each player, console search, restarts on a schedule, and backups to download.
+- **1.34, friends from anywhere:** one link lets a friend in with an account of their own, if you turn that on.
+- **1.32, the panel from anywhere:** Tailscale in one script, and a code to scan that signs your phone in.
+
+All of it is in the [patch notes](app/static/patch-notes.md).
 
 ## if something goes wrong
 

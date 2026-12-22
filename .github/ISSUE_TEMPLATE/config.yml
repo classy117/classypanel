@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: a security problem
+    url: https://github.com/classy117/classypanel/security/advisories/new
+    about: please report it privately here, not in a public issue.

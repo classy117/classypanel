@@ -1,0 +1,40 @@
+name: something's wrong
+description: it broke, or it confused you. both count.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        issues are public. **please leave out** passwords, setup codes, invite codes and your panel's address, in text and in screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: what happened?
+      description: what you did, what you expected, and what it did or said instead. a screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: classypanel version
+      description: at the bottom of the panel's page.
+      placeholder: 1.33.2
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: the server's system
+      placeholder: ubuntu server 24.04
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: the game server
+      placeholder: minecraft 26.4.1 with fabric
+  - type: textarea
+    id: log
+    attributes:
+      label: what the panel's log says
+      description: "from `journalctl -u classypanel -n 50`. read it first and take out anything private."
+      render: text

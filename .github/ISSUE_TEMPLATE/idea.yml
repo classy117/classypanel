@@ -1,0 +1,10 @@
+name: an idea
+description: something you'd like classypanel to do
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: what would you like to do?
+      description: what you're after, rather than how it should look. what waits is listed in SCOPE.md.
+    validations:
+      required: true

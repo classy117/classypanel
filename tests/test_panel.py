@@ -2742,6 +2742,25 @@ for _name, _test in _zomboid_tests().items():
     setattr(ZomboidTest, _name, _test)
 
 
+class NewPanelUnitsTest(unittest.TestCase):
+    """What install.sh starts on a computer without a server can't need the server's folder: systemd refuses a hidden path that isn't there."""
+
+    def test_no_server_folder_needed(self):
+        for name in ("classypanel-updates.service", "classypanel-lists@.service", "minecraft-doorman.service"):
+            with open(f"{ROOT}/deploy/{name}") as f:
+                self.assertEqual(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), ["-@BASE@"], name)
+
+
+class OlderBashTest(unittest.TestCase):
+    """bash 5.2, on Ubuntu 24.04 and Debian 12, can't read an apostrophe inside ${...} in a here-document. 5.3 can, so running it here wouldn't tell."""
+
+    def test_no_apostrophe_in_a_default(self):
+        for folder, _, names in os.walk(ROOT):
+            for name in (n for n in names if n.endswith(".sh")):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    self.assertEqual(re.findall(r"\$\{\w+:?[-=+?][^}\"]*'[^}]*\}", f.read()), [], name)
+
+
 class NamesTest(unittest.TestCase):
     """Nothing here says whose computer it was made on: names live in each computer's own servers.json."""
 

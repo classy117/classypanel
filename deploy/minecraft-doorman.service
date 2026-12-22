@@ -8,7 +8,7 @@ DynamicUser=yes
 ExecStart=/usr/bin/python3 -I /opt/classypanel/doorman.py
 # Minecraft waits for this to stop, so never wait long.
 TimeoutStopSec=3
-InaccessiblePaths=@BASE@
+InaccessiblePaths=-@BASE@
 MemoryMax=80M
 TasksMax=60
 CapabilityBoundingSet=

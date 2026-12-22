@@ -20,10 +20,9 @@ On the server, in a terminal or over SSH. Nothing here stops anything already ru
 
 1. **Get classypanel.** Git fetches it, and the second package lets the panel send notifications.
    ```
-   sudo apt install -y git python3-cryptography
+   sudo apt update && sudo apt install -y git python3-cryptography
    git clone https://github.com/classy117/classypanel.git ~/classypanel
    ```
-   During the beta the repository is private, so classy117 adds you to it first. Sign in to GitHub when git asks.
 2. **Run the installer.** It adds a limited `classypanel` user, the panel and a few small services, and opens no
    ports. It offers to set up Tailscale, which lets your own devices reach the panel from anywhere without opening it to
    the internet, and is free for personal use. Say yes, and sign in with the link it shows. At the end it prints the
@@ -69,7 +68,8 @@ If the panel breaks, the server keeps running, and you can always fix things ove
 - What the panel said: `journalctl -u classypanel -n 50`
 - Repair or update it (always safe, and it keeps your settings): `cd ~/classypanel && git pull && sudo bash install.sh`
 - Forgot the password: `sudo python3 /opt/classypanel/panel.py set-password`
-- Tell classy117 what you did, what it said, and a screenshot if there is one.
+- Still stuck? [Report it](https://github.com/classy117/classypanel/issues/new/choose): what you did, what it said, and a
+  screenshot if there is one. Leave out passwords, setup codes and your panel's address.
 
 To take it all out: `sudo bash ~/classypanel/uninstall.sh`. Minecraft, its worlds and its backups stay.
 

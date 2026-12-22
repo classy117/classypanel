@@ -123,7 +123,9 @@ if [ -z "$java" ]; then
   if [ "$yes" = no ] && [ "$(ask "Install it now (openjdk-$java_needed-jre-headless)? y/N:")" != y ]; then
     echo "To do it yourself: sudo apt install openjdk-$java_needed-jre-headless. Nothing was changed."; exit 1
   fi
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q "openjdk-$java_needed-jre-headless"
+  # A new computer's list of packages can be missing or old, and it may be busy with its own first updates: wait for those.
+  apt-get -q -o DPkg::Lock::Timeout=300 update || echo "NOTE: the list of packages couldn't be refreshed. Trying with the one that's here."
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q "openjdk-$java_needed-jre-headless"
   java=$(ls -d /usr/lib/jvm/java-"$java_needed"-openjdk-*/bin/java 2>/dev/null | head -n 1 || true)
   [ -n "$java" ] || { echo "Java $java_needed didn't install. Nothing else was changed."; exit 1; }
 fi
@@ -232,10 +234,13 @@ Minecraft is starting, from the panel's copy in $MC_BASE/server. Players join th
 DONE
     exit 0
   fi
+  # Worked out before the text: bash 5.2 (Ubuntu 24.04, Debian 12) stops at an apostrophe inside ${...} in it.
+  join=${here:-"the address of this computer"}
+  [ "$MC_GAME_PORT" = 25565 ] || join=$join:$MC_GAME_PORT
   cat <<DONE
 
 Minecraft is starting. The first start makes the world, which takes a minute or two.
-  Join from Minecraft: ${here:-this computer's address}$([ "$MC_GAME_PORT" = 25565 ] || echo ":$MC_GAME_PORT")
+  Join from Minecraft: $join
   Only players on the whitelist can join. Once it's up, add yourself under "whitelist" in the panel.
 DONE
 else

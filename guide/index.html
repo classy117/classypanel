@@ -96,9 +96,8 @@ footer .legal{text-transform:none}
       <li class="glass">
         <h3>get classypanel</h3>
         <p>it comes from github. git fetches it, and the second package lets the panel send notifications.</p>
-<pre>sudo apt install -y git python3-cryptography
+<pre>sudo apt update &amp;&amp; sudo apt install -y git python3-cryptography
 git clone https://github.com/classy117/classypanel.git ~/classypanel</pre>
-        <p class="small">during the beta the repository is private, so classy117 adds you to it first. sign in to github when git asks.</p>
       </li>
       <li class="glass">
         <h3>run the installer</h3>
@@ -164,7 +163,7 @@ git clone https://github.com/classy117/classypanel.git ~/classypanel</pre>
 <pre>cd ~/classypanel && git pull && sudo bash install.sh</pre></li>
       <li class="glass"><h3>forgot the password</h3>
 <pre>sudo python3 /opt/classypanel/panel.py set-password</pre></li>
-      <li class="glass"><h3>tell classy117</h3><p>what you did, what it said, and a screenshot if there is one. you're helping make it better for everyone.</p></li>
+      <li class="glass"><h3>still stuck?</h3><p><a href="https://github.com/classy117/classypanel/issues/new/choose">report it</a>: what you did, what it said, and a screenshot if there is one. leave out passwords, setup codes and your panel's address. you're helping make it better for everyone.</p></li>
     </ol>
     <p class="small" style="color:var(--dim);font-size:15px">to take it all out: <code>sudo bash ~/classypanel/uninstall.sh</code>. minecraft, its worlds and its backups stay.</p>
   </section>

@@ -6,7 +6,8 @@ Requires=classypanel-updates.socket
 # A throwaway user that owns nothing and can't see the server's files.
 DynamicUser=yes
 ExecStart=/usr/bin/python3 -I /opt/classypanel/updates.py
-InaccessiblePaths=@BASE@
+# The - is for a new panel, which has no server yet.
+InaccessiblePaths=-@BASE@
 MemoryMax=200M
 CapabilityBoundingSet=
 NoNewPrivileges=true

@@ -2,16 +2,39 @@
 
 <p align="center">your game servers, from your phone. status, console, players, mods and plugins, backups and restores.</p>
 
-<p align="center"><a href="BETA.md">beta guide</a> &nbsp;·&nbsp; <a href="SCOPE.md">scope</a> &nbsp;·&nbsp; <a href="API.md">api</a> &nbsp;·&nbsp; <a href="app/static/patch-notes.md">patch notes</a> &nbsp;·&nbsp; <a href="LICENSE">license</a></p>
+<p align="center"><a href="BETA.md">beta guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">security</a> &nbsp;·&nbsp; <a href="SCOPE.md">scope</a> &nbsp;·&nbsp; <a href="API.md">api</a> &nbsp;·&nbsp; <a href="app/static/patch-notes.md">patch notes</a> &nbsp;·&nbsp; <a href="LICENSE">license</a></p>
+
+<br>
+
+<p align="center">
+  <img src="brand/screens/overview.png" alt="the panel on a computer: a server that's online, its players, memory, console and backups" height="380">
+  &nbsp;
+  <img src="brand/screens/phone.png" alt="the same panel on a phone" height="380">
+</p>
 
 <br>
 
 classypanel is a web panel for running your own game servers from a phone or computer. systemd, journald and small
 scripts do the work, so if the panel breaks, the servers keep running and SSH still works.
 
-It's on its way to being something anyone can install. It can build a Minecraft server from nothing, or take over one
-you set up by hand, with its own systemd unit, backup script and RCON. What the first public version will cover is in
-[SCOPE.md](SCOPE.md).
+It can build a Minecraft server from nothing, or bring in one you already have. It's in beta: what it covers, and what
+waits, is in [SCOPE.md](SCOPE.md).
+
+## install
+
+On a computer with Ubuntu or Debian, 4 GB of memory and 10 GB free:
+
+```
+sudo apt update && sudo apt install -y git python3-cryptography
+git clone https://github.com/classy117/classypanel.git ~/classypanel
+sudo bash ~/classypanel/install.sh
+```
+
+It offers to set up Tailscale, so only your own devices can reach the panel, and opens nothing to the internet. At the
+end it prints the address and a one-time setup code. The [beta guide](BETA.md) goes through it step by step.
+
+- **Something's wrong?** [Report a bug](https://github.com/classy117/classypanel/issues/new/choose).
+- **Found a security problem?** Please don't open an issue. [SECURITY.md](SECURITY.md) says how to report it privately.
 
 ## using it
 

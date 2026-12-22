@@ -1,5 +1,12 @@
 # Patch notes
 
+## 1.33.2: Hello, everyone (2026-12-22)
+- New: the readme starts with what the panel looks like and three lines to install it, there's a form for reporting bugs, and a page on reporting security problems privately.
+- Fixed: on Ubuntu 24.04 and Debian 12, a new Minecraft server was built and started, but the build was then marked as failed, and the backup times picked with it weren't set.
+- Fixed: on a new panel, the part that looks up versions couldn't start until the Minecraft server was built.
+- Fixed: installing Java for a new server refreshes the list of packages first, and waits if the computer is busy with its own updates.
+- Fixed: a harmless error in the log each time the computer shut down with Minecraft running.
+
 ## 1.33.1: Ready to share (2026-12-22)
 - Fixed: the console's suggestions are made a minute after the panel starts, when they're missing for your Minecraft version. Before, that could wait for the daily update check, or for a visit to the files page.
 - Fixed: `/opt/classypanel/allow-copies.sh`, which the readme names for letting a computer keep backup copies, is really there now.

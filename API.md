@@ -1,6 +1,6 @@
 # what an app can ask the panel
 
-The page is one user of this. Anything else, like a future iPhone or Mac app, can do the same. Answers are JSON.
+The page is one user of this, and the Windows app's notifications another. Anything else can do the same. Answers are JSON.
 `/api/about` says which version of this list the panel speaks (`api`, now 1). New things can be added without changing that
 number, so ignore what you don't know. It goes up when something here stops working as written.
 

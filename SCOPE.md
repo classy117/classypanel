@@ -23,13 +23,13 @@ they can run from their PC and their phone, with backups they can trust.
   phone paired by scanning a code (since 1.32.0). Cloudflare Tunnel as a guide for people who have a domain.
 - **Backup copies:** up to ten other computers, Windows, Mac or Linux, keep their own checked copies. Each is
   added from the panel with a key of its own (since 1.29.0).
-- **Apps:** the web app, installable on phones and computers.
+- **Apps:** the web app, installable on phones and computers, and an app for Windows 10 and 11, downloaded from GitHub. It opens panels, it doesn't run servers.
 
 ## what waits
 
-- Docker, Windows and macOS hosts.
+- Docker, and running the servers on Windows or a Mac.
 - NeoForge, Forge and Bedrock servers.
-- The Windows app and the iPhone app (they come after the public beta).
+- The iPhone app. The web app does the same on a phone.
 - A hosted relay, hosting, or anything that costs users money.
 
 ## rules that stay

@@ -3,3 +3,10 @@ __pycache__/
 
 # The console's lists, made by app/lists.py from Mojang's server for the tests. Not shipped.
 tests/lists/
+
+# the windows app: made while building
+desktop/target/
+desktop/gen/
+desktop/icons/
+desktop/ui/*.woff2
+desktop/ui/glow.png

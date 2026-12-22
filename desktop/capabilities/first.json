@@ -1,0 +1,6 @@
+{
+  "identifier": "first",
+  "description": "The app's own page: adding a panel, or saying that one can't be reached",
+  "webviews": ["first"],
+  "permissions": ["allow-first", "allow-connect", "allow-choose", "allow-back", "allow-help", "allow-demo"]
+}

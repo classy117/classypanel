@@ -1,5 +1,15 @@
 # Patch notes
 
+## 1.36.0: One look (2026-12-22)
+- Changed: every screen follows the same rules now. The same titles, rows, cards, buttons and spacing, on a phone and on a computer. Orange only marks what is waiting.
+- Changed: on a computer, settings is three cards of the same height side by side. Game settings and rules are cards in two columns, each with its name above it.
+- Changed: on a phone, the server's name is smaller on every page but the overview, so what you came for is higher up.
+- Changed: mods, plugins and datapacks are in view right away. A long list shows its first ten.
+- Changed: mods that are off are mentioned in grey, not in a yellow warning. Turning one off is a choice, not a problem.
+- Changed: the whitelist has a switch, and its list is dimmed while it's off.
+- Changed: the logs are on the overview, under the backups. On the overview, "dashboard" is "activity", and on the add-ons page "details" is "version".
+- Fixed: the boxes for adding a computer that keeps backup copies look like all the others.
+
 ## 1.35.0: Everything in its place (2026-12-22)
 - Changed: settings is a short list now. Each line says how things are, and most open a page of their own. Everything you could set is still there.
 - Changed: helpers and "let friends in from anywhere" are together under "who has access", and backup times and copies under "backups".

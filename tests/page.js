@@ -288,10 +288,22 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   // Settings: a list, and a page behind each line that leads back to it. Pressing the page's own name leads back too.
   const open = () => document.querySelectorAll('#configPage .inside').filter((one) => !one.hidden).map((one) => one.id);
   assert.deepEqual([$('configHome').hidden, open()], [false, []]);
-  for (const name of ['config', 'rules', 'backups', 'logs', 'helpers', 'pair', 'release']) {
+  for (const name of ['config', 'rules', 'backups', 'helpers', 'pair', 'release']) {
     $(name + 'More').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [true, [name + 'Rest']], name);
     $(name + 'Rest').querySelector('.back').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []], name);
   }
+  openPage('main'); drawLogs([{ time: 1, text: 'the server started' }]); assert.match($('logs').textContent, /the server started/); openPage('config');
+  // The whitelist's switch asks first, and says how it is.
+  drawPeople({ whitelist: false, players: [person('CaveDave', { listed: true })] });
+  assert.deepEqual([$('listToggle').checked, $('listed').classList.contains('off'), $('listText').textContent], [false, true, 'off. anyone with the address can join.']);
+  $('listToggle').checked = true; $('listToggle').onchange(); assert.deepEqual([$('listToggle').checked, $('confirm').open], [false, true]); closeAsk();
+  drawPeople({ whitelist: true, players: [person('CaveDave', { listed: true })] }); assert.deepEqual([$('listToggle').checked, $('listText').textContent], [true, 'on. 1 player can join.']);
+  // Mods are in view, and a long list shows ten of them. What's off is said, not warned about.
+  const jar = (n) => ({ file: 'mod' + n + '.jar', on: n > 1, info: {} }), extras = { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null };
+  const list = (n) => { drawExtras({ ...extras, mods: Array.from({ length: n }, (_, i) => jar(i)) }); return [$('mods').children.length, $('modsRest').children.length, $('modsMore').hidden]; };
+  assert.deepEqual(list(12), [12, 0, true]); assert.deepEqual(list(30), [10, 20, false]); assert.equal($('modsMore').textContent, 'show 20 more mods');
+  $('modsMore').click(); assert.deepEqual([$('modsMore').textContent, $('modsRest').hidden], ['show fewer', false]); $('modsMore').click(); assert.equal($('modsRest').hidden, true);
+  assert.equal($('someOffMore').textContent, '2 mods are off');
   $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
   $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
   assert.equal($('doorBox').closest('.inside').id, 'helpersRest', 'the switch for the links is where the people are');

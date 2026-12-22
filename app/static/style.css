@@ -3,6 +3,7 @@
 @font-face{font-family:"Inter Tight";font-weight:500 600;font-display:swap;src:url(/inter-tight.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(/jetbrains-mono.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{color-scheme:dark;--ink:#efeeea;--soft:#d9d8d3;--dim:#b9b8b3;--faint:#9f9e98;--red:#e5484d;--brand:#ff8a2a;--drop:inset 0 1.5px 1px rgb(255 255 255/.7),inset 0 -1px 1px rgb(255 255 255/.35),inset 0 0 8px rgb(255 255 255/.25),0 4px 14px rgb(0 0 0/.55);
+  --pad:24px;--line:rgb(255 255 255/.1);--in:14px;  /* room at the sides of a card, the line between rows, and round corners inside a card */
   --head:"Inter Tight",Inter,system-ui,sans-serif;--bar:0px;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-tap-highlight-color:transparent;scrollbar-gutter:stable}
@@ -11,7 +12,10 @@ html:has(dialog[open]){overflow:hidden}
 [hidden]{display:none!important}
 body{margin:0;min-height:100vh;background:#000;color:var(--ink);font:350 16px/1.5 Inter,system-ui,sans-serif;text-transform:lowercase;-webkit-font-smoothing:antialiased}
 h1,h2{margin:0;font-family:var(--head);font-weight:600}
-h2{font-size:26px;line-height:44px;letter-spacing:-.03em}
+/* four sizes of title, everywhere: the server's name, a section, a group inside a page, and a row */
+h2{font-size:24px;line-height:44px;letter-spacing:-.025em}
+h3{margin:0;font:600 18px/1.4 var(--head);letter-spacing:-.02em}
+.title,.setting>span>span:first-child,.folder,.fold{font:600 16px/1.45 var(--head);letter-spacing:0}
 p,dl,dd{margin:0}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;text-transform:lowercase;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -64,7 +68,7 @@ header.glass{border-radius:29px;background:rgb(12 12 12/.72)}
 /* a finger that scrolls past lights nothing up. the page keeps it pressed on what it landed on, so these wait for html:not(.swiping) */
 html:not(.swiping) :is(.btn,.pill,.dots,.round,.choice,.folder):active:not(:disabled){--glow:.32}
 html:not(.swiping) .folder:active:not(:disabled){--glow:.12}
-.btn{min-height:46px;padding:0 22px;border-radius:999px;border:1px solid rgb(255 255 255/.16);background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24),inset 0 -1px 0 rgb(255 255 255/.06);font-weight:500}
+.btn{min-height:44px;padding:0 22px;border-radius:999px;border:1px solid rgb(255 255 255/.16);background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24),inset 0 -1px 0 rgb(255 255 255/.06);font-weight:500}
 .ticks{position:absolute;inset:0;width:24px;height:24px;margin:auto;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .ticks path{stroke-dasharray:1;animation:tick .24s var(--out)}
 /* the words make room for the tick, and the button keeps its size */
@@ -74,11 +78,11 @@ html:not(.swiping) .folder:active:not(:disabled){--glow:.12}
 .btn.solid{background-color:var(--ink);border-color:var(--ink);box-shadow:inset 0 -6px 12px rgb(0 0 0/.07);color:#000}
 html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .btn.danger{border-color:rgb(229 72 77/.5);background-color:rgb(229 72 77/.16);color:#ffa5a7}
-.btn.small{min-height:44px;padding:0 20px;font-size:15px;font-weight:400}
+.btn.small{min-height:44px;padding:0 18px;font-size:15px}
 .plain{min-height:44px;padding:0 4px;border:0;background-color:transparent;color:var(--dim)}
 /* the small ones in lists. a finger gets 44 pixels, and what you see is a little smaller: the see-through border makes up the rest */
 .pill,.dots,.round{position:relative;flex:none;border:5px solid transparent;border-radius:999px;background-clip:padding-box;background-color:rgb(255 255 255/.08);box-shadow:inset 0 1px 0 rgb(255 255 255/.16);color:var(--soft)}
-.pill{padding:0 14px;font-size:15px}
+.pill{padding:0 14px;font-size:15px;font-weight:500}
 .dots,.round{display:grid;place-items:center;width:44px;height:44px;padding:0}
 .dots{font-weight:700;font-size:18px;line-height:1}
 .dots[aria-expanded=true]{background-color:rgb(255 255 255/.24);color:var(--ink)}
@@ -86,13 +90,13 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 /* words in a sentence that do something */
 .words{margin:-10px 0;font-size:inherit;color:var(--soft);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#6a6a65}
 .menu{position:fixed;z-index:25;min-width:190px;max-width:calc(100% - 24px);padding:6px;border-radius:24px}
-.choice{display:block;width:100%;min-height:46px;padding:0 16px;border-radius:18px;color:var(--ink);text-align:left}
+.choice{display:block;width:100%;min-height:44px;padding:0 16px;border-radius:18px;color:var(--ink);text-align:left}
 .choice.danger{color:#ff8a8d}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#chatText,#allowName,#helperNew,#twoStepCode,#why,.login input,.setting input[type=number],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#chatText,#allowName,#helperNew,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -109,7 +113,6 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 /* red buttons are a soft red, and full red under the pointer, like clear ones turn white */
 .btn.danger:hover:enabled:not(.busy),html:not(.swiping) .btn.danger:active:enabled{border-color:#dd5257;background-color:#cd2b31;color:#fff}
 .plain:hover:enabled,.sift:hover,.switch button:hover,.lock:hover{color:var(--ink)}
-.alert:hover:enabled{color:#f8e88f}
 .choice.danger:hover{color:#ffa5a7}
 }
 
@@ -143,7 +146,7 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .top h1,.missing h1{margin-bottom:14px;font-size:clamp(52px,8vw,104px);line-height:.95;letter-spacing:-.05em}
 .status{display:flex;align-items:center;gap:10px;color:var(--soft)}
 .actions{display:flex;flex-wrap:wrap;gap:10px}
-.notice{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 24px;padding:16px 20px}
+.notice{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 24px;padding:14px var(--pad)}
 .notice.glass{border-color:var(--red)}
 .notice span{flex:1 1 320px}
 .notice>.dot{margin-right:-8px}
@@ -152,8 +155,8 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .notice small{display:block;font-size:14px;color:var(--dim)}
 #offline{margin-top:24px}
 
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:20px 40px;margin-bottom:32px;padding:20px 24px}
-.pace{display:inline-flex;align-items:center;gap:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:20px 40px;margin-bottom:32px;padding:20px var(--pad)}
+.pace{display:flex;align-items:baseline;gap:10px}
 /* a day in one line. the dot is the moment the words are about: now, or where you point */
 .graph{margin-top:8px}
 .graph .plot{position:relative;height:40px;border-bottom:1px solid rgb(255 255 255/.14);cursor:crosshair;touch-action:pan-y}
@@ -169,7 +172,15 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .columns{display:flex;flex-wrap:wrap;align-items:flex-start;gap:32px}
 .place{flex:999 1 560px;min-width:0;min-height:var(--kept,0)}
 #mainPage>h2,.console h2,.row{margin-bottom:12px}
-.backups{flex:1 1 320px}
+/* two columns when there is room for them, and what stands alone keeps to the first one */
+.halves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(400px,100%),1fr));gap:32px;align-items:start}
+.stack{display:grid;gap:32px}
+/* the settings list: three cards of the same height next to each other, or under each other. never two and a gap */
+.thirds{display:grid;gap:32px}
+@media(min-width:1060px){.thirds{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.thirds>section{display:flex;flex-direction:column}.thirds .list{flex:1}.thirds:has(.two-step:not([hidden])){align-items:start}.thirds .two-step .add{flex-wrap:wrap}.thirds #twoStepCode{flex:1 1 100%}.thirds .two-step .add .btn{flex:1}}
+/* next to the console, the logs take the room that's left, so both sides end on the same line */
+@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsBox{display:flex;flex-direction:column}#logsBox .feed{flex:1;min-height:200px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
+.side{flex:1 1 320px;display:grid;gap:32px}
 .dark{overflow:hidden;background:rgb(8 8 8/.5);text-transform:none}
 #log{height:380px;overflow-y:auto;padding:18px 20px;font:400 13px/1.75 var(--mono);color:var(--soft)}
 #log div{display:flex;gap:14px}
@@ -197,17 +208,17 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #bigger svg{overflow:visible;background:none;color:inherit;stroke-linejoin:round}
 #bigger[aria-pressed=true]{color:var(--ink)}
 #bigger[aria-pressed=false] .in,#bigger[aria-pressed=true] .out{display:none}
-.only-note{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px;border-bottom:1px solid rgb(255 255 255/.1);color:var(--dim);font-size:14px;text-transform:lowercase}
+.only-note{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px;border-bottom:1px solid var(--line);color:var(--dim);font-size:14px;text-transform:lowercase}
 .only-note .words{margin:0}
 #log .WARN span{color:#f2d64b}
 #log .ERROR span,#log .FATAL span,.bad{color:#ff8a8d}
 #log .sent span{color:var(--ink)}
-#commandForm,#chatForm{display:flex;gap:10px;padding:10px;border-top:1px solid rgb(255 255 255/.1)}
+#commandForm,#chatForm{display:flex;gap:10px;padding:10px;border-top:1px solid var(--line)}
 #command{flex:1;min-height:44px;padding:0 16px;font:400 14px var(--mono)}
 /* what could come next. a list for a mouse and keys, and a row to press on a phone */
 #commandForm{position:relative}
 .hints{position:absolute;left:10px;bottom:calc(100% + 6px);z-index:3;min-width:min(340px,100% - 20px);max-width:calc(100% - 20px);padding:6px;border:1px solid rgb(255 255 255/.18);border-radius:20px;background:rgb(36 36 35/.98);box-shadow:inset 0 1px 0 rgb(255 255 255/.16),0 10px 30px rgb(0 0 0/.5);font:400 14px/1.4 var(--mono)}
-.hint{display:flex;align-items:center;gap:18px;min-height:36px;padding:0 12px;border-radius:14px;color:var(--ink);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.hint{display:flex;align-items:center;gap:18px;min-height:36px;padding:0 12px;border-radius:var(--in);color:var(--ink);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .hint span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hint i{font-style:normal;color:var(--faint)}
 .hint small{margin-left:auto;font:350 13px/1.4 Inter,system-ui,sans-serif;color:var(--dim);white-space:nowrap}
@@ -294,8 +305,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #jobShort[aria-expanded=true]::after,.fold[aria-expanded=true]::after,.alert[aria-expanded=true]::after,.folder[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
 #ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .9s linear}
 #jobShort svg.turning{animation:spin 1.2s linear infinite}
-.fold{display:flex;align-items:center;gap:12px;width:100%;padding:0;border-top:1px solid rgb(255 255 255/.1)}
-.job ol{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid rgb(255 255 255/.1)}
+.fold{display:flex;align-items:center;gap:12px;width:100%;color:var(--soft);text-align:left}
+.job ol{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
 .job li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:2px 12px;padding:8px 0;color:var(--dim)}
 .job li.now{color:var(--ink)}
 .job li.done{color:var(--soft)}
@@ -304,7 +315,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job li time{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
 .job li progress{grid-column:2/4}
 .job li small{grid-column:2/4;overflow-wrap:anywhere}
-.job p{margin-top:10px;padding-top:12px;border-top:1px solid rgb(255 255 255/.1);overflow-wrap:anywhere}
+.job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .job progress{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-bar{background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-value{background:var(--ink);transition:width .9s linear}
@@ -330,24 +341,17 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views svg{display:none;width:25px;height:25px;fill:currentColor}
 .views b,.switch b{min-width:20px;padding:0 6px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:600;line-height:20px;text-align:center}
 /* settings: a short list for this server, classypanel, and you. each line says how it is now, and opens a page of its own.
-   a narrower column, so what a line says and its switch stay close together */
-#configPage{max-width:760px}
+   the cards sit in the same two columns as on the other pages */
 .list{overflow:clip}
-.list .part{margin-top:-1px;border-top:1px solid rgb(255 255 255/.1)}  /* the first line's border hides under the edge */
-#configPage .group{margin:32px 4px 12px;line-height:1.4;letter-spacing:0}
-#configPage .group:first-child{margin-top:0}
-.inside>.glass+.glass,.inside>.glass+section{margin-top:16px}
-.inside>h2{margin:0 4px 16px;outline:0}
-.inside h3{margin:28px 4px 12px;font:600 18px/1.4 var(--head);letter-spacing:-.02em}
-.inside h3 small{display:block;font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim)}
-.inside .list h3{margin:0}
-.back{display:flex;align-items:center;gap:6px;margin:-8px 0 4px -4px}
+.list .part{margin-top:-1px;border-top:1px solid var(--line)}  /* the first line's border hides under the edge */
+.inside>h2{margin-bottom:12px;outline:0}
+.inside h3{margin-bottom:12px}
+.list h3{margin:0}
+.back{display:flex;align-items:center;gap:6px;margin:-8px 0 0 -6px}
 .back svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.group b{font:600 14px/1.4 var(--mono);letter-spacing:.06em;color:var(--brand);overflow-wrap:anywhere}
-#configPage .part h3{margin:0;font:600 18px/1.35 var(--head);letter-spacing:-.02em}
-.folder{display:flex;align-items:center;gap:16px;width:100%;min-height:68px;padding:11px 24px;border:0;border-radius:0;background-color:transparent;letter-spacing:inherit;text-align:left}
+.folder{display:flex;align-items:center;gap:16px;width:100%;min-height:68px;padding:11px var(--pad);border:0;border-radius:0;background-color:transparent;text-align:left}
 .folder>span{flex:1}
-.folder small{display:block;margin-top:2px;font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);overflow-wrap:anywhere}
+.folder small{display:block;font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);overflow-wrap:anywhere}
 /* looks like the others, with a toggle where they have an arrow, so it's one press */
 .folder.plainly{cursor:pointer}
 .folder.plainly::after{content:none}
@@ -355,31 +359,25 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .part .folder::after{margin:0 4px 0 auto;transform:rotate(-45deg)}
 .part .folder.plainly::after{content:none}
 @media(max-width:560px){.setting.picks{flex-wrap:wrap}.setting.picks>span{flex:1 1 100%}.setting.picks>.pop{flex:1 1 100%;max-width:none}.setting.picks select{width:100%}}
-#alertsNote{margin:0;padding:0 24px 16px;font-size:14px;color:var(--dim)}
-#devicesMore{width:calc(100% - 48px);margin:0 24px}
-#devices{padding:0 24px 8px}
+#alertsNote{margin:0;padding:0 var(--pad) 16px;font-size:14px;color:var(--dim)}
 /* what will happen, once it goes in or is saved, is classypanel orange. yellow is for warnings */
 .folder small.wait{color:var(--brand)}
-.part .detail{padding-top:4px}
-#timesBox{padding-top:8px;padding-bottom:8px}
-#timesBox .setting{border-top:0}
-#timesBox small{display:block;font-size:14px;color:var(--dim)}
 /* a row for each thing that happened, under its day */
-#logsRest .entry{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;margin:0;padding:6px 0;font-size:15px;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
-#logsRest .entry time{color:var(--faint);font-size:14px;line-height:22px;text-transform:lowercase}
-#logsRest .entry.bad{color:#ff8a8d}
-#logsRest h3{margin:16px 0 4px;font:500 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
-#logs{max-height:380px;overflow-y:auto;padding:16px 20px;border-radius:20px}
+#logs .entry{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;margin:0;padding:6px 0;font-size:15px;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
+#logs .entry time{color:var(--faint);font-size:14px;line-height:22px;text-transform:lowercase}
+#logs .entry.bad{color:#ff8a8d}
+#logs h3{margin:16px 0 4px;font:500 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
+#logs{max-height:300px;overflow-y:auto;padding:16px var(--pad);border-radius:20px}
 #logs>:first-child{margin-top:0}
 #logs>:only-child{margin:0;font-size:14px;color:var(--dim)}
 .half{flex:1 1 400px}
 .version{margin-bottom:32px}
 /* what's running is what people come here to see, so it's the biggest thing in the box */
-.running{display:flex;flex-wrap:wrap;gap:20px 56px;padding-bottom:20px}
+.running{display:flex;flex-wrap:wrap;gap:20px 56px;padding:20px var(--pad)}
 .running>div{flex:1 1 260px}
 .running dd:not(.names){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:44px;font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.03em}
 .box p.wait{color:var(--brand)}
-.alert{display:inline-flex;align-items:center;gap:8px;padding:0;color:#f2d64b;font-size:14px;text-align:left}
+.alert{display:inline-flex;align-items:center;gap:8px;padding:0;color:var(--dim);font-size:14px;text-align:left}
 #someOffList p{margin:0;padding:4px 0;font-size:14px}
 /* looks like the other buttons, and opens the phone's own list: the real one lies on top, see-through */
 .pick{position:relative;display:inline-flex;align-items:center;font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0}
@@ -389,16 +387,13 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .version .item{flex-wrap:wrap}
 .version .item>div:first-child{flex:1 1 220px}
 .problems{flex:1 1 100%}
-.problems .item{flex-wrap:wrap}
+.problems .item{--pad:0px;min-height:0;flex-wrap:wrap}
 .problems .item>div{flex:1 1 200px;overflow-wrap:anywhere}
 .problems .item>.buttons{flex:0 1 auto;flex-wrap:wrap}
-.detail{padding:20px 24px}
-.detail p{margin-bottom:12px;font-size:14px;color:var(--dim)}
-.detail p.bad{color:#ff8a8d;text-transform:none;overflow-wrap:anywhere}
 /* On a phone it floats at the bottom, in reach of a thumb, like the tab bars of iPhone apps. Glass: what's behind it shows through softly,
    its edge catches the light, and the page gets darker under it, so the names stay easy to read. */
 @media(max-width:640px){
-:root{--bar:calc(78px - min(env(safe-area-inset-bottom),14px))}
+:root{--pad:18px;--bar:calc(78px - min(env(safe-area-inset-bottom),14px))}
 .wrap::after{content:"";position:fixed;left:0;right:0;bottom:0;z-index:4;height:calc(var(--bar) + 36px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgb(0 0 0/.92) 30%,rgb(0 0 0/.6) 65%,transparent);pointer-events:none}
 .views{position:fixed;top:auto;left:calc(16px + env(safe-area-inset-left));right:calc(16px + env(safe-area-inset-right));bottom:calc(12px + max(0px,env(safe-area-inset-bottom) - 14px));width:auto;max-width:440px;margin:0 auto;
   gap:0;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -413,10 +408,6 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views .under{color:#fff}
 .stats{grid-template-columns:1fr 1fr;gap:24px 20px}
 .stats dd:not(.names){font-size:20px}
-.folder{padding:11px 18px}
-.inside .detail{padding-left:18px;padding-right:18px}
-.part .detail,#alertsNote,#devices{padding-left:18px;padding-right:18px}
-#devicesMore{width:calc(100% - 36px);margin:0 18px}
 }
 /* the keyboard needs the room */
 @media(max-width:640px) and (pointer:coarse){body:has(:is(textarea,input:not([type=checkbox],[type=range])):focus) .views{visibility:hidden}}
@@ -442,7 +433,7 @@ html:has(.console.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(
 @media(max-width:640px){.console.big{padding-left:14px;padding-right:14px}}
 /* while files are dragged over the page. it covers everything, so the page underneath doesn't notice the mouse */
 .drop{position:fixed;inset:0;z-index:28;padding:20px;background:rgb(0 0 0/.72)}
-.drop>div{display:grid;place-content:center;justify-items:center;gap:8px;height:100%;padding:24px;border:2px dashed rgb(255 255 255/.5);border-radius:30px;text-align:center;pointer-events:none}
+.drop>div{display:grid;place-content:center;justify-items:center;gap:8px;height:100%;padding:24px;border:2px dashed rgb(255 255 255/.5);border-radius:24px;text-align:center;pointer-events:none}
 .drop svg{width:56px;height:56px;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .drop b{font:600 28px/1.25 var(--head);letter-spacing:-.02em}
 .drop span{max-width:420px;color:var(--soft)}
@@ -451,7 +442,7 @@ html:has(.console.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(
 @media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
 /* always in view while something is waiting */
 /* the waiting changes sit at the end of details, next to the update check */
-#pending{margin:4px 0 16px;border:1px solid var(--red);border-radius:16px;background:rgb(229 72 77/.05)}
+#pending{margin:16px;padding:16px;border:1px solid var(--red);border-radius:var(--in);background:rgb(229 72 77/.05)}
 #problem{position:fixed;left:50%;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:20;width:min(720px,calc(100% - 28px));max-height:50vh;overflow-y:auto;margin:0;background:rgb(24 16 16/.94);transform:translateX(-50%)}
 #problem span{flex:1 1 200px;overflow-wrap:anywhere}
 /* under the header, where it covers neither the buttons nor the waiting changes. always there, so screen readers notice new text */
@@ -460,9 +451,9 @@ html:has(.console.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(
 #toast span{flex:0 1 auto}
 #toast>.dot{margin-right:-2px}  /* 10px from the words, like the status light */
 /* placed by hand so it stays put while it fades away */
-dialog{position:fixed;inset:0;z-index:30;height:fit-content;max-height:calc(100% - 28px);margin:auto;overflow-y:auto;width:min(460px,calc(100% - 28px));padding:24px;border-radius:30px;color:var(--ink);background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))!important;overscroll-behavior:contain}
+dialog{position:fixed;inset:0;z-index:30;height:fit-content;max-height:calc(100% - 28px);margin:auto;overflow-y:auto;width:min(460px,calc(100% - 28px));padding:24px;border-radius:24px;color:var(--ink);background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))!important;overscroll-behavior:contain}
 dialog::backdrop{background:rgb(0 0 0/.6)}
-dialog h2{margin-bottom:8px;font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+dialog h2{margin-bottom:8px;line-height:1.25;overflow-wrap:anywhere}
 dialog p{margin-bottom:24px;color:var(--soft);overflow-wrap:anywhere}
 dialog>.actions .btn{flex:1 1 auto}
 .face{flex:none;display:grid;place-items:center;width:40px;height:40px;overflow:hidden;border-radius:8px;background:rgb(255 255 255/.1);color:var(--dim);font:600 18px/1 var(--head);text-transform:uppercase}
@@ -472,8 +463,10 @@ dialog>.actions .btn{flex:1 1 auto}
 /* the menu goes under the name when it doesn't fit beside it */
 #people .item{flex-wrap:wrap}
 #people .item>div:nth-child(2),#listed .item>div:nth-child(2),#banned .item>div:nth-child(2){flex:1 1 140px}
-#allowForm{display:flex;gap:10px;padding-bottom:16px}
-#listed .item:first-child{padding-top:12px;border-top:1px solid rgb(255 255 255/.1)}
+#allowForm{display:flex;gap:10px;margin-top:-1px;padding:16px var(--pad);border-top:1px solid var(--line)}
+/* while it is off, the list does nothing, and looks like it */
+#listed.off .title{color:var(--faint)}
+#listed.off .face{opacity:.45}
 #why{width:100%;margin:0 0 24px}
 #whys{margin:8px 0 12px}
 #whys .btn{padding:0 16px}
@@ -484,8 +477,7 @@ footer{display:flex;align-items:center;justify-content:center;gap:4px 16px;margi
 footer .words{margin:0;color:var(--dim)}
 #notes{width:min(620px,calc(100% - 28px))}
 #notes .row h2{margin:0}
-#notes section{padding:16px 0;border-top:1px solid rgb(255 255 255/.1)}
-#notes h3{margin:0;font:600 18px/1.35 var(--head);letter-spacing:-.02em}
+#notes section{padding:16px 0;border-top:1px solid var(--line)}
 #notes small{display:block;font-size:14px;color:var(--dim)}
 #notes ul{margin:8px 0 0;padding-left:20px;color:var(--soft)}
 #notes li{margin-bottom:4px}
@@ -498,19 +490,16 @@ footer .words{margin:0;color:var(--dim)}
 .item small.warn{color:#f2d64b}
 .item small.new{color:var(--ink)}
 .item small a{color:var(--soft);text-underline-offset:3px}
-#settings{margin-bottom:20px}
-#settings h3,#rules h3{margin:24px 0 4px;font:600 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
 /* the name on the left, its control on the right. all of it can be pressed */
-.setting{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;min-height:56px;padding:10px 0;border-top:1px solid rgb(255 255 255/.1);cursor:pointer}
-h3+.setting{border-top:0}
-.setting>span{flex:1;min-width:0;font-size:16px}
-#rules small,#devices small{display:block;font-size:14px;color:var(--dim)}
+.setting{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;cursor:pointer}
+.setting>span:first-child{flex:1;min-width:0}
+.setting>span{min-width:0}
 #editor small.bad{color:#ff8a8d}
 #editor small.bad:empty{display:none}
-.setting.changed>span>span::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
+.setting.changed>span>span:first-child::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
 .setting:has(:disabled){cursor:default}
 /* what's locked is greyed out, but still easy to read. the lock itself stays bright */
-.setting:has(:disabled)>span>span{color:var(--faint)}
+.setting:has(:disabled)>span>span:first-child{color:var(--faint)}
 #editor select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
 /* big enough for a finger, without making the row taller */
 .lock{display:inline-grid;place-items:center;width:44px;height:44px;margin:-12px 0 -12px 2px;padding:0;border:0;border-radius:12px;background:none;color:var(--dim);vertical-align:middle;cursor:pointer}
@@ -529,7 +518,8 @@ h3+.setting{border-top:0}
 .setting input[aria-invalid=true]{border-color:#ff8a8d}
 /* a slider and its number. on a phone they get a line of their own, so there's room to be exact */
 .setting.slides{flex-wrap:wrap}
-.setting>.slide{display:flex;flex:0 1 320px;align-items:center;gap:12px}
+.setting.slides>span:first-child{flex:1 1 220px}
+.setting>.slide{display:flex;flex:1 1 220px;align-items:center;gap:12px}
 .slide .number{flex:none;width:2ch;font-weight:500;font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
 /* the two halves of the line melt into each other under the thumb. you only see that while it's clear glass */
 .slide input{--fill:calc(20px + var(--at,0)*(100% - 40px));--line:linear-gradient(to right,var(--ink) calc(var(--fill) - 19px),rgb(255 255 255/.5) calc(var(--fill) - 4px),rgb(255 255 255/.18) calc(var(--fill) + 15px));appearance:none;flex:1;min-width:0;height:44px;margin:0;background:none;cursor:pointer;touch-action:pan-y}
@@ -540,8 +530,7 @@ h3+.setting{border-top:0}
 /* what you hold turns into a drop of clear glass */
 .slide input.held::-webkit-slider-thumb{background-color:rgb(255 255 255/.16);box-shadow:var(--drop)}
 .slide input.held::-moz-range-thumb{background-color:rgb(255 255 255/.16);box-shadow:var(--drop)}
-.slide input:focus-visible{border-radius:14px}
-@media(max-width:560px){.setting.slides>span{flex:1 1 100%}}
+.slide input:focus-visible{border-radius:var(--in)}
 .switch-box{appearance:none;position:relative;flex:none;width:64px;height:30px;margin:0;border-radius:999px;background:rgb(255 255 255/.16);box-shadow:inset 0 1px 3px rgb(0 0 0/.35);cursor:pointer}
 .switch-box::after{content:"";position:absolute;top:3px;left:3px;width:38px;height:24px;border-radius:12px;background-color:var(--dim);box-shadow:0 1px 4px rgb(0 0 0/.4)}
 .switch-box:checked{background:var(--ink)}
@@ -571,16 +560,16 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 @media(max-width:720px){#pending>span{flex-basis:100%}#pending>.btn{flex:1 1 0;min-width:max-content}}
 @media(max-width:360px){#pending>.btn,#editor.changed .actions>.btn{padding:0 12px}}
 /* the other way to edit is up here, so the buttons at the bottom are only about your changes */
-.intro{margin-bottom:12px}
-.intro p{margin:0}
+.intro{min-height:24px;margin-bottom:16px}
+.intro p{margin:0;font-size:14px;color:var(--dim)}
+#editor>.actions{margin-top:20px}
 .intro .words{font-size:14px}
 @media(min-width:641px){#editNote{order:1;flex:1 1 0;margin-left:8px}}
 /* with something to save, the buttons stay in view. the waiting changes go there too, and they come first */
 body:not(:has(#pending:not([hidden]))) #editor.changed .actions{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:4}
 /* unsaved settings look like the waiting changes on the files page */
-#editor.changed .actions{gap:12px 20px;margin:0 -12px;padding:16px 20px;border:1px solid var(--red);border-radius:16px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
+#editor.changed .actions{gap:12px 20px;padding:16px var(--pad);border:1px solid var(--red);border-radius:20px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
 #editor.changed #editNote{order:0;margin-left:0;font-size:inherit}  /* the words first and the buttons after, like the waiting changes */
-#editor small{display:block;font-size:14px;color:var(--dim)}
 .pop{position:relative;display:flex}
 .setting>.pop{flex:none;max-width:60%}
 .pop select{appearance:none;max-width:100%;min-height:44px;padding:0 36px 0 16px;background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);font-size:15px;cursor:pointer}
@@ -591,50 +580,47 @@ body:not(:has(#pending:not([hidden]))) #editor.changed .actions{position:sticky;
 option{background:#1c1c1b;color:var(--ink)}
 #editText{display:block;width:100%;height:min(60vh,560px);margin-bottom:16px;padding:16px;color:var(--soft);font:400 13px/1.6 var(--mono);white-space:pre;resize:vertical}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-/* nothing above it, so no line either */
-:empty+.fold,#trashMore{border-top:0}
-.box>:empty+.fold{margin-top:-8px}
 #trashBox{margin-top:32px}
-#trashBox .box{padding-top:8px}
-#trashRest>p{margin:4px 0 12px}
 /* next to something wide, a button keeps room for its words */
 .row>button:not(#jobShort),.item>button{flex:none}
-.box{padding:20px 24px 8px}
-.box p{margin-bottom:12px;font-size:14px;color:var(--dim)}
-.box p.bad{color:#ff8a8d;text-transform:none;overflow-wrap:anywhere}
 /* short lines are easier to read on a wide screen */
-.box p,.detail p,.item small{max-width:70ch}
-.item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid rgb(255 255 255/.1)}
-/* lines go between rows. one above the first row looks like something is hidden there */
-.item:first-child{padding-top:0;border-top:0}
-.item small{display:block;font-size:14px;color:var(--dim)}
+.box p,.item small{max-width:70ch}
+/* a card is a stack of rows from edge to edge. each has a line above it, and the first one's hides under the edge of the card */
+.box{overflow:clip}
+.item,.setting,.fold{margin-top:-1px;padding:11px var(--pad);border-top:1px solid var(--line)}
+.item,.setting{min-height:64px}
+.fold{min-height:52px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.box small,.item small{display:block;font-size:14px;line-height:1.5;color:var(--dim)}
+.box p{font-size:14px;color:var(--dim)}
+.box p.bad{color:#ff8a8d;text-transform:none;overflow-wrap:anywhere}
+.box>p,.box>div:not(.pad)>p{max-width:none;margin-top:-1px;padding:14px var(--pad);border-top:1px solid var(--line)}
+/* whatever isn't a row, like a form */
+.pad{padding:16px var(--pad)}
+.box>.pad{margin-top:-1px;border-top:1px solid var(--line)}
+.pad>p{margin-bottom:12px}
+.pad>p:last-child{margin-bottom:0}
 
 .missing{max-width:620px;padding:48px 0}
-.missing p{font-size:18px;color:var(--soft)}
-.missing .box{margin-top:28px;padding-bottom:20px}
-.missing .box h2{margin-bottom:6px}
-.missing .setting p,.missing .setting small{font-size:14px}
-.missing .setting small{display:block;margin-top:2px;color:var(--dim)}
-.missing .setting small a{color:var(--brand)}
+.missing>p{color:var(--soft)}
+.missing :is(form,section){margin-top:32px}
+.missing small a{color:var(--soft);text-underline-offset:3px}
 .missing #buildVersion{min-height:44px;width:140px;padding:9px 16px;border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;font-size:16px;text-align:right;caret-color:var(--brand)}
-.missing .actions{margin-top:16px}
-#adoptBox p{margin:0 0 14px;font-size:14px;color:var(--soft)}
-#adoptCommand{display:block;padding:12px 16px;border:1px solid rgb(255 255 255/.1);border-radius:14px;background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
-.missing p.bad{margin-top:12px;font-size:15px}
+#adoptCommand{display:block;padding:12px 16px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
+.missing p.bad{margin-top:12px}
 .missing p.bad:empty{display:none}
 #releaseLines{margin:0 0 14px;max-height:220px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);text-transform:none;white-space:pre-wrap;overflow-wrap:anywhere}
-#releaseRest .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
-#buildingLines{margin:8px 0 0;text-transform:none;max-height:280px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+#buildingLines{margin:0;text-transform:none;max-height:280px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
 .login{position:relative;display:grid;place-items:center;min-height:100vh;padding:24px}
 .login form{display:grid;gap:12px;width:min(380px,100%);padding:32px}
 .login h1{display:flex;align-items:center;gap:12px;margin-bottom:12px;font-size:36px;line-height:1.1;letter-spacing:-.04em}
 .login label{font-size:14px;color:var(--dim)}
-.login input{min-height:46px;padding:0 16px}
+.login input{min-height:44px;padding:0 16px}
 /* the eye: open while you can read the password, closed while you can't. its upper lid, lashes and all, turns over onto the lower one */
 .secret{position:relative;display:block}
 .secret input{width:100%;padding-right:54px}
 .secret input::-ms-reveal{display:none}  /* Edge has an eye of its own */
-.eye{position:absolute;top:0;right:5px;display:grid;place-items:center;width:46px;height:46px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim);cursor:pointer}
+.eye{position:absolute;top:0;right:5px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim);cursor:pointer}
 .eye svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;overflow:visible}
 .eye path{vector-effect:non-scaling-stroke;transition:transform .17s var(--out)}
 .eye .lid{transform-origin:12px 12px;transform:scaleY(-1)}
@@ -643,15 +629,24 @@ option{background:#1c1c1b;color:var(--ink)}
 .eye[aria-pressed=true] :is(.lid,.pupil){transform:none}
 @media(hover:hover){.eye:hover{color:var(--ink)}}
 @media(prefers-reduced-motion:reduce){.eye path{transition:none}.ticks path{animation:none}}
-.login p{min-height:24px;color:#ff8a8d}
+.login p{color:#ff8a8d}
+.login p[role=alert]:empty{margin-top:-12px}
 .login p.lead{min-height:0;margin:-8px 0 4px;color:var(--dim);line-height:1.45}
-@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}.top{padding-top:32px}#log{height:320px;padding:14px}#chat{height:320px}#logs{max-height:320px}#logsRest .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
+@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}.top{padding-top:32px}#log{height:320px;padding:14px}#chat{height:320px}#logs .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
 /* room for "sign out" on the first line, on the smaller phones */
+@media(max-width:640px){
+#server:has(#mainPage[hidden]) .top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 12px;padding:20px 0 24px}
+#server:has(#mainPage[hidden]) .top>div:first-child{display:contents}
+#server:has(#mainPage[hidden]) h1{margin:0;font-size:34px;line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
+#server:has(#mainPage[hidden]) .status{order:1;grid-column:1/-1;font-size:14px}
+#server:has(#mainPage[hidden]) .top .actions{flex-wrap:nowrap;gap:6px}
+#server:has(#mainPage[hidden]) .top .btn{padding:0 16px;font-size:15px}
+}
 @media(max-width:640px){.logo{margin-right:-1.6px}}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#chatText,#editText,#allowName,#helperNew,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#chatText,#editText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
@@ -683,7 +678,7 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .menu[hidden]{opacity:0;scale:.97;pointer-events:none;transition:opacity .1s,scale .1s,display .1s allow-discrete}
 :is(#jobShort,.fold,.alert,.folder)::after{transition:transform .16s var(--out)}
 /* the shackle swings open softly. it shuts a little faster, and the whole lock gives way for a moment as it clicks */
-.setting>span>span,.setting select{transition:color .2s,background-color .2s,border-color .2s}
+.setting>span>span:first-child,.setting select{transition:color .2s,background-color .2s,border-color .2s}
 .lock svg{transition:transform .12s var(--out)}
 html:not(.swiping) .lock:active svg{transform:scale(.92)}
 .lock.moves path{transition:transform .28s var(--out)}
@@ -745,14 +740,15 @@ dialog[open]::backdrop{opacity:0}
 @keyframes blink{50%{opacity:0}}
 
 /* helpers: the owner's list, and the code to send a new one */
-#helperForm{display:flex;gap:10px;margin:8px 0 0}
+#helperForm{display:flex;gap:10px}
 #helperNew{flex:1;min-width:0;min-height:44px;padding:0 16px}
 #helperForm .pop{flex:none}
-.invite{margin-top:16px;padding:16px 18px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06)}
+.invite{margin-top:16px;padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
 .invite p{margin:0 0 10px;font-size:14px;color:var(--soft)}
 .invite .code{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .invite code{font:600 20px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink);text-transform:none}
-#helpersRest p.small{margin:12px 0 4px;font-size:14px;color:var(--dim)}
+p.small{margin:12px 0 0!important;font-size:14px;color:var(--dim)}
+p.small:empty{display:none}
 .login .others{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin-top:4px}
 .login .others .words{color:var(--dim);font-size:14px}
 .invite.long .code{flex-direction:column;align-items:flex-start}
@@ -769,9 +765,7 @@ dialog[open]::backdrop{opacity:0}
 #friendHello,#friendText{text-transform:none}
 #friendAppLink,#doorAllow{display:inline-flex;align-items:center;justify-content:center;width:fit-content;text-decoration:none}
 #friendAppLink{justify-self:center;color:var(--ink)}
-#doorRest{padding-bottom:18px}
-#doorRest p{font-size:14px;color:var(--soft)}
-#doorRest p.bad{color:#ff8a8d}
+#doorRest{padding-top:0;font-size:14px;color:var(--soft)}
 #doorRest .btn{margin-top:12px}
 #doorSetup{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 #doorSetup code{font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
@@ -784,35 +778,27 @@ dialog[open]::backdrop{opacity:0}
 [data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
 #whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */
-#copyList .item:first-child{border-top:0}
-#copiesBox .steps{margin:14px 0 6px}
-#copiesBox .steps p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}
-#copiesBox .steps b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid rgb(255 138 42/.45);color:var(--ink);font:600 12px/1 var(--mono)}
-#copiesBox .steps span{flex:1;min-width:0;padding-top:2px}
+.steps>p{display:flex;gap:12px;margin:0 0 12px;color:var(--soft)}
+.steps>p>b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:rgb(255 255 255/.1);color:var(--ink);font:600 12px/1 var(--mono)}
+.steps>p>span{flex:1;min-width:0;padding-top:2px}
 #copiesBox .steps code{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:8px;background:rgb(255 255 255/.06);font:13px/1.5 var(--mono);color:var(--ink);text-transform:none;overflow-wrap:anywhere}
-#copiesBox .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px 36px}
+.get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+#copiesBox .get{margin-left:36px}
 #copiesBox .get a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
 #copyForm{display:flex;gap:10px}
 #copyKey{flex:2;min-width:0;min-height:44px;padding:0 16px;font-family:var(--mono);font-size:13px}
 #copyName{flex:1;min-width:0;min-height:44px;padding:0 16px}
-#copiesBox p.small{margin:14px 0 4px;font-size:14px;color:var(--dim)}
 #copiesSum,#copyList .name,#copyKey,#copyName,#copyNote{text-transform:none}
 @media(max-width:560px){#copyForm{flex-wrap:wrap}#copyKey{flex:1 1 100%}#copiesBox .get{margin-left:0}}
 /* pairing: a code to scan on a white card, so any camera reads it, with the link beside it */
-#pairRest .steps{margin:14px 0 6px}
-#pairRest .steps p,#pairSetup p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}
-#pairRest .steps>p>b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid rgb(255 138 42/.45);color:var(--ink);font:600 12px/1 var(--mono)}
-#pairRest .steps>p>span{flex:1;min-width:0;padding-top:2px}
-#pairRest .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
-#pairRest p.small{margin:14px 0 4px;font-size:14px;color:var(--dim)}
-.qr{flex:none;line-height:0;background:#fff;border-radius:14px;box-shadow:0 0 0 1px rgb(255 138 42/.45),0 0 0 6px rgb(255 138 42/.08),0 12px 32px rgb(0 0 0/.45)}
-.qr svg{display:block;width:100%;height:auto;border-radius:14px}
-.pair{display:flex;align-items:center;gap:22px;margin:6px 0 16px;padding:18px;border:1px solid rgb(255 138 42/.35);border-radius:20px;background:rgb(255 138 42/.06);animation:rise .35s ease-out}
+.qr{flex:none;line-height:0;background:#fff;border-radius:var(--in);}
+.qr svg{display:block;width:100%;height:auto;border-radius:var(--in)}
+.pair{display:flex;align-items:center;gap:22px;margin:6px 0 16px;padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06);animation:rise .35s ease-out}
 .pair .qr{width:200px}
 .pair .side{flex:1;min-width:0}
 .pair .side p{margin:0 0 10px;font-size:14px;color:var(--soft)}
 .pair .side p b{color:var(--ink);font:600 15px/1 var(--mono)}
-.pair code,#pairCommand{display:block;margin:0 0 14px;padding:10px 14px;border:1px solid rgb(255 255 255/.1);border-radius:14px;background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
+.pair code,#pairCommand{display:block;margin:0 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
 .pair .get{margin:0}
 .pair.used .qr{opacity:.25;filter:grayscale(1);transition:opacity .3s}
 #pairSum{text-transform:none}
@@ -822,9 +808,9 @@ dialog[open]::backdrop{opacity:0}
 .two-step .key .qr{width:132px}
 @media(pointer:coarse){.two-step .key .qr{display:none}}  /* on the phone the app is on, the link does it */
 /* two-step sign-in: the key for the app, then a code to prove it worked */
-.two-step{padding:0 24px 18px}
+.two-step{padding:0 var(--pad) 18px}
 .two-step p{margin:0 0 12px;font-size:14px;color:var(--soft)}
-.two-step .key{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:14px 16px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06)}
+.two-step .key{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
 .two-step code{font:600 15px/1.5 var(--mono);letter-spacing:.04em;color:var(--ink);text-transform:none;overflow-wrap:anywhere}
 .two-step .add{display:flex;gap:10px}
 #twoStepCode{flex:1;min-width:0;min-height:44px;padding:0 16px;letter-spacing:.12em}

@@ -496,11 +496,9 @@ function who() {
 // A row that unfolds what's under it. It stays how you left it when the list is drawn again.
 const folded = [];  // every fold, so opening the app again can close them all
 function folds(more, rest) {
-  folded.push(() => { rest.hidden = true; more.setAttribute('aria-expanded', 'false'); });
-  more.onclick = () => {
-    rest.hidden = !rest.hidden;
-    more.setAttribute('aria-expanded', String(!rest.hidden));
-  };
+  const show = (on) => { rest.hidden = !on; more.setAttribute('aria-expanded', String(on)); if (more.dataset.words) more.textContent = on ? 'show fewer' : more.dataset.words; };
+  folded.push(() => show(false));
+  more.onclick = () => { show(rest.hidden); if (more.dataset.words) more.scrollIntoView({ block: 'nearest' }); };
 }
 folds($('backupMore'), $('backupOld'));
 folds($('bannedMore'), $('banned'));
@@ -529,7 +527,7 @@ function drawBackups(data) {
   shown = key;
   const rows = data.items.map((item, i) => {
     const row = make('div', 'item'), text = make('div'), both = make('div', 'buttons'), when = day(item.time) + ', ' + clock(item.time);
-    text.append(make('div', '', when), make('small', '', (i ? '' : 'newest, ') + gb(item.size) + ' gb' + (item.kept ? ', kept from before a version or mode change' : '')));
+    text.append(make('div', 'title', when), make('small', '', (i ? '' : 'newest, ') + gb(item.size) + ' gb' + (item.kept ? ', kept from before a version or mode change' : '')));
     const restore = () => ask('restore the backup from ' + when + '? the server stops while it is swapped in. your current world is set aside, not deleted.' + who() + (counted() ? ' they get a countdown in chat first.' : ''), 'restore backup', () => spin(more, () => act('restore', { backup: item.id })));
     const forget = () => ask('delete the backup from ' + when + '? this can\'t be undone.' + (i ? '' : ' it\'s your newest one.') + (copies.some((c) => c.time) ? ' copies on ' + copies.filter((c) => c.time).map((c) => c.name).join(' and ') + ' stay there.' : ''), 'delete backup', async () => { if (await spin(more, () => act('delete', { backup: item.id }))) toast('backup deleted'); }, true);
     const more = dots('Options for the backup from ' + when, () => [
@@ -632,6 +630,7 @@ function draw(data) {
   setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
   setText('disk', gb(data.disk.used) + ' of ' + gb(data.disk.total) + ' gb');
   $('backups').hidden = !data.backups;
+  if (logsFor !== data.id) { logsFor = data.id; loadLogs(true); }
   if (data.backups) drawBackups(data.backups);
   $('timesBox').hidden = !(data.backups && data.can?.includes('times'));
   $('copiesBox').hidden = !(data.backups && data.can?.includes('copies'));
@@ -888,7 +887,7 @@ async function loadTwoStep() {
 function drawTwoStep(on) {
   twoStep = on;
   $('twoStepOn').checked = on;
-  setText('twoStepSum', on ? 'on. signing in asks for a code from your app.' : 'a code from an app, after your password.');
+  setText('twoStepSum', on ? 'on. signing in asks for a code from your app.' : 'a code from an app as well.');
 }
 function closeTwoStep() {
   $('twoStepForm').hidden = true;
@@ -946,7 +945,7 @@ function drawCopies(data) {
   $('copyList').replaceChildren(...list.map((c) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const late = c.time && Date.now() - c.time > 3 * 86400000;
-    text.append(make('div', 'name', c.name), make('small', c.failed || late ? 'warn' : '', (c.time ? 'last copy ' + day(c.time) + ', ' + clock(c.time) + (c.kept ? ', keeps ' + c.kept : '') : 'no copy yet') +
+    text.append(make('div', 'title name', c.name), make('small', c.failed || late ? 'warn' : '', (c.time ? 'last copy ' + day(c.time) + ', ' + clock(c.time) + (c.kept ? ', keeps ' + c.kept : '') : 'no copy yet') +
       (c.failed ? '. its latest try failed: log.txt there says why.' : late ? '. has it been off?' : '')));
     const more = dots('Options for ' + c.name, () => [link('remove', 'Remove ' + c.name, () => ask('stop ' + c.name + ' from downloading backups? the copies it has stay on it.', 'remove', async () => {
       if (await spin(more, async () => { try { drawCopies(await api('/api/' + current + '/copies', { do: 'remove', name: c.name })); return true; } catch (error) { failed(error); } })) toast(c.name + ' removed');
@@ -1144,7 +1143,7 @@ function drawHelpers(data) {
   $('helperList').replaceChildren(...list.map((h) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
-    text.append(make('div', 'name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console' : '') + ', ' + state));
+    text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console' : '') + ', ' + state));
     const other = h.role === 'moderator' ? 'viewer' : 'moderator';
     const more = dots('Options for ' + h.name, () => [
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
@@ -1808,13 +1807,12 @@ function showView(name) {
   hold();
   if (part) showPart('');
   toTop(name);
-  if (name === 'main') for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight;
+  if (name === 'main') { for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight; loadLogs(true); }
   else if (name === 'players') loadPeople();
   else if (name !== 'config') { if (owner()) loadExtras(); }
   else {
-    loadLogs(true);
     loadTwoStep();
-    if (!owner()) return;  // a helper's settings page has only the logs, and haptics
+    if (!owner()) return;  // a helper's settings page has only what's their own
     if (!dirty()) openSettings();
     loadAlerts();
     loadHelpers();
@@ -1926,7 +1924,7 @@ $('pairCopy').onclick = () => copyText('pairLink', $('pairCopy'));
 $('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'));
 
 // The settings page is a short list, and each line opens a page of its own. Never deeper than that. The names are for the address.
-const PARTS = { config: 'game', rules: 'rules', backups: 'backups', logs: 'activity', helpers: 'access', pair: 'devices', release: 'updates' };
+const PARTS = { config: 'game', rules: 'rules', backups: 'backups', helpers: 'access', pair: 'devices', release: 'updates' };
 let part = '', partPushed = false;  // the one that's open, and whether the browser's back button leads out of it
 localStorage.removeItem('parts');  // where they were kept before 1.25.10
 function showPart(name) {
@@ -1941,7 +1939,6 @@ function showPart(name) {
   if (name) $(name + 'Title').focus({ preventScroll: true }); else { partPushed = false; $(was + 'More').focus({ preventScroll: true }); }
   if (name === 'rules') loadRules();
   if (name === 'pair') loadPair();
-  if (name === 'logs') { $('logs').scrollTop = $('logs').scrollHeight; loadLogs(true); }
 }
 function leavePart() {
   const pushed = partPushed;
@@ -2037,7 +2034,7 @@ function drawPace(data) {
 // ---------- the logs on the settings page ----------
 
 // Like the chat: the newest at the bottom, and new ones come in by themselves. It stays put while you read older ones.
-let logsShown = '';
+let logsShown = '', logsFor = '';  // what's drawn, and which server's logs were asked for
 async function loadLogs(opening) {
   const id = current;
   try {
@@ -2045,11 +2042,9 @@ async function loadLogs(opening) {
     if (id === current) drawLogs(events.reverse(), opening);
   } catch (error) { if (opening) failed(error); }  // later ones just try again
 }
-setInterval(() => { if (!sliding && view === 'config' && part === 'logs' && last && last.installed && !document.hidden && $('login').hidden) loadLogs(false); }, 10000);
+setInterval(() => { if (!sliding && view === 'main' && last && last.installed && !document.hidden && $('login').hidden) loadLogs(false); }, 15000);
 
 function drawLogs(events, opening) {
-  const newest = events.at(-1);
-  setText('logsSum', newest ? newest.text + ', ' + (day(newest.time) === 'today' ? '' : day(newest.time) + ' ') + clock(newest.time) + '.' : 'nothing yet.');
   const box = $('logs'), atEnd = opening || !box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight < 40, now = current + JSON.stringify(events);
   if (now === logsShown) { if (opening) box.scrollTop = box.scrollHeight; return; }
   logsShown = now;
@@ -2139,7 +2134,7 @@ function drawPeople(data) {
   // One row: the face, the name with what's known under it, and the buttons.
   const draw = (p, facts, choices) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
-    text.append(make('div', 'name', p.name), make('small', '', facts.filter(Boolean).join(', ')));
+    text.append(make('div', 'title name', p.name), make('small', '', facts.filter(Boolean).join(', ')));
     buttons.append(...choices());
     for (const button of buttons.children) button.disabled = !on;
     row.append(face(p.name, p.id), text, buttons);
@@ -2172,13 +2167,16 @@ function drawPeople(data) {
 
   $('listed').replaceChildren(...listed.map((p) => draw(p, [p.banned ? 'banned, so they still can\'t join' : !p.here && !p.seen && 'hasn\'t joined yet'], () =>
     [link('remove', 'Remove ' + p.name + ' from the whitelist', (button) => ask('remove ' + p.name + ' from the whitelist?' + (data.whitelist ? ' they can\'t join until you add them again.' : ' it\'s off right now, so this only matters once you turn it on.'), 'remove player', () => go(p, 'disallow', button), true))])));
-  $('listText').textContent = (data.whitelist ? 'on. only players on the whitelist can join.' : 'off. anyone with the address can join.') + ' ' + (listed.length === 1 ? '1 player is' : listed.length + ' players are') + ' on it.';
-  $('listToggle').hidden = false;
-  $('listToggle').textContent = data.whitelist ? 'turn off' : 'turn on';
+  const many = listed.length === 1 ? '1 player' : listed.length + ' players';
+  setText('listText', data.whitelist ? 'on. ' + many + ' can join.' : 'off. anyone with the address can join.');
+  $('listed').classList.toggle('off', !data.whitelist);
+  $('listToggle').checked = data.whitelist;
   $('listToggle').disabled = $('allow').disabled = !on;
-  $('listToggle').onclick = () => data.whitelist ?
-    ask('turn off the whitelist? anyone with the address can join then. the list itself is kept.', 'turn off whitelist', () => tellServer({ do: 'whitelist-off' }, $('listToggle'))) :
-    ask('turn on the whitelist? only the ' + (listed.length === 1 ? '1 player' : listed.length + ' players') + ' on it can join then.' + (listed.length ? '' : ' that\'s nobody yet, so add yourself first.'), 'turn on whitelist', () => tellServer({ do: 'whitelist-on' }, $('listToggle')));
+  $('listToggle').onchange = () => {
+    $('listToggle').checked = data.whitelist;  // it moves once it's true
+    if (data.whitelist) ask('turn off the whitelist? anyone with the address can join then. the list itself is kept.', 'turn off whitelist', () => tellServer({ do: 'whitelist-off' }, $('confirmYes')));
+    else ask('turn on the whitelist? only the ' + many + ' on it can join then.' + (listed.length ? '' : ' that\'s nobody yet, so add yourself first.'), 'turn on whitelist', () => tellServer({ do: 'whitelist-on' }, $('confirmYes')));
+  };
 }
 $('allowForm').onsubmit = (event) => {
   event.preventDefault();
@@ -2405,12 +2403,12 @@ function drawVersion(data) {
   if (!$('mode').options.length) $('mode').replaceChildren(...Object.entries(MODES).map(([id, label]) => new Option(label, id)));
   $('modePick').hidden = !now || now.mode === 'paper';  // a paper server stays one
   if (now && now.mode !== 'paper') $('mode').value = mode;
-  // The warning takes the place of "all mods and datapacks are enabled". The disabled ones are listed under it.
+  // How many are off takes the place of "all mods and datapacks are enabled". Their names are listed under it.
   const used = { modded: ['mods', 'datapacks'], datapacks: ['datapacks'], paper: ['plugins', 'datapacks'] }[now && now.mode] || [];
   const some = used.filter((kind) => data[kind].some((item) => !item.on)), off = some.flatMap((kind) => data[kind].filter((item) => !item.on)
     .map((item) => (item.info.name || item.file) + (some.length > 1 ? ' (' + kind.slice(0, -1) + ')' : '')));
   $('someOff').hidden = !off.length;
-  $('someOffMore').textContent = 'warning: not all ' + some.join(' and ') + ' are currently enabled.';
+  $('someOffMore').textContent = some.map((kind) => { const n = data[kind].filter((item) => !item.on).length; return n + ' ' + (n === 1 ? kind.slice(0, -1) : kind); }).join(' and ') + (off.length === 1 ? ' is off' : ' are off');
   $('someOffList').replaceChildren(...off.map((name) => make('p', '', name)));
   $('modeNote').textContent = !now ? '' : !off.length ? MODE_NOTES[now.mode] : now.mode === 'datapacks' ? 'all mods are disabled.' : '';
   $('mode').onchange = () => {
@@ -2420,12 +2418,12 @@ function drawVersion(data) {
   };
   $('upgradeRow').hidden = !data.upgrade && !data.build;
   if (data.upgrade) {
-    $('upgradeText').replaceChildren(make('div', '', 'minecraft ' + data.upgrade + (isPaper(data) ? ' is out on paper.' : ' is out.')), make('small', '', 'players need the same version as the server.'));
+    $('upgradeText').replaceChildren(make('div', 'title', 'minecraft ' + data.upgrade + (isPaper(data) ? ' is out on paper.' : ' is out.')), make('small', '', 'players need the same version as the server.'));
     $('upgrade').textContent = 'get ' + data.upgrade + ' ready';
     $('upgrade').onclick = () => prepare({ version: data.upgrade }, $('upgrade'), 'getting it ready…');
   } else if (data.build) {
     // Paper's fixes for the same minecraft. Players don't need anything new.
-    $('upgradeText').replaceChildren(make('div', '', 'paper build ' + data.build + ' is out.'), make('small', '', 'fixes for minecraft ' + (data.next || data.setup).version + '. players don\'t need anything new.'));
+    $('upgradeText').replaceChildren(make('div', 'title', 'paper build ' + data.build + ' is out.'), make('small', '', 'fixes for minecraft ' + (data.next || data.setup).version + '. players don\'t need anything new.'));
     $('upgrade').textContent = 'get build ' + data.build + ' ready';
     $('upgrade').onclick = () => prepare({}, $('upgrade'), 'getting it ready…');
   }
@@ -2448,7 +2446,7 @@ function drawPackProblems(data) {
   if (!found) return $('packProblems').replaceChildren();
   const rows = Object.entries(found).map(([file, texts]) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
-    text.append(make('div', 'name', file), ...texts.map((t) => make('small', 'warn', t)));
+    text.append(make('div', 'title name', file), ...texts.map((t) => make('small', 'warn', t)));
     const added = data.pending.some((c) => c.kind === kind && c.file === file && c.do === 'add');
     buttons.append(link(added ? 'keep it out' : 'turn off', (added ? 'Keep out ' : 'Turn off ') + file, (button) => change({ op: added ? 'cancel' : 'off', kind, file }, button)));
     row.append(text, buttons);
@@ -2589,7 +2587,7 @@ function drawExtras(data) {
       const wait = data.pending.find((c) => c.kind === kind && c.file === item.file);
       const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
       const title = item.info.name || item.file;
-      text.append(make('div', item.on ? 'name' : 'name off', title + (item.info.version ? ' ' + item.info.version : '')));
+      text.append(make('div', item.on ? 'title name' : 'title name off', title + (item.info.version ? ' ' + item.info.version : '')));
       const game = item.info.made || item.info.game;  // a datapack says it in its file name, and a mod inside
       if (game) text.lastChild.append(make('i', 'made', 'for ' + (game === 'any' ? 'any version' : game)));
       if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced' : wait.replaced ? 'will be replaced by the new version' : waits[wait.do]));
@@ -2618,16 +2616,19 @@ function drawExtras(data) {
       if (!wait && found.state !== 'update') quiet.add(row);
       return row;
     });
-    // What has an update or a waiting change stays in view. The rest is folded away, unless that's only a few.
-    const few = quiet.size <= 3, more = $(kind + 'More'), rest = $(kind + 'Rest');
-    $(kind).replaceChildren(...(rows.length ? rows.filter((row) => few || !quiet.has(row)) : [make('p', '', 'none yet.')]));
-    rest.replaceChildren(...(few ? [] : rows.filter((row) => quiet.has(row))));
-    more.hidden = few;
-    more.textContent = (quiet.size === rows.length ? 'all ' : '') + quiet.size + (quiet.size === rows.length ? ' ' : ' more ') + kind;
+    // What has an update or a waiting change comes first. A long list shows its first ten, and the rest unfolds.
+    const more = $(kind + 'More'), rest = $(kind + 'Rest'), sorted = [...rows.filter((row) => !quiet.has(row)), ...rows.filter((row) => quiet.has(row))];
+    let first = Math.max(10, rows.length - quiet.size);
+    if (sorted.length - first < 4) first = sorted.length;  // not worth a press
+    $(kind).replaceChildren(...(sorted.length ? sorted.slice(0, first) : [make('p', '', 'none yet.')]));
+    rest.replaceChildren(...sorted.slice(first));
+    more.hidden = first >= sorted.length;
+    more.dataset.words = 'show ' + (sorted.length - first) + ' more ' + kind;
+    more.textContent = rest.hidden ? more.dataset.words : 'show fewer';
   }
   $('trash').replaceChildren(...(data.trash.length ? data.trash.map((item) => {
     const row = make('div', 'item'), text = make('div');
-    text.append(make('div', 'name', item.file), make('small', '', day(item.time) + ', ' + clock(item.time) + ', ' + mb(item.size)));
+    text.append(make('div', 'title name', item.file), make('small', '', day(item.time) + ', ' + clock(item.time) + ', ' + mb(item.size)));
     row.append(text, link('put back', 'Put back ' + item.file, (button) => change({ op: 'restore', kind: item.kind, id: item.id }, button)));
     return row;
   }) : []));
@@ -2776,8 +2777,16 @@ function drawLocks(data) {
   if (!locking && data.locked) for (const key of LOCKS) locks[key](data.locked.includes(key));
 }
 
+// A card with its group's name above it. The first few go on the left and the rest on the right, so both sides end at about the same height.
+function groupCard(box, name, left) {
+  if (!box.children.length) box.append(make('div', 'stack'), make('div', 'stack'));
+  const card = make('div', 'glass box'), part = make('section'), [one, two] = box.children;
+  part.append(make('h3', '', name), card);
+  (one.children.length < left ? one : two).append(part);
+  return card;
+}
 for (const [group, ...list] of SETTINGS) {
-  $('settings').append(make('h3', '', group));
+  const card = groupCard($('settings'), group, 2);
   for (const [key, name, about, kind, usual] of list) {
     const row = make('label', 'setting'), words = make('span'), range = typeof kind[0] === 'number', slide = kind[2] === 'slide', menu = Array.isArray(kind) && !range;
     const control = make(menu ? 'select' : kind === 'text' ? 'textarea' : 'input'), problem = make('small', 'bad');
@@ -2837,7 +2846,7 @@ for (const [group, ...list] of SETTINGS) {
     } else row.append(words, control);
     if (range && !slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
     if (LOCKS.includes(key)) addLock(key, name, row, words, control);
-    $('settings').append(row);
+    card.append(row);
     controls.push({ key, row, usual, show: (value) => {
       problem.textContent = '';
       control.removeAttribute('aria-invalid');
@@ -2875,7 +2884,7 @@ const RULES = [
 const ruleRows = {};
 let ruleTurn = Promise.resolve(), ruleCount = 0;  // one change at a time, so quick presses arrive in order
 for (const [group, ...list] of RULES) {
-  $('rules').append(make('h3', '', group));
+  const card = groupCard($('rules'), group, 1);
   for (const [rule, name, about] of list) {
     const row = make('label', 'setting'), words = make('span'), control = make('input', 'switch-box');
     control.type = 'checkbox';
@@ -2888,7 +2897,7 @@ for (const [group, ...list] of RULES) {
       ruleTurn = ruleTurn.then(() => api('/api/' + id + '/rule', { rule, on })).catch((error) => { failed(error); return loadRules(); });
     };
     row.append(words, control);
-    $('rules').append(row);
+    card.append(row);
     ruleRows[rule] = { row, control };
   }
 }
@@ -2949,7 +2958,7 @@ function drawAlerts(data) {
   if (!count) { $('devices').hidden = true; $('devicesMore').setAttribute('aria-expanded', 'false'); }
   $('devices').replaceChildren(...data.devices.map((d) => {
     const row = make('div', 'item'), text = make('div');
-    text.append(make('div', '', d.name), make('small', '', (d.id === mine ? 'this device, ' : '') + 'since ' + day(d.time)));
+    text.append(make('div', 'title', d.name), make('small', '', (d.id === mine ? 'this device, ' : '') + 'since ' + day(d.time)));
     row.append(text, d.id === mine ? link('send a test', 'Send a test notification to this device', (button) => spin(button, async () => { try { await notifications({ do: 'test', id: d.id }); toast('sent. it should show up in a moment'); } catch (error) { failed(error); } })) :
       link('remove', 'Stop notifications on ' + d.name, (button) => spin(button, async () => { try { drawAlerts(await notifications({ do: 'remove', id: d.id })); } catch (error) { failed(error); } })));
     return row;

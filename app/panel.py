@@ -379,7 +379,7 @@ def read_line(raw, server):
     return {**line, "text": text[:4000]}
 
 
-# The scripts end with a line that starts with OK or ERROR. What each one means in the logs on the settings page:
+# The scripts end with a line that starts with OK or ERROR. What each one means in the logs on the overview:
 SCRIPTS = {"mc-backup": ("backup made", "the backup failed"), "mc-offsite": ("backup copied to {there}", "the copy to {there} failed"),
            "mc-restore": ("an earlier backup was put back", "putting a backup back failed"), "mc-delete": ("backup deleted", "a backup couldn't be deleted"),
            "mc-check": ("the backup test passed", "the backup test failed"), "mc-test": ("the test start worked", "the test start failed"),
@@ -388,7 +388,7 @@ SCRIPTS = {"mc-backup": ("backup made", "the backup failed"), "mc-offsite": ("ba
 
 
 def note(server, text, bad=False):
-    """Something for the logs on the settings page. Without a server it's about the panel itself."""
+    """Something for the logs on the overview. Without a server it's about the panel itself."""
     if getattr(WHO, "name", None):
         text = f"{WHO.name}: {text}"
     print(f"{'failed' if bad else 'did'} {server['id'] if server else 'all'}: {' '.join(text.split())}", file=sys.stderr, flush=True)

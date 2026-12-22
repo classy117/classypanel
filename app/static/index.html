@@ -157,7 +157,7 @@
     </nav>
 
     <div id="mainPage" class="page">
-    <h2>dashboard</h2>
+    <h2>activity</h2>
     <dl class="stats glass">
       <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
       <div><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd><dd id="names" class="names"></dd></div>
@@ -195,17 +195,23 @@
         </div>
         </div>
       </section></div>
-      <section id="backups" class="backups">
+      <div class="side">
+      <section id="backups">
         <div class="row"><h2>backups</h2><button id="backup" class="btn small">back up now</button></div>
         <div class="glass box">
           <p id="copy" hidden></p>
           <p id="backupProblem" class="bad" hidden></p>
-          <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". "activity" under settings says more.</p>
+          <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". the logs say more.</p>
           <div id="backupList"></div>
           <button id="backupMore" class="plain fold" aria-expanded="false" aria-controls="backupOld" hidden></button>
           <div id="backupOld" hidden></div>
         </div>
       </section>
+      <section id="logsBox">
+        <div class="row"><h2>logs</h2></div>
+        <div class="glass feed"><div id="logs" tabindex="0" role="region" aria-label="Logs, newest at the bottom"></div><button id="logsJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
+      </section>
+      </div>
     </div>
     </div>
 
@@ -219,9 +225,9 @@
           </div>
         </section>
         <section class="half">
-          <div class="row"><h2>whitelist</h2><button id="listToggle" class="btn small" hidden></button></div>
+          <div class="row"><h2>whitelist</h2></div>
           <div class="glass box">
-            <p id="listText"></p>
+            <label class="setting"><span><span>only let these players in</span><small id="listText"></small></span><input id="listToggle" type="checkbox" role="switch" class="switch-box" aria-label="only let these players in" aria-describedby="listText"></label>
             <form id="allowForm">
               <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="16" required>
               <button id="allow" class="btn small" type="submit">add player</button>
@@ -234,17 +240,17 @@
 
     <div id="modsPage" class="page" hidden>
       <section class="version">
-        <div class="row"><h2>details</h2></div>
+        <div class="row"><h2>version</h2></div>
         <div class="glass box">
           <dl class="running">
-            <div><dt>version</dt><dd id="versionText"></dd></div>
+            <div><dt>game</dt><dd id="versionText"></dd></div>
             <div><dt>mode</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change mode<select id="mode" aria-label="Change mode"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" aria-expanded="false" aria-controls="someOffList"></button><div id="someOffList" hidden></div></dd></div>
           </dl>
           <p id="versionNext" class="wait" hidden></p>
           <div id="upgradeRow" class="item" hidden><div id="upgradeText"></div><button id="upgrade" class="btn small"></button></div>
-          <div class="item"><div><span id="updateText" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
+          <div class="item"><div><span id="updateText" class="title" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
             <button id="checkUpdates" class="btn small turns">check for updates</button></div>
-          <div id="behind" class="item" hidden><div><span id="behindText"></span><small>older packs often still work, and the test start checks them. to update them, pick the same packs on <a href="https://vanillatweaks.net/picker/datapacks/" target="_blank" rel="noopener noreferrer">vanilla tweaks</a> and add the zip you get here, as it is.</small></div></div>
+          <div id="behind" class="item" hidden><div><span id="behindText" class="title"></span><small>older packs often still work, and the test start checks them. to update them, pick the same packs on <a href="https://vanillatweaks.net/picker/datapacks/" target="_blank" rel="noopener noreferrer">vanilla tweaks</a> and add the zip you get here, as it is.</small></div></div>
           <p id="undoRow" hidden>not happy with the last changes? <button id="undo" class="plain words">undo them</button></p>
           <div id="pending" class="notice" role="region" aria-label="Waiting changes" hidden>
             <div id="problems" class="problems" hidden></div>
@@ -258,15 +264,15 @@
       <div class="columns">
         <section id="modsBox" class="half">
           <div class="row"><h2>mods</h2><button id="addMods" class="btn small turns">add mods</button></div>
-          <div class="glass box"><div id="mods"></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button><div id="modsRest" hidden></div></div>
+          <div class="glass box"><div id="mods"></div><div id="modsRest" hidden></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button></div>
         </section>
         <section id="pluginsBox" class="half" hidden>
           <div class="row"><h2>plugins</h2><button id="addPlugins" class="btn small turns">add plugins</button></div>
-          <div class="glass box"><div id="plugins"></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button><div id="pluginsRest" hidden></div></div>
+          <div class="glass box"><div id="plugins"></div><div id="pluginsRest" hidden></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button></div>
         </section>
         <section class="half">
           <div class="row"><h2>datapacks</h2><button id="addDatapacks" class="btn small turns">add datapacks</button></div>
-          <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks"></div><button id="datapacksMore" class="plain fold" aria-expanded="false" aria-controls="datapacksRest" hidden></button><div id="datapacksRest" hidden></div></div>
+          <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks"></div><div id="datapacksRest" hidden></div><button id="datapacksMore" class="plain fold" aria-expanded="false" aria-controls="datapacksRest" hidden></button></div>
         </section>
       </div>
       <section id="trashBox" hidden>
@@ -283,25 +289,29 @@
     </div>
 
     <div id="configPage" class="page" hidden>
-      <div id="configHome">
-      <h2 class="group"><b id="groupServer">this server</b></h2>
+      <div id="configHome" class="thirds">
+      <section>
+      <div class="row"><h2 id="groupServer">this server</h2></div>
       <div class="glass list">
         <section id="configBox" class="part"><h3><button id="configMore" class="folder" type="button"><span>game settings<small id="configSum">difficulty, player limit and distances.</small></span></button></h3></section>
-        <section id="rulesBox" class="part" hidden><h3><button id="rulesMore" class="folder" type="button"><span>game rules<small id="rulesSum">pvp, monsters, keeping items and more.</small></span></button></h3></section>
+        <section id="rulesBox" class="part" hidden><h3><button id="rulesMore" class="folder" type="button"><span>game rules<small id="rulesSum">pvp, monsters and more.</small></span></button></h3></section>
         <section id="backupsBox" class="part owner-only" hidden><h3><button id="backupsMore" class="folder" type="button"><span>backups<small id="backupsSum"></small></span></button></h3></section>
-        <section id="logsBox" class="part"><h3><button id="logsMore" class="folder" type="button"><span>activity<small id="logsSum">what happened lately.</small></span></button></h3></section>
       </div>
-      <h2 class="group owner-only"><b>classypanel</b></h2>
-      <div class="glass list owner-only">
+      </section>
+      <section class="owner-only">
+      <div class="row"><h2>classypanel</h2></div>
+      <div class="glass list">
         <section id="helpersBox" class="part"><h3><button id="helpersMore" class="folder" type="button"><span>who has access<small id="helpersSum">only you.</small></span></button></h3></section>
-        <section id="pairBox" class="part"><h3><button id="pairMore" class="folder" type="button"><span>your phone and computers<small id="pairSum">scan a code to sign in. no password to type.</small></span></button></h3></section>
+        <section id="pairBox" class="part"><h3><button id="pairMore" class="folder" type="button"><span>your phone and computers<small id="pairSum">scan a code to sign in.</small></span></button></h3></section>
         <section id="releaseBox" class="part"><h3><button id="releaseMore" class="folder" type="button"><span>updates<small id="releaseSum"></small></span></button></h3></section>
       </div>
-      <h2 class="group"><b>you and this device</b></h2>
+      </section>
+      <section>
+      <div class="row"><h2>you and this device</h2></div>
       <div class="glass list">
         <section id="twoStepBox" class="part">
-        <h3><label class="folder plainly"><span>two-step sign-in<small id="twoStepSum">a code from an app, after your password.</small></span><input id="twoStepOn" type="checkbox" role="switch" class="switch-box" aria-label="two-step sign-in" aria-describedby="twoStepSum"></label></h3>
-        <form id="twoStepForm" class="detail two-step" hidden>
+        <h3><label class="folder plainly"><span>two-step sign-in<small id="twoStepSum">a code from an app as well.</small></span><input id="twoStepOn" type="checkbox" role="switch" class="switch-box" aria-label="two-step sign-in" aria-describedby="twoStepSum"></label></h3>
+        <form id="twoStepForm" class="two-step" hidden>
           <p id="twoStepText"></p>
           <div id="twoStepKey" class="key" hidden><div id="twoStepQr" class="qr"></div><code id="twoStepSecret"></code><a id="twoStepLink" class="btn small" href="#">open in an app</a></div>
           <div class="add"><input id="twoStepCode" aria-label="6-digit code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
@@ -310,7 +320,7 @@
         </form>
       </section>
         <section id="alertsBox" class="part owner-only">
-        <h3><label class="folder plainly"><span>notifications<small>when something needs you, like a failed backup.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notifications" aria-describedby="alertsNote"></label></h3>
+        <h3><label class="folder plainly"><span>notifications<small>when something needs you.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notifications" aria-describedby="alertsNote"></label></h3>
         <p id="alertsNote" hidden></p>
         <button id="devicesMore" class="plain fold" aria-expanded="false" aria-controls="devices" hidden></button>
         <div id="devices" hidden></div>
@@ -319,44 +329,42 @@
         <h3><label class="folder plainly"><span>vibration<small>a light tap when you press something.</small></span><input id="feelOn" type="checkbox" role="switch" class="switch-box" aria-label="vibration"></label></h3>
       </section>
       </div>
+      </section>
       </div>
       <section id="configRest" class="inside owner-only" aria-labelledby="configTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="configTitle" tabindex="-1">game settings</h2>
-        <div class="glass">
-      <form id="editor" class="detail" novalidate hidden>
+      <form id="editor" novalidate hidden>
         <div class="row intro"><p>these take effect after a restart.</p><button id="editRaw" class="plain words" type="button">edit as text</button></div>
-        <div id="settings"></div>
+        <div id="settings" class="halves"></div>
         <textarea id="editText" aria-label="Server settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off" hidden></textarea>
         <p id="editProblem" class="bad" role="alert" hidden></p>
         <div class="actions"><span id="editNote" role="status"></span><button id="editSave" class="btn fills" type="submit">save</button>
           <button id="editDiscard" class="btn danger" type="button" hidden>discard changes</button></div>
       </form>
-        
-        </div>
       </section>
       <section id="rulesRest" class="inside owner-only" aria-labelledby="rulesTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="rulesTitle" tabindex="-1">game rules</h2>
-        <div class="glass">
-          <div class="detail">
-            <p id="rulesNote"></p>
-            <div id="rules" hidden></div>
-          </div>
-        
-        </div>
+        <div class="row intro"><p id="rulesNote"></p></div>
+        <div id="rules" class="halves" hidden></div>
       </section>
       <section id="backupsRest" class="inside owner-only" aria-labelledby="backupsTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="backupsTitle" tabindex="-1">backups</h2>
-        <section id="timesBox" class="glass detail" hidden>
-          <label class="setting picks"><span>how often<small id="timesSum"></small></span><span class="pop"><select id="times" aria-label="How often" aria-describedby="timesSum"></select></span></label>
+        <div class="halves">
+        <section id="timesBox" hidden>
+          <h3>how often</h3>
+          <div class="glass box">
+          <label class="setting picks"><span><span>make a backup</span><small id="timesSum"></small></span><span class="pop"><select id="times" aria-label="How often" aria-describedby="timesSum"></select></span></label>
+          </div>
         </section>
         <section id="copiesBox" hidden>
-        <h3>copies on other computers<small id="copiesSum"></small></h3>
-        <div class="glass">
-          <div class="detail">
+        <h3>copies on other computers</h3>
+        <div class="glass box">
+            <p id="copiesSum"></p>
             <div id="copyList"></div>
+            <div class="pad">
             <button id="copyStart" class="btn small" type="button">add a computer</button>
             <div id="copySteps" hidden>
             <div class="steps">
@@ -372,26 +380,19 @@
             </form>
             <p id="copyNote" class="small"></p>
             </div>
-          </div>
-        
+            </div>
         </div>
         </section>
-      </section>
-      <section id="logsRest" class="inside" aria-labelledby="logsTitle" hidden>
-        <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="logsTitle" tabindex="-1">activity</h2>
-        <div class="glass">
-          <div class="feed"><div id="logs" tabindex="0" role="region" aria-label="Logs, newest at the bottom"></div><button id="logsJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
-        
         </div>
       </section>
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="helpersTitle" tabindex="-1">who has access</h2>
-        <div class="glass">
-          <div class="detail">
-            <div class="item you"><div><div class="name">you</div><small>owner, can do everything</small></div></div>
+        <div class="halves">
+        <div class="glass box">
+            <div class="item you"><div><div class="title">you</div><small>owner, can do everything</small></div></div>
             <div id="helperList"></div>
+            <div class="pad">
             <form id="helperForm" class="add">
               <input id="helperNew" aria-label="Their name" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30" required>
               <span class="pop"><select id="helperRole" aria-label="Role" aria-describedby="roleNote"><option value="moderator">moderator</option><option value="viewer">viewer</option></select></span>
@@ -403,29 +404,32 @@
               <div class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
               <button id="inviteCancel" class="plain words" type="button">cancel it</button>
             </div>
-          </div>
-        
+            </div>
         </div>
         <div class="glass list">
         <section id="doorBox" class="part owner-only">
         <h3><label class="folder plainly"><span>invite links work from anywhere<small id="doorSum">off. friends also need your tailscale, or another way to reach this computer.</small></span><input id="doorOn" type="checkbox" role="switch" class="switch-box" aria-label="invite links work from anywhere" aria-describedby="doorSum"></label></h3>
-        <div id="doorRest" class="detail" hidden>
+        <div id="doorRest" class="pad" hidden>
           <p id="doorText"></p>
           <a id="doorAllow" class="btn solid small" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>
           <div id="doorSetup" class="code" hidden><code id="doorCommand"></code><button id="doorCommandCopy" class="btn small" type="button">copy</button></div>
         </div>
       </section>
         </div>
+        </div>
       </section>
       <section id="pairRest" class="inside owner-only" aria-labelledby="pairTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="pairTitle" tabindex="-1">your phone and computers</h2>
-        <div class="glass">
-          <div class="detail">
-            <div id="pairReady" class="steps" hidden>
+        <div class="glass box">
+          <div class="pad">
+            <div id="pairReady" class="halves" hidden>
+              <div class="steps">
               <p><b>1</b><span id="pairStep1"></span></p>
               <p><b>2</b><span>point its camera at the code, and open the link it finds.</span></p>
               <p><b>3</b><span>it opens here, signed in as you. to keep it as an app on an iphone: share, then add to home screen.</span></p>
+              </div>
+              <div>
               <div id="pairCard" class="pair" hidden>
                 <div id="pairCode" class="qr"></div>
                 <div class="side">
@@ -436,6 +440,7 @@
               </div>
               <div class="get"><button id="pairGo" class="btn small solid" type="button">show a code</button></div>
               <p class="small">only for your own devices: the code signs them in as you.</p>
+              </div>
             </div>
             <div id="pairSetup" hidden>
               <p>to reach this panel away from home, set up tailscale. it's free, and only your own devices get in. on this computer, run:</p>
@@ -444,20 +449,18 @@
               <p class="small">it asks before it installs tailscale, and shows a link to sign in. minecraft keeps running.</p>
             </div>
           </div>
-        
         </div>
       </section>
       <section id="releaseRest" class="inside owner-only" aria-labelledby="releaseTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="releaseTitle" tabindex="-1">updates</h2>
-        <div class="glass">
-          <div class="detail">
+        <div class="glass box">
+          <div class="pad">
             <p id="releaseText"></p>
             <pre id="releaseLines" hidden></pre>
             <div class="get"><button id="releaseGo" class="btn small solid" type="button" hidden>update</button><button id="releaseCheck" class="btn small" type="button">check now</button></div>
             <p class="small">every update is checked for a real classypanel signature first. minecraft keeps running.</p>
           </div>
-        
         </div>
       </section>
     </div>
@@ -466,30 +469,34 @@
   <main id="missing" class="missing" hidden>
     <h1 id="missingName"></h1>
     <p id="missingText">not installed yet. once this server exists, this page gets the same controls: start and stop, console, players and backups.</p>
-    <form id="buildForm" class="glass box" hidden>
-      <h2>build it here</h2>
-      <label class="setting picks"><span>kind of server<small id="buildKindNote"></small></span>
+    <form id="buildForm" hidden>
+      <div class="row"><h2>build it here</h2></div>
+      <div class="glass box">
+      <label class="setting picks"><span><span>kind of server</span><small id="buildKindNote"></small></span>
         <span class="pop"><select id="buildKind" aria-label="Kind of server" aria-describedby="buildKindNote">
           <option value="modded" selected>fabric, for mods</option><option value="paper">paper, for plugins</option><option value="datapacks">vanilla</option></select></span></label>
-      <label class="setting"><span>minecraft version<small id="buildVersionNote">leave it empty for the newest release.</small></span>
+      <label class="setting"><span><span>minecraft version</span><small id="buildVersionNote">leave it empty for the newest release.</small></span>
         <input id="buildVersion" class="short" placeholder="newest" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40"></label>
-      <label class="setting"><span>memory, in gb<small id="buildMemoryNote"></small></span>
+      <label class="setting"><span><span>memory, in gb</span><small id="buildMemoryNote"></small></span>
         <input id="buildMemory" type="number" min="1" max="64" step="1" required></label>
-      <label class="setting picks"><span>backups<small id="buildTimesNote"></small></span>
+      <label class="setting picks"><span><span>backups</span><small id="buildTimesNote"></small></span>
         <span class="pop"><select id="buildTimes" aria-label="Backup times" aria-describedby="buildTimesNote"></select></span></label>
-      <label class="setting"><span>i agree to mojang's eula<small>minecraft's server only runs once you do. <a id="buildEula" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">read it</a></small></span>
+      <label class="setting"><span><span>i agree to mojang's eula</span><small>minecraft's server only runs once you do. <a id="buildEula" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">read it</a></small></span>
         <input id="buildAgree" type="checkbox" role="switch" class="switch-box"></label>
-      <div class="actions"><button id="buildGo" class="btn solid" type="submit">build it</button></div>
-      <p id="buildError" class="bad" role="alert"></p>
+      <div class="pad"><button id="buildGo" class="btn solid" type="submit">build it</button>
+      <p id="buildError" class="bad" role="alert"></p></div>
+      </div>
     </form>
-    <section id="adoptBox" class="glass box" hidden>
-      <h2>or bring in one you have</h2>
+    <section id="adoptBox" hidden>
+      <div class="row"><h2>or bring in one you have</h2></div>
+      <div class="glass box"><div class="pad">
       <p>a server already on this computer: stop it, then run this in a terminal, with its folder at the end. the panel runs a copy, finds its version and its mods or plugins, and keeps its world, settings and whitelist. your folder stays as it is.</p>
       <code id="adoptCommand"></code>
+      </div></div>
     </section>
-    <section id="building" class="glass box" hidden aria-live="polite">
-      <h2 id="buildingTitle">building</h2>
-      <pre id="buildingLines"></pre>
+    <section id="building" hidden aria-live="polite">
+      <div class="row"><h2 id="buildingTitle">building</h2></div>
+      <div class="glass box"><div class="pad"><pre id="buildingLines"></pre></div></div>
     </section>
   </main>
   <footer><span id="whoami" hidden></span><span id="version"></span><button id="notesOpen" class="plain words">patch notes</button></footer>

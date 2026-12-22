@@ -164,7 +164,7 @@ password. After that they sign in under "i'm not the owner", with their name.
 
 - **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
   players. They read the console, but typing any command, and making operators, is a switch of its own for each of them.
-- **viewer:** sees the dashboard, console, players and logs, and can't press anything.
+- **viewer:** sees the overview, console, players and logs, and can't press anything.
 - **only the owner:** stop, files, mods, datapacks, versions, backups and restores, settings, notifications and who
   has access.
 
@@ -302,7 +302,7 @@ change. Nothing is updated without a click.
 
 ## logs
 
-The logs on the settings page come straight from systemd's journal: what Minecraft's service did, the last line of each
+The logs on the overview come straight from systemd's journal: what Minecraft's service did, the last line of each
 backup script, and what was done in the panel, which the panel logs itself as `did minecraft: ...`. Nothing extra is stored.
 
 ## what players see

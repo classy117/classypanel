@@ -641,6 +641,78 @@ class PanelTest(unittest.TestCase):
         self.put("active", "inactive")
         self.assertEqual(self.ask("/api/minecraft/whenempty", {"on": True})[0], 409)
 
+    def test_planned_restarts(self):
+        self.assertEqual(self.ask("/api/minecraft/schedule", {"on": True, "day": None, "hour": 5})[0], 401)
+        self.sign_in()
+        plan = lambda **body: self.ask("/api/minecraft/schedule", {"on": True, **body})  # noqa: E731
+        self.assertIsNone(self.ask("/api/state")[1]["restarts_at"])
+        for bad in ({"day": 7, "hour": 5}, {"day": None, "hour": 24}, {"day": True, "hour": 5}, {"day": None}, {"day": "x", "hour": 1}, {"day": -1, "hour": 1}):
+            self.assertEqual(plan(**bad)[0], 400, bad)
+        self.assertEqual(self.ask("/api/zomboid/schedule", {"on": True, "day": None, "hour": 5})[0], 409)
+        hour = time.localtime().tm_hour
+        self.assertEqual(plan(day=None, hour=hour)[1], {"restarts_at": {"day": None, "hour": hour}})
+        time.sleep(0.3)
+        self.assertIsNone(self.ask("/api/state")[1]["when_empty"])  # that hour has begun, so tomorrow is the first
+        self.stop()
+
+        def later(up=9 * 3600, **more):  # as if the hour began just now, after the server was up for this long
+            now = int(time.clock_gettime(time.CLOCK_MONOTONIC))
+            self.put("since", str((now - up) * 1_000_000))
+            self.put("restarts.json", json.dumps({"minecraft": {"day": None, "hour": time.localtime().tm_hour, "asked": "2026-01-01", **more}}))
+            self.launch()
+            time.sleep(0.4)
+            return self.ask("/api/state")[1]["when_empty"]
+        if min(up for up in [time.clock_gettime(time.CLOCK_MONOTONIC)]) > 10 * 3600:  # a computer that was only just turned on can't pretend
+            self.assertIsNotNone(later())  # someone is on, so it waits
+            self.assertEqual(self.restarts(), [])
+            self.game.online = 0
+            self.wait_for(self.restarts)
+            time.sleep(0.5)
+            self.assertEqual(len(self.restarts()), 1)  # once a day
+            self.game.online = 1
+            self.stop()
+        self.assertIsNone(later(up=3600))  # it only just had a restart
+        self.stop()
+        self.assertIsNone(later(day=(time.localtime().tm_wday + 1) % 7))
+        self.assertEqual(self.ask("/api/minecraft/schedule", {"on": False})[1], {"restarts_at": None})
+        self.assertIsNone(self.ask("/api/state")[1]["restarts_at"])
+
+    def test_search_the_console(self):
+        self.assertEqual(self.ask("/api/minecraft/search?q=creeper")[0], 401)
+        self.sign_in()
+        line = lambda text, at, **more: json.dumps({"__REALTIME_TIMESTAMP": str(at * 1_000_000), "MESSAGE": text, "_SYSTEMD_UNIT": "minecraft.service", **more}) + "\n"  # noqa: E731
+        self.put("chat", line("[09:32:17] [Server thread/INFO]: Bea was blown up by Creeper", 5) + line("[09:32:18] [Server thread/WARN]: creeper [x] (1)", 6) +
+                 line("[12:01:35] [RCON Client /127.0.0.1 #8/INFO]: Thread RCON Client /127.0.0.1 shutting down creeper", 7) +
+                 line("did minecraft: typed in the console: creeper", 8, _SYSTEMD_UNIT="classypanel.service") + "rubbish\n")
+        status, found = self.ask("/api/minecraft/search?q=CREEPER")
+        self.assertEqual((status, [(e["text"], e["level"], e["time"]) for e in found["lines"]], found["more"]),
+                         (200, [("creeper [x] (1)", "WARN", 6000), ("Bea was blown up by Creeper", "INFO", 5000)], False))
+        self.assertEqual(self.ask("/api/minecraft/search?q=server+thread")[1]["lines"], [])  # only what the console shows
+        for bad in ("", "a", "%0A%0A", "x" * 101):
+            self.assertEqual(self.ask("/api/minecraft/search?q=" + bad)[0], 400, bad)
+        self.ask("/api/minecraft/search?q=%5Bx%5D+(.*--no")
+        with open(os.path.join(self.dir, "calls")) as f:
+            self.assertIn(r"--grep \[x\]\ \(\.\*\-\-no _SYSTEMD_UNIT", f.read())  # words, never a pattern
+        self.put("chat", "".join(line(f"[09:32:17] [Server thread/INFO]: hello {i}", i + 1) for i in range(300)))
+        found = self.ask("/api/minecraft/search?q=hello")[1]
+        self.assertEqual((len(found["lines"]), found["more"], found["lines"][0]["text"]), (200, True, "hello 299"))
+
+    def test_who_came_and_went(self):
+        line = lambda text, at, **more: json.dumps({"__REALTIME_TIMESTAMP": str(at * 1_000_000), "MESSAGE": text, **more}) + "\n"  # noqa: E731
+        says = lambda text, at: line("[09:32:17] [Server thread/INFO]: " + text, at, _SYSTEMD_UNIT="minecraft.service")  # noqa: E731
+        boss = {"_PID": "1", "UNIT": "minecraft.service"}
+        self.put("chat", says("Bea joined the game", 10) + says("System chat: Mo joined the game", 20) + says("<Mo> Bea left the game", 25) + says("[Not Secure] <x> Bea left the game", 26) +
+                 says("Bea left the game", 30) + line("Started minecraft.service", 40, **boss) + says("Mo (formerly known as Moe) joined the game", 50) + "rubbish\n")
+        with unittest.mock.patch.dict(os.environ, {"PATH": self.dir + ":/usr/bin:/bin", "FAKE": self.dir}):
+            events = panel.came_and_went({"unit": "minecraft.service"}, 0)
+            self.assertEqual(panel.came_and_went({"unit": "minecraft.service"}, 50_000), [])
+        self.assertEqual([(when, who) for when, who, _ in events], [(10_000, "Bea"), (20_000, "Mo"), (30_000, "Bea"), (40_000, None), (50_000, "Mo")])
+        people = {}
+        panel.add_visits(people, events)
+        self.assertEqual(people, {"Bea": [[10_000, 30_000]], "Mo": [[20_000, 40_000], [50_000, None]]})
+        panel.add_visits(people, [[60_000 + i, "Mo", what] for i, what in enumerate(["left", "joined"] * 200)] + [[1, "Nobody", "left"]])
+        self.assertEqual((len(people["Mo"]), sorted(people)), (panel.MAX_VISITS, ["Bea", "Mo"]))
+
     def test_chat(self):
         read = panel.read_chat
         self.assertEqual(read("<Some_1> hi <b>you</b>"), {"who": "Some_1", "text": "hi <b>you</b>", "kind": "says"})
@@ -996,7 +1068,7 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/state")[1]["can"], minecraft["can"])
         add_clients(self.dir)
         for kind, path in listed:
-            if kind == "GET" and "skin" not in path:
+            if kind == "GET" and not re.search("skin|person|download", path):  # those have tests of their own
                 self.assertEqual(self.ask(path.replace("ID", "minecraft").replace("&cursor=CURSOR", ""))[0], 200, path)
 
     def test_scripts_can_start(self):
@@ -1344,6 +1416,44 @@ class FilesTest(PanelTest):
         self.assertEqual((people["Bob"]["seen"], people["Cas"]["banned"], people["Cas"]["reason"], people["Cas"]["id"]), (None, True, "lava", c.replace("-", "")))
         self.file("server.properties", "white-list=true\nlevel-name=myworld\n")
         self.assertTrue(self.do("players")[1]["whitelist"])
+
+    def test_one_player(self):
+        ident = "a" * 8 + "-0000-4000-8000-" + "a" * 12
+        page = lambda name="Ann": self.ask(f"/api/minecraft/person?player={ident.replace('-', '')}&name={name}")  # noqa: E731
+        self.assertEqual(page(), (200, {"played": None, "first": None, "deaths": None, "travelled": None, "visits": []}))
+        for folder in ("stats", "advancements"):  # from before minecraft 26
+            os.makedirs(f"{self.base}/server/myworld/{folder}")
+        self.file(f"myworld/stats/{ident}.json", json.dumps({"stats": {"minecraft:custom": {"minecraft:play_one_minute": 72000}}}))
+        self.assertEqual(page()[1]["played"], 3600)
+        for folder in ("stats", "advancements"):
+            os.makedirs(f"{self.base}/server/myworld/players/{folder}")
+        self.file(f"myworld/players/stats/{ident}.json", json.dumps({"stats": {"minecraft:custom": {
+            "minecraft:play_time": 1200, "minecraft:deaths": 3, "minecraft:walk_one_cm": 150, "minecraft:swim_one_cm": 170, "minecraft:jump": "x"}}}))
+        self.file(f"myworld/players/advancements/{ident}.json", json.dumps({"DataVersion": 4, "a": {"criteria": {"x": "2026-03-02 12:00:00 +0100", "y": "soon"}},
+                                                                             "b": {"criteria": {"z": "2026-03-01 12:00:00 +0000"}}, "c": 5}))
+        self.assertEqual(page()[1], {"played": 60, "first": 1772366400000, "deaths": 3, "travelled": 3, "visits": []})
+        self.put("chat", "".join(json.dumps({"__REALTIME_TIMESTAMP": str(at) + "000000", "MESSAGE": f"[09:32:17] [Server thread/INFO]: Ann {what} the game"}) + "\n"
+                                 for at, what in ((1772366300, "joined"), (1772366500, "left"), (1772366900, "joined"))))
+        found = page("ann")[1]
+        self.assertEqual((found["first"], found["visits"]), (1772366300000, [[1772366900000, None], [1772366300000, 1772366500000]]))
+        self.put("chat", "")  # the journal has forgotten, and the panel hasn't
+        self.stop()
+        self.launch()
+        self.assertEqual(len(page()[1]["visits"]), 2)
+        self.file(f"myworld/players/stats/{ident}.json", "[[")
+        self.file(f"myworld/players/advancements/{ident}.json", "[]")
+        self.assertEqual(page()[0], 200)
+        for bad in ("player=../x&name=Ann", "player=" + "a" * 32, "player=" + "a" * 32 + "&name=@a"):
+            self.assertEqual(self.ask("/api/minecraft/person?" + bad)[0], 400, bad)
+        self.assertEqual(self.do("person", id="a" * 32)[0], 400)  # only the panel itself asks the helper that
+        _, code = self.ask("/api/helpers", {"do": "add", "name": "Vee", "role": "viewer"})
+        self.cookie = ""
+        self.ask("/api/join", {"code": code["code"], "password": "a long password"})
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertNotIn("visits", page()[1])  # a viewer doesn't see when someone was on
+        self.sign_in()
+        self.ask("/api/minecraft/player", {"do": "forget", "name": "Ann", "id": "a" * 32})
+        self.assertEqual(page()[1]["visits"], [])
 
     def test_files_need_a_sign_in_and_no_restore(self):
         self.put("restoring", "minecraft-restore@x.service")
@@ -2767,6 +2877,70 @@ def _zomboid_tests():
 
 for _name, _test in _zomboid_tests().items():
     setattr(ZomboidTest, _name, _test)
+
+
+class DownloadTest(unittest.TestCase):
+    """Downloading a backup: the real panel and the real script, with this test in systemd's place between them."""
+    more_env = {}
+
+    def settings(self, config):
+        config["servers"][0]["download_socket"] = os.path.join(self.dir, "download.sock")
+
+    def setUp(self):
+        PanelTest.setUp(self)
+        for folder in ("backups", "kept-backups"):
+            os.makedirs(f"{self.dir}/mc/{folder}")
+        self.data = os.urandom(700_000)
+        for name, data in (("backups/server-2026-12-18-12-00", self.data), ("kept-backups/server-2026-12-18-09-26", b"kept"), ("backups/server-2026-12-19-12-00", b"unchecked")):
+            with open(f"{self.dir}/mc/{name}.tar.gz", "wb") as f:
+                f.write(data)
+            if data != b"unchecked":
+                self.put(f"mc/{name}.tar.gz.sha256", "x")
+
+    def listen(self):
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(f"{self.dir}/download.sock")
+        listener.listen()
+        self.addCleanup(listener.close)
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with conn:
+                    subprocess.run([f"{ROOT}/deploy/download-backup.sh"], stdin=conn, stdout=conn, env={"PATH": "/usr/bin:/bin", "MC_BASE": f"{self.dir}/mc"})
+        threading.Thread(target=serve, daemon=True).start()
+
+    def test_the_owner_gets_the_whole_file(self):
+        get = lambda ident: self.ask(f"/api/minecraft/download?backup={ident}")  # noqa: E731
+        self.assertEqual(get("2026-12-18-12-00")[0], 401)
+        self.sign_in()
+        self.assertNotIn("download", self.ask("/api/state")[1]["can"])
+        self.assertEqual(get("2026-12-18-12-00")[0], 404)
+        self.listen()
+        self.assertIn("download", self.ask("/api/state")[1]["can"])
+        self.assertEqual(get("2026-12-18-12-00"), (200, self.data))
+        self.assertEqual((self.headers["Content-Disposition"], self.headers["Content-Length"]), ('attachment; filename="server-2026-12-18-12-00.tar.gz"', "700000"))
+        self.assertEqual(get("2026-12-18-09-26"), (200, b"kept"))
+        for bad in ("2026-12-19-12-00", "", "../../x", "2026-12-18-12-00%0Ax"):
+            self.assertEqual(get(bad)[0], 404, bad)
+        self.put("list", "server-2026-12-19-12-00.tar.gz 9\n")
+        self.assertEqual(get("2026-12-19-12-00")[0], 502)  # the script checks for itself
+        os.remove(f"{self.dir}/mc/backups/server-2026-12-18-12-00.tar.gz")
+        _, code = self.ask("/api/helpers", {"do": "add", "name": "Mod", "role": "moderator"})
+        self.cookie = ""
+        self.ask("/api/join", {"code": code["code"], "password": "a long password"})
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(get("2026-12-18-09-26")[0], 403)
+
+    def test_never_at_the_friends_door(self):
+        self.assertIsNone(panel.DOOR_GETS.fullmatch("/api/minecraft/download"))
+
+
+for name in ("launch", "stop", "put", "ask", "sign_in", "calls"):
+    setattr(DownloadTest, name, vars(PanelTest)[name])
 
 
 class NewPanelUnitsTest(unittest.TestCase):
@@ -4718,8 +4892,12 @@ class DoorTest(unittest.TestCase):
         self.put("journal", json.dumps({**line, "MESSAGE": "[09:32:17] [Server thread/INFO]: MossyMo[/203.0.113.9:50112] logged in with entity id 5 at ([world]1.5, 64.0, 2.5)"}))
         code, _ = self.link("riley", "viewer")
         self.join_with(FakePhone(), code)
-        self.assertEqual(self.knock("/api/state", cookie=self.got())[1]["log"]["lines"][0]["text"], "MossyMo[/(hidden):50112] logged in with entity id 5 at ([world]1.5, 64.0, 2.5)")
+        riley = self.got()
+        self.assertEqual(self.knock("/api/state", cookie=riley)[1]["log"]["lines"][0]["text"], "MossyMo[/(hidden):50112] logged in with entity id 5 at ([world]1.5, 64.0, 2.5)")
         self.assertIn("203.0.113.9", self.ask("/api/state")[1]["log"]["lines"][0]["text"])  # the owner does
+        self.put("chat", json.dumps({**line, "MESSAGE": "[09:32:17] [Server thread/INFO]: MossyMo[/203.0.113.9:50112] logged in"}))
+        search = lambda words: [e["text"] for e in self.knock("/api/minecraft/search?q=" + words, cookie=riley)[1]["lines"]]  # noqa: E731
+        self.assertEqual((search("203.0"), search("mossymo")), ([], ["MossyMo[/(hidden):50112] logged in"]))
         for text, shown in (("[/[2001:db8::1]:5000] left", "[/[(hidden)]:5000] left"), ("/2001:db8:0:0:0:0:0:1:25565 x", "/(hidden):25565 x"), ("ban-ip 198.51.100.7", "ban-ip (hidden)"),
                             ("12:00:01 std::a 1.21.4 at 127.0.0.1:25575", None), ("from 1.2.3.4.", "from (hidden)."), ("::ffff:198.51.100.7", None), ("x -1:64:-3", None)):
             got = panel.hide_addresses(text)

@@ -48,14 +48,18 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/restart` | power | the same |
 | `POST /api/ID/cancel` | power | stops that countdown |
 | `POST /api/ID/whenempty` | power, count | `{"on"}`: restart once nobody is online |
+| `POST /api/ID/schedule` | schedule | `{"on", "day", "hour"}`: restart every week on that day (0 is monday), or every day with null, once nobody is online. `restarts_at` in the state says what it is now. Owner only |
+| `GET /api/ID/search?q=WORDS` | console | lines of the console from the last 90 days, newest first, at most 200: `{"lines": [{"time", "level", "text"}], "more"}` |
 | `GET /api/ID/history` | power | memory and players over the last 24 hours |
 | `GET /api/ID/events` | power | what happened lately, newest first |
 | `POST /api/ID/command` | console | `{"command"}` |
 | `POST /api/ID/rules` | rules | the game rules |
 | `POST /api/ID/rule` | rules | `{"rule", "on"}` |
 | `POST /api/ID/player` | players | `{"do", "name"}`: kick, ban, unban, op, deop, allow, disallow, whitelist-on, whitelist-off |
+| `GET /api/ID/person?player=UUID&name=NAME` | players | `{"played" (seconds), "first", "deaths", "travelled" (blocks), "visits"}`. `visits` are `[from, to]`, newest first, with null for who is still on. A viewer doesn't get those |
 | `GET /api/ID/skin?player=UUID` | updates | a picture |
 | `POST /api/ID/backup` | backups | |
+| `GET /api/ID/download?backup=ID` | download | the backup itself, a `.tar.gz` of a few GB. Owner only, and not at the friends' address |
 | `POST /api/ID/restore` | restore | `{"backup"}` |
 | `POST /api/ID/delete` | backups | `{"backup"}` |
 | `POST /api/ID/times` | times | `{"hours"}`: the hours of the day backups run at, like `[0, 12]`. `backups.hours` in the state says what they are now |

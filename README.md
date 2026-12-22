@@ -220,17 +220,30 @@ The players page lists everyone in Minecraft's own files: who has played, the wh
 through the server's console, so it has to be online. Faces come from the skins at Mojang, which `updates.py` asks for at
 most once a day per player. Until one is there, a letter stands in.
 
+Each player has a page. Time played, deaths and distance come from Minecraft's own `stats`, and the first visit from the oldest date in their
+`advancements`. When someone was on comes from the server's log. The panel writes that down every hour in
+`/var/lib/classypanel-sessions/visits.json`, because the log only goes back so far, and keeps the last 100 visits of each player.
+Viewers don't see visits. "Remove" on the players page deletes them.
+
 ## backups
 
 `minecraft-backup.timer` starts `/opt/minecraft/tools/backup.sh` at noon and midnight. `install.sh` moved that here from the
 minecraft user's crontab, and kept a copy in `/etc/classypanel/minecraft-crontab.before`. While a backup runs, the panel
 won't stop or restart the server.
 
-Other times are picked under "backups" on the settings page, or when a server is built from the first page. The panel
+Other times are picked under "backups and restarts" on the settings page, or when a server is built from the first page. The panel
 can only start `classypanel-backup-times.service`, which runs `/opt/classypanel/backup-times.sh` as root: it checks the
 hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf`. Delete that file
 (then `sudo systemctl daemon-reload`) to go back to noon and midnight. By hand:
 `sudo /opt/classypanel/backup-times.sh minecraft-backup.timer 0,6,12,18`. Zomboid's work the same way.
+
+"Download" in a backup's menu sends the file to the browser. The panel itself can't read the backups:
+`classypanel-download.socket` starts `download-backup.sh` as the `minecraft` user for each one, which can read the two backup folders
+and change nothing. The whole world is in a backup, so only the owner can do this, never a helper and never at the friends' address.
+The logs say when it happened. Zomboid's backups can't be downloaded yet.
+
+Planned restarts are under "backups and restarts" too. The panel does those by itself, without a timer: at that hour it does the same
+as "restart when empty". It skips one if the server is off, or was restarted less than six hours before.
 
 ## restores
 

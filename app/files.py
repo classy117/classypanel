@@ -8,6 +8,7 @@ so nothing changes under a running game. It only acts when the panel has asked f
 so a restart after a crash never brings in new mods. Old versions and removed files are kept in
 /opt/minecraft/panel-files, until someone empties the trash.
 """
+import datetime
 import fcntl
 import gzip
 import hashlib
@@ -347,6 +348,38 @@ def players():
     except OSError:
         on = False
     return {"whitelist": on, "players": list(people.values())[:500], "colors": scoreboard()["colors"], "own": own_names()}
+
+
+def person(ident):
+    """What Minecraft wrote down about one player: how long they've played, and when they first came."""
+    if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise Problem("bad request", 400)
+    name = "-".join((ident[:8], ident[8:12], ident[12:16], ident[16:20], ident[20:])) + ".json"
+
+    def find(*folders):  # the second is from before minecraft 26
+        for folder in folders:
+            try:
+                with open(os.path.join(SERVER, world(), folder, name), encoding="utf-8") as f:
+                    found = json.loads(f.read(20_000_000))
+                    return found if isinstance(found, dict) else {}
+            except (OSError, ValueError, RecursionError):
+                continue
+        return {}
+    stats = find("players/stats", "stats").get("stats")
+    counts = stats.get("minecraft:custom") if isinstance(stats, dict) else None
+    counts = {k: v for k, v in counts.items() if isinstance(v, int) and v >= 0} if isinstance(counts, dict) else {}
+    ticks = counts.get("minecraft:play_time", counts.get("minecraft:play_one_minute"))  # the second is from before 1.17, and is in ticks too
+    # The first thing anyone gets is in their first minute, like the biome they started in. It has the time with it.
+    first = None
+    for one in find("players/advancements", "advancements").values():
+        for when in (one.get("criteria") or {}).values() if isinstance(one, dict) and isinstance(one.get("criteria"), dict) else ():
+            try:
+                when = int(datetime.datetime.strptime(when, "%Y-%m-%d %H:%M:%S %z").timestamp() * 1000)
+            except (ValueError, TypeError):
+                continue
+            first = min(first or when, when)
+    return {"played": None if ticks is None else ticks // 20, "first": first, "deaths": counts.get("minecraft:deaths", 0) if counts else None,
+            "travelled": sum(v for k, v in counts.items() if k.endswith("_one_cm")) // 100 if counts else None}
 
 
 # ---------- mods and datapacks ----------
@@ -932,6 +965,8 @@ def handle(request, stream):
             return extras()
     if op == "players":
         return players()
+    if op == "person":
+        return person(request.get("id"))
     if op == "upload":
         return upload(request.get("kind"), request.get("file"), request.get("size"), stream,
                       request.get("sha512"), request.get("replaces"), request.get("sha1"), request.get("sha256"))
@@ -970,7 +1005,7 @@ def serve_one(conn):
         try:
             request = json.loads(stream.readline(8_000_000))
             reply = handle(request, stream)
-            if request["op"] not in ("read", "extras", "players", "have", "progress"):
+            if request["op"] not in ("read", "extras", "players", "person", "have", "progress"):
                 print(request["op"], request.get("kind", ""), request.get("file") or request.get("id") or
                       request.get("path", ""), flush=True)
         except Problem as problem:

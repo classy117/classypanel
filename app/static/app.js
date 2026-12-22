@@ -258,7 +258,7 @@ function showFeed(name) {
   if (name === 'chat') missed = 0;
   $('logBox').hidden = name !== 'log';
   $('chatBox').hidden = name !== 'chat';
-  $('onlyBad').hidden = name !== 'log';
+  $('onlyBad').hidden = $('searchLog').hidden = name !== 'log';
   $('showLog').setAttribute('aria-pressed', String(name === 'log'));
   $('showChat').setAttribute('aria-pressed', String(name === 'chat'));
   countMissed();
@@ -275,11 +275,54 @@ function countMissed() {
 // Only warnings and errors, also the last ones from before what the console shows.
 $('onlyBad').onclick = () => {
   const on = $('logBox').classList.toggle('only-bad');
+  if (on && !$('searchForm').hidden) search(false);
   $('onlyNote').hidden = !on;  // says what the lit icon means, with a way back
   $('onlyBad').setAttribute('aria-pressed', String(on));
   $('log').scrollTop = $('log').scrollHeight;
 };
 
+// Search: the console's last 90 days, also what has scrolled out of it. The answers take the place of the live lines until you're done.
+let searchTurn = 0, searchSoon = 0;
+function search(on) {
+  clearTimeout(searchSoon);
+  searchTurn++;
+  $('searchForm').hidden = !on;
+  $('searchLog').setAttribute('aria-pressed', String(on));
+  if (on && $('logBox').classList.contains('only-bad')) $('onlyBad').click();
+  $('found').hidden = true;
+  $('log').parentNode.hidden = false;
+  if (on) { $('searchText').value = ''; $('searchText').focus(); } else $('log').scrollTop = $('log').scrollHeight;
+}
+async function find() {
+  clearTimeout(searchSoon);
+  const words = $('searchText').value.trim(), mine = ++searchTurn, id = current;
+  $('found').hidden = words.length < 2;
+  $('log').parentNode.hidden = words.length >= 2;
+  if (words.length < 2) return;
+  if (!$('foundLines').childElementCount) setText('foundNote', 'searching…');
+  let answer = { lines: [] }, note = '';
+  try { answer = await api('/api/' + id + '/search?q=' + encodeURIComponent(words)); } catch (error) {
+    if (error.status === 401) return showLogin();
+    note = error.message;
+  }
+  if (mine !== searchTurn || id !== current) return;
+  const n = answer.lines.length, low = words.replace(/\s+/g, ' ').toLowerCase();
+  setText('foundNote', note || (!n ? 'nothing found in the last 90 days.' : answer.more ? 'the newest ' + n + ' lines. a longer search finds fewer.' : n + (n === 1 ? ' line' : ' lines') + ' found.'));
+  let date = '';
+  $('foundLines').replaceChildren(...answer.lines.reverse().flatMap((line) => {
+    const row = make('div', line.level), text = make('span'), name = day(line.time), head = name === date ? [] : [make('div', 'day', name)], at = line.text.toLowerCase().indexOf(low);
+    date = name;
+    if (at < 0) text.append(line.text); else text.append(line.text.slice(0, at), make('mark', '', line.text.slice(at, at + low.length)), line.text.slice(at + low.length));
+    row.append(make('time', '', new Date(line.time).toTimeString().slice(0, 8)), text);
+    return [...head, row];
+  }));
+  $('foundLines').scrollTop = $('foundLines').scrollHeight;
+}
+$('searchLog').onclick = () => search($('searchForm').hidden);
+$('searchClose').onclick = () => { search(false); $('searchLog').focus(); };
+$('searchText').oninput = () => { clearTimeout(searchSoon); searchSoon = setTimeout(find, 350); };
+$('searchText').onkeydown = (event) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); $('searchClose').click(); } };
+$('searchForm').onsubmit = (event) => { event.preventDefault(); find(); };
 $('showAll').onclick = () => { $('onlyBad').click(); $('onlyBad').focus(); };
 
 function chatFace(name) {
@@ -509,6 +552,17 @@ folds($('trashMore'), $('trashRest'));
 folds($('someOffMore'), $('someOffList'));
 folds($('devicesMore'), $('devices'));
 
+// The browser saves the file by itself, and shows how far it is. The whole world is in it, so only the owner gets this.
+function download(item) {
+  const file = make('a');
+  file.href = '/api/' + current + '/download?backup=' + item.id;
+  file.download = 'server-' + item.id + '.tar.gz';
+  document.body.append(file);
+  file.click();
+  file.remove();
+  toast('downloading ' + gb(item.size) + ' gb');
+}
+
 // The newest backup is always in view. The rest are folded away under it.
 function drawBackups(data) {
   $('backupProblem').hidden = !data.problem;
@@ -522,7 +576,7 @@ function drawBackups(data) {
   const told = (c) => (c.time ? (copies.length > 1 ? c.name + ' ' : 'last copied to ' + c.name + ' ') + day(c.time) + ', ' + clock(c.time) : 'no copy on ' + c.name + ' yet') +
     (c.failed ? ', and its latest try failed' : late(c) && c.time ? ' (has it been off?)' : '');
   if (copies.length) setText('copy', (copies.length > 1 ? 'last copies: ' : '') + copies.map(told).join('; ') + '.');
-  const key = JSON.stringify(data.items) + new Date().toDateString();
+  const key = JSON.stringify(data.items) + new Date().toDateString() + last.can?.includes('download');
   if (key === shown) return;
   shown = key;
   const rows = data.items.map((item, i) => {
@@ -531,8 +585,9 @@ function drawBackups(data) {
     const restore = () => ask('restore the backup from ' + when + '? the server stops while it is swapped in. your current world is set aside, not deleted.' + who() + (counted() ? ' they get a countdown in chat first.' : ''), 'restore backup', () => spin(more, () => act('restore', { backup: item.id })));
     const forget = () => ask('delete the backup from ' + when + '? this can\'t be undone.' + (i ? '' : ' it\'s your newest one.') + (copies.some((c) => c.time) ? ' copies on ' + copies.filter((c) => c.time).map((c) => c.name).join(' and ') + ' stay there.' : ''), 'delete backup', async () => { if (await spin(more, () => act('delete', { backup: item.id }))) toast('backup deleted'); }, true);
     const more = dots('Options for the backup from ' + when, () => [
+      last.can?.includes('download') && link('download', 'Download the backup from ' + when, () => download(item)),
       link('restore', 'Restore the backup from ' + when, restore),
-      ...(data.items.length > 1 ? [link('delete', 'Delete the backup from ' + when, forget, ' danger')] : [])]);
+      ...(data.items.length > 1 ? [link('delete', 'Delete the backup from ' + when, forget, ' danger')] : [])].filter(Boolean));
     both.append(more);
     row.append(text, both);
     return row;
@@ -634,8 +689,10 @@ function draw(data) {
   if (data.backups) drawBackups(data.backups);
   $('timesBox').hidden = !(data.backups && data.can?.includes('times'));
   $('copiesBox').hidden = !(data.backups && data.can?.includes('copies'));
-  $('backupsBox').hidden = $('timesBox').hidden && $('copiesBox').hidden;
+  $('planBox').hidden = !data.can?.includes('schedule');
+  $('backupsBox').hidden = $('timesBox').hidden && $('copiesBox').hidden && $('planBox').hidden;
   if (!$('timesBox').hidden) drawTimes(data.backups);
+  if (!$('planBox').hidden) drawPlan(data.restarts_at);
   $('views').hidden = !data.files;
   drawJob(data.job);
   if (view === 'config' && part === 'rules' && wasOffline !== !online) loadRules();
@@ -692,6 +749,7 @@ function pick(id) { leaveEditor(() => switchTo(id)); }
 function switchTo(id) {
   missed = 0;
   closeEditor();
+  search(false);
   address('main', 'replace');
   showView('main');
   historyAt = 0;
@@ -756,7 +814,7 @@ function drawTimes(backups) {
 // The line on the settings page: how often, and who else keeps them.
 let copiers = [];
 function sumBackups() {
-  setText('backupsSum', [last && last.backups && timesName(last.backups.hours).split(',')[0], copiers.length && 'copies on ' + copiers.join(', ')].filter(Boolean).join(', ') + '.');
+  setText('backupsSum', [last && last.backups?.hours && timesName(last.backups.hours).split(',')[0], copiers.length && !(last && last.restarts_at) && 'copies on ' + copiers.join(', ')].filter(Boolean).join(', ') + '.' + (last && last.restarts_at ? ' restarts ' + planName(last.restarts_at) + '.' : ''));
 }
 $('times').onchange = async () => {
   const hours = pickedHours($('times')), before = last.backups.hours;
@@ -773,6 +831,32 @@ $('times').onchange = async () => {
   } finally {
     $('times').disabled = false;
   }
+};
+
+// A restart every day or week. It waits until nobody is online, like "restart when empty".
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const planName = (plan) => 'every ' + (plan.day === null ? 'day' : DAYS[plan.day]) + ' at ' + hourName(plan.hour);
+$('planDay').replaceChildren(new Option('never', ''), new Option('every day', 'day'), ...DAYS.map((name, i) => new Option('every ' + name, String(i))));
+$('planHour').replaceChildren(...Array.from({ length: 24 }, (_, h) => new Option('at ' + hourName(h), String(h))));
+$('planHour').value = '5';
+function drawPlan(plan) {
+  if ([$('planDay'), $('planHour')].some((one) => one.disabled || one === document.activeElement)) return;  // not while it's being picked or saved
+  $('planDay').value = !plan ? '' : plan.day === null ? 'day' : String(plan.day);
+  if (plan) $('planHour').value = String(plan.hour);
+  $('planAt').hidden = !plan;
+  setText('planSum', plan ? 'it waits until nobody has been online for ' + minutes(last.empty_wait) + '.' : 'a fresh start now and then keeps the game quick.');
+  sumBackups();
+}
+$('planDay').onchange = $('planHour').onchange = async () => {
+  const day = $('planDay').value, body = day ? { on: true, day: day === 'day' ? null : Number(day), hour: Number($('planHour').value) } : { on: false };
+  $('planDay').disabled = $('planHour').disabled = true;
+  try {
+    last.restarts_at = (await api('/api/' + current + '/schedule', body)).restarts_at;
+    toast(last.restarts_at ? 'restarts ' + planName(last.restarts_at) : 'no more planned restarts');
+  } catch (error) { failed(error); }
+  $('planDay').disabled = $('planHour').disabled = false;
+  $('planDay').blur(); $('planHour').blur();
+  drawPlan(last.restarts_at);
 };
 
 let buildFilled = false;
@@ -1277,6 +1361,7 @@ $('commandForm').onsubmit = async (event) => {
   hideHints();
   showProblem('');
   addLines([{ time: Date.now(), text: '> ' + command }], 'sent');
+  if (/^creeper\W*$/i.test(command)) return void setTimeout(() => addLines([{ time: Date.now(), text: 'aw man' }], 'sent'), 500);
   if (typed[typed.length - 1] !== command) typed.push(command);
   typedAt = typed.length;
   try {
@@ -1758,10 +1843,11 @@ document.addEventListener('change', (event) => {
 const NAMES = { main: '', players: 'players', mods: 'files', config: 'settings' };
 const SPOTS = { console: 'feeds', backups: 'backups' };  // parts of the overview that a notification can open
 function address(name, how, inside) {
-  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + PARTS[inside] : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
+  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (PARTS[inside] || inside) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
 }
 function openPage(name) {
   if (name === view && name === 'config' && part) return leavePart();  // and out of what's open in it
+  if (name === view && name === 'players' && person) return leavePerson();
   if (name === view) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });  // pressing the page you're on goes to its top
   address(name, 'push');
   showView(name);
@@ -1770,6 +1856,7 @@ function follow() {
   const where = location.hash.slice(1), spot = SPOTS[where], [first, inside] = where.split('-'), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
   if (name !== view) showView(name);
   if (name === 'config') showPart(Object.keys(PARTS).find((key) => PARTS[key] === inside) || '');
+  if (name === 'players') showPerson(/^\w{1,16}$/.test(inside || '') ? inside : '');
   if (!spot) return;
   if (where === 'console') showFeed('log');
   address('main', 'replace');
@@ -1806,6 +1893,7 @@ function showView(name) {
   bar.place();
   hold();
   if (part) showPart('');
+  if (person) showPerson('');
   toTop(name);
   if (name === 'main') { for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight; loadLogs(true); }
   else if (name === 'players') loadPeople();
@@ -2070,7 +2158,11 @@ function drawHere(id, here) {
   hereFor = id;
   const rows = here.names.map((name) => {
     if (old.has(name) && old.get(name).dataset.id === (here.ids[name] || '')) return old.get(name);
-    const one = make('span', 'who');
+    const one = make('button', 'plain who');
+    one.type = 'button';
+    one.setAttribute('aria-haspopup', 'menu');
+    one.setAttribute('aria-label', 'Options for ' + name);
+    one.onclick = () => meet(one, name);
     one.dataset.name = name;
     one.dataset.id = here.ids[name] || '';
     one.append(face(name, here.ids[name]), make('span', '', name));
@@ -2126,7 +2218,118 @@ function tellServer(request, button) {
   });
 }
 
+// What can be done with a player, for the dots on the players page, and for their name on the overview.
+let roster = null;  // the last list of players, and which server it's of
+const personOf = (name) => (roster && roster.id === current && roster.players.find((p) => p.name.toLowerCase() === name.toLowerCase())) || { name, id: (last.players && last.players.ids[name]) || '' };
+function choicesFor(p, whitelist, more) {
+  const go = (what) => tellServer({ do: what, name: p.name }, more), all = document.body.dataset.console !== 'no', here = Boolean(last.players && last.players.names.includes(p.name));
+  if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];
+  return [
+    p.banned && link('unban', 'Unban ' + p.name, () => go('unban')),
+    !p.banned && all && (p.op ? link('deop', 'Make ' + p.name + ' a normal player', () => go('deop')) :
+      link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op')))),
+    !p.banned && !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
+    here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go('kick'))),
+    !p.banned && link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go('ban'))),
+    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'deopped', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+  ].filter(Boolean);
+}
+// Someone's name was pressed on the overview.
+async function meet(one, name) {
+  if (menu && menu.from === one) return closeMenu(true);
+  if (last.files) try { const id = current, data = await files({ op: 'players' }); if (id !== current || !one.isConnected) return; roster = { ...data, id }; } catch (error) { return failed(error); }
+  const choices = [personOf(name).id && link('player page', 'Open the page of ' + name, () => openPerson(name)), ...choicesFor(personOf(name), roster && roster.whitelist, one)].filter(Boolean);
+  if (choices.length) openMenu(one, choices);
+}
+
+// ---------- one player ----------
+
+let person = '', personPushed = false;  // whose page is open, and whether the browser's back button leads out of it
+function openPerson(name) {
+  personPushed = address('players', 'push', name);
+  setText('personFrom', personPushed && view === 'main' ? 'overview' : 'players');  // where the back button leads
+  if (view !== 'players') showView('players');
+  showPerson(name);
+}
+function leavePerson() {
+  const pushed = personPushed;
+  showPerson('');
+  if (pushed) history.back(); else address('players', 'replace');
+}
+$('personBack').onclick = leavePerson;
+folded.push(() => { if (person) showPerson(''); });
+folds($('visitsMore'), $('visitsRest'));
+function showPerson(name) {
+  if (name === person) return;
+  person = name;
+  $('person').hidden = !name;
+  $('playersHome').hidden = Boolean(name);
+  closeMenu();
+  if (!name) { personPushed = false; setText('personFrom', 'players'); return; }
+  pats = 0;
+  toTop('players');
+  for (const id of ['personPlayed', 'personFirst', 'personDeaths', 'personFar']) setText(id, '…');
+  $('visitsBox').hidden = $('visitsRest').hidden = true;
+  $('personFace').replaceChildren();
+  drawPerson();
+  $('personName').focus({ preventScroll: true });
+}
+const lasting = (s) => { const m = Math.round(s / 60), h = Math.floor(m / 60); return m < 1 ? 'under a minute' : h < 1 ? m + ' min' : h < 100 && m % 60 ? h + ' h ' + m % 60 + ' min' : h.toLocaleString() + ' h'; };
+let personAsked = '';
+async function drawPerson() {
+  const p = personOf(person), here = Boolean(last.players && last.players.names.includes(p.name)), name = person, id = current;
+  setText('personName', p.name);
+  setText('personFacts', [p.banned && 'banned', here ? 'online now' : p.seen ? 'last seen ' + day(p.seen) + ', ' + clock(p.seen) : roster && 'hasn\'t joined yet', p.op && 'operator', roster && roster.whitelist && !p.listed && 'not on the whitelist'].filter(Boolean).join(', '));
+  if ($('personFace').dataset.id !== p.id || !$('personFace').childElementCount) { $('personFace').dataset.id = p.id; $('personFace').replaceChildren(face(p.name, p.id)); }
+  if (!menu) {
+    const more = dots('Options for ' + p.name, () => choicesFor(personOf(name), roster && roster.whitelist, more)), any = choicesFor(p, false, more).length;
+    $('personMore').replaceChildren(...(any ? [more] : []));
+  }
+  if (!p.id && roster && roster.id === current) return leavePerson();  // nobody here has that name
+  if (!p.id || personAsked === p.id) return;
+  personAsked = p.id;
+  try {
+    const found = await api('/api/' + id + '/person?player=' + p.id + '&name=' + encodeURIComponent(p.name));
+    if (person !== name || id !== current) return;
+    setText('personPlayed', found.played === null ? 'not yet' : lasting(found.played));
+    setText('personFirst', found.first ? new Date(found.first).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'unknown');
+    setText('personDeaths', found.deaths === null ? 'none' : found.deaths.toLocaleString());
+    setText('personFar', found.travelled === null ? 'nowhere yet' : found.travelled < 1000 ? found.travelled + ' blocks' : (found.travelled / 1000).toLocaleString([], { maximumFractionDigits: found.travelled < 1e5 ? 1 : 0 }) + ' km');
+    drawVisits(found.visits);
+  } catch (error) { if (person === name) failed(error); } finally { personAsked = ''; }
+}
+function drawVisits(visits) {
+  $('visitsBox').hidden = !visits;  // a viewer doesn't get these
+  if (!visits) return;
+  const rows = visits.map(([from, to]) => {
+    const row = make('div', 'item'), text = make('div'), late = to && day(to) !== day(from);
+    text.append(make('div', 'title', day(from)), make('small', '', clock(from) + (to ? ' to ' + (late ? day(to) + ', ' : '') + clock(to) : ', still online')));
+    row.append(text, make('span', 'long', lasting(((to || last.now) - from) / 1000)));
+    return row;
+  });
+  $('visits').replaceChildren(...(rows.length ? rows.slice(0, 8) : [make('p', '', 'none seen yet. the panel writes them down from now on.')]));
+  $('visitsRest').replaceChildren(...rows.slice(8));
+  $('visitsMore').hidden = rows.length < 9;
+  $('visitsMore').dataset.words = 'show ' + (rows.length - 8) + ' more';
+  if ($('visitsRest').hidden) $('visitsMore').textContent = $('visitsMore').dataset.words;
+}
+// Pat a friend's head often enough and they like you back.
+let pats = 0;
+$('personFace').onclick = () => {
+  moves($('personFace'), [{ transform: 'none' }, { transform: 'translateY(4px) scale(1.05,.9)' }, { transform: 'translateY(-7px)' }, { transform: 'none' }], 260);
+  if (++pats % 5) return;
+  buzz([10, 60, 10]);
+  for (let i = 0; i < 7; i++) {
+    const heart = make('i', 'heart', '\u2665'), side = (i - 3) * 9;
+    heart.setAttribute('aria-hidden', 'true');
+    $('personFace').append(heart);
+    moves(heart, [{ opacity: 0, transform: 'translate(' + side + 'px,0) scale(.4)' }, { opacity: 1, offset: .25 }, { opacity: 0, transform: 'translate(' + side * 1.8 + 'px,' + (-46 - i * 13 % 30) + 'px) scale(1.1)' }], 900 + i * 90, () => heart.remove());
+  }
+};
+
 function drawPeople(data) {
+  roster = { ...data, id: current };
+  if (person) drawPerson();
   const on = last.status === 'online', here = on && last.players ? last.players : { names: [], ids: {} };
   const people = data.players.map((p) => ({ ...p, here: here.names.includes(p.name) }));
   for (const name of here.names) if (!people.some((p) => p.name === name)) people.push({ name, id: here.ids[name], here: true });
@@ -2134,7 +2337,9 @@ function drawPeople(data) {
   // One row: the face, the name with what's known under it, and the buttons.
   const draw = (p, facts, choices) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
-    text.append(make('div', 'title name', p.name), make('small', '', facts.filter(Boolean).join(', ')));
+    const name = make(p.id ? 'button' : 'div', p.id ? 'plain title name' : 'title name', p.name);
+    if (p.id) { name.type = 'button'; name.onclick = () => openPerson(p.name); }
+    text.append(name, make('small', '', facts.filter(Boolean).join(', ')));
     buttons.append(...choices());
     for (const button of buttons.children) button.disabled = !on;
     row.append(face(p.name, p.id), text, buttons);
@@ -2147,14 +2352,7 @@ function drawPeople(data) {
   $('peopleNote').hidden = on;
   $('peopleNote').textContent = 'the server has to be online to change anything here.';
   $('people').replaceChildren(...(played.length ? played.map((p) => draw(p, [seen(p), p.op && 'operator', data.whitelist && !p.listed && 'not on the whitelist'], () => {
-    const more = dots('Options for ' + p.name, () => [
-      document.body.dataset.console !== 'no' && (p.op ? link('deop', 'Make ' + p.name + ' a normal player', () => go(p, 'deop', more)) :
-        link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go(p, 'op', more)))),
-      !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go(p, 'allow', more)),
-      p.here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go(p, 'kick', more))),
-      link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (p.here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go(p, 'ban', more))),
-      document.body.dataset.console !== 'no' && !p.here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'deopped', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (data.whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
-    ].filter(Boolean));
+    const more = dots('Options for ' + p.name, () => choicesFor(p, data.whitelist, more));
     return [more];
   })) : [make('p', '', 'nobody has played here yet.')]));
 

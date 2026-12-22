@@ -105,7 +105,7 @@ MAX_HELPERS = 20
 DOOR_SOCKET = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "door.sock")
 DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
 DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
-DOOR_GETS = re.compile(r"/api/(setup|about|state|alerts)|/api/[a-z0-9]+/(events|history|skin)")
+DOOR_GETS = re.compile(r"/api/(setup|about|state|alerts)|/api/[a-z0-9]+/(events|history|skin|search|person)")
 DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|whenempty)")
 DOOR_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net:(443|8443|10000)")
 ALONE, WITH_CODE = 15, 8  # letters a password needs at the door: on its own, and with a code from an app after it
@@ -120,8 +120,12 @@ FORGET_TRIES = 3600  # seconds without a wrong try, after which the old ones no 
 RULES = ("keep_inventory", "natural_health_regeneration", "pvp", "fall_damage", "immediate_respawn", "locator_bar", "show_death_messages",
          "show_advancement_messages", "spawn_monsters", "mob_griefing", "spawn_phantoms", "spawn_patrols", "raids", "spawn_wardens",
          "spawn_wandering_traders", "advance_time", "advance_weather", "tnt_explodes")
+DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 LOCKS = ("difficulty", "gamemode")  # settings the page can lock, so nobody changes them by accident. the game doesn't know about it
-INTERNAL = ("arm", "setup", "have", "progress")  # only the panel itself asks files.py for these
+INTERNAL = ("arm", "setup", "have", "progress", "person")  # only the panel itself asks files.py for these
+MAX_FOUND = 200  # lines that a search in the console shows
+MAX_VISITS = 100  # that are kept for each player
+VISITS_SECONDS = 3600  # how often the panel writes down who came and went, before the journal forgets
 ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plugins only on a Paper server
 # The steps the page shows for a long job, and how long each takes until we've seen it ourselves.
 STEPS = {"download": ("download what it needs", 20), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
@@ -465,6 +469,71 @@ def read_log(server, cursor=None, lines=200):
     return {"cursor": last, "lines": entries[-1000:], "reset": cursor is None}
 
 
+def search_log(server, wanted, seen=lambda text: text):
+    """The lines of the console that have these words in them, from the last 90 days, newest first. "seen" is how a line looks to who asks:
+    only what they can see counts, so nobody can find out what's hidden by trying."""
+    args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "2000", "--since=-90d", "--case-sensitive=false", "--grep", re.escape(wanted),
+            f"_SYSTEMD_UNIT={server['unit']}", "+", f"UNIT={server['unit']}"]
+    if "chat" in games.of(server).can:
+        args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}"]
+    for tag in server.get("log_tags", []):
+        args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
+    hide = re.compile(server["hide_lines"]) if server.get("hide_lines") else None
+    found = []
+    for raw in run(*args, timeout=25).stdout.splitlines():
+        line = read_line(raw, server)
+        if not line or line["text"] is None or hide and hide.search(line["text"]):
+            continue
+        text = seen(line["text"])
+        if wanted.lower() in text.lower():
+            found.append({"time": line["time"], "level": "ERROR" if line["level"] == "MORE" else line["level"], "text": text})
+            if len(found) > MAX_FOUND:
+                break
+    return {"lines": found[:MAX_FOUND], "more": len(found) > MAX_FOUND}
+
+
+# Who came and went. The journal only goes back so far, so the panel keeps this itself, in visits.json.
+CAME = re.compile(r"(\w{1,16})(?: \(formerly known as \w{1,16}\))? (joined|left) the game")
+
+
+def came_and_went(server, since):
+    """[when, who, "joined" or "left"] after that moment, oldest first. Who is None when the server itself started or stopped."""
+    unit = server["unit"]
+    out = run("journalctl", "-o", "json", "--no-pager", "-q", f"--since=@{since // 1000}", "--grep", r" (joined|left) the game$|^(Started|Stopped) |: Failed with result",
+              f"_SYSTEMD_UNIT={unit}", "+", "_PID=1", f"UNIT={unit}", timeout=60).stdout
+    found = []
+    for raw in out.splitlines():
+        try:
+            item = json.loads(raw)
+            text, when = str(item.get("MESSAGE")), int(item["__REALTIME_TIMESTAMP"]) // 1000
+        except (ValueError, KeyError, TypeError):
+            continue
+        if when <= since:
+            continue
+        line = MC_LINE.match(text)
+        match = CAME.fullmatch(line[2].removeprefix("System chat: ")) if line else None  # not someone who only says it in chat
+        if match:
+            found.append([when, match[1], match[2]])
+        elif item.get("_PID") == "1" and not line:
+            found.append([when, None, "left"])
+    return sorted(found, key=lambda e: e[0])
+
+
+def add_visits(people, events):
+    """Puts those into {name: [[from, to], ...]}. "to" is None for as long as someone is on."""
+    for when, who, what in events:
+        for name in [who] if who else list(people):
+            visits = people.setdefault(name, [])
+            still = bool(visits) and visits[-1][1] is None
+            if still:  # also when they came in again without a word about leaving, after a crash
+                visits[-1][1] = when
+            if what == "joined":
+                visits.append([when, None])
+                del visits[:-MAX_VISITS]
+            if not visits:
+                del people[name]
+
+
 def process_memory(pid):
     """Memory the process really uses, and its Java limit, both in bytes."""
     used = limit = None
@@ -523,7 +592,8 @@ def abilities(server):
     can = games.of(server).can
     have = {"power": server.get("unit"), "count": server.get("players") in games.KINDS, "console": server.get("rcon_port"), "chat": "chat" in can,
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and server.get("files_socket"), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
-            "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag")}
+            "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
+            "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "chat" in can}
     return [name for name, there in have.items() if there] if server.get("unit") else []
 
 
@@ -674,6 +744,9 @@ class Panel:
         self.unapplied = load_state("unapplied.json")  # the settings that were changed while the server was running
         self.wishes = load_state("when-empty.json")  # who should restart once nobody is online
         self.empty_since = {}
+        self.planned = load_state("restarts.json")  # for each server, when it restarts by itself: {"day", "hour", "asked"}
+        self.visits, self.visits_lock, self.visits_read = load_state("visits.json"), threading.Lock(), {}  # who came and went, see came_and_went()
+        self.searching = threading.Lock()
         self.devices = load_state("devices.json")  # who gets notifications
         self.alerts = load_state("alerts.json")  # what they've been told about
         self.push_key = load_state("push-key.json").get("key")
@@ -1243,6 +1316,8 @@ class Panel:
         result["unapplied"] = held["changed"] if held and now and held["run"] == now else []  # when it's off, they go in at the next start
         wait = result["empty_wait"] = server.get("empty_seconds", 180)
         result["when_empty"] = {"since": self.empty_since.get(server["id"]), "wait": wait} if wish and wish["run"] == now else None
+        plan = self.planned.get(server["id"])
+        result["restarts_at"] = {"day": plan["day"], "hour": plan["hour"]} if plan else None
         result["job"] = self.shown_job(server, found)
         result["console"] = bool(server.get("rcon_port"))
         if server.get("backup_unit"):
@@ -1417,6 +1492,8 @@ class Panel:
         if action == "times":
             with self.action_lock:
                 return self.set_times(server, body)
+        if action == "schedule":
+            return self.plan_restarts(server, body)
         if action == "copies":
             with self.action_lock:
                 return self.manage_copies(server, body)
@@ -1574,6 +1651,11 @@ class Panel:
                 if not server.get("unit"):
                     continue
                 can = games.of(server).can
+                if "players" in can and time.monotonic() - self.visits_read.get(server["id"], -VISITS_SECONDS) >= VISITS_SECONDS:
+                    try:
+                        self.read_visits(server)
+                    except Exception as error:
+                        print(f"visits: {error!r}", file=sys.stderr, flush=True)
                 for work in [w for w, need in ((self.revive, "revive"), (self.sample, "pace")) if need in can]:
                     try:
                         work(server)
@@ -1592,7 +1674,7 @@ class Panel:
                 print(f"notifications: {error!r}", file=sys.stderr, flush=True)
 
     def sample(self, server):
-        """How busy the game is, for the dashboard, and once in a while a point for the graphs."""
+        """How busy the game is, for the overview, and once in a while a point for the graphs."""
         ident, info = server["id"], unit_info(server["unit"])
         pid, status = info.get("MainPID", "0"), self.status(server, info)
         load = self.meters.setdefault(ident, Pace()).measure(pid)
@@ -1798,6 +1880,7 @@ class Panel:
         while True:
             time.sleep(server.get("empty_poll", 10))
             try:
+                self.check_planned(server)
                 self.check_empty(server)
             except Problem:
                 pass  # busy with something else, so it waits for that
@@ -1827,6 +1910,110 @@ class Panel:
             self.notice(server, "restart")
             unit_action("restart", server["unit"])
         note(server, "restarted, because nobody was online")
+
+    def plan_restarts(self, server, body):
+        """Restart every day or week, at an hour when it matters least. "day" counts from monday, and None is every day."""
+        ident, day, hour = server["id"], body.get("day"), body.get("hour")
+        if "schedule" not in abilities(server):
+            raise Problem("unknown action", 404)
+        if body.get("on") is not True:
+            with self.lock:
+                had = self.planned.pop(ident, None)
+                save_state("restarts.json", self.planned)
+            if had:
+                note(server, "turned the planned restarts off")
+            return {"restarts_at": None}
+        whole = lambda n, most: isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= most  # noqa: E731
+        if not whole(hour, 23) or not (day is None or whole(day, 6)):
+            raise Problem("bad request", 400)
+        now = time.localtime()
+        with self.lock:  # if that hour has begun already, the first one is the next time
+            self.planned[ident] = {"day": day, "hour": hour, "asked": time.strftime("%Y-%m-%d", now) if now.tm_hour == hour else ""}
+            save_state("restarts.json", self.planned)
+        note(server, f"planned a restart {'every day' if day is None else 'every ' + DAYS[day]} at {hour:02}:00")
+        return {"restarts_at": {"day": day, "hour": hour}}
+
+    def check_planned(self, server, now=None):
+        """When it's time, it's the same as "restart when empty": it waits until nobody has been online for a few minutes."""
+        plan, now = self.planned.get(server["id"]), now or time.localtime()
+        today = time.strftime("%Y-%m-%d", now)
+        if not plan or now.tm_hour != plan["hour"] or plan["day"] not in (None, now.tm_wday) or plan["asked"] == today:
+            return
+        with self.lock:
+            plan["asked"] = today
+            save_state("restarts.json", self.planned)
+        info = unit_info(server["unit"])
+        up = self.status(server, info)["uptime"]
+        if server["id"] in self.wishes or info.get("ActiveState") != "active" or (up or 0) < server.get("fresh_seconds", 6 * 3600):
+            return  # it's off, or it had its restart not long ago
+        self.wish(server, True)
+        note(server, "time for the planned restart. it waits until nobody is online")
+
+    # who came and went
+
+    def read_visits(self, server):
+        ident = server["id"]
+        with self.visits_lock:
+            mine = self.visits.setdefault(ident, {"until": 0, "people": {}})
+            events = came_and_went(server, mine["until"])
+            if events:
+                add_visits(mine["people"], events)
+                mine["until"] = events[-1][0]
+                for name in sorted(mine["people"], key=lambda n: mine["people"][n][-1][0])[:-500]:
+                    del mine["people"][name]
+                save_state("visits.json", self.visits)
+            self.visits_read[ident] = time.monotonic()
+            return {name: [list(v) for v in visits] for name, visits in mine["people"].items()}
+
+    def person(self, ident, player, name, me):
+        """One player's page. When exactly someone was on is for who looks after the players, so a viewer doesn't get that."""
+        server = self.server(ident)
+        if "players" not in abilities(server):
+            raise Problem("this server has no players page", 404)
+        found = self.helper(server, {"op": "person", "id": player})
+        visits = next((v for n, v in self.read_visits(server).items() if n.lower() == name.lower()), [])
+        if visits:
+            found["first"] = min(found["first"] or visits[0][0], visits[0][0])
+        if me["role"] != "viewer":
+            found["visits"] = visits[::-1]
+        return found
+
+    def search(self, ident, wanted, me):
+        server = self.server(ident)
+        wanted = " ".join(wanted.split())
+        if not server.get("unit") or not 2 <= len(wanted) <= 100 or not wanted.isprintable():
+            raise Problem("type at least two letters to search for", 400)
+        if not self.searching.acquire(timeout=10):  # one at a time, because it reads a lot
+            raise Problem("another search is still going. try again in a moment.", 503)
+        try:
+            return search_log(server, wanted, hide_addresses if me["role"] != "owner" else str)
+        except subprocess.TimeoutExpired:
+            raise Problem("that took too long. try a longer word.", 503)
+        finally:
+            self.searching.release()
+
+    def open_backup(self, ident, wanted):
+        """A backup to download: its size, and where to read it. A small program that can only read the backups sends it."""
+        server = self.server(ident)
+        if "download" not in abilities(server):
+            raise Problem("backups can't be downloaded here", 404)
+        if not BACKUP_ID.fullmatch(wanted) or wanted not in {b["id"] for b in self.backups(server)["items"]}:
+            raise Problem("that backup doesn't exist", 404)
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.settimeout(60)
+            sock.connect(server["download_socket"])
+            sock.sendall(wanted.encode() + b"\n")
+            stream = sock.makefile("rb")
+            size = stream.readline(100).strip()
+            if not size.isdigit():
+                raise ValueError(size)
+        except (OSError, ValueError) as error:
+            sock.close()
+            print(f"download: {error!r}", file=sys.stderr, flush=True)
+            raise Problem("the backup can't be read right now. try again in a moment.", 502)
+        note(server, "downloaded the backup from {}-{}-{}, {}:{}".format(*wanted.split("-")))
+        return int(size), sock, stream
 
     # mod updates
 
@@ -2610,6 +2797,11 @@ class Panel:
         with self.lock:
             self.forgotten.setdefault(server["id"], {})[ident] = int(time.time() * 1000)
             save_state("forgotten.json", self.forgotten)
+        with self.visits_lock:
+            people = self.visits.get(server["id"], {}).get("people", {})
+            for one in [n for n in people if n.lower() == name.lower()]:
+                del people[one]
+            save_state("visits.json", self.visits)
         note(server, f"removed {name} from the players list")
         return f"removed {name} from the list"
 
@@ -3140,6 +3332,19 @@ class Handler(BaseHTTPRequestHandler):
             self.need_session(owner=True)
             data, kind, name = self.panel.copy_script(script[1], script[2])
             return self.reply(200, data, kind, [("Content-Disposition", f'attachment; filename="{name}"')])
+        download = re.fullmatch(r"/api/([a-z0-9]+)/download", url.path)
+        if download:
+            self.need_session(owner=True)  # the whole world is in it
+            return self.send_backup(download[1], parse_qs(url.query).get("backup", [""])[0])
+        search = re.fullmatch(r"/api/([a-z0-9]+)/search", url.path)
+        if search:
+            return self.reply(200, self.panel.search(search[1], parse_qs(url.query).get("q", [""])[0], self.need_session()))
+        person = re.fullmatch(r"/api/([a-z0-9]+)/person", url.path)
+        if person:
+            me, query = self.need_session(), {k: v[0] for k, v in parse_qs(url.query).items()}
+            if not re.fullmatch(r"[0-9a-f]{32}", query.get("player", "")) or not PLAYER_NAME.fullmatch(query.get("name", "")):
+                raise Problem("bad request", 400)
+            return self.reply(200, self.panel.person(person[1], query["player"], query["name"], me))
         history = re.fullmatch(r"/api/([a-z0-9]+)/history", url.path)
         if history:
             self.need_session()
@@ -3150,6 +3355,22 @@ class Handler(BaseHTTPRequestHandler):
             self.need_session()
             return self.reply(200, self.panel.skin(skin[1], player[1]), "image/png", cache="private, max-age=86400")
         raise Problem("not found", 404)
+
+    def send_backup(self, ident, wanted):
+        size, sock, stream = self.panel.open_backup(ident, wanted)
+        with sock, stream:
+            self.send_response(200)
+            for name, value in (("Content-Type", "application/gzip"), ("Content-Length", str(size)), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                                ("Content-Disposition", f'attachment; filename="server-{wanted}.tar.gz"')):
+                self.send_header(name, value)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            self.close_connection = True  # if it stops halfway, the browser sees that it isn't all there
+            self.connection.settimeout(300)  # a phone in a pocket can be slow
+            while size and (data := stream.read(min(size, 262144))):
+                self.wfile.write(data)
+                size -= len(data)
 
     def post(self):
         try:

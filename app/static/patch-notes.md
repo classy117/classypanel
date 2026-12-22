@@ -1,5 +1,13 @@
 # Patch notes
 
+## 1.37.0: Regulars (2026-12-22)
+- Added: a page for each player: time played, first visit, deaths, distance, and when they were on. Press a name on the players page.
+- Added: press someone who's online, on the overview, to kick, ban or op them, or to open their page.
+- Added: search the console. The magnifying glass goes through the last 90 days, also what has long scrolled away.
+- Added: restarts on a schedule, every day or once a week, under "backups and restarts" in settings. They wait until nobody has been online for a few minutes, and are skipped if the server was restarted less than 6 hours before.
+- Added: download a backup from its menu on the overview. Only the owner can, and never at the friends' address.
+- Added: two small secrets. One is in the console, one is a friendly face.
+
 ## 1.36.0: One look (2026-12-22)
 - Changed: every screen follows the same rules now. The same titles, rows, cards, buttons and spacing, on a phone and on a computer. Orange only marks what is waiting.
 - Changed: on a computer, settings is three cards of the same height side by side. Game settings and rules are cards in two columns, each with its name above it.

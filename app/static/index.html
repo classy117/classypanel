@@ -173,12 +173,15 @@
             <h2><button id="showLog" aria-pressed="true">console</button></h2>
             <h2><button id="showChat" aria-pressed="false">chat<b id="chatCount" hidden></b></button></h2>
           </div>
-          <div class="tools"><button id="onlyBad" class="sift" aria-pressed="false" aria-label="show only warnings and errors" title="show only warnings and errors"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5h14"/><path d="M5 12h14"/><path d="M5 16.5h14"/></svg></button>
+          <div class="tools"><button id="searchLog" class="sift" aria-pressed="false" aria-label="search the console" title="search the console"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="5.3"/><path d="M14.8 14.8l4 4"/></svg></button>
+          <button id="onlyBad" class="sift" aria-pressed="false" aria-label="show only warnings and errors" title="show only warnings and errors"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5h14"/><path d="M5 12h14"/><path d="M5 16.5h14"/></svg></button>
           <button id="bigger" class="sift" aria-pressed="false" aria-label="bigger console" title="bigger"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="out"><path d="M13.5 5.5h5v5M18.5 5.5l-5 5"/><path d="M10.5 18.5h-5v-5M5.5 18.5l5-5"/></g><g class="in"><path d="M18.5 10.5h-5v-5M13.5 10.5l5-5"/><path d="M5.5 13.5h5v5M10.5 13.5l-5 5"/></g></svg></button></div>
         </div>
         <div id="stage" class="stage">
         <div id="logBox" class="glass dark">
           <p id="onlyNote" class="only-note" hidden><span role="status">only warnings and errors</span><button id="showAll" class="plain words" type="button">show all</button></p>
+          <form id="searchForm" role="search" hidden><input id="searchText" type="search" aria-label="Search the console" placeholder="search the last 90 days" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="100"><button id="searchClose" class="btn small" type="button">done</button></form>
+          <div id="found" class="feed" hidden><p id="foundNote" role="status"></p><div id="foundLines" class="lines" tabindex="0" role="region" aria-label="What was found, newest at the bottom"></div></div>
           <div class="feed"><div id="log" tabindex="0" role="log" aria-label="Server console"></div><button id="logJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
           <form id="commandForm">
             <div id="hints" class="hints" role="listbox" aria-label="Suggestions" hidden></div>
@@ -216,7 +219,21 @@
     </div>
 
     <div id="playersPage" class="page" hidden>
-      <div class="columns">
+      <section id="person" class="inside" aria-labelledby="personName" hidden>
+        <button id="personBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg><span id="personFrom">players</span></button>
+        <div class="hello"><span id="personFace"></span><div><h2 id="personName" tabindex="-1"></h2><small id="personFacts"></small></div><span id="personMore"></span></div>
+        <dl class="stats glass">
+          <div><dt>time played</dt><dd id="personPlayed"></dd></div>
+          <div><dt>first visit</dt><dd id="personFirst"></dd></div>
+          <div><dt>deaths</dt><dd id="personDeaths"></dd></div>
+          <div><dt>distance travelled</dt><dd id="personFar"></dd></div>
+        </dl>
+        <section id="visitsBox" hidden>
+          <h3>visits</h3>
+          <div class="glass box"><div id="visits"></div><div id="visitsRest" hidden></div><button id="visitsMore" class="plain fold" aria-expanded="false" aria-controls="visitsRest" hidden></button></div>
+        </section>
+      </section>
+      <div id="playersHome" class="columns">
         <section class="half">
           <div class="row"><h2>players</h2></div>
           <div class="glass box"><p id="peopleNote" hidden></p><div id="people"></div>
@@ -295,7 +312,7 @@
       <div class="glass list">
         <section id="configBox" class="part"><h3><button id="configMore" class="folder" type="button"><span>game settings<small id="configSum">difficulty, player limit and distances.</small></span></button></h3></section>
         <section id="rulesBox" class="part" hidden><h3><button id="rulesMore" class="folder" type="button"><span>game rules<small id="rulesSum">pvp, monsters and more.</small></span></button></h3></section>
-        <section id="backupsBox" class="part owner-only" hidden><h3><button id="backupsMore" class="folder" type="button"><span>backups<small id="backupsSum"></small></span></button></h3></section>
+        <section id="backupsBox" class="part owner-only" hidden><h3><button id="backupsMore" class="folder" type="button"><span>backups and restarts<small id="backupsSum"></small></span></button></h3></section>
       </div>
       </section>
       <section class="owner-only">
@@ -351,14 +368,22 @@
       </section>
       <section id="backupsRest" class="inside owner-only" aria-labelledby="backupsTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="backupsTitle" tabindex="-1">backups</h2>
+        <h2 id="backupsTitle" tabindex="-1">backups and restarts</h2>
         <div class="halves">
+        <div class="stack">
         <section id="timesBox" hidden>
-          <h3>how often</h3>
+          <h3>backups</h3>
           <div class="glass box">
           <label class="setting picks"><span><span>make a backup</span><small id="timesSum"></small></span><span class="pop"><select id="times" aria-label="How often" aria-describedby="timesSum"></select></span></label>
           </div>
         </section>
+        <section id="planBox" hidden>
+          <h3>restarts</h3>
+          <div class="glass box">
+          <div class="setting picks"><span><span>restart by itself</span><small id="planSum"></small></span><span class="pop"><select id="planDay" aria-label="Which day" aria-describedby="planSum"></select></span><span id="planAt" class="pop"><select id="planHour" aria-label="What time" aria-describedby="planSum"></select></span></div>
+          </div>
+        </section>
+        </div>
         <section id="copiesBox" hidden>
         <h3>copies on other computers</h3>
         <div class="glass box">

@@ -72,7 +72,7 @@ if [ -e /opt/classypanel/static/names.js ] && [ ! -e /var/lib/classypanel-lists/
   echo 0 | install -m 644 -o classypanel -g classypanel /dev/stdin /var/lib/classypanel-lists/now/version
 fi
 rm -f /opt/classypanel/static/commands.js /opt/classypanel/static/names.js
-install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh deploy/mc-save.sh deploy/mc-tell.sh deploy/send-backup.sh \
+install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh deploy/mc-save.sh deploy/mc-tell.sh deploy/send-backup.sh deploy/download-backup.sh \
   deploy/build-minecraft.sh deploy/backup-times.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
 install -m 644 deploy/release-signers /opt/classypanel/release-signers  # the key releases from GitHub must be signed with
 install -d -m 755 /opt/classypanel/copies  # what the panel hands out to computers that keep backup copies
@@ -172,7 +172,7 @@ if [ "$fresh" = yes ]; then
   systemctl stop classypanel-updates.service
   systemctl restart classypanel-updates.socket classypanel.service
 else
-systemctl enable -q classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path minecraft-backup-list.service classypanel.service
+systemctl enable -q classypanel-download.socket classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path minecraft-backup-list.service classypanel.service
 systemctl start minecraft-backup-list.service
 systemctl enable -q --now minecraft-check.timer
 
@@ -195,7 +195,7 @@ else
   fi
 fi
 systemctl stop classypanel-files.service classypanel-updates.service
-systemctl restart classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path classypanel.service
+systemctl restart classypanel-download.socket classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path classypanel.service
 fi
 
 systemctl try-restart classypanel-door.service  # only if the friends' door is open

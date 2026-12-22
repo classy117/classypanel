@@ -116,7 +116,8 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'state' && away) { away--; throw new Error('no connection'); }
   asked.push([end, request]);
   if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
-  const answer = { state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
+  const answer = { search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper' }, { time: 1, level: 'WARN', text: 'a creeper' }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+    person: { played: 5400, first: 1, deaths: 2, travelled: 1500, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
 };
@@ -293,6 +294,22 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
     $(name + 'Rest').querySelector('.back').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []], name);
   }
   openPage('main'); drawLogs([{ time: 1, text: 'the server started' }]); assert.match($('logs').textContent, /the server started/); openPage('config');
+  // Someone's own page, and back.
+  drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
+  openPage('players'); await settle(); drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
+  $('people').querySelector('button.name').click(); await settle();
+  assert.deepEqual([$('person').hidden, $('playersHome').hidden, $('personName').textContent, $('personPlayed').textContent, $('personFar').textContent], [false, true, 'CaveDave', '1 h 30 min', '1.5 km']);
+  assert.deepEqual([$('visits').children.length, $('visitsRest').children.length, $('visitsMore').textContent, $('visitsBox').hidden], [8, 2, 'show 2 more', false]);
+  drawVisits(undefined); assert.equal($('visitsBox').hidden, true, 'a viewer gets no visits');
+  for (let i = 0; i < 5; i++) $('personFace').onclick(); $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
+  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opwhitelistkickban/); closeMenu();
+  // Searching the console, and back to the live lines.
+  $('searchLog').click(); assert.equal($('searchForm').hidden, false); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();
+  assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('foundNote').textContent, $('foundLines').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 lines found.', ['creeper', 'Creeper']]);
+  $('searchClose').click(); assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('searchForm').hidden], [true, false, true]);
+  // A planned restart.
+  drawPlan(null); assert.equal($('planAt').hidden, true); $('planDay').value = 'day'; $('planHour').value = '5'; await $('planDay').onchange();
+  assert.deepEqual([asked.at(-1), $('planAt').hidden], [['schedule', { on: true, day: null, hour: 5 }], false]); last.restarts_at = null; openPage('config'); await settle();
   // The whitelist's switch asks first, and says how it is.
   drawPeople({ whitelist: false, players: [person('CaveDave', { listed: true })] });
   assert.deepEqual([$('listToggle').checked, $('listed').classList.contains('off'), $('listText').textContent], [false, true, 'off. anyone with the address can join.']);

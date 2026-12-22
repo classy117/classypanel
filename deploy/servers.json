@@ -23,6 +23,7 @@
       "test_unit": "minecraft-test.service",
       "restore_unit": "minecraft-restore@.service",
       "delete_unit": "minecraft-delete@.service",
+      "download_socket": "/run/classypanel-download.sock",
       "copy_tag": "mc-offsite",
       "check_tag": "mc-check",
       "files_socket": "/run/classypanel-files.sock",

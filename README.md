@@ -1,6 +1,6 @@
 <p align="center"><img src="brand/banner.svg" alt="classypanel" width="640"></p>
 
-<p align="center">your game servers, from your phone. status, console, players, mods and plugins, backups and restores.</p>
+<p align="center">your game servers, from your pc and your phone. status, console, players, mods and plugins, backups and restores.</p>
 
 <p align="center"><a href="BETA.md">beta guide</a> &nbsp;·&nbsp; <a href="SECURITY.md">security</a> &nbsp;·&nbsp; <a href="SCOPE.md">scope</a> &nbsp;·&nbsp; <a href="API.md">api</a> &nbsp;·&nbsp; <a href="app/static/patch-notes.md">patch notes</a> &nbsp;·&nbsp; <a href="LICENSE">license</a></p>
 
@@ -14,7 +14,7 @@
 
 <br>
 
-classypanel is a web panel for running your own game servers from a phone or computer. systemd, journald and small
+classypanel is a web panel for running your own game servers from your PC and your phone. systemd, journald and small
 scripts do the work, so if the panel breaks, the servers keep running and SSH still works.
 
 It can build a Minecraft server from nothing, or bring in one you already have. It's in beta: what it covers, and what

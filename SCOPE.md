@@ -3,7 +3,7 @@
 # the first public version
 
 The goal: someone with a spare Linux computer runs one command, opens a page, and has a Minecraft server
-they can run from their phone, with backups they can trust.
+they can run from their PC and their phone, with backups they can trust.
 
 ## what's in
 

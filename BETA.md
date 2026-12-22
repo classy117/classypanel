@@ -1,15 +1,15 @@
 <p align="center"><img src="brand/banner.svg" alt="classypanel" width="640"></p>
 
-<p align="center"><b>beta guide</b> &nbsp;·&nbsp; your server, from your phone, in about twenty minutes</p>
+<p align="center"><b>beta guide</b> &nbsp;·&nbsp; your server, from your pc and your phone, in about twenty minutes</p>
 
 <br>
 
 Thanks for trying classypanel early. This puts it on your own computer, builds a Minecraft server or brings in the
-one you have, and gets it on your phone. The same guide as a page: [guide/index.html](guide/index.html).
+one you have, and opens it on your PC and your phone. The same guide as a page: [guide/index.html](guide/index.html).
 
 ## what you need
 
-- **Ubuntu or Debian:** Ubuntu Server 24.04 is what it's tested on. Debian 12 works too. 64-bit.
+- **Ubuntu or Debian:** 64-bit. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet.
 - **4 GB of memory:** 8 GB or more is better, for mods or more than a few players.
 - **10 GB free:** for the server, its world and twelve backups.
 - **SSH and sudo:** you sign in to it from another computer, and can run commands as root.

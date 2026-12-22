@@ -10,7 +10,7 @@
 # before it moves up, and once a week. Files outside those three folders are never touched.
 #
 # Its own files are in ~/.classypanel-copies: settings, the key, and log.txt, which says what each run did.
-# Get this script from the panel (settings, backup copies), so the server's address is filled in.
+# Get this script from the panel (settings, backups), so the server's address is filled in.
 set -uo pipefail
 APP="$HOME/.classypanel-copies"
 SERVER_DEFAULT='@SERVER@'  # the panel fills these in when you download it
@@ -183,7 +183,7 @@ setup() {
   load
   [ -f "$APP/key" ] || ssh-keygen -q -t ed25519 -N "" -C "$NAME" -f "$APP/key"
   echo
-  echo "In the panel, open settings, then \"backup copies\", press \"add a computer\" and paste this:"
+  echo "In the panel, open settings, then \"backups\", press \"add a computer\" and paste this:"
   echo
   echo "  $(cat "$APP/key.pub")"
   echo

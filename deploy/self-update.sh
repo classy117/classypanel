@@ -1,5 +1,5 @@
 #!/bin/bash
-# Updates classypanel to a signed release from GitHub, as chosen under "panel updates" on the settings page.
+# Updates classypanel to a signed release from GitHub, as chosen under "updates" on the settings page.
 # classypanel-self-update.service runs it as root. It reads the version the panel asked for, checks it again, and
 # downloads and checks the release itself, without trusting what the panel was told. Then it runs that release's
 # install.sh, which never stops or restarts Minecraft. Or by hand:

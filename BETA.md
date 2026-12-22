@@ -45,12 +45,12 @@ On the server, in a terminal or over SSH. Nothing here stops anything already ru
 5. **Let your friends join.** If ufw is on, the installer already opened Minecraft's port. Players outside your home
    also need your router to forward port `25565` (TCP) to this computer.
 6. **Put it on your phone.** If you skipped Tailscale before: `sudo bash ~/classypanel/deploy/tailscale.sh`. Put the Tailscale app on your phone and sign in with the same account. In the panel, open settings, then
-   **pair a device**, and press **show a code**. Scan it with the phone's camera, and it opens signed in. On an
+   **your phone and computers**, and press **show a code**. Scan it with the phone's camera, and it opens signed in. On an
    iPhone, share, then add to home screen, makes it an app with notifications.
 7. **Make it yours:** two-step sign-in, backup copies on another Windows, Mac or Linux computer, helpers (a friend as
    a moderator or a viewer), and notifications when the server is down or a backup fails. All in settings.
 
-Updates come to you: settings, then panel updates, says when a new classypanel is out. Every release is signed and
+Updates come to you: settings, then updates, says when a new classypanel is out. Every release is signed and
 checked file by file before it goes in, and Minecraft keeps running while it does.
 
 ## what's new

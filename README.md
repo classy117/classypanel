@@ -57,7 +57,7 @@ end it prints the address and a one-time setup code. The [beta guide](BETA.md) g
 - Install or update the panel for a server you already have: `sudo bash install.sh`
 - Remove: `sudo bash uninstall.sh`
 - Open: on a new panel, `install.sh` offers to set up Tailscale and ends with the address. Without it, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your own computer, then go to http://localhost:8090
-- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "pair a device" on
+- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "your phone and computers" on
   the settings page shows a code to scan, and the phone opens the panel signed in. See reaching it from anywhere below.
 - Or, through a Cloudflare login, at an address you list in `hosts` (installable as an app). See security below.
 - First sign-in: a new install prints a one-time setup code. The panel's first page asks for it, then for the owner's
@@ -100,7 +100,7 @@ fixes, the middle one for something new, and the first for a milestone, like a s
 
 ## updates of the panel
 
-The settings page's "panel updates" offers each new release of classypanel from GitHub, and puts it in with one press.
+The settings page's "updates" offers each new release of classypanel from GitHub, and puts it in with one press.
 It checks every 6 hours, or straight away with "check now". Minecraft keeps running.
 
 - A release is a tag, like `v1.31.0`, signed with the release key. Its message holds the version and the git tree of
@@ -121,7 +121,7 @@ It checks every 6 hours, or straight away with "check now". Minecraft keeps runn
 
 The panel listens on 127.0.0.1 only and runs as the `classypanel` user. A polkit rule lets that
 user start, stop and restart `minecraft.service`, and start the backup and restore jobs. The owner, and the
-moderators the owner gave the full console, can run any Minecraft console command, so give that only to people you trust.
+moderators the owner gave the console, can run any Minecraft console command, so give that only to people you trust.
 
 To reach it from away from home, put it behind a Cloudflare Tunnel with Cloudflare Access in front, letting only
 your own email in, and list that address in `hosts` in servers.json. Turn on "Protect with Access" for the tunnel's
@@ -143,8 +143,8 @@ devices signed in to your own Tailscale account can reach it, and nothing is ope
   certificate. If your tailnet hasn't turned on MagicDNS and HTTPS yet, it says where.
 - It writes that name into `tailnet_hosts` in servers.json and restarts the panel, which then answers on it. Minecraft
   keeps running. `sudo bash deploy/tailscale.sh --off` undoes it, and leaves Tailscale itself alone.
-- **Pairing a phone:** put Tailscale on the phone and sign in. Then, on a page that's signed in, open "pair a device" in
-  settings and press "show a code". Point the phone's camera at it, and it opens the panel signed in as the owner, ready
+- **Pairing a phone:** put Tailscale on the phone and sign in. Then, on a page that's signed in, open "your phone and
+  computers" in settings and press "show a code". Point the phone's camera at it, and it opens the panel signed in as the owner, ready
   to add to the home screen. A code works once, for ten minutes, and "cancel" takes it back. Only the owner makes them.
 - Two-step sign-in shows its key as a code to scan too, on a computer.
 
@@ -155,18 +155,18 @@ authenticator app, then type the code it shows. From then on, signing in asks fo
 change every 30 seconds and each works once. A lost phone: `sudo python3 /opt/classypanel/panel.py two-step-off` turns
 it off for the owner, and a new invite code clears a helper's. The keys are in `/var/lib/classypanel-sessions/two-step.json`.
 
-## helpers
+## who has access
 
-The owner can let other people in, under "helpers" on the settings page. Add a name and a role, and the panel shows a
+The owner can let other people in, under "who has access" on the settings page. The code and the files call them helpers. Add a name and a role, and the panel shows a
 one-time invite: for a day if it's a moderator, a week if it's a viewer. If friends can come in from anywhere (below),
 it's a link. Otherwise it's a code: the helper presses "i have an invite code" on the sign-in page, types it, and picks a
-password. After that they sign in under "i'm a helper", with their name.
+password. After that they sign in under "i'm not the owner", with their name.
 
 - **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
   players. They read the console, but typing any command, and making operators, is a switch of its own for each of them.
 - **viewer:** sees the dashboard, console, players and logs, and can't press anything.
-- **only the owner:** stop, files, mods, datapacks, versions, backups and restores, settings, notifications and the
-  helpers list.
+- **only the owner:** stop, files, mods, datapacks, versions, backups and restores, settings, notifications and who
+  has access.
 
 Helpers don't see players' internet addresses, which Minecraft writes in its log.
 The panel refuses everything a role may not do, not only the page. The logs name the helper who did something.
@@ -176,7 +176,7 @@ and codes. Behind Cloudflare Access, add each helper's email to the Access rule 
 
 ### friends from anywhere
 
-Off until you turn it on, under "let friends in from anywhere" on the settings page. Then an invite is a link, and a
+Off until you turn it on, with "invite links work from anywhere" under "who has access". Then an invite is a link, and a
 friend needs nothing but a browser. It needs [Tailscale](#reaching-it-from-anywhere) on the server, which carries the connection with its
 Funnel. The first time, Tailscale asks you to allow that on its own page. By hand: `sudo /opt/classypanel/door.sh on`, or `off`.
 
@@ -205,7 +205,7 @@ this. It needs the lists once: `python3 app/lists.py make 26.4 tests/lists`.
 
 What you use most comes first. The browser keeps that (`used` in its storage), and only commands and names from the game go in.
 
-## haptics
+## vibration
 
 Android phones vibrate when the page asks. iPhones only give a haptic for a finger on a real switch (`<input type="checkbox" switch>`), since
 iOS 26.5 no longer for a script. So the toggles are real switches there, and `feelable()` in `app.js` puts an invisible one over a few buttons.
@@ -226,7 +226,7 @@ most once a day per player. Until one is there, a letter stands in.
 minecraft user's crontab, and kept a copy in `/etc/classypanel/minecraft-crontab.before`. While a backup runs, the panel
 won't stop or restart the server.
 
-Other times are picked under "backup times" on the settings page, or when a server is built from the first page. The panel
+Other times are picked under "backups" on the settings page, or when a server is built from the first page. The panel
 can only start `classypanel-backup-times.service`, which runs `/opt/classypanel/backup-times.sh` as root: it checks the
 hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf`. Delete that file
 (then `sudo systemctl daemon-reload`) to go back to noon and midnight. By hand:
@@ -346,7 +346,7 @@ checked backup over SSH, compares its SHA-256 with the original, and keeps three
 `daily` (the newest), `weekly` (0 to 7 days old) and `monthly` (about 7 to 37 days old). Saved copies are
 rechecked weekly, and before they move up. Put a copy you want to keep forever in any other folder.
 
-- Set up: open "backup copies" on the settings page and download the script for that computer. It
+- Set up: open "backups" on the settings page, press "add a computer" and download the script for that computer. It
   comes with this computer's address already in it. Run it there, and paste the key it prints into the panel.
   - Windows: unzip it, then right-click `install-copies.ps1` and choose "Run with PowerShell". Copies go in
     `%USERPROFILE%\classypanel-backups`.

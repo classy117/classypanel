@@ -21,7 +21,7 @@ patch notes if you'd like to be.
 
 ## which versions get fixes
 
-The newest release. Fixes come as a new one, offered in settings under "panel updates".
+The newest release. Fixes come as a new one, offered in settings under "updates".
 
 ## how it's kept safe
 

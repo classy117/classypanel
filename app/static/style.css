@@ -65,6 +65,11 @@ header.glass{border-radius:29px;background:rgb(12 12 12/.72)}
 html:not(.swiping) :is(.btn,.pill,.dots,.round,.choice,.folder):active:not(:disabled){--glow:.32}
 html:not(.swiping) .folder:active:not(:disabled){--glow:.12}
 .btn{min-height:46px;padding:0 22px;border-radius:999px;border:1px solid rgb(255 255 255/.16);background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24),inset 0 -1px 0 rgb(255 255 255/.06);font-weight:500}
+.ticks{position:absolute;inset:0;width:24px;height:24px;margin:auto;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.ticks path{stroke-dasharray:1;animation:tick .24s var(--out)}
+/* the words make room for the tick, and the button keeps its size */
+.ticked{position:relative;color:transparent!important;text-decoration-color:transparent!important}
+.btn.ticked{border-color:rgb(255 255 255/.34)!important;background-color:rgb(40 40 39)!important;opacity:1}
 .btn[aria-pressed=true]{border-color:rgb(255 255 255/.5);background-color:rgb(255 255 255/.24)}
 .btn.solid{background-color:var(--ink);border-color:var(--ink);box-shadow:inset 0 -6px 12px rgb(0 0 0/.07);color:#000}
 html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
@@ -324,40 +329,46 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:0 20px;border-radius:999px}
 .views svg{display:none;width:25px;height:25px;fill:currentColor}
 .views b,.switch b{min-width:20px;padding:0 6px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:600;line-height:20px;text-align:center}
-/* each part is a card that unfolds, with what's in it in a few words */
-.part+.part{margin-top:16px}
-/* settings, in three parts: this server, the panel, and you */
-#configPage .group{display:flex;align-items:baseline;gap:12px;margin:36px 4px 12px;line-height:1.4;letter-spacing:0}
+/* settings: a short list for this server, classypanel, and you. each line says how it is now, and opens a page of its own.
+   a narrower column, so what a line says and its switch stay close together */
+#configPage{max-width:760px}
+.list{overflow:clip}
+.list .part{margin-top:-1px;border-top:1px solid rgb(255 255 255/.1)}  /* the first line's border hides under the edge */
+#configPage .group{margin:32px 4px 12px;line-height:1.4;letter-spacing:0}
 #configPage .group:first-child{margin-top:0}
+.inside>.glass+.glass,.inside>.glass+section{margin-top:16px}
+.inside>h2{margin:0 4px 16px;outline:0}
+.inside h3{margin:28px 4px 12px;font:600 18px/1.4 var(--head);letter-spacing:-.02em}
+.inside h3 small{display:block;font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim)}
+.inside .list h3{margin:0}
+.back{display:flex;align-items:center;gap:6px;margin:-8px 0 4px -4px}
+.back svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .group b{font:600 14px/1.4 var(--mono);letter-spacing:.06em;color:var(--brand);overflow-wrap:anywhere}
-.group small{font:350 14px/1.4 Inter,system-ui,sans-serif;color:var(--dim)}
-#configPage .part h2{margin:0;font-size:22px;line-height:1.3}
-.folder{display:flex;align-items:center;gap:16px;width:100%;min-height:72px;padding:14px 24px;border:0;border-radius:20px;background-color:transparent;letter-spacing:inherit;text-align:left}
+#configPage .part h3{margin:0;font:600 18px/1.35 var(--head);letter-spacing:-.02em}
+.folder{display:flex;align-items:center;gap:16px;width:100%;min-height:68px;padding:11px 24px;border:0;border-radius:0;background-color:transparent;letter-spacing:inherit;text-align:left}
 .folder>span{flex:1}
 .folder small{display:block;margin-top:2px;font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);overflow-wrap:anywhere}
 /* looks like the others, with a toggle where they have an arrow, so it's one press */
 .folder.plainly{cursor:pointer}
 .folder.plainly::after{content:none}
-/* words and a menu, nothing to unfold */
-.folder.still{cursor:default}
-.folder.still:hover{background-color:transparent}
-.folder.still::after{content:none}
-.folder.still>.pop{flex:none;max-width:55%}
-.folder.still select{font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0}
-@media(max-width:560px){.setting.picks{flex-wrap:wrap}.setting.picks>span{flex:1 1 100%}.setting.picks>.pop{flex:1 1 100%;max-width:none}.setting.picks select{width:100%}.folder.still{flex-wrap:wrap}.folder.still>span:first-child{flex:1 1 100%}.folder.still>.pop{flex:1 1 100%;max-width:none}.folder.still select{width:100%}}
+/* it opens a page, so the arrow points there */
+.part .folder::after{margin:0 4px 0 auto;transform:rotate(-45deg)}
+.part .folder.plainly::after{content:none}
+@media(max-width:560px){.setting.picks{flex-wrap:wrap}.setting.picks>span{flex:1 1 100%}.setting.picks>.pop{flex:1 1 100%;max-width:none}.setting.picks select{width:100%}}
 #alertsNote{margin:0;padding:0 24px 16px;font-size:14px;color:var(--dim)}
 #devicesMore{width:calc(100% - 48px);margin:0 24px}
 #devices{padding:0 24px 8px}
 /* what will happen, once it goes in or is saved, is classypanel orange. yellow is for warnings */
 .folder small.wait{color:var(--brand)}
 .part .detail{padding-top:4px}
-.part [id$=Rest]{border-top:1px solid rgb(255 255 255/.1);padding-top:12px}
-#logsRest{padding-top:0}
+#timesBox{padding-top:8px;padding-bottom:8px}
+#timesBox .setting{border-top:0}
+#timesBox small{display:block;font-size:14px;color:var(--dim)}
 /* a row for each thing that happened, under its day */
-#logsBox .entry{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;margin:0;padding:6px 0;font-size:15px;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
-#logsBox .entry time{color:var(--faint);font-size:14px;line-height:22px;text-transform:lowercase}
-#logsBox .entry.bad{color:#ff8a8d}
-#logsBox h3{margin:16px 0 4px;font:500 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
+#logsRest .entry{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;margin:0;padding:6px 0;font-size:15px;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
+#logsRest .entry time{color:var(--faint);font-size:14px;line-height:22px;text-transform:lowercase}
+#logsRest .entry.bad{color:#ff8a8d}
+#logsRest h3{margin:16px 0 4px;font:500 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
 #logs{max-height:380px;overflow-y:auto;padding:16px 20px;border-radius:20px}
 #logs>:first-child{margin-top:0}
 #logs>:only-child{margin:0;font-size:14px;color:var(--dim)}
@@ -402,7 +413,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views .under{color:#fff}
 .stats{grid-template-columns:1fr 1fr;gap:24px 20px}
 .stats dd:not(.names){font-size:20px}
-.folder{padding:14px 18px}
+.folder{padding:11px 18px}
+.inside .detail{padding-left:18px;padding-right:18px}
 .part .detail,#alertsNote,#devices{padding-left:18px;padding-right:18px}
 #devicesMore{width:calc(100% - 36px);margin:0 18px}
 }
@@ -618,9 +630,22 @@ option{background:#1c1c1b;color:var(--ink)}
 .login h1{display:flex;align-items:center;gap:12px;margin-bottom:12px;font-size:36px;line-height:1.1;letter-spacing:-.04em}
 .login label{font-size:14px;color:var(--dim)}
 .login input{min-height:46px;padding:0 16px}
+/* the eye: open while you can read the password, closed while you can't. its upper lid, lashes and all, turns over onto the lower one */
+.secret{position:relative;display:block}
+.secret input{width:100%;padding-right:54px}
+.secret input::-ms-reveal{display:none}  /* Edge has an eye of its own */
+.eye{position:absolute;top:0;right:5px;display:grid;place-items:center;width:46px;height:46px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim);cursor:pointer}
+.eye svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;overflow:visible}
+.eye path{vector-effect:non-scaling-stroke;transition:transform .17s var(--out)}
+.eye .lid{transform-origin:12px 12px;transform:scaleY(-1)}
+.eye .pupil{fill:currentColor;stroke:none;transform-origin:12px 16px;transform:scaleY(0)}
+.eye[aria-pressed=true]{color:var(--ink)}
+.eye[aria-pressed=true] :is(.lid,.pupil){transform:none}
+@media(hover:hover){.eye:hover{color:var(--ink)}}
+@media(prefers-reduced-motion:reduce){.eye path{transition:none}.ticks path{animation:none}}
 .login p{min-height:24px;color:#ff8a8d}
 .login p.lead{min-height:0;margin:-8px 0 4px;color:var(--dim);line-height:1.45}
-@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}.top{padding-top:32px}#log{height:320px;padding:14px}#chat{height:320px}#logs{max-height:320px}#logsBox .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
+@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}.top{padding-top:32px}#log{height:320px;padding:14px}#chat{height:320px}#logs{max-height:320px}#logsRest .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
 /* room for "sign out" on the first line, on the smaller phones */
 @media(max-width:640px){.logo{margin-right:-1.6px}}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
@@ -723,12 +748,11 @@ dialog[open]::backdrop{opacity:0}
 #helperForm{display:flex;gap:10px;margin:8px 0 0}
 #helperNew{flex:1;min-width:0;min-height:44px;padding:0 16px}
 #helperForm .pop{flex:none}
-#helperList .item:first-child{border-top:0}
 .invite{margin-top:16px;padding:16px 18px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06)}
 .invite p{margin:0 0 10px;font-size:14px;color:var(--soft)}
 .invite .code{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .invite code{font:600 20px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink);text-transform:none}
-#helpersRest p.small{margin:16px 0 4px;font-size:14px;color:var(--dim)}
+#helpersRest p.small{margin:12px 0 4px;font-size:14px;color:var(--dim)}
 .login .others{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin-top:4px}
 .login .others .words{color:var(--dim);font-size:14px}
 .invite.long .code{flex-direction:column;align-items:flex-start}
@@ -761,19 +785,19 @@ dialog[open]::backdrop{opacity:0}
 #whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */
 #copyList .item:first-child{border-top:0}
-#copiesRest .steps{margin:14px 0 6px}
-#copiesRest .steps p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}
-#copiesRest .steps b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid rgb(255 138 42/.45);color:var(--ink);font:600 12px/1 var(--mono)}
-#copiesRest .steps span{flex:1;min-width:0;padding-top:2px}
-#copiesRest .steps code{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:8px;background:rgb(255 255 255/.06);font:13px/1.5 var(--mono);color:var(--ink);text-transform:none;overflow-wrap:anywhere}
-#copiesRest .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px 36px}
-#copiesRest .get a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
+#copiesBox .steps{margin:14px 0 6px}
+#copiesBox .steps p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}
+#copiesBox .steps b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid rgb(255 138 42/.45);color:var(--ink);font:600 12px/1 var(--mono)}
+#copiesBox .steps span{flex:1;min-width:0;padding-top:2px}
+#copiesBox .steps code{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:8px;background:rgb(255 255 255/.06);font:13px/1.5 var(--mono);color:var(--ink);text-transform:none;overflow-wrap:anywhere}
+#copiesBox .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px 36px}
+#copiesBox .get a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
 #copyForm{display:flex;gap:10px}
 #copyKey{flex:2;min-width:0;min-height:44px;padding:0 16px;font-family:var(--mono);font-size:13px}
 #copyName{flex:1;min-width:0;min-height:44px;padding:0 16px}
-#copiesRest p.small{margin:14px 0 4px;font-size:14px;color:var(--dim)}
+#copiesBox p.small{margin:14px 0 4px;font-size:14px;color:var(--dim)}
 #copiesSum,#copyList .name,#copyKey,#copyName,#copyNote{text-transform:none}
-@media(max-width:560px){#copyForm{flex-wrap:wrap}#copyKey{flex:1 1 100%}#copiesRest .get{margin-left:0}}
+@media(max-width:560px){#copyForm{flex-wrap:wrap}#copyKey{flex:1 1 100%}#copiesBox .get{margin-left:0}}
 /* pairing: a code to scan on a white card, so any camera reads it, with the link beside it */
 #pairRest .steps{margin:14px 0 6px}
 #pairRest .steps p,#pairSetup p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}

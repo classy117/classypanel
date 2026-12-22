@@ -1066,9 +1066,9 @@ class Panel:
                 raise Problem("a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores", 400)
             with self.lock:
                 if name.lower() == "owner" or any(h["name"].lower() == name.lower() for h in self.helpers.values()):
-                    raise Problem("there's already a helper with that name", 409)
+                    raise Problem("there's already someone with that name", 409)
                 if len(self.helpers) >= MAX_HELPERS:
-                    raise Problem(f"that's {MAX_HELPERS} helpers already. remove one first.", 409)
+                    raise Problem(f"that's {MAX_HELPERS} people already. remove one first.", 409)
                 ident, code = secrets.token_hex(6), invite_code()
                 self.helpers[ident] = {"name": name, "role": role, "added": int(time.time() * 1000), "console": False,
                                        "invite": invite_digest(code), "invite_until": time.time() + invite_seconds(role)}
@@ -1078,7 +1078,7 @@ class Panel:
         with self.lock:
             helper = self.helpers.get(ident)
         if not helper:
-            raise Problem("that helper isn't there any more", 404)
+            raise Problem("that person isn't there any more", 404)
         if what == "invite":  # a lost password, or a code that ran out: the old password and passkey stop working
             code = invite_code()
             with self.lock:
@@ -1097,7 +1097,7 @@ class Panel:
             with self.lock:
                 helper["console"] = on
                 save_state("helpers.json", self.helpers)
-            note(None, f"gave {helper['name']} the full console" if on else f"took the full console from {helper['name']}")
+            note(None, f"gave {helper['name']} the console" if on else f"took the console from {helper['name']}")
             return {"helpers": self.helper_list()}
         if what == "role":
             if role not in HELPER_ACTIONS:

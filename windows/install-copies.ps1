@@ -1,7 +1,7 @@
 # Sets up the daily backup copy on this PC. It needs no administrator rights. Right-click it and choose
 # "Run with PowerShell". It adds a folder in your local app data, a key that can only download backups,
 # and one scheduled task. To undo it, see "copies on another computer" in README.md.
-# Get it from the panel (settings, backup copies), so the server's address is filled in.
+# Get it from the panel (settings, backups), so the server's address is filled in.
 param(
     [string]$Server,  # the address of the computer running classypanel; asked for if not given
     [string]$User,
@@ -40,7 +40,7 @@ if (-not (Test-Path -LiteralPath "$App\key")) {
 }
 $public = (Get-Content -LiteralPath "$App\key.pub" -Raw).Trim()
 Write-Host ''
-Write-Host 'In the panel, open settings, then "backup copies", press "add a computer" and paste this.'
+Write-Host 'In the panel, open settings, then "backups", press "add a computer" and paste this.'
 Write-Host 'It has been copied, so you can just paste it there:'
 Write-Host ''
 Write-Host "  $public"

@@ -158,6 +158,27 @@ function toast(text, color) {
   buzz([10, 50, 10]);
   toasted = setTimeout(hideToast, 5000);
 }
+// Small signs of life: a tick on a button that just did its work, a shake for a wrong password, a pulse when the server is up, and faces
+// that come and go. Each one answers something, plays once, and is left out for who asks their device for less motion.
+function moves(what, frames, time, then) {
+  if (calm.matches || !what.animate) return then && then();
+  const one = what.animate(frames, { duration: time, easing: 'cubic-bezier(.2,.7,.2,1)' });
+  if (then) one.onfinish = one.oncancel = then;
+}
+function ticked(button) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
+  for (const old of button.querySelectorAll('.ticks')) old.remove();
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'ticks');
+  path.setAttribute('d', 'M6 12.5l4 4 8-9');
+  path.setAttribute('pathLength', '1');
+  svg.append(path);
+  button.append(svg);
+  button.classList.add('ticked');
+  setTimeout(() => { svg.remove(); if (!button.querySelector('.ticks')) button.classList.remove('ticked'); }, 1200);
+}
+const shake = (field) => moves(field, [0, -5, 4, -2, 0].map((x) => ({ transform: 'translateX(' + x + 'px)' })), 260);
 function hideToast() { $('toast').classList.remove('show'); }
 $('toast').onclick = hideToast;
 
@@ -596,17 +617,15 @@ function draw(data) {
 
   const online = data.status === 'online';
   $('dot').className = 'dot ' + ({ online: 'on', offline: 'off', crashed: 'bad', 'not answering': 'bad' }[data.status] || 'wait');
+  if (online && upBefore.id === data.id && !upBefore.online) moves($('dot'), [{ boxShadow: '0 0 0 0 rgb(48 164 108/.7)' }, { boxShadow: '0 0 0 12px rgb(48 164 108/0)' }], 900);
+  upBefore = { id: data.id, online };
   const tries = data.restarts > 1 ? ' ' + data.restarts + ' times' : '';
   setText('status', { online: 'online for ' + duration(data.uptime || 0) + (data.restarts ? '. it crashed' + tries + ' before that and restarted itself' : ''), starting: data.restarts ? 'it crashed' + tries + ', and is starting again' : 'starting', crashed: 'stopped because of an error', restoring: 'restoring a backup', 'not answering': 'running, but not answering' }[data.status] || data.status);
   setText('players', !online ? 'none' : data.players ? data.players.online + ' of ' + data.players.max : 'unknown');
   const here = online && data.players ? data.players : { names: [], ids: {} }, key = data.id + data.status + here.names.join();
   if (key !== hereShown) {
     hereShown = key;
-    $('names').replaceChildren(...here.names.map((name) => {
-      const one = make('span', 'who');
-      one.append(face(name, here.ids[name]), make('span', '', name));
-      return one;
-    }));
+    drawHere(data.id, here);
     if (view === 'players') loadPeople();
   }
   const m = data.memory;
@@ -616,10 +635,11 @@ function draw(data) {
   if (data.backups) drawBackups(data.backups);
   $('timesBox').hidden = !(data.backups && data.can?.includes('times'));
   $('copiesBox').hidden = !(data.backups && data.can?.includes('copies'));
+  $('backupsBox').hidden = $('timesBox').hidden && $('copiesBox').hidden;
   if (!$('timesBox').hidden) drawTimes(data.backups);
   $('views').hidden = !data.files;
   drawJob(data.job);
-  if (view === 'config' && parts.has('rules') && wasOffline !== !online) loadRules();
+  if (view === 'config' && part === 'rules' && wasOffline !== !online) loadRules();
   if (wasOffline !== !online) { wasOffline = !online; if (data.files && owner()) loadExtras(); }  // queued changes may have been applied
   if (data.log.reset) { $('log').replaceChildren(); $('chat').replaceChildren(); logDay = chatDay = ''; talking = null; }
   cursor = data.log.cursor || '';
@@ -703,6 +723,7 @@ $('loginForm').onsubmit = async (event) => {
         if ($('loginCode').hidden === false && error.status === 401) { $('loginError').textContent = ''; return; }
       }
       $('loginError').textContent = error.status ? error.message : 'can\'t reach the panel.';
+      if (error.status === 401 || error.status === 403) shake($('loginCode').hidden ? $('password').parentNode : $('loginCode'));
     }
   }, 'signing in…');
 };
@@ -717,7 +738,7 @@ function timesName(hours) {
 }
 function timesReach(hours, keep) {
   const days = keep / hours.length;
-  return 'checked, and the newest ' + keep + ' are kept, so they go back ' + (days >= 1.5 ? 'about ' + Math.round(days) + ' days' : days >= 1 ? 'a day' : 'about ' + Math.round(days * 24) + ' hours') + '.';
+  return 'the newest ' + keep + ' are kept, so they go back ' + (days >= 1.5 ? 'about ' + Math.round(days) + ' days' : days >= 1 ? 'a day' : 'about ' + Math.round(days * 24) + ' hours') + '.';
 }
 function fillTimes(select, hours) {
   const choices = TIMES.some((t) => t.join() === hours.join()) ? TIMES : [...TIMES, hours].sort((a, b) => b.length - a.length || a[0] - b[0]);
@@ -731,6 +752,12 @@ function drawTimes(backups) {
   if (document.activeElement === $('times') || $('times').disabled) return;  // not while it's being picked or saved
   fillTimes($('times'), backups.hours);
   setText('timesSum', timesReach(backups.hours, backups.keep));
+  sumBackups();
+}
+// The line on the settings page: how often, and who else keeps them.
+let copiers = [];
+function sumBackups() {
+  setText('backupsSum', [last && last.backups && timesName(last.backups.hours).split(',')[0], copiers.length && 'copies on ' + copiers.join(', ')].filter(Boolean).join(', ') + '.');
 }
 $('times').onchange = async () => {
   const hours = pickedHours($('times')), before = last.backups.hours;
@@ -739,6 +766,7 @@ $('times').onchange = async () => {
     await api('/api/' + current + '/times', { hours });
     last.backups.hours = hours;
     setText('timesSum', timesReach(hours, last.backups.keep));
+    sumBackups();
     toast('backups now ' + timesName(hours));
   } catch (error) {
     $('times').value = before.join();
@@ -771,7 +799,7 @@ function drawBuilding(building) {
 }
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {
-  modded: ['fabric, so mods from the files page work. you can switch to vanilla and back later.', 'leave it empty for the newest release.'],
+  modded: ['fabric, so mods from the add-ons page work. you can switch to vanilla and back later.', 'leave it empty for the newest release.'],
   paper: ['runs plugins, and runs faster. it stays a paper server: it can\'t switch to fabric later.', 'leave it empty for the newest one paper has a stable build for.'],
   datapacks: ['minecraft as it comes, with datapacks. you can turn on fabric for mods later.', 'leave it empty for the newest release.'],
 };
@@ -791,12 +819,46 @@ $('buildForm').onsubmit = async (event) => {
     } catch (error) { if (error.status === 401) return showLogin(); $('buildError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
   }, 'starting…');
 };
+// The eye in a password field. Pressing it shows what you typed, and the lid opens or closes with it. The upper lid and its lashes only
+// get turned over, because iPhones can't bend a line into another one. Sending the form always hides the password again.
+const secrets = [...document.querySelectorAll('.login input[type=password]')].map((input) => {
+  const box = make('span', 'secret'), button = make('button', 'eye'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [name, d] of [['lid', 'M2.8 12Q12 2.4 21.2 12M6.2 8.6l-1.6-2.3M12 7.2v-2.9M17.8 8.6l1.6-2.3'], ['under', 'M2.8 12Q12 21.6 21.2 12'], ['pupil', 'M12 9.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z']]) {
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('class', name);
+    svg.append(path);
+  }
+  button.type = 'button';
+  button.setAttribute('aria-label', 'show password');
+  button.append(svg);
+  input.before(box);
+  box.append(input, button);
+  const show = (on) => {
+    if ((input.type === 'text') === on) return;
+    const at = [input.selectionStart, input.selectionEnd], typing = document.activeElement === input;
+    input.type = on ? 'text' : 'password';
+    if (typing) input.setSelectionRange(...at);  // some browsers put the cursor somewhere else
+    button.setAttribute('aria-pressed', String(on));
+  };
+  button.setAttribute('aria-pressed', 'false');
+  button.onmousedown = (event) => event.preventDefault();  // the cursor and the keyboard stay where they are
+  button.onclick = () => show(input.type === 'password');
+  input.autocapitalize = 'off';
+  input.setAttribute('autocorrect', 'off');
+  input.spellcheck = false;
+  return show;
+});
+document.addEventListener('submit', () => { for (const show of secrets) show(false); }, true);
+
 // A helper signs in with their name too. The first time, they bring the invite code instead.
 $('asHelper').onclick = () => {
   const on = $('helperName').hidden;
   for (const el of document.querySelectorAll('#loginForm .helper')) el.hidden = !on;
   $('helperName').required = on;
-  $('asHelper').textContent = on ? 'i\'m the owner' : 'i\'m a helper';
+  $('asHelper').textContent = on ? 'i\'m the owner' : 'i\'m not the owner';
   $('ownerName').disabled = on;  // so a password manager keeps the helper's name, not the panel's
   (on ? $('helperName') : $('password')).focus();
 };
@@ -826,7 +888,7 @@ async function loadTwoStep() {
 function drawTwoStep(on) {
   twoStep = on;
   $('twoStepOn').checked = on;
-  setText('twoStepSum', on ? 'on. signing in asks for a code from your authenticator app after the password.' : 'a code from an authenticator app after your password. only for your own account.');
+  setText('twoStepSum', on ? 'on. signing in asks for a code from your app.' : 'a code from an app, after your password.');
 }
 function closeTwoStep() {
   $('twoStepForm').hidden = true;
@@ -878,7 +940,9 @@ async function loadCopies() {
 function drawCopies(data) {
   if (!data || !data.copies) return;
   const list = data.copies;
-  setText('copiesSum', list.length ? list.map((c) => c.name).join(', ') + (list.length === 1 ? ' keeps' : ' keep') + ' copies.' : 'other computers that keep their own copies of your backups.');
+  copiers = list.map((c) => c.name);
+  sumBackups();
+  setText('copiesSum', 'so a dead disk doesn\'t take the world with it.');
   $('copyList').replaceChildren(...list.map((c) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const late = c.time && Date.now() - c.time > 3 * 86400000;
@@ -900,6 +964,8 @@ $('copyKey').oninput = () => {
   const [, , name] = $('copyKey').value.trim().split(/\s+/);
   if (name && !$('copyName').value && /^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/.test(name)) $('copyName').value = name;
 };
+$('copyStart').onclick = () => { $('copySteps').hidden = false; $('copyStart').hidden = true; };
+folded.push(() => { $('copySteps').hidden = true; $('copyStart').hidden = false; });
 $('copyForm').onsubmit = async (event) => {
   event.preventDefault();
   await spin($('copyAdd'), async () => {
@@ -909,7 +975,7 @@ $('copyForm').onsubmit = async (event) => {
       $('copyKey').value = $('copyName').value = '';
       toast(name + ' can keep copies now');
     } catch (error) { failed(error); }
-  }, 'letting it in…');
+  }, 'adding…');
 };
 
 // ---------- friends, at the address that's on the internet ----------
@@ -982,7 +1048,7 @@ function friendWay(password) {
 $('friendOther').onclick = () => friendWay(true);
 $('friendBack').onclick = () => friendWay(false);
 $('friendCopy').onclick = async () => {
-  try { await navigator.clipboard.writeText(location.origin + '/#join=' + joining); toast('copied'); } catch { $('friendError').textContent = 'copy didn\'t work here. go back to the message and copy the link there.'; }
+  try { await navigator.clipboard.writeText(location.origin + '/#join=' + joining); toast('copied'); ticked($('friendCopy')); } catch { $('friendError').textContent = 'copy didn\'t work here. go back to the message and copy the link there.'; }
 };
 $('friendGo').onclick = () => spin($('friendGo'), async () => {
   $('friendError').textContent = '';
@@ -1036,7 +1102,7 @@ function drawDoor(d) {
   doorHost = d.host;
   $('doorOn').checked = open || going;
   $('doorOn').disabled = d.state === 'busy';
-  setText('doorSum', open ? 'on. friends join with a link, and only helpers can sign in there.' : d.state === 'busy' ? 'just a moment…' : d.state === 'waiting' ? 'waiting for your yes on tailscale\'s page.' : 'off. only your own devices can reach this panel.');
+  setText('doorSum', open ? 'on. friends open their link and join. only people you invite can sign in.' : d.state === 'busy' ? 'just a moment…' : d.state === 'waiting' ? 'waiting for your yes on tailscale\'s page.' : 'off. friends also need your tailscale, or another way to reach this computer.');
   const text = d.state === 'shut' ? 'it closed itself, because classypanel ' + d.unsafe + ' fixes something urgent. update the panel, then switch it on again.'
     : d.state === 'waiting' ? 'tailscale wants to hear from you that this computer may be reached from outside. press allow on its page, and come back. this page notices by itself when it\'s done.'
       : d.state === 'failed' ? d.error : !d.ready ? 'set up tailscale first. it\'s free, and it carries the connection. paste this on the server:' : open ? 'the address is ' + d.host + '.' : '';
@@ -1053,12 +1119,12 @@ $('doorOn').onchange = () => {
   const on = $('doorOn').checked;
   $('doorOn').checked = !on;  // it moves once it's true
   if (on) {
-    ask('let friends in from anywhere? friends open a link and join. they don\'t need tailscale. only helpers can sign in there: your own account doesn\'t work at that address. files, mods, backups and stopping the server stay on your own devices. ' +
+    ask('let invite links work from anywhere? friends open their link and join. they don\'t need tailscale. only people you invite can sign in there: your own account doesn\'t work at that address. files, mods, backups and stopping the server stay on your own devices. ' +
       'strangers can find the sign-in page. guesses are limited, and it closes itself if classypanel needs an urgent fix.', 'turn it on', () => loadDoor({ do: 'on' }));
     $('confirmNo').textContent = 'not now';
-  } else ask('close it for everyone? your helpers can\'t reach the panel from outside until you turn it on again. nobody\'s account is lost.', 'turn it off', () => loadDoor({ do: 'off' }));
+  } else ask('turn it off for everyone? the people you invited can\'t reach the panel from outside until you turn it on again. nobody\'s account is lost.', 'turn it off', () => loadDoor({ do: 'off' }));
 };
-$('doorCommandCopy').onclick = () => copyText('doorCommand');
+$('doorCommandCopy').onclick = () => copyText('doorCommand', $('doorCommandCopy'));
 
 // The owner's helpers: who they are, what they may do, and the code that lets a new one in.
 async function loadHelpers() {
@@ -1066,7 +1132,7 @@ async function loadHelpers() {
 }
 function drawHelpers(data) {
   const list = data.helpers;
-  setText('helpersSum', list.length ? list.map((h) => h.name).join(', ') + '.' : 'people you let in. moderators run the game with players, viewers only look.');
+  setText('helpersSum', list.length ? 'you, ' + list.map((h) => h.name).join(', ') + '.' : 'only you.');
   const helpers = (request, button) => spin(button, async () => {
     try {
       const answer = await api('/api/helpers', request);
@@ -1077,15 +1143,15 @@ function drawHelpers(data) {
   });
   $('helperList').replaceChildren(...list.map((h) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
-    const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited, it works until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
-    text.append(make('div', 'name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ' with the full console' : '') + ', ' + state));
+    const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
+    text.append(make('div', 'name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console' : '') + ', ' + state));
     const other = h.role === 'moderator' ? 'viewer' : 'moderator';
     const more = dots('Options for ' + h.name, () => [
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
-      h.role === 'moderator' && (h.console ? link('take the full console', 'Take the full console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
-        : link('give the full console', 'Give ' + h.name + ' the full console', () => ask('full console for ' + h.name + '? it lets them type any command, and make players operators.', 'give it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
+      h.role === 'moderator' && (h.console ? link('no console', 'Take the console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
+        : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? it lets them type any command, and make players operators.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
       link('new invite', 'A new invite for ' + h.name, () => ask('a new invite for ' + h.name + '?' + (h.joined ? ' how they sign in now stops working and they\'re signed out, until they use the new invite.' : ''), 'new invite', () => helpers({ do: 'invite', id: h.id }, more))),
-      link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove helper', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
+      link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
     row.append(text, buttons);
     return row;
@@ -1102,6 +1168,10 @@ function showInvite(answer) {
     : 'send ' + helper.name + ' this code. it works once, until ' + until + '. they press "i have an invite code" on the sign-in page.');
   setText('inviteCodeShown', answer.link || answer.code);
 }
+// What the picked role may do, instead of an explanation of both.
+const ROLES = { moderator: 'moderators can chat, manage players, and start or restart the server.', viewer: 'viewers can look, and change nothing.' };
+$('helperRole').onchange = () => setText('roleNote', ROLES[$('helperRole').value]);
+$('helperRole').onchange();
 $('inviteCancel').onclick = () => spin($('inviteCancel'), async () => {
   try { drawHelpers(await api('/api/helpers', { do: 'remove', id: invitedNow })); toast('cancelled'); } catch (error) { failed(error); }
 });
@@ -1117,7 +1187,7 @@ $('helperForm').onsubmit = async (event) => {
   }, 'inviting…');
 };
 $('inviteCopy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('inviteCodeShown').textContent); toast('copied'); } catch { showProblem('copy didn\'t work here. select the code and copy it by hand.'); }
+  try { await navigator.clipboard.writeText($('inviteCodeShown').textContent); toast('copied'); ticked($('inviteCopy')); } catch { showProblem('copy didn\'t work here. select the code and copy it by hand.'); }
 };
 
 $('setupForm').onsubmit = async (event) => {
@@ -1688,15 +1758,19 @@ document.addEventListener('change', (event) => {
 // Each page has its own address, so the back button works, and loading the page again brings you back to where you were.
 const NAMES = { main: '', players: 'players', mods: 'files', config: 'settings' };
 const SPOTS = { console: 'feeds', backups: 'backups' };  // parts of the overview that a notification can open
-function address(name, how) { try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name])); } catch (error) { /* not allowed here, for example in a preview */ } }
+function address(name, how, inside) {
+  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + PARTS[inside] : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
+}
 function openPage(name) {
+  if (name === view && name === 'config' && part) return leavePart();  // and out of what's open in it
   if (name === view) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });  // pressing the page you're on goes to its top
   address(name, 'push');
   showView(name);
 }
 function follow() {
-  const where = location.hash.slice(1), spot = SPOTS[where], name = Object.keys(NAMES).find((key) => NAMES[key] === where) || 'main';
+  const where = location.hash.slice(1), spot = SPOTS[where], [first, inside] = where.split('-'), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
   if (name !== view) showView(name);
+  if (name === 'config') showPart(Object.keys(PARTS).find((key) => PARTS[key] === inside) || '');
   if (!spot) return;
   if (where === 'console') showFeed('log');
   address('main', 'replace');
@@ -1715,6 +1789,12 @@ if (pageBuild && navigator.serviceWorker) navigator.serviceWorker.addEventListen
   follow();
 });
 
+// The buttons are always in reach, so you may be far down. Start a new page at its top.
+function toTop(name) {
+  const top = $(name + 'Page').getBoundingClientRect().top + scrollY - (small.matches ? 90 : 160);
+  if (scrollY > top) scrollTo(0, Math.max(0, top));
+}
+
 // A file that's being edited stays open while you look at another page.
 function showView(name) {
   closeMenu();
@@ -1726,9 +1806,8 @@ function showView(name) {
   }
   bar.place();
   hold();
-  // The buttons are always in reach, so you may be far down. Start the new page at its top.
-  const top = $(name + 'Page').getBoundingClientRect().top + scrollY - (small.matches ? 90 : 160);
-  if (scrollY > top) scrollTo(0, Math.max(0, top));
+  if (part) showPart('');
+  toTop(name);
   if (name === 'main') for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight;
   else if (name === 'players') loadPeople();
   else if (name !== 'config') { if (owner()) loadExtras(); }
@@ -1738,7 +1817,6 @@ function showView(name) {
     if (!owner()) return;  // a helper's settings page has only the logs, and haptics
     if (!dirty()) openSettings();
     loadAlerts();
-    if (parts.has('rules')) loadRules();
     loadHelpers();
     loadDoor();
     if (last && last.can?.includes('copies')) loadCopies();
@@ -1759,7 +1837,8 @@ function drawRelease(r) {
   releaseGoing = r.running;
   const updated = releaseFirst.current !== r.current;  // the panel came back on the new version
   setText('releaseSum', r.running ? 'updating…' : updated ? 'updated to ' + r.current + '.'
-    : r.newest ? 'classypanel ' + r.newest + ' is out. this one is ' + r.current + '.' : 'classypanel ' + r.current + '.');
+    : r.newest ? r.newest + ' is ready to install.' : (r.checked && !r.error && !r.why ? 'up to date, ' : 'version ') + r.current + '.');
+  $('releaseSum').classList.toggle('wait', Boolean(r.newest) && !r.running && !updated);
   setText('releaseText', r.running ? 'downloading, checking and installing it. this takes a minute or so.'
     : updated ? 'it\'s in. reload the page for the new one, and the patch notes say what\'s new.'
     : r.failed ? 'the last update stopped, so nothing changed. what it said is below.'
@@ -1812,8 +1891,6 @@ function drawPair(p) {
   setText('pairCommand', p.setup || '');
   setText('pairStep1', p.kind === 'tailscale' ? 'put tailscale on the phone or computer, and sign in with the same account as this one.'
     : 'on the phone or computer, have your cloudflare login ready. it asks for it first.');
-  setText('pairSum', !p.host ? 'set up tailscale first, then pair a phone by scanning a code.'
-    : p.kind === 'tailscale' ? 'scan a code to open the panel at ' + p.host + ', from anywhere.' : 'scan a code to open the panel at ' + p.host + '.');
   if (p.url) { drawQr($('pairCode'), p.qr); setText('pairLink', p.url); $('pairCard').classList.remove('used'); }
   const was = pairUntil;
   pairUntil = p.until || 0;
@@ -1842,28 +1919,38 @@ function tickPair() {
 $('pairGo').onclick = () => spin($('pairGo'), () => loadPair({ do: 'new' }), 'making one…');
 $('pairCancel').onclick = () => { pairUntil = 0; $('pairCard').hidden = true; loadPair({ do: 'cancel' }); };
 $('pairAgain').onclick = () => spin($('pairAgain'), () => loadPair(), 'checking…');
-const copyText = async (id) => {
-  try { await navigator.clipboard.writeText($(id).textContent); toast('copied'); } catch { showProblem('copy didn\'t work here. select it and copy it by hand.'); }
+const copyText = async (id, button) => {
+  try { await navigator.clipboard.writeText($(id).textContent); toast('copied'); ticked(button); } catch { showProblem('copy didn\'t work here. select it and copy it by hand.'); }
 };
-$('pairCopy').onclick = () => copyText('pairLink');
-$('pairCommandCopy').onclick = () => copyText('pairCommand');
+$('pairCopy').onclick = () => copyText('pairLink', $('pairCopy'));
+$('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'));
 
-// The parts of the settings page are folded, with what's in them in a few words. They start closed each time the app is opened.
-const parts = new Set();
+// The settings page is a short list, and each line opens a page of its own. Never deeper than that. The names are for the address.
+const PARTS = { config: 'game', rules: 'rules', backups: 'backups', logs: 'activity', helpers: 'access', pair: 'devices', release: 'updates' };
+let part = '', partPushed = false;  // the one that's open, and whether the browser's back button leads out of it
 localStorage.removeItem('parts');  // where they were kept before 1.25.10
-for (const name of ['config', 'rules', 'helpers', 'copies', 'release', 'pair', 'logs']) {
-  const show = () => { $(name + 'Rest').hidden = !parts.has(name); $(name + 'More').setAttribute('aria-expanded', String(parts.has(name))); };
-  $(name + 'More').onclick = () => {
-    if (!parts.delete(name)) parts.add(name);
-    show();
-    if (!parts.has(name)) return;
-    if (name === 'rules') loadRules();
-    if (name === 'pair') loadPair();
-    if (name === 'logs') { $('logs').scrollTop = $('logs').scrollHeight; loadLogs(true); }
-  };
-  show();
-  folded.push(() => { parts.delete(name); show(); });
+function showPart(name) {
+  if (name && !owner() && $(name + 'Rest').classList.contains('owner-only')) name = '';
+  const was = part;
+  part = name;
+  $('configHome').hidden = Boolean(name);
+  for (const key of Object.keys(PARTS)) $(key + 'Rest').hidden = key !== name;
+  if (was === name) return;
+  closeMenu();
+  toTop('config');
+  if (name) $(name + 'Title').focus({ preventScroll: true }); else { partPushed = false; $(was + 'More').focus({ preventScroll: true }); }
+  if (name === 'rules') loadRules();
+  if (name === 'pair') loadPair();
+  if (name === 'logs') { $('logs').scrollTop = $('logs').scrollHeight; loadLogs(true); }
 }
+function leavePart() {
+  const pushed = partPushed;
+  showPart('');
+  if (pushed) history.back(); else address('config', 'replace');
+}
+for (const name of Object.keys(PARTS)) $(name + 'More').onclick = () => { partPushed = address('config', 'push', name); showPart(name); };
+for (const button of document.querySelectorAll('.back')) button.onclick = leavePart;
+folded.push(() => { if (part) showPart(''); });
 
 // A way back down when you've scrolled up to read something older.
 for (const name of ['log', 'chat', 'logs']) {
@@ -1958,11 +2045,11 @@ async function loadLogs(opening) {
     if (id === current) drawLogs(events.reverse(), opening);
   } catch (error) { if (opening) failed(error); }  // later ones just try again
 }
-setInterval(() => { if (!sliding && view === 'config' && parts.has('logs') && last && last.installed && !document.hidden && $('login').hidden) loadLogs(false); }, 10000);
+setInterval(() => { if (!sliding && view === 'config' && part === 'logs' && last && last.installed && !document.hidden && $('login').hidden) loadLogs(false); }, 10000);
 
 function drawLogs(events, opening) {
   const newest = events.at(-1);
-  setText('logsSum', newest ? 'latest: ' + newest.text + ', ' + (day(newest.time) === 'today' ? '' : day(newest.time) + ' ') + clock(newest.time) : 'nothing yet.');
+  setText('logsSum', newest ? newest.text + ', ' + (day(newest.time) === 'today' ? '' : day(newest.time) + ' ') + clock(newest.time) + '.' : 'nothing yet.');
   const box = $('logs'), atEnd = opening || !box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight < 40, now = current + JSON.stringify(events);
   if (now === logsShown) { if (opening) box.scrollTop = box.scrollHeight; return; }
   logsShown = now;
@@ -1979,6 +2066,26 @@ function drawLogs(events, opening) {
 }
 
 // ---------- the players page ----------
+
+// Who's online, on the overview. Someone who joins fades in and someone who leaves fades out, but not when you've only just opened the page.
+let hereFor = '';
+let upBefore = {};  // whether the server was up at the last look
+function drawHere(id, here) {
+  const box = $('names'), first = hereFor !== id, old = new Map(first ? [] : [...box.children].filter((one) => !one.dataset.gone).map((one) => [one.dataset.name, one]));
+  hereFor = id;
+  const rows = here.names.map((name) => {
+    if (old.has(name) && old.get(name).dataset.id === (here.ids[name] || '')) return old.get(name);
+    const one = make('span', 'who');
+    one.dataset.name = name;
+    one.dataset.id = here.ids[name] || '';
+    one.append(face(name, here.ids[name]), make('span', '', name));
+    if (!first && !old.has(name)) moves(one, [{ opacity: 0, scale: .9 }, { opacity: 1, scale: 1 }], 260);
+    return one;
+  });
+  const left = [...old].filter(([name]) => !here.names.includes(name)).map(([, one]) => one);
+  box.replaceChildren(...rows, ...left);
+  for (const one of left) { one.dataset.gone = 'yes'; moves(one, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: .9 }], 200, () => one.remove()); }
+}
 
 // The front of the head is 8 by 8 pixels of the skin, and the hat layer goes over it. Until it's here, or without one, it's a letter.
 const faces = new Map();
@@ -2572,7 +2679,7 @@ for (const name of ['dragenter', 'dragover']) window.addEventListener(name, (eve
   const here = takes(), now = here && canAdd();
   event.dataTransfer.dropEffect = now ? 'copy' : 'none';
   setText('dropTitle', now ? 'drop to add' : 'not right now');
-  setText('dropText', now ? '.jar files go to mods, and .zip files to datapacks. they wait on the files page until you restart.' : 'something else is still running. try again when it\'s done.');
+  setText('dropText', now ? '.jar files go to mods, and .zip files to datapacks. they wait on the add-ons page until you restart.' : 'something else is still running. try again when it\'s done.');
   $('drop').hidden = !here;
   clearTimeout(dragged);
   dragged = setTimeout(dropOver, 1500);  // it keeps telling where it is, so when that stops, it's gone
@@ -2604,17 +2711,18 @@ window.addEventListener('drop', (event) => {
 const SETTINGS = [
   ['game',
     ['difficulty', 'difficulty', '', ['peaceful', 'easy', 'normal', 'hard'], 'easy'],
-    ['gamemode', 'game mode', '', ['survival', 'creative', 'adventure', 'spectator'], 'survival'],
-    ['spawn-protection', 'protected area around spawn', 'in blocks. only operators can build there. 0 turns it off.', [0, 1000], '16']],
+    ['gamemode', 'game mode', '', ['survival', 'creative', 'adventure', 'spectator'], 'survival']],
   ['players',
-    ['max-players', 'most players at once', '', [1, 1000], '20'],
-    ['motd', 'message in the server list', '', 'text', 'A Minecraft Server'],
-    ['hide-online-players', 'hide who\'s online', 'the server list then only shows how many people are on.', 'switch', 'false'],
-    ['broadcast-rcon-to-ops', 'show operators what the panel does', 'in grey in the game\'s chat, like "[Rcon: Saved the game]".', 'switch', 'true']],
+    ['max-players', 'player limit', '', [1, 1000], '20'],
+    ['motd', 'message in the server list', '', 'text', 'A Minecraft Server']],
   ['performance',
     ['view-distance', 'render distance', 'in chunks, from 3 to 32. lower is easier on the server.', [3, 32, 'slide'], '10'],
-    ['simulation-distance', 'simulation distance', 'in chunks, from 3 to 32. mobs, crops and redstone stand still beyond that.', [3, 32, 'slide'], '10'],
-    ['pause-when-empty-seconds', 'pause when nobody is on', 'after this many seconds. 0 never pauses.', [0, 86400], '60']]];
+    ['simulation-distance', 'simulation distance', 'in chunks, from 3 to 32. mobs, crops and redstone stand still beyond that.', [3, 32, 'slide'], '10']],
+  ['less used',
+    ['spawn-protection', 'protected area around spawn', 'in blocks. only operators can build there. 0 turns it off.', [0, 1000], '16'],
+    ['hide-online-players', 'hide who\'s online', 'the server list then only shows how many people are on.', 'switch', 'false'],
+    ['pause-when-empty-seconds', 'pause when nobody is on', 'after this many seconds. 0 never pauses.', [0, 86400], '60'],
+    ['broadcast-rcon-to-ops', 'show operators what the panel does', 'in grey in the game\'s chat, like "[Rcon: Saved the game]".', 'switch', 'true']]];
 const LOCKS = ['difficulty', 'gamemode'], locks = {};  // the settings with a lock next to them. the panel keeps who's locked, so every device shows the same
 let locking = false;
 const wrong = new Set(), controls = [];  // the numbers that can't be right, and every control on the page
@@ -2936,8 +3044,9 @@ $('editDiscard').onclick = () => ask('discard your changes? the settings go back
   editState();
   openSettings();  // the server may have written to the file since
 }, true);
+let settling = false;  // just saved: the bar stays where it is until its tick has been seen
 function editState() {
-  const text = $('editText').value, changed = dirty();
+  const text = $('editText').value, changed = dirty(), now = (name) => getSetting(text, name, controls.find(({ key }) => key === name).usual);
   let n = 0;
   for (const { key, row, usual } of controls) {
     const differs = wrong.has(key) || getSetting(text, key, usual) !== getSetting(opened.shown, key, usual);
@@ -2946,8 +3055,8 @@ function editState() {
   }
   $('editSave').disabled = !changed || wrong.size > 0;
   $('editDiscard').hidden = !changed;
-  $('editor').classList.toggle('changed', changed);
-  setText('configSum', changed ? 'you have changes that aren\'t saved yet.' : 'difficulty, player limit, distances and more.');
+  $('editor').classList.toggle('changed', changed || settling);
+  setText('configSum', changed ? 'you have changes that aren\'t saved yet.' : [now('difficulty'), now('gamemode'), 'up to ' + now('max-players') + ' players'].join(', ') + '.');
   $('configSum').classList.toggle('wait', changed);
   $('editNote').textContent = changed ? 'waiting: ' + (n > 1 ? n + ' changes' : n ? '1 change' : 'changes') + ' not saved yet' : '';  // in the words of the waiting changes on the files page
 }
@@ -2974,15 +3083,20 @@ async function saveFile(file, text) {
 $('editor').onsubmit = async (event) => {
   event.preventDefault();
   if ($('editSave').disabled) return;
+  let saved = false;
   await spin($('editSave'), async () => {
     const file = opened, sent = $('editText').value;
     try {
       const data = await saveFile(file, sent);
       toast('saved');
+      saved = settling = true;
       if (opened !== file) return;  // closed meanwhile
       showFile(data, sent);
       if (!dirty()) $('editNote').textContent = 'saved. restart the server when it suits you to use it.';
     } catch (error) { if (error.status === 401) showLogin(); else editProblem(error.message); }
   }, 'saving…');
+  if (!saved) return;
+  ticked($('editSave'));
+  setTimeout(() => { settling = false; if (opened) $('editor').classList.toggle('changed', dirty()); }, 1300);
 };
 window.addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });

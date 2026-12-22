@@ -71,7 +71,7 @@ const phone = process.argv[2], buzzes = [];
 if (phone === 'iphone') Node.prototype.switch = false;
 const window = globalThis, document = new Node('document');
 Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, scrollTo() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
-  MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, pushState() {} } });
+  MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, back() {}, pushState() {} } });
 window.window = window;
 let frames = 1;
 window.requestAnimationFrame ||= (work) => setTimeout(() => work(1e6 + 50 * frames++), 5);  // time goes by faster here
@@ -284,6 +284,31 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   if (phone) await new Promise((done) => setTimeout(done, 450));  // right after a finger, a click is the same press
   for (const button of document.querySelectorAll('#views button')) { button.click(); await settle(); }
   assert.equal($('configPage').hidden, false, 'every page opens');
+
+  // Settings: a list, and a page behind each line that leads back to it. Pressing the page's own name leads back too.
+  const open = () => document.querySelectorAll('#configPage .inside').filter((one) => !one.hidden).map((one) => one.id);
+  assert.deepEqual([$('configHome').hidden, open()], [false, []]);
+  for (const name of ['config', 'rules', 'backups', 'logs', 'helpers', 'pair', 'release']) {
+    $(name + 'More').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [true, [name + 'Rest']], name);
+    $(name + 'Rest').querySelector('.back').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []], name);
+  }
+  $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
+  $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
+  assert.equal($('doorBox').closest('.inside').id, 'helpersRest', 'the switch for the links is where the people are');
+  $('helperRole').value = 'viewer'; $('helperRole').onchange(); assert.match($('roleNote').textContent, /^viewers/);
+
+  // The eye shows the password and hides it again, and sending the form always hides it.
+  const eyes = document.querySelectorAll('.eye'), look = $('password').parentNode.querySelector('.eye');
+  assert.equal(eyes.length, document.querySelectorAll('.secret').length); assert.equal(eyes.length, 6);
+  look.click(); assert.deepEqual([$('password').type, look.getAttribute('aria-pressed')], ['text', 'true']);
+  look.click(); assert.equal($('password').type, 'password');
+  look.click(); $('loginForm').fire('submit'); assert.deepEqual([$('password').type, look.getAttribute('aria-pressed')], ['password', 'false']); await settle();
+
+  // Faces come and go one by one, and the others stay as they are.
+  const on = (...names) => { drawHere('minecraft', { names, ids: {} }); return $('names').children.map((one) => one.dataset.name); };
+  on('A', 'B'); const [one] = $('names').children;
+  assert.deepEqual(on('A', 'C'), ['A', 'C']); assert.equal($('names').children[0], one); assert.deepEqual(on(), []);
+  ticked($('inviteCopy')); assert.equal($('inviteCopy').textContent, 'copy', 'a tick changes no words');
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

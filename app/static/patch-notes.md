@@ -1,5 +1,13 @@
 # Patch notes
 
+## 1.35.0: Everything in its place (2026-12-22)
+- Changed: settings is a short list now. Each line says how things are, and most open a page of their own. Everything you could set is still there.
+- Changed: helpers and "let friends in from anywhere" are together under "who has access", and backup times and copies under "backups".
+- Changed: clearer names. "Config" is "game settings", "logs" is "activity", "pair a device" is "your phone and computers", "panel updates" is "updates", "haptics" is "vibration", and the files page is "add-ons". On the sign-in page, "i'm a helper" is "i'm not the owner".
+- New: an eye in every password field, that opens and closes with a blink.
+- New: small signs of life. Copy and save answer with a tick, the field shakes at a wrong password, the status light pulses once when the server is up, and faces on the overview fade in and out as players come and go.
+- Fixed: the copy scripts told you to press "add a computer", and now there is such a button.
+
 ## 1.34.1: Quiet at the door (2026-12-22)
 - New: apps can ask the panel what's wrong right now, for their own notifications. The Windows app needs this.
 - Fixed: strange requests at the friends' address are refused earlier, and don't fill the logs.

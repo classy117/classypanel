@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.34.1: Quiet at the door (2026-12-22)
+- New: apps can ask the panel what's wrong right now, for their own notifications. The Windows app needs this.
+- Fixed: strange requests at the friends' address are refused earlier, and don't fill the logs.
+
 ## 1.34.0: One link, and they're in (2026-12-22)
 - New: "let friends in from anywhere", under settings. Turn it on, invite someone by name, and send them the link. They open it, confirm with their face, fingerprint or PIN, and they're in. No Tailscale, no app and no email address. It's off until you turn it on.
 - Only helpers can sign in at that address. Your own account, files, mods, backups and stopping the server stay on your own devices.

@@ -1686,6 +1686,31 @@ class UpdatesTest(FilesTest):
         self.notify(**phone)
         self.assertEqual(self.notify(do="remove", id=added["you"])[1]["devices"], [])
 
+    def test_apps_can_ask_whats_wrong(self):
+        ask = lambda **more: self.ask("/api/alerts", **more)
+        self.assertEqual(ask(headers={"Cookie": ""})[0], 401)
+        self.assertEqual(ask(), (200, {"alerts": []}))
+        code = self.ask("/api/helpers", {"do": "add", "name": "riley", "role": "viewer"})[1]["code"]
+        self.ask("/api/join", {"code": code, "password": "a long password"}, {"Cookie": ""})
+        riley = {"Cookie": self.headers.get_all("Set-Cookie")[0].split(";")[0]}
+        self.put("lastbackup", "ERROR: the disk is full")
+        self.put("active", "failed")
+        self.wait_for(lambda: len(ask()[1]["alerts"]) == 2)
+        found = {a["id"]: a for a in ask()[1]["alerts"]}
+        down = found["down-minecraft"]
+        self.assertEqual((down["open"], found["backup-minecraft"]["open"]), ("console", "backups"))
+        self.assertAlmostEqual(down["since"] / 1000, time.time(), delta=20)
+        self.assertEqual([a["id"] for a in ask(headers=riley)[1]["alerts"]], ["down-minecraft"])  # the rest is the owner's
+        time.sleep(0.3)
+        self.assertEqual({a["id"]: a for a in ask()[1]["alerts"]}["down-minecraft"]["since"], down["since"])  # it doesn't start over
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "alerts.json")))  # nobody else was told, or counts as told
+        phone, _ = self.phone("iphone")
+        self.notify(**phone)
+        self.wait_for(self.pushed.copy)  # so a phone still hears about it
+        self.put("active", "active")
+        self.put("lastbackup", "OK: fine")
+        self.wait_for(lambda: ask()[1]["alerts"] == [])
+
     def test_what_is_worth_a_notification(self):
         phone, read = self.phone("iphone")
         self.notify(**phone)
@@ -4587,7 +4612,7 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(straight("/api/state", host=f"127.0.0.1:{self.port}"), 421)
         self.assertEqual(straight("/api/login", {"password": "correct horse"}), 403)
         import door
-        for path in [*panel.FILES, "/api/setup", "/api/about", "/api/state", "/api/minecraft/events", "/api/minecraft/history", "/api/minecraft/skin"]:
+        for path in [*panel.FILES, "/api/setup", "/api/about", "/api/state", "/api/alerts", "/api/minecraft/events", "/api/minecraft/history", "/api/minecraft/skin"]:
             self.assertTrue(door.GETS.fullmatch(path), path)
         self.assertEqual(door.POSTS.pattern.replace("{1,30}", "+"), panel.DOOR_POSTS.pattern)
         self.assertTrue(door.GETS.pattern.endswith(panel.DOOR_GETS.pattern.replace("+", "{1,30}")))
@@ -4636,6 +4661,33 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(said.count("wrong password"), 1)  # they can't fill the logs either
         self.assertEqual(said.count("invite link that doesn't work"), 1)
         self.launch()
+
+    def test_strange_input_doesnt_reach_the_logs(self):
+        code, _ = self.link("sam")
+        secret = self.knock("/api/join", {"code": code, "password": "vq7 otter"})[1]["two_step"]["secret"].replace(" ", "")
+        self.knock("/api/join", {"code": code, "password": "vq7 otter", "app_code": panel.totp(secret, int(time.time() // 30))})
+        self.assertEqual(self.knock("/api/login", {"name": "sam", "password": "\ud800"})[0], 400)  # half a character
+        self.assertEqual(self.knock("/api/login", {"name": "sam", "password": "vq7 otter", "code": "\uff11\uff12\uff13\uff14\uff15\uff16"})[0], 403)  # digits, but not ours
+        self.assertEqual(self.knock("/api/alerts")[0], 401)
+        self.process.terminate()
+        said = self.process.communicate()[1]
+        self.assertNotIn("error", said)
+        self.launch()
+
+    def test_errors_at_the_door_are_logged_once(self):
+        handler = panel.DoorHandler.__new__(panel.DoorHandler)
+        handler.panel, handler.path, handler.headers, said = unittest.mock.Mock(), "/", {"Host": self.HOST}, []
+        handler.panel.door_host.return_value, handler.panel.murmured = self.HOST, {}
+        handler.panel.murmur = lambda *args: panel.Panel.murmur(handler.panel, *args)
+        handler.sorry = lambda status, *_: said.append(status)
+
+        def broken():
+            raise TypeError("odd")
+        with unittest.mock.patch("sys.stderr", io.StringIO()) as log:
+            for _ in range(50):
+                handler.guarded(broken)
+        self.assertEqual((said, log.getvalue().count("\n")), ([500] * 50, 1))
+        self.assertIn("TypeError", log.getvalue())
 
     def test_what_a_moderator_can_do_here(self):
         code, ident = self.link("sam")

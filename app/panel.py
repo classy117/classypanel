@@ -90,6 +90,7 @@ FILES = {
         "1206x2622", "1179x2556", "1170x2532", "1125x2436", "750x1334")},
 }
 OPENS = {"down": "console", "backup": "backups", "copy": "backups", "test": "backups"}  # where the page goes when a notification is pressed
+ASKED_LATELY = 600  # seconds after an app asked what's wrong that the panel keeps looking for it
 API = 1  # goes up when something in API.md stops working the way it's written there
 SESSION_SECONDS = 30 * 24 * 3600
 # Helpers: people the owner lets in with a role. A moderator runs the game with players, a viewer only looks.
@@ -104,7 +105,7 @@ MAX_HELPERS = 20
 DOOR_SOCKET = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "door.sock")
 DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
 DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
-DOOR_GETS = re.compile(r"/api/(setup|about|state)|/api/[a-z0-9]+/(events|history|skin)")
+DOOR_GETS = re.compile(r"/api/(setup|about|state|alerts)|/api/[a-z0-9]+/(events|history|skin)")
 DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|whenempty)")
 DOOR_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net:(443|8443|10000)")
 ALONE, WITH_CODE = 15, 8  # letters a password needs at the door: on its own, and with a code from an app after it
@@ -691,6 +692,7 @@ class Panel:
             if "chat" in games.of(server).can:
                 threading.Thread(target=self.watch_empty, args=(server,), daemon=True).start()
         self.tries = {}  # wrong tries: [how many, blocked until, when the last one was], see not_too_fast()
+        self.wrong_now, self.asked_alerts = {}, -ASKED_LATELY  # what's wrong, for apps that ask, and when one last did
         self.murmured, self.joining, self.door_seen = {}, {}, (None, {})  # the last is what DOOR_FILE said
         for helper in self.helpers.values():  # before 1.34.0 every moderator had the full console, so those keep it
             helper.setdefault("console", helper["role"] == "moderator")
@@ -906,6 +908,7 @@ class Panel:
             helper = self.helpers.get(who)
             if not helper or self.invited(code) != who:  # removed, or a new code, meanwhile
                 raise Problem("that invite code isn't right any more. ask the owner for a new one.", 403)
+            self.sign_out(who)  # whoever had this account before the invite
             helper.update(more, joined=int(time.time() * 1000), how=how)
             helper.pop("invite", None)
             helper.pop("invite_until", None)
@@ -1577,8 +1580,14 @@ class Panel:
                     except Exception as error:
                         print(f"{work.__name__}: {error!r}", file=sys.stderr, flush=True)
             try:
-                if self.devices:
-                    self.raise_alerts(self.troubles(), time.time())
+                listening = time.monotonic() - self.asked_alerts < ASKED_LATELY  # an app asks for them itself
+                if self.devices or listening:
+                    found = self.troubles()
+                    self.keep_wrong(found, time.time())
+                    if self.devices:
+                        self.raise_alerts(found, time.time())
+                else:
+                    self.wrong_now = {}  # nobody looks, so it would only get old
             except Exception as error:
                 print(f"notifications: {error!r}", file=sys.stderr, flush=True)
 
@@ -1637,6 +1646,23 @@ class Panel:
                 changed = True
         if changed:
             save_state("alerts.json", self.alerts)
+
+    def keep_wrong(self, troubles, now):
+        """For apps that ask what's wrong (API.md): what it is, and since when. None means wait and see, so then the last answer stays."""
+        before, kept = self.wrong_now, {}
+        for kind, trouble in troubles.items():
+            old = before.get(kind)
+            if trouble:
+                kept[kind] = {"id": kind, "title": trouble[0], "text": trouble[1], "open": OPENS.get(kind.partition("-")[0], ""),
+                              "since": old["since"] if old else int(now * 1000)}
+            elif trouble is None and old:
+                kept[kind] = old
+        self.wrong_now = kept
+
+    def wrong_for(self, me):
+        """Everything that's wrong for the owner. A helper only hears about a server that's down. Asking tells no other device."""
+        self.asked_alerts = time.monotonic()
+        return {"alerts": [a for a in self.wrong_now.values() if me["role"] == "owner" or a["id"].startswith("down-")]}
 
     def troubles(self):
         """What's wrong right now: a title and a text for each kind, False if it's fine, or None to wait and see."""
@@ -1872,12 +1898,12 @@ class Panel:
             note(None, f"closed the friends' door until classypanel is updated to {self.door_unsafe()}", True)
             self.push("door", "The friends' door closed itself", f"classypanel {self.door_unsafe()} fixes something urgent. Update the panel, then let friends in again.")
 
-    def murmur(self, text):
+    def murmur(self, text, say=lambda text: note(None, text, True)):
         """Something strangers can cause as often as they like, so the logs only get it now and then."""
         now = time.monotonic()
         if now - self.murmured.get(text, -FORGET_TRIES) >= FORGET_TRIES:
             self.murmured[text] = now
-            note(None, text, True)
+            say(text)
 
     # updates of classypanel itself
 
@@ -2847,7 +2873,7 @@ def code_step(secret, code, last):
     """Which step the code is from, if it's right: this one, or one either side, for a phone's clock that's a little off.
     None if it's wrong, or was used already."""
     code, now = re.sub(r"\s", "", str(code)), int(time.time() // 30)
-    if not re.fullmatch(r"\d{6}", code):
+    if not re.fullmatch(r"[0-9]{6}", code):
         return None
     return next((step for step in (now - 1, now, now + 1) if step > last and hmac.compare_digest(totp(secret, step), code)), None)
 
@@ -3030,7 +3056,12 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
         except Exception as error:
-            print(f"error: {error!r}", file=sys.stderr, flush=True)
+            def say(text):
+                print(f"{text} {error!r}"[:500], file=sys.stderr, flush=True)
+            if self.door:  # once in a while for each kind, so nobody out there can fill the logs
+                self.panel.murmur(f"error at the friends' door: {type(error).__name__}", say)
+            else:
+                say("error:")
             self.sorry(500, "something went wrong. details are in: journalctl -u classypanel")
 
     def check_host(self, host):
@@ -3081,6 +3112,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"open": False, "door": True} if self.door else {"open": self.panel.setup_open()})
         if url.path == "/api/about":
             return self.reply(200, self.panel.about(self.need_session()))
+        if url.path == "/api/alerts":
+            return self.reply(200, self.panel.wrong_for(self.need_session()))
         if url.path == "/api/state":
             me = self.need_session()
             query = parse_qs(url.query)
@@ -3145,7 +3178,8 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem("bad request", 403)
         try:
             body = json.loads(raw or b"{}")
-        except ValueError:
+            json.dumps(body, ensure_ascii=False).encode()  # half a character can't be written anywhere, so it stops here
+        except (ValueError, RecursionError):
             body = None
         if not isinstance(body, dict):
             raise Problem("bad request", 400)
@@ -3246,6 +3280,9 @@ class DoorServer(ThreadingHTTPServer):
         # Any program on this computer may knock, as they can on the panel's own port. This way they only get less.
         os.chmod(self.server_address, 0o666)
         self.server_name, self.server_port = "door", 0
+
+    def handle_error(self, request, address):
+        pass  # someone hung up halfway. what matters is in guarded()
 
     def get_request(self):
         conn, _ = self.socket.accept()

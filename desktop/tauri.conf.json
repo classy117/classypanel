@@ -10,6 +10,7 @@
       "capabilities": ["bar", "menu", "first"]
     }
   },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["classypanel"] } } },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

@@ -6,11 +6,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod address;
+mod demo;
+mod downloads;
+mod watch;
 
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs, path::PathBuf, sync::Mutex, time::{Duration, Instant}};
+use std::{collections::{HashMap, HashSet}, fs, path::PathBuf, sync::Mutex, time::{Duration, Instant}};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, State, Url, Webview, WebviewUrl, Window, WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, State, Url, Webview, WebviewUrl, Window, WindowEvent, menu::MenuBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder}, window::{Color, WindowBuilder},
 };
 use tauri_plugin_opener::OpenerExt;
@@ -18,12 +22,17 @@ use tauri_plugin_window_state::StateFlags;
 
 const BAR: f64 = 32.0;  // Microsoft's own height for a title bar
 const BLACK: Color = Color(0, 0, 0, 255);
+const DEMO: &str = "http://demo.localhost";  // see demo.rs
+const PAGE: &str = "https://classy117.github.io/classypanel/";
 const GUIDE: &str = "https://github.com/classy117/classypanel/blob/main/BETA.md";
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Panel {
     name: String,
     url: String,
+    /// no notifications from this one on this pc
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    quiet: bool,
 }
 
 /// What's kept on this pc: which panels there are, and the one that was open. Signing in is up to each panel's own page.
@@ -31,6 +40,9 @@ struct Panel {
 struct Kept {
     panels: Vec<Panel>,
     last: Option<String>,
+    /// closing the window leaves the app by the clock, so it can still tell when something's wrong
+    #[serde(default)]
+    watch: bool,
 }
 
 #[derive(Default)]
@@ -40,22 +52,47 @@ struct Now {
     showing: String,
     /// the panel that can't be reached, and why
     away: Option<(String, String)>,
-    /// the panel that's being asked right now, by name
-    opening: Option<String>,
+    /// the panel that's being asked right now
+    opening: Option<Panel>,
+    /// goes up with everything someone opens, so a slow panel doesn't come up after they've gone somewhere else
+    turn: u64,
+    /// the page that's showing is hidden, because the window is minimized. it stops asking its panel for news then
+    asleep: bool,
+    /// the window is closed and only the icon by the clock is there. the panels' pages are gone until it's opened again
+    resting: bool,
+    /// the window fills the screen
+    big: bool,
     menu_open: bool,
     menu_height: f64,
     menu_closed: Option<Instant>,
+    /// a version of the app that's newer than this one
+    newer: Option<String>,
     /// panels that have a page already
     pages: HashSet<String>,
+    /// how many downloads each page has going
+    downloads: HashMap<String, usize>,
 }
 
 struct App(Mutex<Now>);
 
+impl Kept {
+    /// if closing the window leaves the app by the clock. it wouldn't have anything to do there without a panel that may notify
+    fn stays(&self) -> bool {
+        self.watch && self.panels.iter().any(|panel| panel.url != DEMO && !panel.quiet)
+    }
+}
+
 fn keep(app: &AppHandle, kept: &Kept) {
     let Ok(folder) = app.path().app_config_dir() else { return };
+    // the demo is only there until the app closes
+    let kept = Kept {
+        panels: kept.panels.iter().filter(|panel| panel.url != DEMO).cloned().collect(),
+        last: kept.last.clone().filter(|last| last != DEMO),
+        watch: kept.watch,
+    };
     let (file, new) = (folder.join("panels.json"), folder.join("panels.new"));
     // the new file first, so a pc that goes off halfway still has the old one
-    let done = fs::create_dir_all(&folder).and_then(|_| fs::write(&new, serde_json::to_vec_pretty(kept).unwrap_or_default())).and_then(|_| fs::rename(&new, &file));
+    let done = fs::create_dir_all(&folder).and_then(|_| fs::write(&new, serde_json::to_vec_pretty(&kept).unwrap_or_default())).and_then(|_| fs::rename(&new, &file));
     if let Err(error) = done {
         eprintln!("couldn't keep the list of panels: {error}");
     }
@@ -72,26 +109,47 @@ fn label(panel: &str) -> String {
     format!("panel-{safe}")
 }
 
-/// Puts every page in its place: the bar on top, the one that's showing under it, and the menu below the panel's name.
+/// Puts the pages that can be seen in their place: the bar on top, the one that's showing under it, and the menu below the
+/// panel's name. It runs for every step while someone resizes the window, so it leaves the others alone.
 fn arrange(app: &AppHandle) {
     let Some(window) = app.get_window("main") else { return };
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else { return };
-    if size.width == 0 || size.height == 0 {
-        return;  // minimized
+    if size.width == 0 || size.height == 0 || window.is_minimized().unwrap_or(false) {
+        return doze(app);
     }
-    let (menu_height, showing) = { let now = app.state::<App>(); let now = now.0.lock().unwrap(); (now.menu_height, now.showing.clone()) };
+    let (menu_open, menu_height, showing, woke) = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        (now.menu_open, now.menu_height, now.showing.clone(), std::mem::take(&mut now.asleep))
+    };
     let px = |size: f64| (size * scale).round() as u32;
     let bar = px(BAR);
     for page in window.webviews() {
         let (x, y, w, h) = match page.label() {
             "bar" => (0, 0, size.width, bar),
-            "menu" => (px(34.0), bar + px(6.0), px(300.0).min(size.width.saturating_sub(px(42.0))), px(menu_height.max(1.0))),
-            _ => (0, bar, size.width, size.height.saturating_sub(bar)),
+            "menu" if menu_open => (px(34.0), bar + px(6.0), px(300.0).min(size.width.saturating_sub(px(42.0))), px(menu_height.max(1.0))),
+            name if name == showing => (0, bar, size.width, size.height.saturating_sub(bar)),
+            _ => continue,
         };
         let _ = page.set_bounds(Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(w, h).into() });
-        if page.label() != "bar" && page.label() != "menu" {
-            let _ = if page.label() == showing { page.show() } else { page.hide() };
+        if woke && page.label() == showing {
+            let _ = page.show();
         }
+    }
+}
+
+fn doze(app: &AppHandle) {
+    let showing = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        if now.asleep {
+            return;
+        }
+        now.asleep = true;
+        now.showing.clone()
+    };
+    if let Some(page) = app.get_webview(&showing) {
+        let _ = page.hide();
     }
 }
 
@@ -120,16 +178,31 @@ fn own_page(app: &AppHandle, name: &str) -> tauri::Result<Webview> {
     window.add_child(page, PhysicalPosition::new(0, 0), PhysicalSize::new(1, 1))
 }
 
-/// The menu has to be the newest page to be in front, so it's made again after a panel's page.
-fn new_menu(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(old) = app.get_webview("menu") {
-        old.close()?;
+/// The menu has to be the newest page to be in front, so it goes when a panel gets a page, and is made again after that.
+fn need_menu(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview("menu").is_none() {
+        let menu = own_page(app, "menu")?;
+        menu.hide()?;
+        if let Some(window) = app.get_window("main") {
+            // its real width before it measures its height, or every word gets a line of its own
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let _ = menu.set_size(PhysicalSize::new((300.0 * scale).round() as u32, (100.0 * scale).round() as u32));
+            edges(&window);
+        }
     }
-    own_page(app, "menu")?.hide()
+    Ok(())
 }
 
 fn show(app: &AppHandle, page: &str) {
-    app.state::<App>().0.lock().unwrap().showing = page.to_string();
+    let before = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        now.asleep = true;  // so arrange shows it, once it has its size
+        std::mem::replace(&mut now.showing, page.to_string())
+    };
+    if before != page && let Some(before) = app.get_webview(&before) {
+        let _ = before.hide();
+    }
     arrange(app);
     tell(app, "bar");
     if let Some(page) = app.get_webview(page) {
@@ -162,40 +235,62 @@ fn close_menu(app: &AppHandle) {
     tell(app, "bar");
 }
 
+fn new_turn(app: &AppHandle) -> u64 {
+    let state = app.state::<App>();
+    let mut now = state.0.lock().unwrap();
+    now.turn += 1;
+    now.turn
+}
+
+fn is_turn(app: &AppHandle, turn: u64) -> bool {
+    app.state::<App>().0.lock().unwrap().turn == turn
+}
+
 /// Opens a panel, and adds it if it's new. It's asked first, so a wrong address gets words instead of a browser's error page.
-fn open(app: &AppHandle, to: address::Address) -> Result<(), String> {
-    let name = address::ask(&to.panel)?;
+fn open(app: &AppHandle, to: address::Address, turn: u64) -> Result<(), String> {
+    let name = if to.panel == DEMO { Some("demo".into()) } else { address::ask(&to.panel)? };
+    if !is_turn(app, turn) {
+        return Ok(());  // they've gone somewhere else in the meantime
+    }
     let is = label(&to.panel);
-    let whole = match &to.pair {
-        Some(code) => format!("{}/#pair={code}", to.panel),
+    let whole = match &to.key {
+        Some(key) => format!("{}/#{key}", to.panel),
         None => format!("{}/", to.panel),
     };
-    let made = !app.state::<App>().0.lock().unwrap().pages.insert(is.clone());
-    if !made {
-        let made = panel_page(app, &is, &to.panel, &whole).and_then(|_| new_menu(app));
-        if let Err(error) = made {
+    let new = app.state::<App>().0.lock().unwrap().pages.insert(is.clone());
+    if new {
+        close_menu(app);
+        if let Some(menu) = app.get_webview("menu") {
+            let _ = menu.close();
+        }
+        if let Err(error) = panel_page(app, &is, &to.panel, &whole) {
             app.state::<App>().0.lock().unwrap().pages.remove(&is);
             return Err(format!("windows couldn't open the page. {error}"));
         }
         if let Some(window) = app.get_window("main") {
             edges(&window);
         }
-    } else if to.pair.is_some() && let Some(page) = app.get_webview(&is) {
+    } else if to.key.is_some() && let Some(page) = app.get_webview(&is) {
         // only the part after # changes, so the page has to be told to start again
         let _ = page.eval(format!("location.replace({}); location.reload()", serde_json::to_string(&whole).unwrap_or_default()));
     }
-    {
+    let stays = {
         let state = app.state::<App>();
         let mut now = state.0.lock().unwrap();
         (now.away, now.opening) = (None, None);
         now.kept.last = Some(to.panel.clone());
         match now.kept.panels.iter_mut().find(|panel| panel.url == to.panel) {
             Some(panel) => panel.name = name.unwrap_or_else(|| panel.name.clone()),
-            None => now.kept.panels.push(Panel { name: name.unwrap_or_else(|| address::short(&to.panel)), url: to.panel }),
+            None => now.kept.panels.push(Panel { name: name.unwrap_or_else(|| address::short(&to.panel)), url: to.panel, quiet: false }),
         }
         keep(app, &now.kept);
-    }
+        now.kept.stays()
+    };
+    let _ = by_the_clock(app, stays);
     show(app, &is);
+    if new && let Err(error) = need_menu(app) {  // so it's there when they press the name
+        eprintln!("couldn't make the menu: {error}");
+    }
     Ok(())
 }
 
@@ -217,14 +312,76 @@ fn learn_name(page: &Webview, panel: &str) {
     });
 }
 
+/// What a panel's page knows about this app, for the notifications in its settings. Only the panel's own address gets it, not a
+/// login in front of it. "allowed" is what Windows says.
+fn about_notifications(app: &AppHandle, panel: &str) -> Option<String> {
+    let (notifications, closed) = {
+        let state = app.state::<App>();
+        let now = state.0.lock().unwrap();
+        (!now.kept.panels.iter().find(|kept| kept.url == panel)?.quiet, now.kept.watch)
+    };
+    let said = serde_json::json!({"notifications": notifications, "closed": closed, "allowed": watch::allowed(app)});
+    Some(format!("if (location.origin === {}) {{ window.classypanelApp = {said}; dispatchEvent(new Event('classypanel-app')); }}", serde_json::to_string(panel).ok()?))
+}
+
+/// "closed" is the same for every panel, so all their pages hear about it.
+fn tell_panels(app: &AppHandle) {
+    let panels: Vec<String> = app.state::<App>().0.lock().unwrap().kept.panels.iter().filter(|panel| panel.url != DEMO).map(|panel| panel.url.clone()).collect();
+    for panel in panels {
+        if let (Some(page), Some(said)) = (app.get_webview(&label(&panel)), about_notifications(app, &panel)) {
+            let _ = page.eval(said);
+        }
+    }
+}
+
+/// A panel's page can't use the app's commands. All it can ask for is this, by going to a classypanel://notifications/... link
+/// that never opens: its own notifications on this pc, keeping watch while the window is closed, and a test.
+fn asked(app: &AppHandle, panel: &str, url: &Url) {
+    // the page has to be the panel's own, and not a login in front of it
+    let own = app.get_webview(&label(panel)).and_then(|page| page.url().ok()).is_some_and(|at| at.origin().ascii_serialization() == panel);
+    if !own || panel == DEMO || url.host_str() != Some("notifications") {
+        return;
+    }
+    let what = url.path().trim_start_matches('/');
+    if what == "test" {
+        watch::test(app, panel);
+        return tell_panels(app);
+    }
+    let stays = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        match what {
+            "on" | "off" => {
+                let Some(kept) = now.kept.panels.iter_mut().find(|kept| kept.url == panel) else { return };
+                kept.quiet = what == "off";
+            }
+            "closed-on" | "closed-off" => now.kept.watch = what == "closed-on",
+            _ => return,
+        }
+        keep(app, &now.kept);
+        now.kept.stays()
+    };
+    if let Err(error) = by_the_clock(app, stays) {
+        eprintln!("couldn't change the icon by the clock: {error}");
+    }
+    tell_panels(app);
+}
+
 fn panel_page(app: &AppHandle, is: &str, panel: &str, whole: &str) -> tauri::Result<Webview> {
     let window = app.get_window("main").ok_or(tauri::Error::WindowNotFound)?;
     let url = Url::parse(whole).map_err(|_| tauri::Error::WindowNotFound)?;
     let (panel, there, elsewhere) = (panel.to_string(), app.clone(), app.clone());
     let named = panel.clone();
+    let first = about_notifications(app, &panel).unwrap_or_default();
     let page = WebviewBuilder::new(is, WebviewUrl::External(url)).background_color(BLACK).zoom_hotkeys_enabled(true)
         .disable_drag_drop_handler()  // so mods can be dropped on the panel's page, as in a browser
+        .initialization_script(first)
         .on_navigation(move |url| {
+            if url.scheme() == "classypanel" {
+                let (app, panel, url) = (there.clone(), panel.clone(), url.clone());
+                std::thread::spawn(move || asked(&app, &panel, &url));  // not on the thread that draws the window
+                return false;
+            }
             let stays = address::belongs(&panel, url);
             if !stays {
                 outside(&there, url);
@@ -234,25 +391,33 @@ fn panel_page(app: &AppHandle, is: &str, panel: &str, whole: &str) -> tauri::Res
         .on_page_load(move |page, load| {
             if load.event() == PageLoadEvent::Finished && load.url().origin().ascii_serialization() == named {
                 learn_name(&page, &named);
+                // what the page started with is from when it was made
+                let (app, panel) = (page.app_handle().clone(), named.clone());
+                std::thread::spawn(move || if let (Some(page), Some(said)) = (app.get_webview(&label(&panel)), about_notifications(&app, &panel)) {
+                    let _ = page.eval(said);
+                });
             }
         })
         .on_new_window(move |url, _| {
             outside(&elsewhere, &url);
             NewWindowResponse::Deny
         });
-    window.add_child(page, PhysicalPosition::new(0, 0), PhysicalSize::new(1, 1))
+    let page = window.add_child(page, PhysicalPosition::new(0, 0), PhysicalSize::new(1, 1))?;
+    downloads::follow(&page);
+    Ok(page)
 }
 
-fn go(app: &AppHandle, url: &str) {
-    let Ok(to) = address::read(url) else { return };
+/// Opens a panel that's on the list. "part" is what its page should show, if a notification was about that.
+fn go(app: &AppHandle, url: &str, part: Option<String>) {
     let there = {
         let state = app.state::<App>();
         let mut now = state.0.lock().unwrap();
-        let Some(name) = now.kept.panels.iter().find(|panel| panel.url == url).map(|panel| panel.name.clone()) else { return };
+        let Some(panel) = now.kept.panels.iter().find(|panel| panel.url == url).cloned() else { return };
         let there = now.pages.contains(&label(url));
-        now.opening = (!there).then_some(name);
+        now.opening = (!there).then_some(panel);
         there
     };
+    let turn = new_turn(app);
     if there {
         // it's been open before, and its own page says so when the server is away
         {
@@ -261,13 +426,99 @@ fn go(app: &AppHandle, url: &str) {
             now.kept.last = Some(url.to_string());
             keep(app, &now.kept);
         }
+        if let (Some(part), Some(page)) = (part, app.get_webview(&label(url))) {
+            let _ = page.eval(format!("location.hash = {}", serde_json::to_string(&part).unwrap_or_default()));
+        }
         return show(app, &label(url));
     }
     tell(app, "first");
     show(app, "first");
-    if let Err(why) = open(app, to) {
+    if let Err(why) = open(app, address::Address { panel: url.to_string(), key: part }, turn) && is_turn(app, turn) {
         first_page(app, Some((url.to_string(), why)));
     }
+}
+
+/// Puts the window back in front, also when it was closed and the app kept watch. "to" is what a pressed notification is about.
+fn bring(app: &AppHandle, to: Option<(String, Option<String>)>) {
+    let Some(window) = app.get_window("main") else { return };
+    let (rested, last) = { let state = app.state::<App>(); let mut now = state.0.lock().unwrap(); (std::mem::take(&mut now.resting), now.kept.last.clone()) };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    arrange(app);
+    let app = app.clone();
+    match to.or(last.filter(|_| rested).map(|url| (url, None))) {
+        Some((url, part)) => { std::thread::spawn(move || go(&app, &url, part)); }  // not on the thread that draws the window
+        None if rested => first_page(&app, None),
+        None => {}
+    }
+}
+
+/// The window closes, but the app keeps watch. Without the panels' pages it takes much less memory, and they'd only go on
+/// asking for news that nobody sees.
+fn rest(app: &AppHandle, window: &Window) {
+    close_menu(app);
+    let _ = window.hide();
+    new_turn(app);
+    doze(app);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));  // a download that was only just asked for has to show up first
+        rest_pages(&app);
+    });
+}
+
+/// A page that's downloading something stays until that's done, and this runs again then.
+fn rest_pages(app: &AppHandle) {
+    if app.get_window("main").is_none_or(|window| window.is_visible().unwrap_or(true)) {
+        return;
+    }
+    let pages = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        if !now.downloads.is_empty() || now.resting {
+            return;
+        }
+        (now.resting, now.asleep, now.opening, now.away, now.showing) = (true, true, None, None, "first".into());
+        std::mem::take(&mut now.pages)
+    };
+    for page in pages.iter().map(String::as_str).chain(["menu"]) {
+        if let Some(page) = app.get_webview(page) {
+            let _ = page.close();
+        }
+    }
+}
+
+/// The app was started again while it's open: from the start menu, or by a pressed notification.
+fn again(app: &AppHandle, started: &[String]) {
+    bring(app, started.iter().find_map(|word| address::read_link(word)));
+}
+
+/// The icon by the clock, which is only there while the app keeps watch.
+fn by_the_clock(app: &AppHandle, on: bool) -> tauri::Result<()> {
+    if !on {
+        app.remove_tray_by_id("clock");
+        return Ok(());
+    }
+    if app.tray_by_id("clock").is_some() {
+        return Ok(());
+    }
+    let menu = MenuBuilder::new(app).text("open", "Open classypanel").text("quit", "Quit").build()?;
+    let mut tray = TrayIconBuilder::with_id("clock").tooltip("classypanel").menu(&menu).show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => bring(app, None),
+            "quit" => downloads::quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                bring(tray.app_handle(), None);
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app).map(|_| ())
 }
 
 // What the app's own pages can ask for. They're async, because a page can't be made on the thread that draws the window.
@@ -280,6 +531,7 @@ struct Bar {
     menu: bool,
     open: Option<String>,
     panels: Vec<Panel>,
+    newer: Option<String>,
 }
 
 #[tauri::command]
@@ -295,6 +547,7 @@ async fn bar(window: Window, state: State<'_, App>) -> Result<Bar, String> {
         menu: now.menu_open,
         open: open.map(|panel| panel.url.clone()),
         panels: now.kept.panels.clone(),
+        newer: now.newer.clone(),
     })
 }
 
@@ -323,7 +576,11 @@ async fn menu(app: AppHandle, open: bool) {
         }
         now.menu_open = true;
     }
-    tell(&app, "menu");
+    if app.get_webview("menu").is_some() {
+        tell(&app, "menu");
+    } else if need_menu(&app).is_err() {  // a new one draws itself
+        return close_menu(&app);
+    }
     tell(&app, "bar");
 }
 
@@ -341,12 +598,13 @@ async fn menu_size(app: AppHandle, height: f64) {
 #[tauri::command]
 async fn choose(app: AppHandle, url: String) {
     close_menu(&app);
-    go(&app, &url);
+    go(&app, &url, None);
 }
 
 #[tauri::command]
 async fn add(app: AppHandle) {
     close_menu(&app);
+    new_turn(&app);
     first_page(&app, None);
 }
 
@@ -354,7 +612,7 @@ async fn add(app: AppHandle) {
 #[tauri::command]
 async fn remove(app: AppHandle, url: String) {
     let is = label(&url);
-    let was_open = {
+    let (was_open, stays) = {
         let state = app.state::<App>();
         let mut now = state.0.lock().unwrap();
         if !now.kept.panels.iter().any(|panel| panel.url == url) {
@@ -365,9 +623,11 @@ async fn remove(app: AppHandle, url: String) {
             now.kept.last = None;
         }
         now.pages.remove(&is);
+        now.downloads.remove(&is);
         keep(&app, &now.kept);
-        now.showing == is
+        (now.showing == is || now.opening.as_ref().is_some_and(|panel| panel.url == url), now.kept.stays())
     };
+    let _ = by_the_clock(&app, stays);
     if let Some(page) = app.get_webview(&is) {
         let _ = page.close();
     }
@@ -378,6 +638,7 @@ async fn remove(app: AppHandle, url: String) {
     }
     if was_open {
         close_menu(&app);
+        new_turn(&app);
         first_page(&app, None);
     } else {
         tell(&app, "menu");
@@ -407,19 +668,35 @@ async fn first(state: State<'_, App>) -> Result<First, String> {
         let panel = now.kept.panels.iter().find(|panel| &panel.url == url)?;
         Some(Away { name: panel.name.clone(), url: url.clone(), why: why.clone() })
     });
-    Ok(First { opening: now.opening.clone(), away, back: now.kept.last.is_some() })
+    Ok(First { opening: now.opening.as_ref().map(|panel| panel.name.clone()), away, back: now.kept.last.is_some() })
 }
 
 #[tauri::command]
 async fn connect(app: AppHandle, text: String) -> Result<(), String> {
-    open(&app, address::read(&text)?)
+    let to = address::read(&text)?;
+    let turn = new_turn(&app);
+    open(&app, to, turn)
 }
 
 #[tauri::command]
 async fn back(app: AppHandle) {
     let last = app.state::<App>().0.lock().unwrap().kept.last.clone();
     if let Some(url) = last {
-        go(&app, &url);
+        go(&app, &url, None);
+    }
+}
+
+#[tauri::command]
+async fn demo(app: AppHandle) -> Result<(), String> {
+    let turn = new_turn(&app);
+    open(&app, address::Address { panel: DEMO.into(), key: None }, turn)
+}
+
+#[tauri::command]
+async fn update(app: AppHandle) {
+    close_menu(&app);
+    if let Ok(url) = Url::parse(PAGE) {
+        outside(&app, &url);
     }
 }
 
@@ -438,7 +715,22 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
             close_menu(&there);
             arrange(&there);
-            tell(&there, "bar");
+            // only the shape of one button depends on it
+            let big = there.get_window("main").is_some_and(|window| window.is_maximized().unwrap_or(false));
+            let changed = std::mem::replace(&mut there.state::<App>().0.lock().unwrap().big, big) != big;
+            if changed {
+                tell(&there, "bar");
+            }
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            let stays = there.state::<App>().0.lock().unwrap().kept.stays();
+            if let (true, Some(window)) = (stays, there.get_window("main")) {
+                api.prevent_close();
+                rest(&there, &window);
+            } else if downloads::going(&there) {
+                api.prevent_close();
+                downloads::quit(&there);
+            }
         }
         WindowEvent::Focused(_) => tell(&there, "bar"),
         _ => {}
@@ -446,20 +738,28 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
     let app = app.clone();
     // pages can't be made while the app is still starting, so that happens next to it
     std::thread::spawn(move || {
-        let made = own_page(&app, "bar").and_then(|_| own_page(&app, "first")).and_then(|_| new_menu(&app));
+        let made = own_page(&app, "bar").and_then(|_| own_page(&app, "first"));
         if let Err(error) = made {
             eprintln!("couldn't open the window's pages: {error}");
             return app.exit(1);
         }
         edges(&window);
-        let last = app.state::<App>().0.lock().unwrap().kept.last.clone();
-        match last {
-            Some(url) => {
+        let (last, watching) = { let state = app.state::<App>(); let now = state.0.lock().unwrap(); (now.kept.last.clone(), now.kept.stays()) };
+        if watching && let Err(error) = by_the_clock(&app, true) {
+            eprintln!("couldn't put the icon by the clock: {error}");
+        }
+        // a notification that was pressed after the app closed
+        let pressed = std::env::args().find_map(|word| address::read_link(&word))
+            .filter(|(url, _)| app.state::<App>().0.lock().unwrap().kept.panels.iter().any(|panel| &panel.url == url));
+        match pressed.or(last.map(|url| (url, None))) {
+            Some((url, part)) => {
                 arrange(&app);
-                go(&app, &url);
+                go(&app, &url, part);
             }
             None => first_page(&app, None),
         }
+        watch::newer(app.clone());
+        watch::begin(app);
     });
     Ok(())
 }
@@ -467,15 +767,11 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
 fn main() {
     tauri::Builder::default()
         // a second start only brings the window back
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, started, _| again(app, &started)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
-        .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, choose, add, remove, first, connect, back, help])
+        .register_uri_scheme_protocol("demo", |_, request| demo::answer(request))
+        .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, choose, add, remove, first, connect, back, help, demo, update])
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("panels.json");
             app.manage(App(Mutex::new(Now { kept: kept(file), menu_height: 100.0, ..Now::default() })));

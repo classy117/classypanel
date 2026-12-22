@@ -1,5 +1,5 @@
 //! Where a panel is: reading what someone pasted, and asking that address if there's a classypanel.
-use std::time::Duration;
+use std::{sync::LazyLock, time::Duration};
 use tauri::Url;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
@@ -9,11 +9,11 @@ const CLOUDFLARE: &str = ".cloudflareaccess.com";
 pub struct Address {
     /// `https://homebase.example.ts.net`, and nothing after it
     pub panel: String,
-    /// the code from a pairing link. it signs this pc in, and is never kept
-    pub pair: Option<String>,
+    /// what a pairing link or a friend's invite has after the #. it's a key, so it's never kept
+    pub key: Option<String>,
 }
 
-/// The panel in an address or a pairing link. The panel only answers on https, or on this computer itself (an `ssh -L` tunnel).
+/// The panel in an address, a pairing link or an invite. The panel only answers on https, or on this computer itself (an `ssh -L` tunnel).
 pub fn read(text: &str) -> Result<Address, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -38,9 +38,10 @@ pub fn read(text: &str) -> Result<Address, String> {
         "http" => return Err("that address isn't private, because it starts with http. panels use https.".into()),
         _ => return Err(wrong()),
     }
-    let pair = url.fragment().and_then(|part| part.strip_prefix("pair="))
-        .filter(|code| (16..=64).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-    Ok(Address { panel: url.origin().ascii_serialization(), pair: pair.map(String::from) })
+    let key = url.fragment().filter(|part| part.split_once('=').is_some_and(|(kind, code)| {
+        matches!(kind, "pair" | "join") && (8..=64).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    }));
+    Ok(Address { panel: url.origin().ascii_serialization(), key: key.map(String::from) })
 }
 
 fn here(host: &str) -> bool {
@@ -52,12 +53,19 @@ pub fn belongs(panel: &str, url: &Url) -> bool {
     url.as_str() == "about:blank" || url.origin().ascii_serialization() == panel || (url.scheme() == "https" && url.host_str().is_some_and(|host| host.ends_with(CLOUDFLARE)))
 }
 
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
+    ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(10)))
+        .max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into()
+});
+
+pub fn agent() -> &'static ureq::Agent {
+    &AGENT
+}
+
 /// The panel's own name for itself, or in words why it can't be opened. No name if there's a cloudflare login in front.
 pub fn ask(panel: &str) -> Result<Option<String>, String> {
-    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
-    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).timeout_global(Some(Duration::from_secs(10)))
-        .max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build().into();
-    let mut answer = agent.get(format!("{panel}/")).call()
+    let mut answer = agent().get(format!("{panel}/")).call()
         .map_err(|_| "nothing answers there. check that the server is on and, if you use tailscale, that it's connected on this pc.".to_string())?;
     // behind a cloudflare login, the login page comes first
     let sent_to = answer.headers().get("location").and_then(|to| to.to_str().ok()).and_then(|to| Url::parse(to).ok());
@@ -75,6 +83,19 @@ pub fn ask(panel: &str) -> Result<Option<String>, String> {
 /// What a panel is called until it says so itself: the first part of its address.
 pub fn short(panel: &str) -> String {
     panel.split("://").last().unwrap_or(panel).split(['.', ':']).next().unwrap_or(panel).to_string()
+}
+
+/// What a pressed notification opens: a panel, and the part of its page it's about. The installer makes this app the one that
+/// opens classypanel: links. Any web page can have such a link too, so it only goes to panels that are on the list already.
+pub fn link(panel: &str, part: &str) -> String {
+    Url::parse_with_params("classypanel://open", [("panel", panel), ("part", part)]).map_or_else(|_| "classypanel://open".into(), String::from)
+}
+
+pub fn read_link(text: &str) -> Option<(String, Option<String>)> {
+    let url = Url::parse(text).ok().filter(|url| url.scheme() == "classypanel")?;
+    let find = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
+    let part = find("part").filter(|part| (1..=20).contains(&part.len()) && part.chars().all(|c| c.is_ascii_lowercase()));
+    Some((find("panel")?, part))
 }
 
 fn name(page: &str) -> Option<String> {
@@ -109,11 +130,23 @@ mod tests {
     }
 
     #[test]
-    fn pairing_links() {
+    fn links() {
         let link = read("https://homebase.example.ts.net/#pair=abcdEFGH1234_-xy").unwrap();
-        assert_eq!(link, Address { panel: "https://homebase.example.ts.net".into(), pair: Some("abcdEFGH1234_-xy".into()) });
-        assert_eq!(read("https://homebase.example.ts.net/#pair=short").unwrap().pair, None);
-        assert_eq!(read("https://homebase.example.ts.net/#pair=abcdEFGH1234';x()").unwrap().pair, None);
+        assert_eq!(link, Address { panel: "https://homebase.example.ts.net".into(), key: Some("pair=abcdEFGH1234_-xy".into()) });
+        assert_eq!(read("https://homebase.example.ts.net/#join=ABCDEFGH-JK").unwrap().key.unwrap(), "join=ABCDEFGH-JK");
+        assert_eq!(read("https://homebase.example.ts.net/#pair=short").unwrap().key, None);
+        assert_eq!(read("https://homebase.example.ts.net/#other=ABCDEFGH-JK").unwrap().key, None);
+        assert_eq!(read("https://homebase.example.ts.net/#pair=abcdEFGH1234';x()").unwrap().key, None);
+    }
+
+    #[test]
+    fn notification_links() {
+        let panel = "https://homebase.example.ts.net";
+        assert_eq!(read_link(&link(panel, "console")), Some((panel.into(), Some("console".into()))));
+        assert_eq!(read_link(&link(panel, "")), Some((panel.into(), None)));
+        assert_eq!(read_link(&link(panel, "x');y(")), Some((panel.into(), None)));
+        assert_eq!(read_link("https://open/?panel=x"), None);
+        assert_eq!(read_link("--hidden"), None);
     }
 
     #[test]

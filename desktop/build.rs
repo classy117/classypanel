@@ -6,6 +6,6 @@ fn main() {
         std::fs::copy(&from, format!("ui/{name}")).unwrap_or_else(|error| panic!("{from}: {error}"));
     }
     // Naming the commands here means that a page can only use what capabilities/ gives it. A panel's page gets nothing.
-    let commands = tauri_build::AppManifest::new().commands(&["bar", "window", "menu", "menu_size", "choose", "add", "remove", "first", "connect", "back", "help"]);
+    let commands = tauri_build::AppManifest::new().commands(&["bar", "window", "menu", "menu_size", "choose", "add", "remove", "first", "connect", "back", "help", "demo", "update"]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands)).expect("couldn't build");
 }

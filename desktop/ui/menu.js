@@ -14,15 +14,20 @@ async function draw() {
       off.textContent = 'remove';
     };
     off.onblur = () => { if (off.classList.contains('sure')) draw(); };
-    const name = make('button', {}, make('b', {}, panel.name), make('small', {}, new URL(panel.url).host));
+    const name = make('button', {}, make('b', {}, panel.name), make('small', {}, panel.url === 'http://demo.localhost' ? 'made up, to look around in' : new URL(panel.url).host));
     name.onclick = () => ask('choose', { url: panel.url });
     if (panel.url === now.open) name.setAttribute('aria-current', 'true');
     return make('div', { className: panel.url === now.open ? 'one on' : 'one' }, name, off);
   }));
+  $('update').hidden = !now.newer;
+  $('update').textContent = 'get the new version, ' + now.newer;
   // also while it's hidden: the program shows it once it knows the size
-  ask('menu_size', { height: $('menu').offsetHeight });
+  size();
 }
+const size = () => ask('menu_size', { height: $('menu').offsetHeight });
+new ResizeObserver(size).observe($('menu'));
 
+$('update').onclick = () => ask('update');
 $('add').onclick = () => ask('add');
 addEventListener('blur', () => ask('menu', { open: false }));
 addEventListener('contextmenu', (event) => event.preventDefault());
@@ -31,6 +36,6 @@ addEventListener('keydown', (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
   event.preventDefault();
-  const all = [...document.querySelectorAll('.one>button:first-child,#add')], at = all.indexOf(document.activeElement);
+  const all = [...document.querySelectorAll('.one>button:first-child,.menu>button:not([hidden])')], at = all.indexOf(document.activeElement);
   all[(at + step + all.length) % all.length].focus();
 });

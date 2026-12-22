@@ -9,6 +9,7 @@ async function draw() {
   const now = await ask('first');
   away = now.away;
   $('back').hidden = !now.back;
+  $('demo').hidden = now.back;
   if (now.opening) {
     $('openingName').textContent = 'opening ' + now.opening;
     return page('opening');
@@ -40,6 +41,7 @@ $('form').onsubmit = async (event) => {
   $('go').textContent = 'open it';
 };
 $('back').onclick = () => { $('address').value = ''; ask('back'); };
+$('demo').onclick = () => ask('demo').catch((error) => { $('why').textContent = error; });
 $('help').onclick = () => ask('help');
 $('again').onclick = () => ask('choose', { url: away.url });
 $('other').onclick = () => { away = null; page('add'); $('back').hidden = true; $('address').focus(); };

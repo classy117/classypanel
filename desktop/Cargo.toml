@@ -1,0 +1,30 @@
+[package]
+name = "classypanel"
+version = "0.1.0"
+description = "classypanel"
+authors = ["classy117"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/classy117/classypanel"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+# unstable: more than one page in a window. The title bar is one, and each panel is another
+tauri = { version = "2.13", features = ["unstable"] }
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# native-tls: Windows' own TLS and its own list of trusted certificates
+ureq = { version = "3.6", default-features = false, features = ["native-tls", "gzip"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

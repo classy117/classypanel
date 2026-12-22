@@ -1,0 +1,6 @@
+{
+  "identifier": "menu",
+  "description": "The list of panels",
+  "webviews": ["menu"],
+  "permissions": ["allow-bar", "allow-menu", "allow-menu-size", "allow-choose", "allow-add", "allow-remove"]
+}

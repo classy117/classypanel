@@ -331,17 +331,25 @@ $('searchText').onkeydown = (event) => { if (event.key === 'Escape') { event.sto
 $('searchForm').onsubmit = (event) => { event.preventDefault(); find(); };
 $('showAll').onclick = () => { $('onlyBad').click(); $('onlyBad').focus(); };
 
+// In the chat, a player's face and name open their page. Only once it's sure that it is a player: a zombie has a name there too.
+const isPlayer = (name) => Boolean(Object.hasOwn(ids, name) && ids[name] && last && last.files);
 function chatFace(name) {
   const tile = face(name, ids[name]);
   if (!ids[name]) faceless.push({ name, tile });
+  tile.dataset.name = name;
+  tile.classList.toggle('opens', isPlayer(name));
   return tile;
 }
+$('chat').addEventListener('click', (event) => {
+  const one = event.target.closest && event.target.closest('.opens');
+  if (one) openPerson(one.dataset.name || one.textContent);
+});
 
 // Names have the color they have in the game.
 let colors = {}, looked = 0;
 function tint(nick) {
-  const color = Object.hasOwn(colors, nick.textContent) ? ' c-' + colors[nick.textContent] : '';
-  if (nick.className !== 'nick' + color) nick.className = 'nick' + color;
+  const color = Object.hasOwn(colors, nick.textContent) ? ' c-' + colors[nick.textContent] : '', name = 'nick' + color + (isPlayer(nick.textContent) ? ' opens' : '');
+  if (nick.className !== name) nick.className = name;
   return nick;
 }
 // What the game says about someone, in the game's colors: joining and leaving is yellow, and an advancement has its name in green, or in
@@ -373,7 +381,7 @@ async function findFaces() {
   for (const { name, tile } of faceless.splice(0)) {
     if (!ids[name]) continue;
     tile.parentNode?.classList.remove('unsure');
-    tile.replaceWith(face(name, ids[name]));
+    tile.replaceWith(chatFace(name));
   }
 }
 
@@ -2274,7 +2282,7 @@ function tellServer(request, button) {
 
 // What can be done with a player, for the dots on the players page, and for their name on the overview.
 let roster = null;  // the last list of players, and which server it's of
-const personOf = (name) => (roster && roster.id === current && roster.players.find((p) => p.name.toLowerCase() === name.toLowerCase())) || { name, id: (last.players && last.players.ids[name]) || '' };
+const personOf = (name) => (roster && roster.id === current && roster.players.find((p) => p.name.toLowerCase() === name.toLowerCase())) || { name, id: (last.players && last.players.ids[name]) || (Object.hasOwn(ids, name) && ids[name]) || '' };
 function choicesFor(p, whitelist, more) {
   const go = (what) => tellServer({ do: what, name: p.name }, more), all = document.body.dataset.console !== 'no', here = Boolean(last.players && last.players.names.includes(p.name));
   if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];

@@ -328,6 +328,12 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   $('personBack').click(); $('people').querySelector('.opens').onclick(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
   openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opwhitelistkickban/); closeMenu();
+  assert.doesNotMatch(text('style.css'), /(^|\n|,)\.(inside )?back\{display:none/, 'only settings can do without a way back');
+  // In the chat, a player's name and face open their page, and a creeper's name doesn't.
+  ids.CaveDave = 'a'.repeat(32); drawPeople({ whitelist: false, players: [person('CaveDave', { id: ids.CaveDave })] }); addChat([{ time: 1, chat: { who: 'CaveDave', text: 'hi', kind: 'says' } }, { time: 2, chat: { text: 'CaveDave was blown up by Creeper' } }]);
+  const press = (node) => { node.click(); const at = person_(); showPerson(''); return at; }, person_ = () => (view === 'players' && !$('person').hidden ? $('personName').textContent : '');
+  const nicks = $('chat').querySelectorAll('.nick').slice(-3), tiles = $('chat').querySelectorAll('.face').slice(-2);
+  assert.deepEqual([...nicks, ...tiles].map((one) => { openPage('main'); return press(one); }), ['CaveDave', 'CaveDave', '', 'CaveDave', 'CaveDave']); openPage('main');
   // Searching the console, and back to the live lines.
   $('searchLog').click(); assert.equal($('searchForm').hidden, false); assert.ok($('searchLog').classList.contains('moves')); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();
   assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('foundNote').textContent, $('foundLines').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 lines found.', ['creeper', 'Creeper']]);

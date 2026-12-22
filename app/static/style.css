@@ -371,12 +371,12 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .sides .folder::after{content:none}
 .sides .folder small:not(.wait){max-width:250px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sides .folder[aria-current=true]{background-color:rgb(255 255 255/.11);box-shadow:inset 3px 0 0 var(--ink)}
-.inside .halves{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:24px}
-.inside .halves>.stack{gap:24px}
-.inside .back{display:none}
-.inside .setting.picks{flex-wrap:wrap;justify-content:flex-start}
-.inside .setting.picks>span:first-child{flex:1 1 100%}
-.inside .setting.picks>.pop{max-width:100%}
+#configPage .halves{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:24px}
+#configPage .halves>.stack{gap:24px}
+#configPage .back{display:none}
+#configPage .setting.picks{flex-wrap:wrap;justify-content:flex-start}
+#configPage .setting.picks>span:first-child{flex:1 1 100%}
+#configPage .setting.picks>.pop{max-width:100%}
 }
 /* the list stays in view while the settings scroll, when all of it fits */
 @media(min-width:900px) and (min-height:780px){.sides{position:sticky;top:calc(150px + env(safe-area-inset-top))}}
@@ -493,6 +493,8 @@ dialog>.actions .btn{flex:1 1 auto}
 .hello h2{margin:0;outline:0;text-transform:none;overflow-wrap:anywhere}
 .hello small{color:var(--dim);font-size:14px;line-height:1.5}
 #personFace{position:relative;flex:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.nick.opens{cursor:pointer}
+@media(hover:hover){.nick.opens:hover{text-decoration:underline;text-underline-offset:3px}}
 .face.opens{cursor:pointer;transition:transform .15s}
 @media(hover:hover){.face.opens:hover{transform:scale(1.08)}}
 #personFace .face{width:64px;height:64px;border-radius:12px;font-size:28px}

@@ -2,6 +2,8 @@
 
 ## 1.38.1: In line (2026-12-22)
 - Changed: "who has access" is laid out like the other classypanel settings: the people across the page, and the switch for invite links under them.
+- Fixed: on a computer, a player's page has its way back again.
+- Added: in the chat, press a player's name or face to open their page.
 
 ## 1.38.0: Side by side (2026-12-22)
 - Changed: on a computer, settings has its list on the left, and what you pick opens next to it. Every setting is one click away, and there's nothing to go back from. On a phone, each line still opens a page of its own.

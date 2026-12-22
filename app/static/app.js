@@ -286,12 +286,18 @@ let searchTurn = 0, searchSoon = 0;
 function search(on) {
   clearTimeout(searchSoon);
   searchTurn++;
+  if (on === $('searchForm').hidden) $('searchLog').classList.add('moves');
   $('searchForm').hidden = !on;
   $('searchLog').setAttribute('aria-pressed', String(on));
   if (on && $('logBox').classList.contains('only-bad')) $('onlyBad').click();
   $('found').hidden = true;
   $('log').parentNode.hidden = false;
   if (on) { $('searchText').value = ''; $('searchText').focus(); } else $('log').scrollTop = $('log').scrollHeight;
+}
+// The words that were looked for stand out.
+function marked(text, low) {
+  const at = low ? text.toLowerCase().indexOf(low) : -1;
+  return at < 0 ? [text] : [text.slice(0, at), make('mark', '', text.slice(at, at + low.length)), text.slice(at + low.length)];
 }
 async function find() {
   clearTimeout(searchSoon);
@@ -310,9 +316,9 @@ async function find() {
   setText('foundNote', note || (!n ? 'nothing found in the last 90 days.' : answer.more ? 'the newest ' + n + ' lines. a longer search finds fewer.' : n + (n === 1 ? ' line' : ' lines') + ' found.'));
   let date = '';
   $('foundLines').replaceChildren(...answer.lines.reverse().flatMap((line) => {
-    const row = make('div', line.level), text = make('span'), name = day(line.time), head = name === date ? [] : [make('div', 'day', name)], at = line.text.toLowerCase().indexOf(low);
+    const row = make('div', line.level), text = make('span'), name = day(line.time), head = name === date ? [] : [make('div', 'day', name)];
     date = name;
-    if (at < 0) text.append(line.text); else text.append(line.text.slice(0, at), make('mark', '', line.text.slice(at, at + low.length)), line.text.slice(at + low.length));
+    text.append(...marked(line.text, low));
     row.append(make('time', '', new Date(line.time).toTimeString().slice(0, 8)), text);
     return [...head, row];
   }));
@@ -695,7 +701,7 @@ function draw(data) {
   if (!$('planBox').hidden) drawPlan(data.restarts_at);
   $('views').hidden = !data.files;
   drawJob(data.job);
-  if (view === 'config' && part === 'rules' && wasOffline !== !online) loadRules();
+  if (partShown === 'rules' && wasOffline !== !online) loadRules();
   if (wasOffline !== !online) { wasOffline = !online; if (data.files && owner()) loadExtras(); }  // queued changes may have been applied
   if (data.log.reset) { $('log').replaceChildren(); $('chat').replaceChildren(); logDay = chatDay = ''; talking = null; }
   cursor = data.log.cursor || '';
@@ -750,6 +756,7 @@ function switchTo(id) {
   missed = 0;
   closeEditor();
   search(false);
+  searchLogs(false);
   address('main', 'replace');
   showView('main');
   historyAt = 0;
@@ -971,6 +978,7 @@ async function loadTwoStep() {
 function drawTwoStep(on) {
   twoStep = on;
   $('twoStepOn').checked = on;
+  setText('pairSum', 'two-step sign-in is ' + (on ? 'on.' : 'off.'));
   setText('twoStepSum', on ? 'on. signing in asks for a code from your app.' : 'a code from an app as well.');
 }
 function closeTwoStep() {
@@ -1530,14 +1538,14 @@ function fresh() {
   try { away = JSON.parse(localStorage.getItem('away')); } catch (error) { /* nothing saved */ }
   localStorage.removeItem('away');
   if (SPOTS[location.hash.slice(1)]) return;  // a notification's part of the page comes first
-  if (away && Date.now() - away.at < AWAY && Object.values(NAMES).includes(away.page)) {
+  if (away && Date.now() - away.at < AWAY && Object.values(NAMES).includes(String(away.page).split('-')[0])) {
     try { history.replaceState(null, '', location.pathname + (away.page && '#' + away.page)); } catch (error) { /* not allowed here */ }
     return;
   }
   address('main', 'replace');
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (arrived) localStorage.setItem('away', JSON.stringify({ at: Date.now(), page: NAMES[view] || '' })); return; }
+  if (document.hidden) { if (arrived) localStorage.setItem('away', JSON.stringify({ at: Date.now(), page: NAMES[view] && NAMES[view] + (view === 'config' && part ? '-' + PARTS[part] : person ? '-' + person : '') })); return; }
   localStorage.removeItem('away');
   if ($('login').hidden) refresh();
 });
@@ -1693,83 +1701,87 @@ function glassBar(bar, choose) {
 const bar = glassBar($('views'), (button) => openPage(button.dataset.view)), pages = bar.names;
 const feeds = glassBar($('feeds'), (button) => { const name = button.id === 'showChat' ? 'chat' : 'log'; localStorage.setItem('feed', name); showFeed(name); });
 
-// The console and the chat can be bigger. On a phone they fill the screen, on a computer the box gets taller and stays that way.
+// The console with the chat, and the logs, can be bigger. On a phone they fill the screen, on a computer the box gets taller and stays that way.
 const phone = matchMedia('(max-width: 640px), (max-height: 500px)'), eye = window.visualViewport;
+const ROOMS = [
+  { at: $('console'), place: $('place'), top: $('feeds'), box: () => $(feed === 'chat' ? 'chatBox' : 'logBox'), stage: $('stage'), shade: $('shade'), button: $('bigger'), saved: 'big' },
+  { at: $('logsBox'), place: $('logsPlace'), top: $('logsTitle'), box: () => $('logsFrame'), stage: $('logsStage'), shade: $('logsShade'), button: $('logsBigger'), saved: 'bigLogs' }];
 let pinned = [], steady = 0;
-const isBig = () => $('console').classList.contains('big');
-function grow(on) {
+const isBig = (room) => room.at.classList.contains('big'), filled = () => phone.matches && ROOMS.find(isBig);  // the one that fills a phone's screen
+function grow(room, on) {
   const ends = atEnds(), full = on && phone.matches;
-  if (full && !isBig()) $('place').style.setProperty('--kept', $('console').offsetHeight + 'px');  // so the page behind it doesn't move
-  if (!full) $('place').style.removeProperty('--kept');
-  $('console').classList.toggle('big', on);
-  $('bigger').setAttribute('aria-pressed', String(on));
+  if (full && !isBig(room)) room.place.style.setProperty('--kept', room.at.offsetHeight + 'px');  // so the page behind it doesn't move
+  if (!full) room.place.style.removeProperty('--kept');
+  room.at.classList.toggle('big', on);
+  room.button.setAttribute('aria-pressed', String(on));
   // Nothing behind a full screen can be reached.
-  for (let node = $('console'); node !== $('panel'); node = node.parentNode) for (const other of node.parentNode.children) if (other !== node) other.inert = full;
-  fit();
+  for (let node = room.at; node !== $('panel'); node = node.parentNode) for (const other of node.parentNode.children) if (other !== node) other.inert = full;
+  fit(room);
   toEnds(ends);
   if (phone.matches) return;
   pinned = ends;  // the box changes its height bit by bit, and the newest lines stay in view on the way
   clearTimeout(steady);
   steady = setTimeout(() => { pinned = []; }, 400);
 }
-function shrink() { if (landing) landing(); if (phone.matches && isBig()) grow(false); }
+function shrink() { if (landing) landing(); if (filled()) grow(filled(), false); }
 // On a phone the window grows from its place on the page, and goes back there. Only whole pieces are moved, nothing is stretched or
 // laid out again on the way: the top goes up, and the box slides out below it with the newest lines at its bottom edge.
 // The light behind the page is there in full screen too, and stays where it is. So the glass looks the same all the way.
 let landing = null;
-function slide(on) {
+function slide(room, on) {
   if (landing) landing();
-  const room = $('console'), box = $(feed === 'chat' ? 'chatBox' : 'logBox');
-  const spot = () => ({ top: $('feeds').getBoundingClientRect().top, end: box.getBoundingClientRect().bottom });
+  const box = room.box(), spot = () => ({ top: room.top.getBoundingClientRect().top, end: box.getBoundingClientRect().bottom });
   const before = spot();
-  grow(on);
-  if (calm.matches || !room.animate) return;
+  grow(room, on);
+  if (calm.matches || !room.at.animate) return;
   const after = spot(), small = on ? before : after, full = on ? after : before;
-  if (!on) { grow(true); $('bigger').setAttribute('aria-pressed', 'false'); }  // it stays as it is until it's back in its place
+  if (!on) { grow(room, true); room.button.setAttribute('aria-pressed', 'false'); }  // it stays as it is until it's back in its place
   const up = small.top - full.top, under = small.end - full.end - up;
   const timing = { duration: on ? 300 : 240, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'both' };
   const fade = { ...timing, ...(on ? { duration: 160, easing: 'ease-out' } : { easing: 'ease-in-out' }) };
   const way = (big, little) => (on ? [little, big] : [big, little]);
   const moves = [
-    room.animate({ transform: way('translateY(0)', 'translateY(' + up + 'px)') }, timing),
+    room.at.animate({ transform: way('translateY(0)', 'translateY(' + up + 'px)') }, timing),
     box.animate({ transform: way('translateY(0)', 'translateY(' + under + 'px)') }, timing),
-    $('shade').animate({ transform: way('translateY(0)', 'translateY(' + -up + 'px)') }, timing),
-    $('shade').animate({ opacity: way(1, 0) }, fade),
-    $('stage').animate({ opacity: way(0, 1) }, { ...fade, pseudoElement: '::after' })];
+    room.shade.animate({ transform: way('translateY(0)', 'translateY(' + -up + 'px)') }, timing),
+    room.shade.animate({ opacity: way(1, 0) }, fade),
+    room.stage.animate({ opacity: way(0, 1) }, { ...fade, pseudoElement: '::after' })];
   landing = () => {
     landing = null;
-    if (!on) grow(false);
+    if (!on) grow(room, false);
     for (const move of moves) { move.onfinish = null; move.cancel(); }
-    fit();
+    fit(room);
   };
   moves[0].onfinish = landing;
 }
-const atEnds = () => [$('log'), $('chat')].filter((box) => box.scrollHeight - box.scrollTop - box.clientHeight < 40);
+const atEnds = () => [$('log'), $('chat'), $('logs')].filter((box) => box.scrollHeight - box.scrollTop - box.clientHeight < 40);
 const toEnds = (boxes) => { for (const box of boxes) box.scrollTop = box.scrollHeight; };
-// The keyboard covers the page instead of making it smaller, so the console makes itself as big as what's left. Only while the
+// The keyboard covers the page instead of making it smaller, so the window makes itself as big as what's left. Only while the
 // keyboard is open: iPhones can keep an old position after it closes.
-function fit() {
-  const style = $('console').style, ends = atEnds();
-  const keys = Boolean(eye) && isBig() && phone.matches && eye.scale < 1.01 && document.documentElement.clientHeight - eye.height > 120;
-  $('console').classList.toggle('keys', keys);
+function fit(room) {
+  const style = room.at.style, ends = atEnds();
+  const keys = Boolean(eye) && isBig(room) && phone.matches && eye.scale < 1.01 && document.documentElement.clientHeight - eye.height > 120;
+  room.at.classList.toggle('keys', keys);
   if (keys) { style.setProperty('--from', eye.offsetTop + 'px'); style.setProperty('--room', eye.height + 'px'); }
   else { style.removeProperty('--from'); style.removeProperty('--room'); }
   toEnds(ends);
 }
-if (eye) for (const name of ['resize', 'scroll']) eye.addEventListener(name, () => { if (isBig() && phone.matches && !landing) fit(); });
-phone.addEventListener('change', () => { if (landing) landing(); grow(!phone.matches && localStorage.getItem('big') === 'yes'); });
-if (!phone.matches && localStorage.getItem('big') === 'yes') grow(true);
-$('bigger').onclick = () => {
-  const on = $('bigger').getAttribute('aria-pressed') !== 'true';
-  $('bigger').classList.add('moves');
-  if (phone.matches) return slide(on);
-  grow(on);
-  localStorage.setItem('big', on ? 'yes' : 'no');
-  if (on) $('console').scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
-};
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !menu && !document.querySelector('dialog[open]') && phone.matches && isBig()) slide(false); });
+if (eye) for (const name of ['resize', 'scroll']) eye.addEventListener(name, () => { if (filled() && !landing) fit(filled()); });
+phone.addEventListener('change', () => { if (landing) landing(); for (const room of ROOMS) grow(room, !phone.matches && localStorage.getItem(room.saved) === 'yes'); });
+for (const room of ROOMS) {
+  if (!phone.matches && localStorage.getItem(room.saved) === 'yes') grow(room, true);
+  room.button.onclick = () => {
+    const on = room.button.getAttribute('aria-pressed') !== 'true';
+    room.button.classList.add('moves');
+    if (phone.matches) return slide(room, on);
+    grow(room, on);
+    localStorage.setItem(room.saved, on ? 'yes' : 'no');
+    if (on) room.at.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
+  };
+}
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !menu && !document.querySelector('dialog[open]') && filled()) slide(filled(), false); });
 const taller = new ResizeObserver(() => toEnds(pinned));
-for (const name of ['log', 'chat']) taller.observe($(name));
+for (const name of ['log', 'chat', 'logs']) taller.observe($(name));
 
 // Glass lights up from within where you press it.
 function light(event) {
@@ -1846,7 +1858,7 @@ function address(name, how, inside) {
   try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (PARTS[inside] || inside) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
 }
 function openPage(name) {
-  if (name === view && name === 'config' && part) return leavePart();  // and out of what's open in it
+  if (name === view && name === 'config' && part && !wide.matches) return leavePart();  // and out of what's open in it
   if (name === view && name === 'players' && person) return leavePerson();
   if (name === view) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });  // pressing the page you're on goes to its top
   address(name, 'push');
@@ -1892,7 +1904,7 @@ function showView(name) {
   }
   bar.place();
   hold();
-  if (part) showPart('');
+  if (partShown || name === 'config') showPart('');
   if (person) showPerson('');
   toTop(name);
   if (name === 'main') { for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight; loadLogs(true); }
@@ -2011,31 +2023,40 @@ const copyText = async (id, button) => {
 $('pairCopy').onclick = () => copyText('pairLink', $('pairCopy'));
 $('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'));
 
-// The settings page is a short list, and each line opens a page of its own. Never deeper than that. The names are for the address.
-const PARTS = { config: 'game', rules: 'rules', backups: 'backups', helpers: 'access', pair: 'devices', release: 'updates' };
-let part = '', partPushed = false;  // the one that's open, and whether the browser's back button leads out of it
+// The settings page is a list. With room for it, what you pick opens next to the list, and something is always open. On a phone each
+// line opens a page of its own. Never deeper than that. The names are for the address.
+const PARTS = { config: 'game', rules: 'rules', backups: 'backups', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
+const wide = matchMedia('(min-width: 900px)');  // style.css has the same number
+let part = '', partShown = '', partPushed = false;  // the one you picked, the one you see, and whether the browser's back button leads out of it
 localStorage.removeItem('parts');  // where they were kept before 1.25.10
 function showPart(name) {
-  if (name && !owner() && $(name + 'Rest').classList.contains('owner-only')) name = '';
-  const was = part;
+  const mine = (key) => owner() || !$(key + 'Rest').classList.contains('owner-only');
+  if (name && !mine(name)) name = '';
+  const was = partShown;
   part = name;
-  $('configHome').hidden = Boolean(name);
-  for (const key of Object.keys(PARTS)) $(key + 'Rest').hidden = key !== name;
-  if (was === name) return;
+  partShown = name || (wide.matches && view === 'config' && Object.keys(PARTS).find(mine)) || '';
+  $('configHome').hidden = Boolean(partShown) && !wide.matches;
+  for (const key of Object.keys(PARTS)) { $(key + 'Rest').hidden = key !== partShown; $(key + 'More').setAttribute('aria-current', String(key === partShown)); }
+  if (!name) partPushed = false;
+  if (was === partShown) return;
   closeMenu();
   toTop('config');
-  if (name) $(name + 'Title').focus({ preventScroll: true }); else { partPushed = false; $(was + 'More').focus({ preventScroll: true }); }
-  if (name === 'rules') loadRules();
-  if (name === 'pair') loadPair();
+  if (!wide.matches) $(partShown ? partShown + 'Title' : was + 'More').focus({ preventScroll: true });  // next to each other, you stay in the list
+  if (partShown === 'rules') loadRules();
+  if (partShown === 'pair' && owner()) loadPair();
 }
+wide.addEventListener('change', () => { if (view === 'config') showPart(part); });
 function leavePart() {
   const pushed = partPushed;
   showPart('');
   if (pushed) history.back(); else address('config', 'replace');
 }
-for (const name of Object.keys(PARTS)) $(name + 'More').onclick = () => { partPushed = address('config', 'push', name); showPart(name); };
+for (const name of Object.keys(PARTS)) $(name + 'More').onclick = () => {
+  if (wide.matches) address('config', 'replace', name); else partPushed = address('config', 'push', name);  // the list is still there, so there's nothing to go back to
+  showPart(name);
+};
 for (const button of document.querySelectorAll('.back')) button.onclick = leavePart;
-folded.push(() => { if (part) showPart(''); });
+folded.push(() => { if (partShown) showPart(''); });
 
 // A way back down when you've scrolled up to read something older.
 for (const name of ['log', 'chat', 'logs']) {
@@ -2132,21 +2153,54 @@ async function loadLogs(opening) {
 }
 setInterval(() => { if (!sliding && view === 'main' && last && last.installed && !document.hidden && $('login').hidden) loadLogs(false); }, 15000);
 
+let logged = [];
 function drawLogs(events, opening) {
   const box = $('logs'), atEnd = opening || !box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight < 40, now = current + JSON.stringify(events);
   if (now === logsShown) { if (opening) box.scrollTop = box.scrollHeight; return; }
   logsShown = now;
+  logged = events;
+  showLogs(atEnd);
+}
+// All of them are here already, so searching and filtering them needs no question to the panel.
+function showLogs(atEnd) {
+  const box = $('logs'), bad = $('logsBad').getAttribute('aria-pressed') === 'true', low = $('logsForm').hidden ? '' : $('logsText').value.trim().replace(/\s+/g, ' ').toLowerCase(), words = low.length > 1 ? low : '';
+  const events = logged.filter((event) => (!bad || event.bad) && event.text.toLowerCase().includes(words)), n = events.length;
   let date = '';
   const rows = events.flatMap((event) => {
-    const row = make('p', event.bad ? 'entry bad' : 'entry'), name = day(event.time), head = name === date ? [] : [make('h3', '', name)];
+    const row = make('p', event.bad ? 'entry bad' : 'entry'), name = day(event.time), head = name === date ? [] : [make('h3', '', name)], text = make('span');
     date = name;
-    row.append(make('time', '', clock(event.time)), make('span', '', event.text));
+    text.append(...marked(event.text, words));
+    row.append(make('time', '', clock(event.time)), text);
     return [...head, row];
   });
   const at = box.scrollTop;
-  box.replaceChildren(...(rows.length ? rows : [make('p', '', 'nothing yet.')]));
+  $('logsNote').hidden = !words;
+  setText('logsNote', !words ? '' : n ? n + (n === 1 ? ' line' : ' lines') + ' found.' : 'nothing found in the last 90 days.');
+  box.replaceChildren(...(rows.length ? rows : words ? [] : [make('p', '', bad ? 'nothing went wrong lately.' : 'nothing yet.')]));
   box.scrollTop = atEnd ? box.scrollHeight : at;
 }
+// The same three buttons as the console has. One at a time: searching looks through all of them.
+function onlyBadLogs(on) {
+  $('logsBad').setAttribute('aria-pressed', String(on));
+  $('logsOnly').hidden = !on;
+  if (on) searchLogs(false);
+  showLogs(true);
+}
+function searchLogs(on) {
+  if (on !== $('logsForm').hidden) return;
+  $('logsSearch').classList.add('moves');
+  $('logsForm').hidden = !on;
+  $('logsSearch').setAttribute('aria-pressed', String(on));
+  $('logsText').value = '';
+  if (on) { onlyBadLogs(false); $('logsText').focus(); } else showLogs(true);
+}
+$('logsBad').onclick = () => onlyBadLogs($('logsBad').getAttribute('aria-pressed') !== 'true');
+$('logsAll').onclick = () => { onlyBadLogs(false); $('logsBad').focus(); };
+$('logsSearch').onclick = () => searchLogs($('logsForm').hidden);
+$('logsDone').onclick = () => { searchLogs(false); $('logsSearch').focus(); };
+$('logsText').oninput = () => showLogs(true);
+$('logsText').onkeydown = (event) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); $('logsDone').click(); } };
+$('logsForm').onsubmit = (event) => event.preventDefault();
 
 // ---------- the players page ----------
 
@@ -3163,8 +3217,9 @@ const inApp = () => window.classypanelApp;
 const askApp = (what) => { location.href = 'classypanel://notifications/' + what; };
 function drawApp() {
   const app = inApp();
+  setText('alertsSum', app ? (!app.allowed || !app.notifications ? 'off in this app.' : app.closed ? 'on, also when the app is closed.' : 'on while the app is open.') : $('alertsOn').checked ? 'on for this device.' : 'off on this device.');
   if (!app) return;
-  $('alertsBox').classList.remove('owner-only');
+  for (const id of ['alertsLine', 'alertsRest']) $(id).classList.remove('owner-only');
   setText('alertsWhen', owner() ? 'when something needs you.' : 'when a server is down.');
   $('alertsOn').checked = app.notifications && app.allowed;
   $('alertsOn').disabled = !app.allowed;

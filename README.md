@@ -57,7 +57,7 @@ end it prints the address and a one-time setup code. The [beta guide](BETA.md) g
 - Install or update the panel for a server you already have: `sudo bash install.sh`
 - Remove: `sudo bash uninstall.sh`
 - Open: on a new panel, `install.sh` offers to set up Tailscale and ends with the address. Without it, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your own computer, then go to http://localhost:8090
-- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "your phone and computers" on
+- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "devices and sign-in" on
   the settings page shows a code to scan, and the phone opens the panel signed in. See reaching it from anywhere below.
 - Or, through a Cloudflare login, at an address you list in `hosts` (installable as an app). See security below.
 - First sign-in: a new install prints a one-time setup code. The panel's first page asks for it, then for the owner's

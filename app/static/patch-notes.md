@@ -1,10 +1,15 @@
 # Patch notes
 
-## 1.38.0: Moods (2026-12-22)
+## 1.38.0: Side by side (2026-12-22)
+- Changed: on a computer, settings has its list on the left, and what you pick opens next to it. Every setting is one click away, and there's nothing to go back from. On a phone, each line still opens a page of its own.
+- Changed: all of the notification settings are together under "notifications". Two-step sign-in, vibration and the code for your phone are under "devices and sign-in".
+- Added: the logs have the console's three buttons: search, only what went wrong, and bigger. On a phone they fill the screen, and on a computer they take the width of the page.
+- Added: the console's magnifying glass looks around when you open the search, and the full screen arrows get a white circle while they're on, like the buttons next to them.
 - Added: more goes on behind that friendly face. Keep patting to find out what.
 - Added: on the players page, a face opens someone's page too, just like their name.
 - Added: in the Windows app, all its notification settings are in settings, under "notifications": also when the app is closed, and a test to see what they look like. People you invited get them there too.
 - Fixed: for moderators and viewers, settings no longer starts with an empty card.
+- Fixed: loading the page again brings you back to the same part of settings, or the same player.
 
 ## 1.37.0: Regulars (2026-12-22)
 - Added: a page for each player: time played, first visit, deaths, distance, and when they were on. Press a name on the players page.

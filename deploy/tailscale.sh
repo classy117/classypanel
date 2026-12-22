@@ -83,5 +83,5 @@ hosts "$name"
 echo
 echo "Done. On any phone or computer signed in to your Tailscale account, the panel is at:"
 echo "  https://$name"
-echo "To add a phone: install Tailscale on it and sign in, then in the panel's settings, open \"your phone and computers\" and scan the code."
+echo "To add a phone: install Tailscale on it and sign in, then in the panel's settings, open \"devices and sign-in\" and scan the code."
 echo "To undo: sudo bash $0 --off"

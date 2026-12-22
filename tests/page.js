@@ -289,11 +289,31 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   // Settings: a list, and a page behind each line that leads back to it. Pressing the page's own name leads back too.
   const open = () => document.querySelectorAll('#configPage .inside').filter((one) => !one.hidden).map((one) => one.id);
   assert.deepEqual([$('configHome').hidden, open()], [false, []]);
-  for (const name of ['config', 'rules', 'backups', 'helpers', 'pair', 'release']) {
+  for (const name of ['config', 'rules', 'backups', 'helpers', 'alerts', 'pair', 'release']) {
     $(name + 'More').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [true, [name + 'Rest']], name);
     $(name + 'Rest').querySelector('.back').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []], name);
   }
-  openPage('main'); drawLogs([{ time: 1, text: 'the server started' }]); assert.match($('logs').textContent, /the server started/); openPage('config');
+  // With room for it, the list stays, something is always open next to it, and pressing "settings" again doesn't close it.
+  openPage('main'); await settle(); wide.matches = true; openPage('config'); await settle();
+  const lit = () => document.querySelectorAll('#configHome .folder').filter((one) => one.getAttribute('aria-current') === 'true').map((one) => one.id);
+  assert.deepEqual([$('configHome').hidden, open(), lit()], [false, ['configRest'], ['configMore']]);
+  $('alertsMore').click(); await settle(); openPage('config'); assert.deepEqual([$('configHome').hidden, open(), lit()], [false, ['alertsRest'], ['alertsMore']]);
+  assert.equal($('alertsBox').children.at(-1).id, 'devices', 'the devices are at the bottom');
+  wide.matches = false; showPart(part); assert.deepEqual([$('configHome').hidden, open()], [true, ['alertsRest']], 'a window made narrow keeps what you picked');
+  wide.matches = true; showPart(''); assert.deepEqual(open(), ['configRest']);
+  // A helper has only what's their own.
+  const was = last.me; last.me = { id: 'h', name: 'x', role: 'viewer' }; showPart('config'); assert.deepEqual(open(), ['pairRest']); last.me = was; showPart('');
+  openPage('main'); await settle(); assert.deepEqual(open(), []); wide.matches = false; openPage('config'); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []]);
+  openPage('main'); drawLogs([{ time: 1, text: 'the server started' }]); assert.match($('logs').textContent, /the server started/);
+  // The logs have the console's three buttons.
+  drawLogs([{ time: 1, text: 'the server crashed', bad: true }, { time: 2, text: 'the server started' }, { time: 3, text: 'backup made' }]);
+  const listed = () => $('logs').querySelectorAll('.entry').length;
+  $('logsBad').click(); assert.deepEqual([listed(), $('logsOnly').hidden], [1, false]);
+  $('logsSearch').click(); assert.deepEqual([listed(), $('logsOnly').hidden, $('logsForm').hidden], [3, true, false], 'one at a time');
+  $('logsText').value = 'SERVER'; $('logsText').oninput(); assert.deepEqual([listed(), $('logsNote').textContent, $('logs').querySelectorAll('mark').length], [2, '2 lines found.', 2]);
+  drawLogs([{ time: 1, text: 'the server crashed', bad: true }, { time: 3, text: 'backup made' }]); assert.equal(listed(), 1, 'what comes in is searched too');
+  $('logsDone').click(); assert.deepEqual([listed(), $('logsForm').hidden, $('logsNote').hidden], [2, true, true]);
+  $('logsBigger').click(); assert.deepEqual([$('logsBox').classList.contains('big'), $('console').classList.contains('big')], [true, false]); $('logsBigger').click(); assert.equal($('logsBox').classList.contains('big'), false); openPage('config');
   // Someone's own page, and back.
   drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
   openPage('players'); await settle(); drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
@@ -309,7 +329,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
   openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opwhitelistkickban/); closeMenu();
   // Searching the console, and back to the live lines.
-  $('searchLog').click(); assert.equal($('searchForm').hidden, false); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();
+  $('searchLog').click(); assert.equal($('searchForm').hidden, false); assert.ok($('searchLog').classList.contains('moves')); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();
   assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('foundNote').textContent, $('foundLines').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 lines found.', ['creeper', 'Creeper']]);
   $('searchClose').click(); assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('searchForm').hidden], [true, false, true]);
   // A planned restart.
@@ -335,7 +355,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.equal($('alertsApp').hidden, true, 'a browser has no such app');
   const went = []; Object.defineProperty(location, 'href', { set: (to) => went.push(to), configurable: true });
   const app = (more) => { window.classypanelApp = { notifications: true, closed: false, allowed: true, ...more }; window.fire('classypanel-app'); return [$('alertsOn').checked, $('alertsOn').disabled, $('alertsNote').hidden, $('alertsApp').hidden, $('alertsClosed').checked]; };
-  assert.deepEqual(app(), [true, false, true, false, false]); assert.equal($('alertsBox').classList.contains('owner-only'), false, 'helpers get them too');
+  assert.deepEqual(app(), [true, false, true, false, false]); assert.equal($('alertsRest').classList.contains('owner-only') || $('alertsLine').classList.contains('owner-only'), false, 'helpers get them too');
   assert.deepEqual(app({ closed: true }), [true, false, true, false, true]); assert.deepEqual(app({ notifications: false }), [false, false, true, true, false]);
   assert.deepEqual(app({ allowed: false }), [false, true, false, true, false]); app(); drawAlerts({ devices: [{ id: 'a', name: 'iphone', time: 1 }] });
   assert.deepEqual([$('alertsOn').checked, $('devicesMore').textContent], [true, '1 other device gets these']);

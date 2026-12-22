@@ -1,0 +1,789 @@
+/* the fonts are served from here, so opening the panel doesn't wait on another site */
+@font-face{font-family:"Inter";font-weight:300 600;font-display:swap;src:url(/inter.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Inter Tight";font-weight:500 600;font-display:swap;src:url(/inter-tight.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(/jetbrains-mono.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{color-scheme:dark;--ink:#efeeea;--soft:#d9d8d3;--dim:#b9b8b3;--faint:#9f9e98;--red:#e5484d;--brand:#ff8a2a;--drop:inset 0 1.5px 1px rgb(255 255 255/.7),inset 0 -1px 1px rgb(255 255 255/.35),inset 0 0 8px rgb(255 255 255/.25),0 4px 14px rgb(0 0 0/.55);
+  --head:"Inter Tight",Inter,system-ui,sans-serif;--bar:0px;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-tap-highlight-color:transparent;scrollbar-gutter:stable}
+/* the page stays where it is behind an open window */
+html:has(dialog[open]){overflow:hidden}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:#000;color:var(--ink);font:350 16px/1.5 Inter,system-ui,sans-serif;text-transform:lowercase;-webkit-font-smoothing:antialiased}
+h1,h2{margin:0;font-family:var(--head);font-weight:600}
+h2{font-size:26px;line-height:44px;letter-spacing:-.03em}
+p,dl,dd{margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;text-transform:lowercase;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#log,#chat,#logs,dialog{outline-offset:-2px}
+
+/* the logo, far out of focus, as the light behind the glass. it's blurred in the picture itself: blurring something this big here
+   is slow on a phone */
+.light{position:fixed;left:50%;top:46%;width:clamp(600px,92vw,1500px);aspect-ratio:1;translate:-50% -50%;pointer-events:none}
+/* what you see until the server answers. it sits where the launch picture puts it */
+.boot{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:#000}
+.boot.gone{visibility:hidden;opacity:0;pointer-events:none}
+/* a way out if the page can't start. it comes without any script, and the link gets a fresh page from the server */
+.stuck{position:absolute;left:24px;right:24px;bottom:calc(64px + env(safe-area-inset-bottom));color:var(--dim);text-align:center;visibility:hidden;animation:late 0s 10s forwards}
+.stuck a{display:inline-block;padding:12px 4px;color:var(--ink)}
+.boot.gone .stuck{animation:none}
+@keyframes late{to{visibility:visible}}
+/* for a moment, an iPhone leaves the status bar out of the app's height, and the middle is too high. so use the height of the screen,
+   for each size that has a launch picture */
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:956px){.boot{height:956px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:932px){.boot{height:932px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:926px){.boot{height:926px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:912px){.boot{height:912px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:896px){.boot{height:896px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:874px){.boot{height:874px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:852px){.boot{height:852px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:844px){.boot{height:844px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:812px){.boot{height:812px}}
+@media(display-mode:standalone) and (orientation:portrait) and (device-height:667px){.boot{height:667px}}
+/* cards. they're part of the page, so they don't blur: what's behind them is soft already, and blurring that again on every
+   frame only costs battery */
+.glass{border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35)}
+/* real glass is only for what floats above the page. the top bars stay dark enough that what scrolls under them doesn't make
+   them flash, and they have no masks or layers of their own: those make them flicker in Chrome on Windows */
+header.glass,.views.glass,.menu.glass{-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3)}
+header.glass{border-radius:29px;background:rgb(12 12 12/.72)}
+.views.glass{background:rgb(16 16 16/.74)}
+.menu.glass{border-color:rgb(255 255 255/.2);background:rgb(38 38 37/.86);box-shadow:inset 0 1px 0 rgb(255 255 255/.2),0 12px 36px rgb(0 0 0/.55)}
+
+.dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%}
+.dot.on{background:#30a46c}
+.dot.wait,.dot.new{background:var(--brand)}  /* busy or starting: classypanel orange, like everything that is on its way */
+.dot.bad{background:var(--red)}
+.dot.off{background:none;border:1.5px solid var(--dim)}
+/* Everything you can press is made of the same material: a soft fill, a bright upper edge, and light from within where you
+   touch it. app.js sets --x and --y. The kinds only differ in how much they stand out. */
+@property --glow{syntax:"<number>";inherits:false;initial-value:0}
+.btn,.pill,.dots,.round,.choice,.folder{background-image:radial-gradient(circle at var(--x,50%) var(--y,0px),rgb(255 255 255/var(--glow,0)),transparent 110px)}
+/* a finger that scrolls past lights nothing up. the page keeps it pressed on what it landed on, so these wait for html:not(.swiping) */
+html:not(.swiping) :is(.btn,.pill,.dots,.round,.choice,.folder):active:not(:disabled){--glow:.32}
+html:not(.swiping) .folder:active:not(:disabled){--glow:.12}
+.btn{min-height:46px;padding:0 22px;border-radius:999px;border:1px solid rgb(255 255 255/.16);background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24),inset 0 -1px 0 rgb(255 255 255/.06);font-weight:500}
+.btn[aria-pressed=true]{border-color:rgb(255 255 255/.5);background-color:rgb(255 255 255/.24)}
+.btn.solid{background-color:var(--ink);border-color:var(--ink);box-shadow:inset 0 -6px 12px rgb(0 0 0/.07);color:#000}
+html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
+.btn.danger{border-color:rgb(229 72 77/.5);background-color:rgb(229 72 77/.16);color:#ffa5a7}
+.btn.small{min-height:44px;padding:0 20px;font-size:15px;font-weight:400}
+.plain{min-height:44px;padding:0 4px;border:0;background-color:transparent;color:var(--dim)}
+/* the small ones in lists. a finger gets 44 pixels, and what you see is a little smaller: the see-through border makes up the rest */
+.pill,.dots,.round{position:relative;flex:none;border:5px solid transparent;border-radius:999px;background-clip:padding-box;background-color:rgb(255 255 255/.08);box-shadow:inset 0 1px 0 rgb(255 255 255/.16);color:var(--soft)}
+.pill{padding:0 14px;font-size:15px}
+.dots,.round{display:grid;place-items:center;width:44px;height:44px;padding:0}
+.dots{font-weight:700;font-size:18px;line-height:1}
+.dots[aria-expanded=true]{background-color:rgb(255 255 255/.24);color:var(--ink)}
+.round svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+/* words in a sentence that do something */
+.words{margin:-10px 0;font-size:inherit;color:var(--soft);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#6a6a65}
+.menu{position:fixed;z-index:25;min-width:190px;max-width:calc(100% - 24px);padding:6px;border-radius:24px}
+.choice{display:block;width:100%;min-height:46px;padding:0 16px;border-radius:18px;color:var(--ink);text-align:left}
+.choice.danger{color:#ff8a8d}
+.choice:focus-visible{outline-offset:-2px}
+:is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
+/* text boxes are the opposite: sunk in, not raised */
+#command,#chatText,#allowName,#helperNew,#twoStepCode,#why,.login input,.setting input[type=number],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#chatText,#allowName,#helperNew,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+/* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
+@media(hover:hover){
+.btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
+:is(.pill,.dots,.round,.choice):hover:not(:disabled){background-color:rgb(255 255 255/.15)}
+/* a small red button, like the big ones: soft red, full red under the pointer */
+.pill.danger{background-color:rgb(229 72 77/.16);box-shadow:inset 0 0 0 1px rgb(229 72 77/.5);color:#ffa5a7}
+.pill.danger:hover:not(:disabled,.busy),html:not(.swiping) .pill.danger:active:not(:disabled){background-color:#cd2b31;box-shadow:inset 0 0 0 1px #dd5257;color:#fff}
+.folder:hover{background-color:rgb(255 255 255/.03)}
+.btn.solid:hover:enabled:not(.busy){border-color:#fff;background-color:#fff}
+/* clear like the other buttons, and white like a solid one under the pointer */
+.btn.fills:hover:enabled:not(.busy),html:not(.swiping) .btn.fills:active:enabled{border-color:#fff;background-color:#fff;color:#000}
+/* it floats over the text, so it stays solid */
+.feed .jump:hover:not(:disabled,.busy){background-color:rgb(66 66 64/.97)}
+/* red buttons are a soft red, and full red under the pointer, like clear ones turn white */
+.btn.danger:hover:enabled:not(.busy),html:not(.swiping) .btn.danger:active:enabled{border-color:#dd5257;background-color:#cd2b31;color:#fff}
+.plain:hover:enabled,.sift:hover,.switch button:hover,.lock:hover{color:var(--ink)}
+.alert:hover:enabled{color:#f8e88f}
+.choice.danger:hover{color:#ffa5a7}
+}
+
+/* env() keeps things clear of the iPhone's notch and home bar */
+.wrap{position:relative;max-width:1240px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
+header{position:sticky;top:calc(14px + env(safe-area-inset-top));z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:4px 28px;padding:6px 24px}
+/* the gap after the mark is as wide as the space before it, so the mark sits evenly */
+.logo{display:flex;align-items:center;gap:25px;min-height:44px;margin:0 -10px;padding:0 10px;border:0;border-radius:999px;background:none;color:inherit;font:600 18px/1 var(--head);letter-spacing:-.02em}
+/* it turns around the middle of the "c", so the "c" itself stays where it is */
+.turns{position:relative;display:block;transform-origin:41.276% 50%}
+.turns svg{display:block;height:20px;overflow:visible}
+/* the cursor is a picture of its own, with room around it, so nothing of it stays behind when it goes out.
+   the room is in whole pixels, because a browser moves a picture to the nearest one, and then the cursor isn't in line with the "c" */
+.turns .stem{position:absolute;inset:-5px;width:calc(100% + 10px);height:30px}
+.arc{fill:none;stroke:#efeeea;stroke-width:9.98;stroke-linecap:round;stroke-dasharray:218 266}
+.stem{fill:none;stroke:#ff8a2a;stroke-width:9.98;stroke-linecap:round;stroke-dasharray:6.47 20}
+/* while the logo types its name, the drawing from logo.js takes its place, and the tabs slide over. see logo.js */
+.turns .film{position:absolute;top:-8px;left:-8px;width:236px;height:36px;pointer-events:none}
+.names .turns svg{visibility:hidden}
+header.names{overflow:clip}
+.names :is(#host,#tabs){will-change:translate}
+.login h1 img{height:34px}
+nav{display:flex}
+/* the servers belong with the logo. signing out is something else, so it stands apart on the right */
+#tabs{position:relative;margin-right:auto;touch-action:pan-y}
+#tabs .plain{position:relative;padding:0 17px;border-radius:999px}
+#tabs .slider{top:5px;bottom:5px}
+nav [aria-pressed=true],nav .under{color:var(--ink)}
+
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px;padding:48px 0 32px}
+.top h1,.missing h1{margin-bottom:14px;font-size:clamp(52px,8vw,104px);line-height:.95;letter-spacing:-.05em}
+.status{display:flex;align-items:center;gap:10px;color:var(--soft)}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.notice{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 24px;padding:16px 20px}
+.notice.glass{border-color:var(--red)}
+.notice span{flex:1 1 320px}
+.notice>.dot{margin-right:-8px}
+#waits>span{flex-basis:220px}
+.notice.quiet{border-color:rgb(255 255 255/.11)}
+.notice small{display:block;font-size:14px;color:var(--dim)}
+#offline{margin-top:24px}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:20px 40px;margin-bottom:32px;padding:20px 24px}
+.pace{display:inline-flex;align-items:center;gap:10px}
+/* a day in one line. the dot is the moment the words are about: now, or where you point */
+.graph{margin-top:8px}
+.graph .plot{position:relative;height:40px;border-bottom:1px solid rgb(255 255 255/.14);cursor:crosshair;touch-action:pan-y}
+.graph svg{display:block;width:100%;height:100%}
+.graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.graph .area{fill:rgb(255 255 255/.07)}
+.graph i{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #111;pointer-events:none}
+.graph small{display:block;margin-top:6px;font-size:14px;text-transform:lowercase}
+dt{font-size:14px;color:var(--dim)}
+dd{margin-top:2px;font:500 24px/1.3 var(--head);letter-spacing:-.02em}
+dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);text-transform:none;overflow-wrap:anywhere}
+
+.columns{display:flex;flex-wrap:wrap;align-items:flex-start;gap:32px}
+.place{flex:999 1 560px;min-width:0;min-height:var(--kept,0)}
+#mainPage>h2,.console h2,.row{margin-bottom:12px}
+.backups{flex:1 1 320px}
+.dark{overflow:hidden;background:rgb(8 8 8/.5);text-transform:none}
+#log{height:380px;overflow-y:auto;padding:18px 20px;font:400 13px/1.75 var(--mono);color:var(--soft)}
+#log div{display:flex;gap:14px}
+#log time{flex:none;color:var(--faint)}
+#log span{overflow-wrap:anywhere;white-space:pre-wrap}
+#log .day{color:var(--faint)}
+#log .older,.only-bad #log>:not(.WARN,.ERROR,.FATAL){display:none}
+.only-bad #log .older{display:flex}
+.only-bad #log time[data-day]::before{content:attr(data-day) " "}
+.only-bad #log:not(:has(.WARN,.ERROR,.FATAL))::before{content:"no warnings or errors lately.";color:var(--faint)}
+/* for when you've scrolled up */
+.feed{position:relative}
+.feed .jump{position:absolute;left:50%;bottom:12px;translate:-50%;text-transform:lowercase;background-color:rgb(48 48 47/.95);box-shadow:inset 0 1px 1px rgb(255 255 255/.3),0 6px 24px rgb(0 0 0/.5)}
+/* a quiet icon that fills in while it's on. a finger gets 44 pixels, the circle is smaller */
+.sift{display:grid;place-items:center;width:44px;height:44px;margin-right:-4px;padding:0;border:0;background:none;color:var(--dim)}
+.sift svg{width:32px;height:32px;padding:4px;border-radius:50%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.sift[aria-pressed=true] svg{background:var(--ink);color:#000}
+.shade{display:none}
+.tools{display:flex;flex:none}
+/* three equal lines, and a funnel while the filter is on */
+#onlyBad path{transform-box:fill-box;transform-origin:center;vector-effect:non-scaling-stroke}
+#onlyBad[aria-pressed=true] path:nth-child(2){transform:scaleX(.57)}
+#onlyBad[aria-pressed=true] path:nth-child(3){transform:scaleX(.16)}
+/* a light disc behind the filter means it's on. here the arrows say it */
+#bigger svg{overflow:visible;background:none;color:inherit;stroke-linejoin:round}
+#bigger[aria-pressed=true]{color:var(--ink)}
+#bigger[aria-pressed=false] .in,#bigger[aria-pressed=true] .out{display:none}
+.only-note{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px;border-bottom:1px solid rgb(255 255 255/.1);color:var(--dim);font-size:14px;text-transform:lowercase}
+.only-note .words{margin:0}
+#log .WARN span{color:#f2d64b}
+#log .ERROR span,#log .FATAL span,.bad{color:#ff8a8d}
+#log .sent span{color:var(--ink)}
+#commandForm,#chatForm{display:flex;gap:10px;padding:10px;border-top:1px solid rgb(255 255 255/.1)}
+#command{flex:1;min-height:44px;padding:0 16px;font:400 14px var(--mono)}
+/* what could come next. a list for a mouse and keys, and a row to press on a phone */
+#commandForm{position:relative}
+.hints{position:absolute;left:10px;bottom:calc(100% + 6px);z-index:3;min-width:min(340px,100% - 20px);max-width:calc(100% - 20px);padding:6px;border:1px solid rgb(255 255 255/.18);border-radius:20px;background:rgb(36 36 35/.98);box-shadow:inset 0 1px 0 rgb(255 255 255/.16),0 10px 30px rgb(0 0 0/.5);font:400 14px/1.4 var(--mono)}
+.hint{display:flex;align-items:center;gap:18px;min-height:36px;padding:0 12px;border-radius:14px;color:var(--ink);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.hint span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint i{font-style:normal;color:var(--faint)}
+.hint small{margin-left:auto;font:350 13px/1.4 Inter,system-ui,sans-serif;color:var(--dim);white-space:nowrap}
+.hint[aria-selected=true],html:not(.swiping) .hint:active{background:rgb(255 255 255/.17)}
+@media(hover:hover){.hint:hover:not([aria-selected=true]){background:rgb(255 255 255/.08)}.hint:first-child::after{content:"tab";padding:1px 7px;border:1px solid rgb(255 255 255/.2);border-radius:7px;color:var(--dim);font-size:12px}.hint:first-child:not(:has(small))::after{margin-left:auto}}
+@media(hover:none),(max-width:640px){
+.hints{left:0;right:0;bottom:100%;display:flex;gap:8px;max-width:none;padding:8px 10px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none;border-width:1px 0 0;border-color:rgb(255 255 255/.1);border-radius:0;background:rgb(16 16 16/.97);box-shadow:none}
+.hints::-webkit-scrollbar{display:none}
+.hint{flex:none;min-height:44px;padding:0 16px;border-radius:999px;background:rgb(255 255 255/.1);font-size:15px}
+.hint small,.hint:first-child::after{display:none}
+.hint.says{gap:8px}
+.hint.says small{display:inline;margin:0}
+/* the row fades out at the edge, because there's more to swipe to */
+.hints::after{content:"";position:sticky;right:-10px;flex:none;width:28px;margin:0 -10px 0 -8px;background:linear-gradient(to right,rgb(16 16 16/0),rgb(16 16 16));pointer-events:none}
+}
+#command::placeholder,#chatText::placeholder{color:var(--faint)}
+/* the two names are the heading and the switch in one. it's as tall as the headings beside it, plus its edge */
+.switch{position:relative;display:flex;gap:4px;margin:-5px 0;padding:5px;border-radius:999px;background:rgb(255 255 255/.06);box-shadow:inset 0 1px 0 rgb(255 255 255/.1);touch-action:pan-y}
+.switch h2{margin:0;font-size:20px}
+.switch button{position:relative;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:999px;background:none;color:var(--dim);letter-spacing:inherit}
+.switch [aria-pressed=true],.switch .under{color:var(--ink)}
+/* the highlight behind the picked name. under a finger it's a drop of clear glass */
+.slider{position:absolute;top:4px;bottom:4px;left:0;border-radius:999px;will-change:translate,scale}
+.switch .slider{top:5px;bottom:5px}
+/* the names have layers of their own too. otherwise an iPhone makes and drops one each time the highlight comes past */
+.views button,.switch button,#tabs .plain{will-change:transform}
+/* both looks are always there and one fades over the other, so the phone doesn't draw it again while it moves */
+.slider::before,.slider::after{content:"";position:absolute;inset:0;border-radius:inherit;background:rgb(255 255 255/.15);box-shadow:inset 0 1px 1px rgb(255 255 255/.22)}
+.slider::after{opacity:0;background:linear-gradient(to bottom,rgb(255 255 255/.16),rgb(255 255 255/.04) 45%,rgb(255 255 255/.12));
+  box-shadow:inset 0 1.5px 1px rgb(255 255 255/.6),inset 0 -1px 1px rgb(255 255 255/.28),inset 5px 0 9px -6px rgb(255 255 255/.5),inset -5px 0 9px -6px rgb(255 255 255/.5),0 6px 20px rgb(0 0 0/.4)}
+.held .slider::before{opacity:0}
+.held .slider::after{opacity:1}
+#chat{height:380px;overflow-y:auto;padding:16px 20px;color:var(--ink);font-size:15px;line-height:1.45}
+#chat:empty::before{content:"nothing yet. what players say in the game shows up here.";color:var(--faint)}
+#chat p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+#chat time{margin-left:8px;text-transform:lowercase;font-size:12px;font-weight:350;color:var(--faint);white-space:nowrap}
+/* one face and name for everything someone says in a row. the rest of the chat lines up with their words */
+#chat .said{display:flex;gap:12px;margin-top:16px}
+#chat .said>div{flex:1;min-width:0}
+#chat .said p+p{margin-top:4px}
+#chat .by{font-weight:600;color:var(--ink)}
+/* the game's own colors. the darkest ones are lighter here, because you couldn't read them on black */
+.c-red{color:#f55}
+#chat .us{color:var(--brand)}  /* [Server] is the panel talking, in its own orange */
+#chat .came,.c-yellow{color:#ff5}
+.c-gold{color:#fa0}
+.c-green{color:#5f5}
+.c-aqua{color:#5ff}
+.c-light_purple{color:#f5f}
+.c-white{color:#fff}
+.c-gray{color:#aaa}
+.c-dark_green{color:#0a0}
+.c-dark_aqua{color:#0aa}
+.c-blue{color:#7d7dff}
+.c-dark_blue{color:#5c6cf0}
+.c-dark_red{color:#e04848}
+.c-dark_purple{color:#cc4ccc}
+.c-dark_gray{color:#8a8a8a}
+.c-black{color:#7a7a7a}
+#chat .face{width:32px;height:32px;margin-top:3px;border-radius:6px;font-size:15px}
+#chat .face img{width:20px}
+#chat .does{font-style:italic}
+#chat .news,#chat .day{margin-top:12px;font-size:14px}
+#chat .news{display:flex;gap:16px;padding-left:4px}
+#chat .news+.news{margin-top:8px}
+#chat .news p{flex:1;min-width:0;margin-top:2px}
+#chat .news p:first-child{margin-left:40px}
+#chat .news .face{width:24px;height:24px;margin:0;border-radius:5px;font-size:12px}
+#chat .unsure .face{visibility:hidden}
+#chat .died .face{filter:grayscale(1)}
+#chat .day{text-transform:lowercase;color:var(--faint);text-align:center}
+#chat>:first-child{margin-top:0}
+#chatText{flex:1;min-width:0;min-height:44px;padding:0 16px;font-size:15px}
+.job{display:block}
+#jobShort{display:flex;align-items:center;gap:16px;width:100%;min-height:44px;text-align:left}
+#jobShort svg{flex:none;width:40px;height:40px;transform:rotate(-90deg)}
+#jobShort circle{fill:none;stroke:rgb(255 255 255/.14);stroke-width:4}
+#jobShort path{display:none;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;transform:rotate(90deg);transform-origin:18px 18px}
+.job.done .yes,.job.ready .yes,.job.failed .no{display:block!important}
+.job.failed #ring,.job.failed .no{stroke:var(--red)!important}
+.notice.ready,.notice.done{border-color:rgb(255 255 255/.11)}
+#jobStep{display:block;color:var(--ink)}
+#jobShort[aria-expanded]::after,.fold::after,.alert::after,.folder::after{content:"";flex:none;width:9px;height:9px;margin:0 4px 4px auto;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
+#jobShort[aria-expanded=true]::after,.fold[aria-expanded=true]::after,.alert[aria-expanded=true]::after,.folder[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
+#ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .9s linear}
+#jobShort svg.turning{animation:spin 1.2s linear infinite}
+.fold{display:flex;align-items:center;gap:12px;width:100%;padding:0;border-top:1px solid rgb(255 255 255/.1)}
+.job ol{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid rgb(255 255 255/.1)}
+.job li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:2px 12px;padding:8px 0;color:var(--dim)}
+.job li.now{color:var(--ink)}
+.job li.done{color:var(--soft)}
+.job li.failed{color:#ff8a8d}
+.job li .mark{flex:none;text-align:center}
+.job li time{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+.job li progress{grid-column:2/4}
+.job li small{grid-column:2/4;overflow-wrap:anywhere}
+.job p{margin-top:10px;padding-top:12px;border-top:1px solid rgb(255 255 255/.1);overflow-wrap:anywhere}
+.job progress{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
+.job progress::-webkit-progress-bar{background:rgb(255 255 255/.12)}
+.job progress::-webkit-progress-value{background:var(--ink);transition:width .9s linear}
+.job progress::-moz-progress-bar{background:var(--ink)}
+/* a button stays pressed in while its work goes on, and most say what they're doing. a wheel would often be the second one, next to
+   the card that shows the progress. only what can take long without such a card has its own */
+.btn.busy{cursor:default;scale:.97;border-color:rgb(255 255 255/.1);background-color:rgb(255 255 255/.05);box-shadow:inset 0 2px 7px rgb(0 0 0/.55);color:var(--soft)}
+.btn.solid.busy{border-color:transparent;background-color:#b9b8b3;box-shadow:inset 0 2px 7px rgb(0 0 0/.4);color:#000}
+.btn.busy:disabled{opacity:1}
+.btn.turns.busy::before{content:"";display:inline-block;width:14px;height:14px;margin-right:10px;border:2px solid rgb(128 128 128/.5);border-top-color:currentColor;border-radius:50%;vertical-align:-2px;animation:spin .9s linear infinite}
+/* in a text link or behind the dots the wheel takes the place of the words, so nothing moves. quick things finish before it shows */
+.plain.busy{position:relative;cursor:default;animation:clear .01s .25s forwards}
+.plain.busy:disabled{opacity:1}
+.plain.busy::before{content:"";position:absolute;inset:0;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;opacity:0;animation:spin .9s linear infinite,show .01s .25s forwards}
+@keyframes clear{to{color:transparent;text-decoration-color:transparent}}
+@keyframes show{to{opacity:1}}
+.spin{display:block;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
+/* one control with the current page filled in, so it's clear these belong together and where you are. it stays up under the header */
+.views{position:sticky;top:calc(80px + env(safe-area-inset-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 32px;padding:4px;border-radius:999px;touch-action:pan-y}
+.views button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:0 20px;border-radius:999px}
+.views svg{display:none;width:25px;height:25px;fill:currentColor}
+.views b,.switch b{min-width:20px;padding:0 6px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:600;line-height:20px;text-align:center}
+/* each part is a card that unfolds, with what's in it in a few words */
+.part+.part{margin-top:16px}
+/* settings, in three parts: this server, the panel, and you */
+#configPage .group{display:flex;align-items:baseline;gap:12px;margin:36px 4px 12px;line-height:1.4;letter-spacing:0}
+#configPage .group:first-child{margin-top:0}
+.group b{font:600 14px/1.4 var(--mono);letter-spacing:.06em;color:var(--brand);overflow-wrap:anywhere}
+.group small{font:350 14px/1.4 Inter,system-ui,sans-serif;color:var(--dim)}
+#configPage .part h2{margin:0;font-size:22px;line-height:1.3}
+.folder{display:flex;align-items:center;gap:16px;width:100%;min-height:72px;padding:14px 24px;border:0;border-radius:20px;background-color:transparent;letter-spacing:inherit;text-align:left}
+.folder>span{flex:1}
+.folder small{display:block;margin-top:2px;font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);overflow-wrap:anywhere}
+/* looks like the others, with a toggle where they have an arrow, so it's one press */
+.folder.plainly{cursor:pointer}
+.folder.plainly::after{content:none}
+/* words and a menu, nothing to unfold */
+.folder.still{cursor:default}
+.folder.still:hover{background-color:transparent}
+.folder.still::after{content:none}
+.folder.still>.pop{flex:none;max-width:55%}
+.folder.still select{font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0}
+@media(max-width:560px){.setting.picks{flex-wrap:wrap}.setting.picks>span{flex:1 1 100%}.setting.picks>.pop{flex:1 1 100%;max-width:none}.setting.picks select{width:100%}.folder.still{flex-wrap:wrap}.folder.still>span:first-child{flex:1 1 100%}.folder.still>.pop{flex:1 1 100%;max-width:none}.folder.still select{width:100%}}
+#alertsNote{margin:0;padding:0 24px 16px;font-size:14px;color:var(--dim)}
+#devicesMore{width:calc(100% - 48px);margin:0 24px}
+#devices{padding:0 24px 8px}
+/* what will happen, once it goes in or is saved, is classypanel orange. yellow is for warnings */
+.folder small.wait{color:var(--brand)}
+.part .detail{padding-top:4px}
+.part [id$=Rest]{border-top:1px solid rgb(255 255 255/.1);padding-top:12px}
+#logsRest{padding-top:0}
+/* a row for each thing that happened, under its day */
+#logsBox .entry{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;margin:0;padding:6px 0;font-size:15px;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
+#logsBox .entry time{color:var(--faint);font-size:14px;line-height:22px;text-transform:lowercase}
+#logsBox .entry.bad{color:#ff8a8d}
+#logsBox h3{margin:16px 0 4px;font:500 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
+#logs{max-height:380px;overflow-y:auto;padding:16px 20px;border-radius:20px}
+#logs>:first-child{margin-top:0}
+#logs>:only-child{margin:0;font-size:14px;color:var(--dim)}
+.half{flex:1 1 400px}
+.version{margin-bottom:32px}
+/* what's running is what people come here to see, so it's the biggest thing in the box */
+.running{display:flex;flex-wrap:wrap;gap:20px 56px;padding-bottom:20px}
+.running>div{flex:1 1 260px}
+.running dd:not(.names){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:44px;font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.03em}
+.box p.wait{color:var(--brand)}
+.alert{display:inline-flex;align-items:center;gap:8px;padding:0;color:#f2d64b;font-size:14px;text-align:left}
+#someOffList p{margin:0;padding:4px 0;font-size:14px}
+/* looks like the other buttons, and opens the phone's own list: the real one lies on top, see-through */
+.pick{position:relative;display:inline-flex;align-items:center;font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0}
+.pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.pick:focus-within:has(:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.pick:has(:disabled){opacity:.4}
+.version .item{flex-wrap:wrap}
+.version .item>div:first-child{flex:1 1 220px}
+.problems{flex:1 1 100%}
+.problems .item{flex-wrap:wrap}
+.problems .item>div{flex:1 1 200px;overflow-wrap:anywhere}
+.problems .item>.buttons{flex:0 1 auto;flex-wrap:wrap}
+.detail{padding:20px 24px}
+.detail p{margin-bottom:12px;font-size:14px;color:var(--dim)}
+.detail p.bad{color:#ff8a8d;text-transform:none;overflow-wrap:anywhere}
+/* On a phone it floats at the bottom, in reach of a thumb, like the tab bars of iPhone apps. Glass: what's behind it shows through softly,
+   its edge catches the light, and the page gets darker under it, so the names stay easy to read. */
+@media(max-width:640px){
+:root{--bar:calc(78px - min(env(safe-area-inset-bottom),14px))}
+.wrap::after{content:"";position:fixed;left:0;right:0;bottom:0;z-index:4;height:calc(var(--bar) + 36px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgb(0 0 0/.92) 30%,rgb(0 0 0/.6) 65%,transparent);pointer-events:none}
+.views{position:fixed;top:auto;left:calc(16px + env(safe-area-inset-left));right:calc(16px + env(safe-area-inset-right));bottom:calc(12px + max(0px,env(safe-area-inset-bottom) - 14px));width:auto;max-width:440px;margin:0 auto;
+  gap:0;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.views.glass{border-color:transparent;background:linear-gradient(to bottom,rgb(58 58 56/.5),rgb(30 30 29/.62));-webkit-backdrop-filter:blur(22px) saturate(1.8) brightness(1.1);backdrop-filter:blur(22px) saturate(1.8) brightness(1.1);
+  box-shadow:inset 0 1px 1px rgb(255 255 255/.2),inset 0 -8px 16px rgb(255 255 255/.03),0 12px 36px rgb(0 0 0/.55)}
+.views.glass::before{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;background:linear-gradient(120deg,rgb(255 255 255/.55),rgb(255 255 255/.1) 35%,rgb(255 255 255/.08) 62%,rgb(255 255 255/.38));
+  -webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);pointer-events:none}
+.views button{flex:1 1 0;flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:0 2px;color:#d9d8d3;font-size:12px;font-weight:500;line-height:1.2}
+.views button[aria-pressed=true]{color:#fff}
+.views svg{display:block}
+.views b{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;font-size:12px;line-height:18px}
+.views .under{color:#fff}
+.stats{grid-template-columns:1fr 1fr;gap:24px 20px}
+.stats dd:not(.names){font-size:20px}
+.folder{padding:14px 18px}
+.part .detail,#alertsNote,#devices{padding-left:18px;padding-right:18px}
+#devicesMore{width:calc(100% - 36px);margin:0 18px}
+}
+/* the keyboard needs the room */
+@media(max-width:640px) and (pointer:coarse){body:has(:is(textarea,input:not([type=checkbox],[type=range])):focus) .views{visibility:hidden}}
+/* a phone on its side is too low for bars that stay in view */
+@media(min-width:641px) and (max-height:500px){header,.views{position:relative;top:auto}}
+/* the bigger console. on a phone it fills the screen, above everything but messages */
+@media(min-width:641px) and (min-height:501px){.console{scroll-margin-top:150px}.big :is(#log,#chat){height:max(380px,calc(100dvh - 300px))}}
+@media(max-width:640px),(max-height:500px){
+html:has(.console.big){overflow:hidden}
+.console.big{position:fixed;top:var(--from,0px);bottom:0;left:0;right:0;height:var(--room,auto);z-index:16;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
+.console.big.keys{bottom:auto;padding-bottom:8px}
+/* hides the page, and has the same light as the page */
+.big .shade{display:block;position:absolute;inset:0;z-index:-1;overflow:hidden;background:#000}
+.big>.row{touch-action:none}
+/* the box slides in here. while its own upper edge is out of sight, this has one for it */
+.big .stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-radius:20px}
+.big .stage::after{content:"";position:absolute;inset:0 0 auto;height:21px;border:1px solid rgb(255 255 255/.11);border-bottom:0;border-radius:20px 20px 0 0;box-shadow:inset 0 1px 0 rgb(255 255 255/.13);opacity:0;pointer-events:none}
+.big .dark{flex:1;min-height:0;display:flex;flex-direction:column}
+.big .feed{flex:1;min-height:0}
+.big :is(#log,#chat){position:absolute;inset:0;height:auto;overscroll-behavior:contain}
+html:has(.console.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:17;margin:0;background:rgb(24 16 16/.96)}
+}
+@media(max-width:640px){.console.big{padding-left:14px;padding-right:14px}}
+/* while files are dragged over the page. it covers everything, so the page underneath doesn't notice the mouse */
+.drop{position:fixed;inset:0;z-index:28;padding:20px;background:rgb(0 0 0/.72)}
+.drop>div{display:grid;place-content:center;justify-items:center;gap:8px;height:100%;padding:24px;border:2px dashed rgb(255 255 255/.5);border-radius:30px;text-align:center;pointer-events:none}
+.drop svg{width:56px;height:56px;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.drop b{font:600 28px/1.25 var(--head);letter-spacing:-.02em}
+.drop span{max-width:420px;color:var(--soft)}
+/* for who asks their device for less see-through or more contrast */
+@media(prefers-reduced-transparency:reduce){:is(.views,header,.menu,#toast,dialog).glass{background:#1c1c1b!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
+/* always in view while something is waiting */
+/* the waiting changes sit at the end of details, next to the update check */
+#pending{margin:4px 0 16px;border:1px solid var(--red);border-radius:16px;background:rgb(229 72 77/.05)}
+#problem{position:fixed;left:50%;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:20;width:min(720px,calc(100% - 28px));max-height:50vh;overflow-y:auto;margin:0;background:rgb(24 16 16/.94);transform:translateX(-50%)}
+#problem span{flex:1 1 200px;overflow-wrap:anywhere}
+/* under the header, where it covers neither the buttons nor the waiting changes. always there, so screen readers notice new text */
+#toast{position:fixed;left:50%;top:calc(144px + env(safe-area-inset-top));z-index:20;display:flex;flex-wrap:nowrap;gap:12px;width:max-content;max-width:calc(100% - 28px);margin:0;padding:12px 20px;border-radius:999px;background:rgb(30 30 29/.96);color:var(--ink);cursor:pointer;transform:translateX(-50%);opacity:0;pointer-events:none}
+#toast.show{opacity:1;pointer-events:auto}
+#toast span{flex:0 1 auto}
+#toast>.dot{margin-right:-2px}  /* 10px from the words, like the status light */
+/* placed by hand so it stays put while it fades away */
+dialog{position:fixed;inset:0;z-index:30;height:fit-content;max-height:calc(100% - 28px);margin:auto;overflow-y:auto;width:min(460px,calc(100% - 28px));padding:24px;border-radius:30px;color:var(--ink);background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))!important;overscroll-behavior:contain}
+dialog::backdrop{background:rgb(0 0 0/.6)}
+dialog h2{margin-bottom:8px;font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+dialog p{margin-bottom:24px;color:var(--soft);overflow-wrap:anywhere}
+dialog>.actions .btn{flex:1 1 auto}
+.face{flex:none;display:grid;place-items:center;width:40px;height:40px;overflow:hidden;border-radius:8px;background:rgb(255 255 255/.1);color:var(--dim);font:600 18px/1 var(--head);text-transform:uppercase}
+.face canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
+#names .who{display:inline-flex;align-items:center;gap:8px;margin:6px 16px 0 0}
+#names .face{width:24px;height:24px;border-radius:5px;font-size:13px}
+/* the menu goes under the name when it doesn't fit beside it */
+#people .item{flex-wrap:wrap}
+#people .item>div:nth-child(2),#listed .item>div:nth-child(2),#banned .item>div:nth-child(2){flex:1 1 140px}
+#allowForm{display:flex;gap:10px;padding-bottom:16px}
+#listed .item:first-child{padding-top:12px;border-top:1px solid rgb(255 255 255/.1)}
+#why{width:100%;margin:0 0 24px}
+#whys{margin:8px 0 12px}
+#whys .btn{padding:0 16px}
+#whyBox label{font-size:14px;color:var(--dim)}
+#allowName{flex:1}
+#allowName,#why{min-height:44px;padding:0 16px}
+footer{display:flex;align-items:center;justify-content:center;gap:4px 16px;margin-top:32px;font-size:14px;color:var(--faint)}
+footer .words{margin:0;color:var(--dim)}
+#notes{width:min(620px,calc(100% - 28px))}
+#notes .row h2{margin:0}
+#notes section{padding:16px 0;border-top:1px solid rgb(255 255 255/.1)}
+#notes h3{margin:0;font:600 18px/1.35 var(--head);letter-spacing:-.02em}
+#notes small{display:block;font-size:14px;color:var(--dim)}
+#notes ul{margin:8px 0 0;padding-left:20px;color:var(--soft)}
+#notes li{margin-bottom:4px}
+.item .name{text-transform:none;overflow-wrap:anywhere}
+.item .name.off{color:var(--faint)}
+.item .made{margin-left:8px;font-size:14px;font-style:normal;color:var(--faint);white-space:nowrap}
+.item .buttons{display:flex;gap:4px;flex:none;margin-right:-5px}
+.item>.pill{margin-right:-5px}
+.item small.wait{color:var(--brand)}
+.item small.warn{color:#f2d64b}
+.item small.new{color:var(--ink)}
+.item small a{color:var(--soft);text-underline-offset:3px}
+#settings{margin-bottom:20px}
+#settings h3,#rules h3{margin:24px 0 4px;font:600 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
+/* the name on the left, its control on the right. all of it can be pressed */
+.setting{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;min-height:56px;padding:10px 0;border-top:1px solid rgb(255 255 255/.1);cursor:pointer}
+h3+.setting{border-top:0}
+.setting>span{flex:1;min-width:0;font-size:16px}
+#rules small,#devices small{display:block;font-size:14px;color:var(--dim)}
+#editor small.bad{color:#ff8a8d}
+#editor small.bad:empty{display:none}
+.setting.changed>span>span::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
+.setting:has(:disabled){cursor:default}
+/* what's locked is greyed out, but still easy to read. the lock itself stays bright */
+.setting:has(:disabled)>span>span{color:var(--faint)}
+#editor select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
+/* big enough for a finger, without making the row taller */
+.lock{display:inline-grid;place-items:center;width:44px;height:44px;margin:-12px 0 -12px 2px;padding:0;border:0;border-radius:12px;background:none;color:var(--dim);vertical-align:middle;cursor:pointer}
+.lock[aria-pressed=true]{color:var(--ink)}
+.lock svg{width:22px;height:22px;overflow:visible;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lock rect{fill:currentColor;fill-opacity:0}
+.lock path{transform-origin:8px 11px;transform:rotate(-30deg)}
+.lock[aria-pressed=true] rect{fill-opacity:1}
+.lock[aria-pressed=true] path{transform:none}
+.setting.wide{flex-wrap:wrap}
+.setting.wide>span{flex:1 1 100%}
+.setting input[type=number],.setting textarea{min-height:44px;padding:9px 16px;font-size:16px}
+.setting input[type=number]{appearance:textfield;-moz-appearance:textfield;flex:none;width:96px;text-align:right}
+.setting input::-webkit-inner-spin-button{appearance:none}
+.setting textarea{width:100%;resize:vertical}
+.setting input[aria-invalid=true]{border-color:#ff8a8d}
+/* a slider and its number. on a phone they get a line of their own, so there's room to be exact */
+.setting.slides{flex-wrap:wrap}
+.setting>.slide{display:flex;flex:0 1 320px;align-items:center;gap:12px}
+.slide .number{flex:none;width:2ch;font-weight:500;font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
+/* the two halves of the line melt into each other under the thumb. you only see that while it's clear glass */
+.slide input{--fill:calc(20px + var(--at,0)*(100% - 40px));--line:linear-gradient(to right,var(--ink) calc(var(--fill) - 19px),rgb(255 255 255/.5) calc(var(--fill) - 4px),rgb(255 255 255/.18) calc(var(--fill) + 15px));appearance:none;flex:1;min-width:0;height:44px;margin:0;background:none;cursor:pointer;touch-action:pan-y}
+.slide input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
+.slide input::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+.slide input::-webkit-slider-thumb{appearance:none;width:40px;height:26px;margin-top:-10px;border:0;border-radius:13px;background-color:var(--ink);box-shadow:0 1px 6px rgb(0 0 0/.5)}
+.slide input::-moz-range-thumb{width:40px;height:26px;border:0;border-radius:13px;background-color:var(--ink);box-shadow:0 1px 6px rgb(0 0 0/.5)}
+/* what you hold turns into a drop of clear glass */
+.slide input.held::-webkit-slider-thumb{background-color:rgb(255 255 255/.16);box-shadow:var(--drop)}
+.slide input.held::-moz-range-thumb{background-color:rgb(255 255 255/.16);box-shadow:var(--drop)}
+.slide input:focus-visible{border-radius:14px}
+@media(max-width:560px){.setting.slides>span{flex:1 1 100%}}
+.switch-box{appearance:none;position:relative;flex:none;width:64px;height:30px;margin:0;border-radius:999px;background:rgb(255 255 255/.16);box-shadow:inset 0 1px 3px rgb(0 0 0/.35);cursor:pointer}
+.switch-box::after{content:"";position:absolute;top:3px;left:3px;width:38px;height:24px;border-radius:12px;background-color:var(--dim);box-shadow:0 1px 4px rgb(0 0 0/.4)}
+.switch-box:checked{background:var(--ink)}
+/* an invisible switch over a button, because an iPhone only gives a haptic for a finger on one. see app.js */
+:is(.btn,.plain,.lock,.logo,.switch button):has(>.tap){position:relative}
+.tap{position:absolute;inset:0;border-radius:inherit;cursor:inherit}
+:disabled>.tap{pointer-events:none}
+/* with a finger only the toggle itself reacts, and not the words next to it, because that's where a thumb scrolls. it's a bit bigger than
+   it looks, so it's still easy to hit */
+@media(pointer:coarse){
+:is(.setting:has(>.switch-box),.folder.plainly){pointer-events:none}
+.switch-box{pointer-events:auto;touch-action:pan-y}
+.tap,.tap input{touch-action:pan-y}  /* a finger that moves up or down scrolls the page, also on a switch */
+.switch-box::before{content:"";position:absolute;inset:-8px}
+}
+.tap input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.switch-box:checked::after{translate:20px;background-color:#111}
+html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{background-color:rgb(150 150 146/.45);box-shadow:var(--drop)}
+#editor .actions{align-items:center}
+#editNote{flex:1 1 100%;font-size:14px;color:var(--dim)}
+#editNote:empty{display:none}
+#editor.changed #editNote{color:var(--ink)}
+@media(min-width:641px){#editor.changed #editNote{flex:1 1 200px}}
+/* on a phone the words get their own line and the buttons fill the width below, sharing a line when they fit */
+#pending>span{flex-basis:160px}  /* so both buttons fit beside the words on a tablet too */
+@media(max-width:640px){#editor.changed .actions>.btn{flex:1 1 0;min-width:max-content}#pending{padding:16px}}
+@media(max-width:720px){#pending>span{flex-basis:100%}#pending>.btn{flex:1 1 0;min-width:max-content}}
+@media(max-width:360px){#pending>.btn,#editor.changed .actions>.btn{padding:0 12px}}
+/* the other way to edit is up here, so the buttons at the bottom are only about your changes */
+.intro{margin-bottom:12px}
+.intro p{margin:0}
+.intro .words{font-size:14px}
+@media(min-width:641px){#editNote{order:1;flex:1 1 0;margin-left:8px}}
+/* with something to save, the buttons stay in view. the waiting changes go there too, and they come first */
+body:not(:has(#pending:not([hidden]))) #editor.changed .actions{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:4}
+/* unsaved settings look like the waiting changes on the files page */
+#editor.changed .actions{gap:12px 20px;margin:0 -12px;padding:16px 20px;border:1px solid var(--red);border-radius:16px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
+#editor.changed #editNote{order:0;margin-left:0;font-size:inherit}  /* the words first and the buttons after, like the waiting changes */
+#editor small{display:block;font-size:14px;color:var(--dim)}
+.pop{position:relative;display:flex}
+.setting>.pop{flex:none;max-width:60%}
+.pop select{appearance:none;max-width:100%;min-height:44px;padding:0 36px 0 16px;background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);font-size:15px;cursor:pointer}
+.pop::before,.pop::after{content:"";position:absolute;right:17px;width:6px;height:6px;border:solid var(--dim);border-width:2px 0 0 2px;pointer-events:none}
+.pop::before{top:15px;transform:rotate(45deg)}
+.pop::after{bottom:15px;transform:rotate(225deg)}
+.pop:has(:disabled)::before,.pop:has(:disabled)::after{display:none}
+option{background:#1c1c1b;color:var(--ink)}
+#editText{display:block;width:100%;height:min(60vh,560px);margin-bottom:16px;padding:16px;color:var(--soft);font:400 13px/1.6 var(--mono);white-space:pre;resize:vertical}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* nothing above it, so no line either */
+:empty+.fold,#trashMore{border-top:0}
+.box>:empty+.fold{margin-top:-8px}
+#trashBox{margin-top:32px}
+#trashBox .box{padding-top:8px}
+#trashRest>p{margin:4px 0 12px}
+/* next to something wide, a button keeps room for its words */
+.row>button:not(#jobShort),.item>button{flex:none}
+.box{padding:20px 24px 8px}
+.box p{margin-bottom:12px;font-size:14px;color:var(--dim)}
+.box p.bad{color:#ff8a8d;text-transform:none;overflow-wrap:anywhere}
+/* short lines are easier to read on a wide screen */
+.box p,.detail p,.item small{max-width:70ch}
+.item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid rgb(255 255 255/.1)}
+/* lines go between rows. one above the first row looks like something is hidden there */
+.item:first-child{padding-top:0;border-top:0}
+.item small{display:block;font-size:14px;color:var(--dim)}
+
+.missing{max-width:620px;padding:48px 0}
+.missing p{font-size:18px;color:var(--soft)}
+.missing .box{margin-top:28px;padding-bottom:20px}
+.missing .box h2{margin-bottom:6px}
+.missing .setting p,.missing .setting small{font-size:14px}
+.missing .setting small{display:block;margin-top:2px;color:var(--dim)}
+.missing .setting small a{color:var(--brand)}
+.missing #buildVersion{min-height:44px;width:140px;padding:9px 16px;border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;font-size:16px;text-align:right;caret-color:var(--brand)}
+.missing .actions{margin-top:16px}
+#adoptBox p{margin:0 0 14px;font-size:14px;color:var(--soft)}
+#adoptCommand{display:block;padding:12px 16px;border:1px solid rgb(255 255 255/.1);border-radius:14px;background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
+.missing p.bad{margin-top:12px;font-size:15px}
+.missing p.bad:empty{display:none}
+#releaseLines{margin:0 0 14px;max-height:220px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);text-transform:none;white-space:pre-wrap;overflow-wrap:anywhere}
+#releaseRest .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+#buildingLines{margin:8px 0 0;text-transform:none;max-height:280px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.login{position:relative;display:grid;place-items:center;min-height:100vh;padding:24px}
+.login form{display:grid;gap:12px;width:min(380px,100%);padding:32px}
+.login h1{display:flex;align-items:center;gap:12px;margin-bottom:12px;font-size:36px;line-height:1.1;letter-spacing:-.04em}
+.login label{font-size:14px;color:var(--dim)}
+.login input{min-height:46px;padding:0 16px}
+.login p{min-height:24px;color:#ff8a8d}
+.login p.lead{min-height:0;margin:-8px 0 4px;color:var(--dim);line-height:1.45}
+@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}.top{padding-top:32px}#log{height:320px;padding:14px}#chat{height:320px}#logs{max-height:320px}#logsBox .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
+/* room for "sign out" on the first line, on the smaller phones */
+@media(max-width:640px){.logo{margin-right:-1.6px}}
+@media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
+@media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
+/* iPhones zoom the whole page when a smaller text box is tapped */
+@media(pointer:coarse){#command,#chatText,#editText,#allowName,#helperNew,#twoStepCode,#why,.login input{font-size:16px}}
+
+/* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
+   Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
+   highlight is the one thing that moves like liquid. Anyone who asks their device for less motion gets none of it. */
+@media(prefers-reduced-motion:no-preference){
+:root{--out:cubic-bezier(.23,1,.32,1)}
+.slider.moves{transition:translate .26s var(--out),width .26s var(--out),scale .2s var(--out)}
+.slider::before,.slider::after{transition:opacity .2s}
+.held .slider{scale:1.1 1.16}
+.views svg{transition:scale .2s var(--out)}
+.views .under svg{scale:1.14}
+@media(max-width:640px){.slider.moves{transition:translate .38s cubic-bezier(.3,1.25,.4,1),width .26s var(--out),scale .3s cubic-bezier(.3,1.4,.4,1)}}
+/* here the script moves it, once per frame, and nothing else changes size or fades along the way */
+.drags button,.drags svg{transition:none!important}
+.views.drags .under svg{scale:none}
+.drags .slider.moves{transition-duration:0s,.2s,.2s}
+.btn,.pill,.dots,.round{transition:scale .14s var(--out),--glow .14s,background-color .12s,border-color .12s}
+html:not(.swiping) :is(.btn,.pill,.dots,.round):active:not(:disabled){scale:.97}
+.switch-box{transition:background-color .16s}
+.switch-box::after{transition:translate .2s var(--out),scale .16s var(--out),background-color .16s,box-shadow .16s}
+html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{scale:1.08 1.16}
+.slide input::-webkit-slider-thumb{transition:scale .16s var(--out),background-color .16s,box-shadow .16s}
+.slide input::-moz-range-thumb{transition:scale .16s var(--out),background-color .16s,box-shadow .16s}
+.slide input.held::-webkit-slider-thumb{scale:1.12 1.2}
+.slide input.held::-moz-range-thumb{scale:1.12 1.2}
+.plain,.sift,.sift svg{transition:color .12s,background-color .12s}
+/* it grows a little, from the dots it belongs to, and leaves faster than it came */
+.menu{transition:opacity .16s var(--out),scale .16s var(--out)}
+.menu[hidden]{opacity:0;scale:.97;pointer-events:none;transition:opacity .1s,scale .1s,display .1s allow-discrete}
+:is(#jobShort,.fold,.alert,.folder)::after{transition:transform .16s var(--out)}
+/* the shackle swings open softly. it shuts a little faster, and the whole lock gives way for a moment as it clicks */
+.setting>span>span,.setting select{transition:color .2s,background-color .2s,border-color .2s}
+.lock svg{transition:transform .12s var(--out)}
+html:not(.swiping) .lock:active svg{transform:scale(.92)}
+.lock.moves path{transition:transform .28s var(--out)}
+.lock.moves rect{transition:fill-opacity .2s var(--out)}
+/* an iphone gives its haptic the moment the finger lifts, and it can't wait. so the shackle comes down while you press, and letting go
+   clicks it shut */
+html:not(.swiping) .lock.moves:not([aria-pressed=true]):active path{transform:rotate(-9deg);transition:transform .1s var(--out)}
+.lock.moves[aria-pressed=true] path{transition:transform .05s ease-in}
+.lock.moves[aria-pressed=true] rect{transition:fill-opacity .08s .03s}
+.lock.moves[aria-pressed=true] svg{animation:latch .16s .04s var(--out)}
+/* the arrows jump apart when it gets bigger, and pinch together when it gets smaller */
+#bigger.moves path{--far:1;animation:hop .26s var(--out)}
+#bigger.moves path:last-child{--far:-1}
+#bigger.moves[aria-pressed=false] path{animation-name:pinch}
+#onlyBad path{transition:transform .28s var(--out)}
+#onlyBad path:nth-child(3){transition-delay:.03s}
+@media(min-width:641px) and (min-height:501px){.console :is(#log,#chat){transition:height .28s var(--out)}}
+.dot{transition:background-color .3s}
+.turns{transition:scale .14s var(--out)}
+html:not(.swiping) .logo:active .turns{scale:.92}
+/* only for brand/logo.py, which makes the short version of the logo's trick out of these, for videos */
+@keyframes logo-spin{0%,4%{rotate:0deg;animation-timing-function:cubic-bezier(.3,0,.6,1)}10%{rotate:-10deg;animation-timing-function:cubic-bezier(.6,0,.1,1)}27%,69%{rotate:90deg;animation-timing-function:cubic-bezier(.3,0,.6,1)}73%{rotate:82deg;animation-timing-function:cubic-bezier(.6,0,.1,1)}93%,100%{rotate:360deg}}
+@keyframes logo-close{0%,12%{stroke-dasharray:218 266;animation-timing-function:cubic-bezier(.5,0,.2,1)}28%,72%{stroke-dasharray:266 266;animation-timing-function:cubic-bezier(.5,0,.2,1)}90%,100%{stroke-dasharray:218 266}}
+@keyframes logo-blink{0%{opacity:0}4.5%{opacity:1}10%{opacity:0}28.5%{opacity:1}47%{opacity:0}53%{opacity:1}70%{opacity:0}93.5%,100%{opacity:1}}
+@keyframes logo-stem{0%{stroke-dasharray:6.47 20}20%{stroke-dasharray:11.47 20}80%,100%{stroke-dasharray:6.47 20}}
+.dot.wait{animation:breathe 1.6s ease-in-out infinite}
+/* the logo comes closer and melts into the light behind the page. while it has to wait, its cursor blinks */
+.boot.gone{transition:opacity .34s ease-out,visibility .34s}
+.boot.gone svg{scale:1.5;transition:scale .34s var(--out)}
+.boot.slow:not(.gone) .cursor{animation:blink 1.1s steps(1) infinite}
+.job.done .yes,.job.ready .yes{stroke-dasharray:1;animation:tick .3s var(--out)}
+/* these come by themselves, so they show where they came in */
+#problem,#job,#waits{transition:opacity .2s var(--out),transform .2s var(--out)}
+#toast{translate:0 -10px;transition:opacity .15s var(--out),translate .15s var(--out)}
+#toast.show{translate:none;transition-duration:.2s}
+dialog{opacity:0;scale:.97;transition:opacity .13s var(--out),scale .13s var(--out),overlay .13s allow-discrete,display .13s allow-discrete}
+dialog[open]{opacity:1;scale:1;transition-duration:.2s}
+dialog:not([open]){pointer-events:none}
+dialog::backdrop{opacity:0;transition:opacity .13s,overlay .13s allow-discrete,display .13s allow-discrete}
+dialog[open]::backdrop{opacity:1}
+/* only after pressing one, so you see that the next words are there. while typing, nothing moves */
+.hints.next .hint{animation:next .14s var(--out)}
+.hint{transition:scale .14s var(--out)}
+html:not(.swiping) .hint:active{scale:.97}
+@starting-style{
+.menu:not([hidden]){opacity:0;scale:.9}
+dialog[open]{opacity:0;scale:.97}
+dialog[open]::backdrop{opacity:0}
+#job,#waits{opacity:0;transform:translateY(8px)}
+#problem{opacity:0;transform:translate(-50%,8px)}
+}
+}
+@keyframes next{from{opacity:0}}
+@keyframes tick{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes latch{40%{transform:translateY(2px)}}
+@keyframes hop{from{transform:translate(calc(var(--far)*-2px),calc(var(--far)*2px))}45%{transform:translate(calc(var(--far)*2px),calc(var(--far)*-2px))}}
+@keyframes pinch{from{transform:translate(calc(var(--far)*2px),calc(var(--far)*-2px))}45%{transform:translate(calc(var(--far)*-2px),calc(var(--far)*2px))}}
+@keyframes breathe{50%{opacity:.4}}
+@keyframes blink{50%{opacity:0}}
+
+/* helpers: the owner's list, and the code to send a new one */
+#helperForm{display:flex;gap:10px;margin:8px 0 0}
+#helperNew{flex:1;min-width:0;min-height:44px;padding:0 16px}
+#helperForm .pop{flex:none}
+#helperList .item:first-child{border-top:0}
+.invite{margin-top:16px;padding:16px 18px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06)}
+.invite p{margin:0 0 10px;font-size:14px;color:var(--soft)}
+.invite .code{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.invite code{font:600 20px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink);text-transform:none}
+#helpersRest p.small{margin:16px 0 4px;font-size:14px;color:var(--dim)}
+.login .others{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin-top:4px}
+.login .others .words{color:var(--dim);font-size:14px}
+#whoami{color:var(--dim)}
+@media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
+/* what a helper may not press is not there. the panel refuses it too */
+[data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
+:is([data-role=moderator],[data-role=viewer]) :is(#stop,#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#configBox,#rulesBox,#modePick,#addMods,#addDatapacks,#addPlugins),
+[data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
+#whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
+/* backup copies: the computers that keep them, and three steps to add one */
+#copyList .item:first-child{border-top:0}
+#copiesRest .steps{margin:14px 0 6px}
+#copiesRest .steps p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}
+#copiesRest .steps b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid rgb(255 138 42/.45);color:var(--ink);font:600 12px/1 var(--mono)}
+#copiesRest .steps span{flex:1;min-width:0;padding-top:2px}
+#copiesRest .steps code{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:8px;background:rgb(255 255 255/.06);font:13px/1.5 var(--mono);color:var(--ink);text-transform:none;overflow-wrap:anywhere}
+#copiesRest .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px 36px}
+#copiesRest .get a.btn{display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
+#copyForm{display:flex;gap:10px}
+#copyKey{flex:2;min-width:0;min-height:44px;padding:0 16px;font-family:var(--mono);font-size:13px}
+#copyName{flex:1;min-width:0;min-height:44px;padding:0 16px}
+#copiesRest p.small{margin:14px 0 4px;font-size:14px;color:var(--dim)}
+#copiesSum,#copyList .name,#copyKey,#copyName,#copyNote{text-transform:none}
+@media(max-width:560px){#copyForm{flex-wrap:wrap}#copyKey{flex:1 1 100%}#copiesRest .get{margin-left:0}}
+/* pairing: a code to scan on a white card, so any camera reads it, with the link beside it */
+#pairRest .steps{margin:14px 0 6px}
+#pairRest .steps p,#pairSetup p{display:flex;gap:12px;margin:0 0 12px;font-size:14px;color:var(--soft)}
+#pairRest .steps>p>b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid rgb(255 138 42/.45);color:var(--ink);font:600 12px/1 var(--mono)}
+#pairRest .steps>p>span{flex:1;min-width:0;padding-top:2px}
+#pairRest .get{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+#pairRest p.small{margin:14px 0 4px;font-size:14px;color:var(--dim)}
+.qr{flex:none;line-height:0;background:#fff;border-radius:14px;box-shadow:0 0 0 1px rgb(255 138 42/.45),0 0 0 6px rgb(255 138 42/.08),0 12px 32px rgb(0 0 0/.45)}
+.qr svg{display:block;width:100%;height:auto;border-radius:14px}
+.pair{display:flex;align-items:center;gap:22px;margin:6px 0 16px;padding:18px;border:1px solid rgb(255 138 42/.35);border-radius:20px;background:rgb(255 138 42/.06);animation:rise .35s ease-out}
+.pair .qr{width:200px}
+.pair .side{flex:1;min-width:0}
+.pair .side p{margin:0 0 10px;font-size:14px;color:var(--soft)}
+.pair .side p b{color:var(--ink);font:600 15px/1 var(--mono)}
+.pair code,#pairCommand{display:block;margin:0 0 14px;padding:10px 14px;border:1px solid rgb(255 255 255/.1);border-radius:14px;background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
+.pair .get{margin:0}
+.pair.used .qr{opacity:.25;filter:grayscale(1);transition:opacity .3s}
+#pairSum{text-transform:none}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){.pair{animation:none}}
+@media(max-width:560px){.pair{flex-direction:column;align-items:stretch}.pair .qr{width:min(240px,100%);margin:0 auto}}
+.two-step .key .qr{width:132px}
+@media(pointer:coarse){.two-step .key .qr{display:none}}  /* on the phone the app is on, the link does it */
+/* two-step sign-in: the key for the app, then a code to prove it worked */
+.two-step{padding:0 24px 18px}
+.two-step p{margin:0 0 12px;font-size:14px;color:var(--soft)}
+.two-step .key{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:14px 16px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06)}
+.two-step code{font:600 15px/1.5 var(--mono);letter-spacing:.04em;color:var(--ink);text-transform:none;overflow-wrap:anywhere}
+.two-step .add{display:flex;gap:10px}
+#twoStepCode{flex:1;min-width:0;min-height:44px;padding:0 16px;letter-spacing:.12em}
+.two-step p.bad:empty{display:none}
+.two-step p.bad{margin:12px 0 0;color:#ff8a8d}
+.two-step a.btn{flex:none;display:inline-flex;align-items:center;color:var(--ink);text-decoration:none;white-space:nowrap}
+@media(max-width:560px){.two-step .key{flex-direction:column;align-items:flex-start}.two-step .add{flex-wrap:wrap}#twoStepCode{flex:1 1 100%}.two-step .add .btn{flex:1}}

@@ -1,0 +1,35 @@
+[Unit]
+Description=Make the console's suggestions for Minecraft %i, from Mojang's own server file
+
+[Service]
+Type=oneshot
+# Downloads that version's server file from Mojang, runs its data generator, and writes commands.js and names.js
+# to /var/lib/classypanel-lists. The panel starts this when it sees a version it has no lists for.
+User=classypanel
+ExecStart=/usr/bin/python3 -I /opt/classypanel/lists.py make %i /var/lib/classypanel-lists/now
+StateDirectory=classypanel-lists
+StateDirectoryMode=0755
+SyslogIdentifier=classypanel-lists
+TimeoutStartSec=30min
+# In the background: Minecraft goes first for the processor, the disk and the memory.
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle
+MemoryMax=1500M
+OOMScoreAdjust=1000
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+InaccessiblePaths=-@BASE@
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Mojang on the internet, but nothing else on the home network. Localhost is for DNS.
+IPAddressAllow=localhost
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10

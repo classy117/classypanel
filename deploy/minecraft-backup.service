@@ -1,0 +1,11 @@
+[Unit]
+Description=Minecraft backup, started from the panel
+
+[Service]
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Type=oneshot
+User=@USER@
+# The same script the timer starts on schedule. It logs to: journalctl -t mc-backup
+ExecStartPre=-/opt/classypanel/mc-tell.sh "The world is being backed up. You might notice a little lag for about two minutes."
+ExecStart=@BASE@/tools/backup.sh
+StandardOutput=null

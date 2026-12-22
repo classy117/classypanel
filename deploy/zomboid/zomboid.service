@@ -1,0 +1,27 @@
+[Unit]
+Description=Project Zomboid server, run by classypanel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=zomboid
+WorkingDirectory=/opt/zomboid/server
+# This computer has room for one game at a time, so it won't start while Minecraft runs.
+ExecStartPre=+/bin/sh -c 'if systemctl is-active -q minecraft.service; then echo "Minecraft is running. Stop it first, so both fit in memory."; exit 1; fi'
+ExecStart=/opt/classypanel/zomboid-start.sh
+ExecStop=/usr/bin/python3 -I /opt/classypanel/zomboid-stop.py
+TimeoutStartSec=5min
+TimeoutStopSec=3min
+KillSignal=SIGINT
+Restart=no
+MemoryMax=6G
+OOMScoreAdjust=500
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/zomboid
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true

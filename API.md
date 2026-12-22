@@ -1,0 +1,62 @@
+# what an app can ask the panel
+
+The page is one user of this. Anything else, like a future iPhone or Mac app, can do the same. Answers are JSON.
+`/api/about` says which version of this list the panel speaks (`api`, now 1). New things can be added without changing that
+number, so ignore what you don't know. It goes up when something here stops working as written.
+
+## rules
+
+- Sign in with `POST /api/login`. It sets a cookie that lasts 30 days from the last use. Send it with everything else.
+- Every `POST` needs the header `X-Classypanel: 1`, and a JSON object as its body (`{}` when there's nothing to say).
+- When something doesn't work you get a status of 400 or higher, with `{"error": "..."}` in words that can be shown to a person.
+  401 means: sign in again.
+- `ID` is a server's `id` from `/api/about`. Only offer what's in that server's `can`.
+- `me` in `/api/about` and the state says who is signed in: `role` is owner, moderator or viewer. A helper signs in
+  with `{"name", "password"}`. A moderator may only use command, rules, player, cancel, whenempty, start, restart and
+  the files op `players`. A viewer may only read. Anything else answers 403.
+
+## the panel
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/login` | `{"password"}` |
+| `POST /api/logout` | |
+| `POST /api/join` | `{"code", "password"}`: a helper's first sign-in, with the owner's invite code |
+| `POST /api/pair` | `{"code"}`: signs this device in as the owner, with the code from a pairing link (`https://<host>/#pair=CODE`). Each code works once, for ten minutes |
+| `POST /api/two-step` | `{"do": "status", "start", "confirm" or "off"}`, with `"code"`: two-step sign-in for the account that's signed in. With it on, `/api/login` answers 401 with `"code_needed": true` until it gets `"code"` too |
+| `POST /api/helpers` | `{"do": "list", "add", "invite", "role" or "remove"}`, with `"name"`, `"role"` or `"id"`. Owner only |
+| `GET /api/about` | name, version, and the servers with what each one can do |
+| `GET /api/state?server=ID&cursor=CURSOR` | everything that changes. Ask every few seconds, with the `cursor` from the last answer's `log` to get only new lines |
+| `POST /api/notifications` | `{"do": "list", "add", "remove" or "test"}`, for web push |
+| `POST /api/pairing` | `{"do": "status", "new" or "cancel"}`: pairing codes. Answers `{"kind", "host", "setup", "until"}`, with `"url"` and `"qr"` (rows of 1s and 0s) after new. `kind` is `"tailscale"`, `"cloudflare"` or null when nothing outside can reach the panel, and `setup` is the line that sets up Tailscale. Owner only |
+| `POST /api/panel-update` | `{"do": "status", "check" or "install"}`, install with `"version"`: updates of classypanel itself. Answers `{"current", "newest", "checked", "running", "failed", "lines"}`; `newest` is only ever a newer signed release. Owner only |
+
+## a server
+
+| Request | Needs | What it does |
+| --- | --- | --- |
+| `POST /api/ID/start` | power | |
+| `POST /api/ID/stop` | power | `{"why"}`, optional. Players get a countdown first |
+| `POST /api/ID/restart` | power | the same |
+| `POST /api/ID/cancel` | power | stops that countdown |
+| `POST /api/ID/whenempty` | power, count | `{"on"}`: restart once nobody is online |
+| `GET /api/ID/history` | power | memory and players over the last 24 hours |
+| `GET /api/ID/events` | power | what happened lately, newest first |
+| `POST /api/ID/command` | console | `{"command"}` |
+| `POST /api/ID/rules` | rules | the game rules |
+| `POST /api/ID/rule` | rules | `{"rule", "on"}` |
+| `POST /api/ID/player` | players | `{"do", "name"}`: kick, ban, unban, op, deop, allow, disallow, whitelist-on, whitelist-off |
+| `GET /api/ID/skin?player=UUID` | updates | a picture |
+| `POST /api/ID/backup` | backups | |
+| `POST /api/ID/restore` | restore | `{"backup"}` |
+| `POST /api/ID/delete` | backups | `{"backup"}` |
+| `POST /api/ID/times` | times | `{"hours"}`: the hours of the day backups run at, like `[0, 12]`. `backups.hours` in the state says what they are now |
+| `POST /api/ID/build` | | `{"version", "mode", "memory", "hours", "eula"}`: builds a server that isn't there yet, when the state has `building`. `mode` is modded, datapacks or paper |
+| `POST /api/ID/files` | files | `{"op"}`: read, write, extras, players, on, off, remove, restore, cancel, clear, undo, allow, empty |
+| `POST /api/ID/upload?kind=KIND&file=NAME` | files | the file itself as the body, up to 100 MB. `KIND` is mods, datapacks or plugins (plugins only on a Paper server) |
+| `POST /api/ID/updates` | updates | `{"op"}`: check, get, add, prepare |
+| `POST /api/ID/apply` | files, backups | back up, test and restart |
+| `POST /api/ID/lock` | files | `{"key", "on"}` |
+| `POST /api/ID/copies` | copies | `{"do"}`: list, add or remove. add takes `{"key", "name"}`, remove takes `{"name"}`. Answers `{"copies", "address", "user"}`. Owner only |
+| `GET /api/ID/copies/windows` | copies | a zip of the Windows copy scripts, with this computer's address in them. Owner only |
+| `GET /api/ID/copies/mac-linux` | copies | the Mac and Linux copy script, the same way. Owner only |

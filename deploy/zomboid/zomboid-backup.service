@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up the Zomboid world, on schedule or from the panel
+
+[Service]
+Type=oneshot
+User=zomboid
+# It logs to: journalctl -t pz-backup
+ExecStart=/opt/classypanel/zomboid-backup.sh
+StandardOutput=null
+TimeoutStartSec=30min
+Nice=10

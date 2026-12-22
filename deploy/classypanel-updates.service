@@ -1,0 +1,24 @@
+[Unit]
+Description=classypanel update checker and downloader, the only part that goes online
+Requires=classypanel-updates.socket
+
+[Service]
+# A throwaway user that owns nothing and can't see the server's files.
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /opt/classypanel/updates.py
+InaccessiblePaths=@BASE@
+MemoryMax=200M
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# The internet, but nothing else on the home network. Localhost is for DNS.
+IPAddressAllow=localhost
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10

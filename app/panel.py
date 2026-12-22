@@ -1,0 +1,2886 @@
+#!/usr/bin/env python3
+"""classypanel: a small web panel for running your own game servers.
+
+It is a thin layer: systemd runs the servers, journald keeps the logs, and fixed
+scripts make and restore backups. If this program dies, the game servers don't notice.
+Python standard library only.
+"""
+import base64
+import contextlib
+import functools
+import getpass
+import gzip
+import hashlib
+import hmac
+import io
+import html
+import json
+import os
+import re
+import secrets
+import shlex
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import games  # noqa: E402
+from games import minecraft_players, read_varint, recv_exact, varint  # noqa: E402,F401  (the tests use these from here too)
+import packs  # noqa: E402
+import push  # noqa: E402
+import qr  # noqa: E402
+
+CONFIG = os.environ.get("CLASSYPANEL_CONFIG", "/etc/classypanel/servers.json")
+PASSWORD_FILE = os.environ.get("CLASSYPANEL_PASSWORD", "/etc/classypanel/password")
+SESSION_FILE = os.path.join(os.environ.get("STATE_DIRECTORY", ""), "sessions.json")
+# A password chosen on the first-run page. The one set in the terminal, PASSWORD_FILE, goes first if there is one.
+OWNER_FILE = os.path.join(os.environ.get("STATE_DIRECTORY", ""), "owner-password")
+# The one-time code install.sh prints, for claiming a new panel on its first-run page.
+SETUP_FILE = os.environ.get("CLASSYPANEL_SETUP", "/etc/classypanel/setup-code")
+BUILD_TAG = "mc-build"  # what classypanel-build.service logs as
+# When backups run: a drop-in next to each backup timer, which classypanel-backup-times.service writes as root.
+UNIT_DIR = os.environ.get("CLASSYPANEL_UNIT_DIR", "/etc/systemd/system")
+TIMES_UNIT = "classypanel-backup-times.service"
+COPIES_UNIT = "classypanel-copies.service"
+PAIR_SECONDS = 600  # how long a pairing code works
+SELF_UPDATE_UNIT, SELF_UPDATE_TAG = "classypanel-self-update.service", "classypanel-update"  # updates of the panel itself, from GitHub
+RELEASE_CHECK_HOURS = 6
+COPY_KEYS = os.environ.get("CLASSYPANEL_COPY_KEYS", "/etc/ssh/classypanel-backup-key")  # one line per computer that keeps copies
+CLIENTS = os.environ.get("CLASSYPANEL_CLIENTS", "/opt/classypanel/copies")  # the scripts those computers run
+COPY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,29}")
+COPY_KEY = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]{60,80}=*")
+# What send-backup.sh logs for each computer. Before 1.29.0 it said "the other computer".
+COPY_LINE = re.compile(r"(OK|ERROR): (.+?) (?:has a verified copy of (server-\S+) \((\d+) kept\)|could not)")
+TIMES_FILE = "classypanel-times.conf"
+NOTICE_FILE = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "notice")
+BUSY_FILE = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "busy-")  # there while a job runs. install.sh waits for it
+CREDENTIALS = os.environ.get("CREDENTIALS_DIRECTORY", "")
+STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/commands.js": ("commands.js", "text/javascript; charset=utf-8"),
+    "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
+    "/names.js": ("names.js", "text/javascript; charset=utf-8"),
+    "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/glow.png": ("glow.png", "image/png"),
+    "/mark.svg": ("mark.svg", "image/svg+xml"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/patch-notes.md": ("patch-notes.md", "text/plain; charset=utf-8"),
+    "/icon-180.png": ("icon-180.png", "image/png"),
+    "/icon-full-512.png": ("icon-full-512.png", "image/png"),
+    **{f"/icon-app-{size}.png": (f"icon-app-{size}.png", "image/png") for size in (32, 48, 192, 256, 512)},
+    **{f"/{name}.woff2": (name + ".woff2", "font/woff2") for name in ("inter", "inter-tight", "jetbrains-mono")},
+    # What iPhones show while the app opens, one for each screen size.
+    **{f"/icon-start-{size}.png": (f"icon-start-{size}.png", "image/png") for size in (
+        "1320x2868", "1290x2796", "1284x2778", "1260x2736", "1242x2688", "828x1792",
+        "1206x2622", "1179x2556", "1170x2532", "1125x2436", "750x1334")},
+}
+OPENS = {"down": "console", "backup": "backups", "copy": "backups", "test": "backups"}  # where the page goes when a notification is pressed
+API = 1  # goes up when something in API.md stops working the way it's written there
+SESSION_SECONDS = 30 * 24 * 3600
+# Helpers: people the owner lets in with a role. A moderator runs the game with players, a viewer only looks.
+# Everything else, like files, backups, settings and helpers, stays the owner's.
+HELPER_ACTIONS = {"moderator": {"command", "rules", "player", "cancel", "start", "restart", "whenempty"}, "viewer": set()}
+INVITE_SECONDS = 7 * 24 * 3600
+MAX_HELPERS = 20
+WHO = threading.local()  # who sent the request being answered, so the logs can say who did what
+COOKIE = "classypanel"
+# The game rules the page has a switch for. Minecraft keeps them in the world and changes them right away.
+RULES = ("keep_inventory", "natural_health_regeneration", "pvp", "fall_damage", "immediate_respawn", "locator_bar", "show_death_messages",
+         "show_advancement_messages", "spawn_monsters", "mob_griefing", "spawn_phantoms", "spawn_patrols", "raids", "spawn_wardens",
+         "spawn_wandering_traders", "advance_time", "advance_weather", "tnt_explodes")
+LOCKS = ("difficulty", "gamemode")  # settings the page can lock, so nobody changes them by accident. the game doesn't know about it
+INTERNAL = ("arm", "setup", "have", "progress")  # only the panel itself asks files.py for these
+ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plugins only on a Paper server
+# The steps the page shows for a long job, and how long each takes until we've seen it ourselves.
+STEPS = {"download": ("download what it needs", 20), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
+         "boot": ("start the copy with the changes", 35), "warning": ("warn the players", 30), "stop": ("save and stop the server", 10), "restart": ("save and restart the server", 15),
+         "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
+BACKUP_ID = re.compile(r"\d{4}(?:-\d\d){4}")
+BACKUP_FILE = re.compile(r"server-(\d{4}(?:-\d\d){4})\.tar\.gz")
+# What the players page can do. Minecraft does it, and its answer is shown.
+PLAYER_COMMANDS = {"kick": "kick {}", "ban": "ban {}", "unban": "pardon {}", "op": "op {}", "deop": "deop {}",
+                   "allow": "whitelist add {}", "disallow": "whitelist remove {}", "whitelist-on": "whitelist on", "whitelist-off": "whitelist off"}
+PLAYER_NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
+CURSOR = re.compile(r"[A-Za-z0-9=;]{1,300}")
+# "[12:00:01] [Server thread/INFO]: text", or Paper's "[12:00:01 INFO]: text"
+MC_LINE = re.compile(r"^\[\d\d:\d\d:\d\d(?:\] \[[^\]]*/| )([A-Z]+)\]: (.*)$", re.S)
+# What follows an error without a time of its own: where in the program it went wrong.
+MORE = re.compile(r"\s+at |\s+\.\.\. \d+ more|\s*(Caused by|Suppressed): |[\w$]+(\.[\w$]+)+(Exception|Error)\b")
+# How Minecraft logs chat: "<name> hello", "* name waves" for /me, and "[name] hello" for /say. It puts "[Not Secure]" before
+# what wasn't signed, and everything from the console is like that. Mods log lines like "[Name] text" too, so /say needs it.
+CHAT_LINE = re.compile(r"(?:\[Not Secure\] )?(?:<(?P<who>[^<>]{1,64})> |\* (?P<does>\w{1,16}) )(?P<text>.+)"
+                       r"|\[Not Secure\] \[(?P<says>[^\[\]]{1,64})\] (?P<said>.+)", re.S)
+CHAT_SEARCH = r"[/ ]INFO\]: (System chat: [^\[]|(\[Not Secure\] )?(<[^<>]+> |\* \w+ )|\[Not Secure\] \[)"
+
+
+NAME = "classypanel"  # the computer this runs on, as the page calls it. Panel() sets it from servers.json
+
+
+# The console's suggestions: made on this computer from its own Minecraft by lists.py (classypanel-lists@.service),
+# because nothing of Mojang's comes with classypanel. Until they're there, the console works without them.
+LISTS = os.environ.get("CLASSYPANEL_LISTS", "/var/lib/classypanel-lists/now")
+LIST_FILES = ("commands.js", "names.js")
+NO_LIST = b"// The console's suggestions for this Minecraft aren't made yet. lists.py makes them on this computer.\n"
+GAME_VERSION = re.compile(r"[0-9][0-9A-Za-z.-]{0,39}")
+FIRST_LOOK = float(os.environ.get("CLASSYPANEL_FIRST_LOOK", 60))  # seconds after the panel starts, so it doesn't slow the start
+
+
+def lists_version():
+    """The Minecraft version the console's suggestions are for. lists.py writes it last, once the lists are done."""
+    try:
+        with open(os.path.join(LISTS, "version")) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+_lists_seen = [None]
+
+
+def check_lists():
+    """New lists mean new versions of the files that name them, and of the page."""
+    try:
+        mark = os.stat(os.path.join(LISTS, "version")).st_mtime_ns
+    except OSError:
+        mark = 0
+    if mark != _lists_seen[0]:
+        _lists_seen[0] = mark
+        static_file.cache_clear()
+        small_file.cache_clear()
+
+
+@functools.cache  # an update starts the panel again, so they stay the same while it runs. new lists clear it
+def static_file(name):
+    """A file for the browser and its version. The page and styles name the version of each file they use."""
+    if name in LIST_FILES:
+        try:
+            with open(os.path.join(LISTS, name), "rb") as f:
+                data = f.read() if lists_version() else NO_LIST
+        except OSError:
+            data = NO_LIST
+        return data, hashlib.sha256(data).hexdigest()[:20]
+    with open(os.path.join(STATIC, name), "rb") as f:
+        data = f.read()
+    if name == "index.html":  # what the page calls this computer, before it has signed in
+        data = data.replace(b"@NAME@", html.escape(NAME).encode())
+    if name in ("index.html", "style.css"):
+        data = re.sub(rb'(?<=[("])/([\w-]+\.(?:js|css|svg|woff2)|glow\.png)(?=[)"])',
+                      lambda m: m[0] + b"?v=" + static_file(m[1].decode())[1].encode(), data)
+    tag = hashlib.sha256(data).hexdigest()[:20]
+    if name == "index.html":  # so a page that was kept on a phone can tell that it's an old one
+        data = data.replace(b'data-build=""', f'data-build="{tag}"'.encode(), 1)
+    return data, tag
+
+
+@functools.cache
+def small_file(name):
+    """The same file, packed. It's about a quarter of the size, and that has to go up the home connection."""
+    return gzip.compress(static_file(name)[0], 9, mtime=0)
+
+
+def version():
+    """The newest one in the patch notes, so there's one place to write it."""
+    return re.search(r"^## ([\d.]+): ", static_file("patch-notes.md")[0].decode(), re.M)[1]
+
+
+class Problem(Exception):
+    """An error with a message that is safe and useful to show in the page."""
+
+    def __init__(self, text, status=409, **more):
+        super().__init__(text)
+        self.status = status
+        self.more = more  # sent beside the error, for the page to act on
+
+
+class NotNow(Problem):
+    """Nothing is wrong, it only has to wait. The page says so, but it's not worth a notification."""
+
+
+class CalledOff(Problem):
+    """Someone pressed "cancel" during the countdown."""
+
+
+# ---------- talking to systemd and journald ----------
+
+def run(*args, timeout=15):
+    return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, errors="replace", timeout=timeout)
+
+
+def units(*names):
+    """What systemd knows about these units, all in one question. A name with a * gives the ones it has loaded."""
+    out = run("systemctl", "show", *names, "-p",
+              "Id,ActiveState,MainPID,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,NRestarts,InvocationID").stdout
+    found = [dict(line.split("=", 1) for line in block.splitlines() if "=" in line) for block in out.split("\n\n")]
+    return {info["Id"]: info for info in found if "Id" in info}
+
+
+def unit_info(unit):
+    return units(unit).get(unit, {})
+
+
+def is_running(info):
+    return info.get("ActiveState") in ("activating", "active", "deactivating")
+
+
+def run_id(info):
+    """Tells one run of a server from the next. None if it's off."""
+    return f"{info.get('MainPID')}-{info.get('ActiveEnterTimestampMonotonic')}" if info.get("ActiveState") == "active" else None
+
+
+def settings_in(text):
+    """What server.properties says, without the whitelist switch, because that one works right away."""
+    return {m[1]: m[2] for m in re.finditer(r"^[ \t]*([\w.-]+)[ \t]*[=:][ \t]*(.*?)\s*$", text, re.M) if m[1] != "white-list"}
+
+
+def unit_action(verb, unit):
+    # polkit decides whether this is allowed: see deploy/50-classypanel.rules
+    result = run("systemctl", "--no-ask-password", "--no-block", verb, unit)
+    if result.returncode:
+        print(f"systemctl {verb} {unit} failed: {result.stderr.strip()}", file=sys.stderr, flush=True)
+        raise Problem(f"could not {verb} {unit}: {result.stderr.strip()[:200]}", 500)
+
+
+def systemctl(verb, unit, timeout=300):
+    """Do it and wait until it's finished. Returns True if it failed."""
+    try:
+        result = run("systemctl", "--no-ask-password", verb, unit, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"systemctl {verb} {unit} took too long", file=sys.stderr, flush=True)
+        return True
+    if result.returncode:
+        print(f"systemctl {verb} {unit} failed: {result.stderr.strip()}", file=sys.stderr, flush=True)
+    return bool(result.returncode)
+
+
+def memory_total():
+    """All of this computer's memory, in whole GB, for the first page's suggestion."""
+    with open("/proc/meminfo") as f:
+        return round(int(re.search(r"MemTotal:\s+(\d+) kB", f.read())[1]) / 1024 ** 2)
+
+
+def free_memory():
+    """How much memory programs can still get, in bytes."""
+    with open("/proc/meminfo") as f:
+        return int(re.search(r"MemAvailable:\s+(\d+) kB", f.read())[1]) * 1024
+
+
+def restore_running(server, found=None):
+    """The name of the restore that's running, or nothing."""
+    template = server.get("restore_unit")
+    if not template:
+        return ""
+    if found is None:
+        found = units(template.replace("@.", "@*."))
+    return next((name for name, info in found.items() if name.startswith(template.partition("@")[0] + "@") and is_running(info)), "")
+
+
+# The lines Minecraft writes when it crashes. Players can't fake them, because a name or a tag comes first in what they say.
+CRASHED = r"^\[[^\]]+\](?: \[[^\]]+\])?: (This crash report has been saved to|We were unable to save this crash report)"
+
+
+def fell_over(unit, run_number):
+    """Did this run of Minecraft end with a crash a moment ago, without anybody asking it to stop?"""
+    def said(pattern, *where):
+        return bool(run("journalctl", "-o", "cat", "--no-pager", "-q", "-n", "1", "--grep", pattern, *where).stdout)
+    return said(CRASHED, "--since=-15min", f"_SYSTEMD_UNIT={unit}", f"_SYSTEMD_INVOCATION_ID={run_number}") and \
+        not said("^Stopping ", "_PID=1", f"UNIT={unit}", f"INVOCATION_ID={run_number}")
+
+
+# Minecraft doesn't log what the panel tells players, so the panel logs that itself, like "said minecraft: hello".
+# mc-tell.sh does that too, under its own name.
+PANEL_UNIT, TELL_TAG = "classypanel.service", "mc-tell"
+
+
+def read_chat(text):
+    """What a line from the game says in the chat, or None. Joins, deaths and advancements have nobody in "who"."""
+    news = text.removeprefix("System chat: ")
+    if news != text:
+        return None if news.startswith("[") else {"who": "", "text": news[:1000]}  # [Rcon: Saved the game] is for operators
+    match = CHAT_LINE.fullmatch(text)
+    if not match:
+        return None
+    who = match["who"] or match["does"] or match["says"]
+    return {"who": "" if match["says"] == "Rcon" else who, "text": (match["text"] or match["said"])[:1000],
+            "kind": "does" if match["does"] else "server" if match["says"] == "Rcon" else "says"}
+
+
+def older_chat(server):
+    """The last of the chat, also from before the log that's shown, because the rest of the log can push it out."""
+    out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", CHAT_SEARCH + rf"|^said {server['id']}: |^\[Server\] ",
+              f"_SYSTEMD_UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}").stdout
+    return [line for line in (read_line(raw, server) for raw in reversed(out.splitlines())) if line and "chat" in line]
+
+
+def older_problems(server):
+    """The last warnings and errors, also from before the log that's shown."""
+    tags = [part for tag in server.get("log_tags", []) for part in ("+", f"SYSLOG_IDENTIFIER={tag}")]
+    out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", r"^\[[\d:]+(\] \[[^\]]+/| )(WARN|ERROR|FATAL)\]: |^ERROR",
+              f"_SYSTEMD_UNIT={server['unit']}", *tags).stdout
+    return [line for line in (read_line(raw, server) for raw in reversed(out.splitlines())) if line and line["level"] in ("WARN", "ERROR", "FATAL")]
+
+
+def read_line(raw, server):
+    try:
+        item = json.loads(raw)
+    except ValueError:
+        return None
+    text = item.get("MESSAGE") or ""
+    if isinstance(text, list):  # journald sends non-UTF-8 text as a list of bytes
+        text = bytes(text).decode("utf-8", "replace")
+    line, match = {"time": int(item.get("__REALTIME_TIMESTAMP", 0)) // 1000, "level": "INFO", "cursor": item.get("__CURSOR")}, MC_LINE.match(text)
+    if item.get("_SYSTEMD_UNIT") == PANEL_UNIT or item.get("SYSLOG_IDENTIFIER") == TELL_TAG:
+        said = text.removeprefix("[Server] " if item.get("SYSLOG_IDENTIFIER") == TELL_TAG else f"said {server['id']}: ")
+        if said == text:
+            return {**line, "text": None}  # the panel's own business
+        line["chat"], text = {"who": "", "text": said, "kind": "server"}, "[Server] " + said
+    elif match:
+        line["level"], text = match.groups()
+        chat = read_chat(text) if line["level"] == "INFO" else None
+        if chat:
+            line["chat"] = chat
+        text = text.removeprefix("System chat: ")
+    elif text.startswith("ERROR"):
+        line["level"] = "ERROR"
+    elif MORE.match(text):
+        line["level"] = "MORE"
+    return {**line, "text": text[:4000]}
+
+
+# The scripts end with a line that starts with OK or ERROR. What each one means in the logs on the settings page:
+SCRIPTS = {"mc-backup": ("backup made", "the backup failed"), "mc-offsite": ("backup copied to {there}", "the copy to {there} failed"),
+           "mc-restore": ("an earlier backup was put back", "putting a backup back failed"), "mc-delete": ("backup deleted", "a backup couldn't be deleted"),
+           "mc-check": ("the backup test passed", "the backup test failed"), "mc-test": ("the test start worked", "the test start failed"),
+           "pz-backup": ("backup made", "the backup failed"), "pz-restore": ("an earlier backup was put back", "putting a backup back failed"),
+           "pz-delete": ("backup deleted", "a backup couldn't be deleted")}
+
+
+def note(server, text, bad=False):
+    """Something for the logs on the settings page. Without a server it's about the panel itself."""
+    if getattr(WHO, "name", None):
+        text = f"{WHO.name}: {text}"
+    print(f"{'failed' if bad else 'did'} {server['id'] if server else 'all'}: {' '.join(text.split())}", file=sys.stderr, flush=True)
+
+
+def read_event(raw, server):
+    """One line of the journal in plain words, or None if it isn't worth showing."""
+    try:
+        item = json.loads(raw)
+        text, when = str(item.get("MESSAGE")), int(item["__REALTIME_TIMESTAMP"]) // 1000
+    except (ValueError, KeyError):
+        return None
+    bad, tag = False, item.get("SYSLOG_IDENTIFIER")
+    if item.get("_SYSTEMD_UNIT") == PANEL_UNIT:
+        match = re.fullmatch(rf"(did|failed) (?:{server['id']}|all): (.+)", text)
+        if not match:
+            return None
+        bad, text = match[1] == "failed", match[2]
+    elif tag in SCRIPTS:
+        bad = text.startswith("ERROR")
+        if not bad and not text.startswith("OK"):
+            return None
+        name, size = re.search(r"server-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)", text), re.search(r"\(([\d.]+)([MG]), \d+s\)", text)
+        more = text[5:].lstrip(": ") if bad else f"{size[1]} {size[2].lower()}b" if size else f"from {name[1]}, {name[2]}:{name[3]}" if name else ""
+        there = COPY_LINE.match(text)
+        there = copy_name(there[2], server) if there else server.get("copy_to", "the other computer")
+        if bad and tag == server.get("copy_tag"):
+            more = "see log.txt there"
+        text = SCRIPTS[tag][bad].replace("{there}", there) + (f": {more}" if bad and more else f", {more}" if more else "")
+    elif text.startswith("Started "):
+        text = "the server started"
+    elif text.startswith("Stopped "):
+        text = "the server stopped"
+    elif ": Failed with result" in text:
+        bad, text = True, "the server crashed"
+    else:
+        return None
+    return {"time": when, "text": text[:500], "bad": bad}
+
+
+def read_events(server):
+    """What happened lately, newest first."""
+    # With --grep and -n, journalctl gives the newest first anyway. --reverse says so.
+    args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "1000", "--since=-90d",
+            "--grep", r"^(OK|ERROR|Started |Stopped |(did|failed) \w+: )|: Failed with result", "_PID=1", f"UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}"]
+    for tag in SCRIPTS:
+        if tag in server.get("log_tags", SCRIPTS):  # each server's own, so Zomboid's backups don't show up under Minecraft
+            args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
+    return [event for event in (read_event(raw, server) for raw in run(*args).stdout.splitlines()) if event]
+
+
+def read_log(server, cursor=None, lines=200):
+    unit = server["unit"]
+    args = ["journalctl", "-o", "json", "--no-pager", "-q"]
+    args += [f"--after-cursor={cursor}"] if cursor else ["-n", str(lines)]
+    args += [f"_SYSTEMD_UNIT={unit}", "+", f"UNIT={unit}"]
+    if "chat" in games.of(server).can:
+        args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}"]
+    for tag in server.get("log_tags", []):
+        args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
+    hide = re.compile(server["hide_lines"]) if server.get("hide_lines") else None
+    result = run(*args)
+    if result.returncode and cursor:  # the cursor is gone, for example after a log cleanup
+        return read_log(server, None, lines)
+    entries, last, level = [], cursor, "ERROR"
+    for raw in result.stdout.splitlines():
+        line = read_line(raw, server)
+        if line:
+            last = line.pop("cursor") or last
+            level = line["level"] = level if line["level"] == "MORE" else line["level"]
+            if line["text"] is not None and not (hide and hide.search(line["text"])):
+                entries.append(line)
+    # After a long gap, send only the end of it.
+    return {"cursor": last, "lines": entries[-1000:], "reset": cursor is None}
+
+
+def process_memory(pid):
+    """Memory the process really uses, and its Java limit, both in bytes."""
+    used = limit = None
+    if pid in ("", "0"):
+        return used, limit
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            match = re.search(r"VmRSS:\s+(\d+) kB", f.read())
+            used = int(match[1]) * 1024 if match else None
+        with open(f"/proc/{pid}/cmdline") as f:
+            match = re.search(r"-Xmx(\d+)([GgMm])", f.read())
+            if match:
+                limit = int(match[1]) * (1024 ** 3 if match[2] in "Gg" else 1024 ** 2)
+    except OSError:
+        pass
+    return used, limit
+
+
+class Pace:
+    """How busy the game is, from 0 to 1. Minecraft does nearly everything in one thread, 20 times a second, so when that thread is
+    working all the time, the game can't keep up. Asking the game itself would leave lines in its log every time."""
+
+    def __init__(self):
+        self.pid = self.thread = self.before = None
+
+    def measure(self, pid):
+        """The average since the last time. None if there's nothing to compare with."""
+        try:
+            if pid != self.pid or not self.thread:
+                self.pid, self.thread, self.before = pid, None, None
+                for ident in os.listdir(f"/proc/{pid}/task") if pid not in (None, "", "0") else []:
+                    with open(f"/proc/{pid}/task/{ident}/comm") as f:
+                        if f.read().strip() == "Server thread":
+                            self.thread = ident
+            if not self.thread:
+                return None
+            with open(f"/proc/{pid}/task/{self.thread}/stat") as f:
+                parts = f.read().rpartition(")")[2].split()
+            before, now = self.before, (time.monotonic(), (int(parts[11]) + int(parts[12])) / os.sysconf("SC_CLK_TCK"))
+            self.before = now
+            return min(1.0, (now[1] - before[1]) / (now[0] - before[0])) if before and now[0] > before[0] else None
+        except OSError:
+            self.thread = None
+            return None
+
+
+def pace_word(load, behind):
+    """"behind" is when Minecraft itself said that it can't keep up."""
+    return "slow" if behind or load is not None and load >= 0.95 else None if load is None else "busy" if load >= 0.7 else "smooth"
+
+
+# ---------- talking to the game server ----------
+
+def abilities(server):
+    """What a server can do here, so an app or a page only shows what works. It all follows from servers.json."""
+    can = games.of(server).can
+    have = {"power": server.get("unit"), "count": server.get("players") in games.KINDS, "console": server.get("rcon_port"), "chat": "chat" in can,
+            "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and server.get("files_socket"), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
+            "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag")}
+    return [name for name, there in have.items() if there] if server.get("unit") else []
+
+
+def backup_timer(server):
+    """The timer that starts this server's backups, if it's the one that does. Backups that cron makes can't be moved from here."""
+    timer = server.get("backup_timer") or (server.get("backup_unit") or "").replace(".service", ".timer")
+    return timer if timer.endswith(".timer") and os.path.exists(os.path.join(UNIT_DIR, "timers.target.wants", timer)) else None
+
+
+def backup_hours(server):
+    """The hours of the day backups run at: what was chosen on the page, or else what servers.json says the timer does."""
+    timer = backup_timer(server)
+    try:
+        with open(os.path.join(UNIT_DIR, timer + ".d", TIMES_FILE)) as f:
+            found = re.findall(r"^OnCalendar=\*-\*-\* ([0-9,]+):00:00$", f.read(), re.M)
+        return sorted({int(h) for h in found[-1].split(",")})
+    except (TypeError, OSError, IndexError, ValueError):
+        return list(server.get("backup_hours", []))
+
+
+def good_hours(hours):
+    return isinstance(hours, list) and 1 <= len(hours) <= 24 and len(set(hours)) == len(hours) and \
+        all(isinstance(h, int) and not isinstance(h, bool) and 0 <= h <= 23 for h in hours)
+
+
+def ask_updates(path, request):
+    """Ask updates.py something. Returns its answer, and the connection for what follows it."""
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.settimeout(90)
+        sock.connect(path)
+        sock.sendall(json.dumps(request).encode() + b"\n")
+        stream = sock.makefile("rb")
+        reply = json.loads(stream.readline(5_000_000))
+    except (OSError, ValueError) as error:
+        sock.close()
+        print(f"updates: {error!r}", file=sys.stderr, flush=True)
+        raise Problem("the update checker isn't answering", 502)
+    if "error" in reply:
+        sock.close()
+        raise Problem(reply["error"], reply.get("status", 500))
+    return reply, sock, stream
+
+
+def ask_helper(path, request, body=None, size=0):
+    """Send one request to files.py, with an optional upload, and return its answer."""
+    try:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(60)
+            sock.connect(path)
+            sock.sendall(json.dumps(request).encode() + b"\n")
+            refused = False
+            while size:
+                chunk = body.read(min(size, 262144))
+                if not chunk:
+                    raise Problem("the upload was cut off", 400)
+                size -= len(chunk)
+                if not refused:
+                    try:
+                        sock.sendall(chunk)
+                    except (BrokenPipeError, ConnectionResetError):
+                        refused = True  # read the rest anyway, so the browser gets to see why
+            with sock.makefile("rb") as stream:
+                reply = json.loads(stream.read())
+    except (OSError, ValueError) as error:
+        print(f"files: {error!r}", file=sys.stderr, flush=True)
+        raise Problem("the file helper isn't answering", 502)
+    if "error" in reply:
+        raise Problem(reply["error"], reply.get("status", 500))
+    return reply
+
+
+def rcon(port, password, commands):
+    """Source RCON, which both Minecraft and Project Zomboid speak. Gives the answer to each command."""
+    def send(sock, ident, kind, text):
+        body = struct.pack("<ii", ident, kind) + text.encode() + b"\0\0"
+        sock.sendall(struct.pack("<i", len(body)) + body)
+
+    def receive(sock):
+        size, = struct.unpack("<i", recv_exact(sock, 4))
+        if not 10 <= size <= 1_000_000:
+            raise ValueError("bad reply size")
+        body = recv_exact(sock, size)
+        ident, kind = struct.unpack("<ii", body[:8])
+        return ident, kind, body[8:-2]
+
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.settimeout(10)
+        send(sock, 1, 3, password)
+        ident, kind, _ = receive(sock)
+        if kind == 0 and ident == 1:  # some servers send an empty packet first
+            ident, _, _ = receive(sock)
+        if ident == -1:
+            raise Problem("the server refused the console password", 502)
+        replies = []
+        for command in commands:
+            sock.settimeout(10)
+            send(sock, 2, 2, command)
+            _, _, reply = receive(sock)
+            part = reply
+            sock.settimeout(0.5)
+            while len(part) >= 4000:  # long replies arrive in pieces
+                try:
+                    _, _, part = receive(sock)
+                except (TimeoutError, ConnectionError):
+                    break
+                reply += part
+            replies.append(re.sub("\u00a7.", "", reply.decode("utf-8", "replace")).strip())
+    return replies
+
+
+# ---------- the panel ----------
+
+class Panel:
+    def __init__(self, config):
+        self.config = config
+        self.port = config.get("port", 8090)
+        global NAME
+        # the computer this runs on, as the page calls it: its own name, unless servers.json gives another
+        self.name = NAME = str(config.get("name") or socket.gethostname().split(".")[0] or "classypanel")[:40]
+        self.public_hosts = set(config.get("hosts", []))
+        # The names Tailscale gives this computer, which only your own devices can reach. tailscale.sh adds them.
+        self.tailnet_hosts = {h for h in config.get("tailnet_hosts", []) if isinstance(h, str)} - self.public_hosts
+        self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"} | self.public_hosts | self.tailnet_hosts
+        self.pairing = None  # the one code that signs in a new device, and until when
+        self.servers = {s["id"]: s for s in config["servers"]}
+        self.sessions = load_sessions()
+        self.helpers = {i: h for i, h in load_state("helpers.json").items()
+                        if isinstance(h, dict) and isinstance(h.get("name"), str) and h.get("role") in HELPER_ACTIONS}
+        self.lock = threading.Lock()
+        self.login_lock = threading.Lock()
+        self.action_lock = threading.Lock()
+        self.jobs = {}  # the latest "back up and restart" for each server
+        self.countdowns = {}  # for each server that's counting down, what stops it
+        self.skins, self.skin_lock, self.skins_rest = load_state("skins.json"), threading.Lock(), 0
+        self.logged = {}  # what the backup and copy logs said last time
+        for ident in self.servers:
+            if os.path.exists(BUSY_FILE + ident):
+                now = int(time.time() * 1000)
+                self.jobs[ident] = {"step": "failed", "time": now, "ended": now, "steps": [], "backed_up": 0, "backup_began": 0, "error":
+                                    "the panel itself was restarted halfway, so it didn't finish. check that the server is online, and "
+                                    "which changes are still waiting."}
+                os.remove(BUSY_FILE + ident)
+        self.version = version()
+        self.lists_asked = {}  # when each version's lists were last asked for
+        self.updates = load_state("updates.json")
+        self.locks = load_state("locks.json")
+        self.unapplied = load_state("unapplied.json")  # the settings that were changed while the server was running
+        self.wishes = load_state("when-empty.json")  # who should restart once nobody is online
+        self.empty_since = {}
+        self.devices = load_state("devices.json")  # who gets notifications
+        self.alerts = load_state("alerts.json")  # what they've been told about
+        self.push_key = load_state("push-key.json").get("key")
+        self.down_since, self.crashes, self.memory_since = {}, {}, None
+        self.meters, self.paces, self.peaks = {}, {}, {}  # how busy each game is, and the most players since the last point in its history
+        self.history = load_state("history.json")  # for each server, a [time, memory, players] for every five minutes of the last day
+        self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
+        self.fell = load_state("fell.json")  # the run of each server that ended with a crash
+        self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
+        self.timings = load_state("timings.json")  # how long each step took last time
+        for server in self.servers.values():
+            if not server.get("unit"):  # not built yet. install.sh restarts the panel once it is
+                continue
+            if server.get("updates_socket"):
+                threading.Thread(target=self.check_daily, args=(server,), daemon=True).start()
+            if "chat" in games.of(server).can:
+                threading.Thread(target=self.watch_empty, args=(server,), daemon=True).start()
+        self.failures = 0
+        self.blocked_until = 0.0
+        self.release = load_state("release.json")  # the newest signed classypanel on GitHub, when it was last asked
+        threading.Thread(target=self.watch, daemon=True).start()
+        if any(s.get("updates_socket") for s in self.servers.values()):
+            threading.Thread(target=self.check_release_now_and_then, daemon=True).start()
+
+    # sign-in
+
+    def login(self, password, name="", code=""):
+        """The owner signs in with the password alone, a helper with their name too. With two-step on, a code after it."""
+        with self.login_lock:
+            self.not_too_fast()
+            if not password_file():
+                raise Problem("this panel has no owner yet. set it up first.", 409)
+            who = ""
+            if name.strip():
+                with self.lock:
+                    who = next((i for i, h in self.helpers.items() if h["name"].lower() == name.strip().lower() and h.get("hash")), "")
+                good = check_hash(password, self.helpers[who]["hash"] if who else None)
+            else:
+                good = check_password(password)
+            if not good:
+                self.wrong()
+                note(None, f"someone typed a wrong password{' for ' + name.strip()[:30] if name.strip() else ''}", True)
+                raise Problem("wrong name or password" if name.strip() else "wrong password", 403)
+            self.second_step(who, code)
+            self.failures = 0
+        return self.new_session(who)
+
+    def second_step(self, who, code):
+        """The code from an authenticator app, for an account that has two-step sign-in on. Call it holding login_lock."""
+        steps = load_state(TWO_STEP_FILE)  # read each time, so the terminal can switch it off: see two_step_off()
+        mine = steps.get(who or OWNER_KEY) or {}
+        if not mine.get("secret"):
+            return
+        if not code.strip():
+            raise Problem("type the 6-digit code from your authenticator app", 401, code_needed=True)
+        step = code_step(mine["secret"], code, mine.get("last", 0))
+        if step is None:
+            self.wrong()
+            note(None, "someone typed a wrong two-step code", True)
+            raise Problem("that code isn't right. it changes every 30 seconds, so type the one showing now.", 403, code_needed=True)
+        mine["last"] = step  # each code works once
+        steps[who or OWNER_KEY] = mine
+        save_state(TWO_STEP_FILE, steps)
+
+    def two_step(self, me, body):
+        """Turning two-step sign-in on or off, for the account that's signed in."""
+        what, key = body.get("do"), me["id"] or OWNER_KEY
+        if what not in ("status", "start", "confirm", "off"):
+            raise Problem("bad request", 400)
+        with self.login_lock:
+            steps = load_state(TWO_STEP_FILE)
+            mine = steps.get(key) or {}
+            if what == "status":
+                return {"on": bool(mine.get("secret"))}
+            if what == "start":
+                if mine.get("secret"):
+                    raise Problem("two-step sign-in is already on", 409)
+                secret = base64.b32encode(secrets.token_bytes(20)).decode()
+                steps[key] = {"pending": secret}
+                save_state(TWO_STEP_FILE, steps)
+                label = f"classypanel ({self.name}): {me['name']}"
+                uri = f"otpauth://totp/{quote(label)}?secret={secret}&issuer=classypanel&digits=6&period=30"
+                return {"on": False, "secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr": qr.rows(uri)}
+            self.not_too_fast()
+            secret = mine.get("pending" if what == "confirm" else "secret")
+            if not secret:
+                raise Problem("start again: there's nothing to confirm" if what == "confirm" else "two-step sign-in is already off", 409)
+            step = code_step(secret, str(body.get("code", "")), mine.get("last", 0))
+            if step is None:
+                self.wrong()
+                raise Problem("that code isn't right. it changes every 30 seconds, so type the one showing now.", 403)
+            self.failures = 0
+            if what == "confirm":
+                steps[key] = {"secret": secret, "last": step}
+            else:
+                steps.pop(key)
+            save_state(TWO_STEP_FILE, steps)
+        note(None, "turned two-step sign-in " + ("on" if what == "confirm" else "off"))
+        return {"on": what == "confirm"}
+
+    def wrong(self):
+        self.failures += 1
+        if self.failures >= 5:
+            self.blocked_until = time.monotonic() + min(30 * 2 ** (self.failures - 5), 900)
+
+    def join(self, code, password):
+        """A helper's first visit: the invite code the owner gave them, and the password they choose."""
+        with self.login_lock:
+            self.not_too_fast()
+            digest, now = invite_digest(code), time.time()
+            with self.lock:
+                who = next((i for i, h in self.helpers.items() if h.get("invite") and hmac.compare_digest(h["invite"], digest)
+                            and h.get("invite_until", 0) > now), "")
+            if not who:
+                self.wrong()
+                note(None, "someone typed a wrong invite code", True)
+                raise Problem("that invite code isn't right, or it's more than a week old. ask the owner for a new one.", 403)
+            if not 10 <= len(password) <= 200:
+                raise Problem("the password needs at least 10 letters", 400)
+            salt = secrets.token_bytes(16)
+            with self.lock:
+                helper = self.helpers.get(who)
+                if not helper or helper.get("invite") != digest:  # removed, or a new code, meanwhile
+                    raise Problem("that invite code isn't right any more. ask the owner for a new one.", 403)
+                helper.update(hash=f"{salt.hex()} {hash_password(password, salt).hex()}", joined=int(now * 1000))
+                helper.pop("invite", None)
+                helper.pop("invite_until", None)
+                save_state("helpers.json", self.helpers)
+            self.failures = 0
+            name = helper["name"]
+        WHO.name = name
+        note(None, f"joined as a {helper['role']}")
+        return self.new_session(who)
+
+    def not_too_fast(self):
+        wait = self.blocked_until - time.monotonic()
+        if wait > 0:
+            raise Problem(f"too many tries. wait {int(wait) + 1} seconds.", 429)
+
+    def setup_open(self):
+        """A new panel waits for its owner: nobody has chosen a password, and install.sh left a code."""
+        return not password_file() and os.path.exists(SETUP_FILE)
+
+    def claim(self, code, password):
+        """The first-run page: the code from install.sh, and the owner's password. Then they're signed in."""
+        with self.login_lock:
+            self.not_too_fast()
+            if not self.setup_open():
+                raise Problem("this panel already has an owner. sign in instead.", 409)
+            try:
+                with open(SETUP_FILE) as f:
+                    wanted = f.read()
+            except OSError:
+                raise Problem("the setup code can't be read. run install.sh again.", 500)
+            plain = lambda text: re.sub(r"[^A-Z0-9]", "", text.upper())
+            if not plain(wanted) or not hmac.compare_digest(plain(code), plain(wanted)):
+                self.failures += 1
+                if self.failures >= 5:
+                    self.blocked_until = time.monotonic() + min(30 * 2 ** (self.failures - 5), 900)
+                note(None, "someone typed a wrong setup code", True)
+                raise Problem("that isn't the code install.sh showed", 403)
+            if not 10 <= len(password) <= 200:
+                raise Problem("the password needs at least 10 letters", 400)
+            salt = secrets.token_bytes(16)
+            try:  # only one can win, even if two pages try at once
+                with open(os.open(OWNER_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+                    f.write(f"{salt.hex()} {hash_password(password, salt).hex()}\n")
+            except FileExistsError:
+                raise Problem("this panel already has an owner. sign in instead.", 409)
+            self.failures = 0
+        note(None, "the owner set up the panel")
+        return self.new_session()
+
+    def new_session(self, who=""):
+        """Signs in the owner, or with who, one of the helpers."""
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        with self.lock:
+            self.sessions = {t: e for t, e in self.sessions.items() if e[0] > now}
+            self.sessions[session_key(token)] = [now + SESSION_SECONDS, who]
+            save_state("sessions.json", self.sessions)
+            name = self.helpers[who]["name"] if who else ""
+        note(None, f"{name} signed in" if name else "someone signed in")
+        return token
+
+    def me(self, token):
+        """Who this is: the owner, a helper with their role, or None if they aren't signed in."""
+        if not token or not password_file():
+            return None
+        with self.lock:
+            until, who = self.sessions.get(session_key(token), (0, ""))
+            if until <= time.time():
+                return None
+            if not who:
+                return {"id": "", "name": "owner", "role": "owner"}
+            helper = self.helpers.get(who)
+            return {"id": who, "name": helper["name"], "role": helper["role"]} if helper and helper.get("hash") else None
+
+    def renew(self, token):
+        """Using the panel keeps you signed in. True if the browser has to hear about it, which is once a day at most."""
+        key, until = session_key(token), time.time() + SESSION_SECONDS
+        with self.lock:
+            then, who = self.sessions.get(key, (until, ""))
+            if until - then < 86400:
+                return False
+            self.sessions[key] = [until, who]
+            save_state("sessions.json", self.sessions)
+        return True
+
+    # helpers
+
+    def helper_list(self):
+        now = time.time()
+        return sorted(({"id": i, "name": h["name"], "role": h["role"], "added": h.get("added"), "joined": h.get("joined"),
+                        "invited": bool(h.get("invite")) and h.get("invite_until", 0) > now, "expired": bool(h.get("invite")) and h.get("invite_until", 0) <= now,
+                        "invite_until": int(h.get("invite_until", 0) * 1000) or None}
+                       for i, h in self.helpers.items()), key=lambda h: h["name"].lower())
+
+    def manage_helpers(self, body):
+        """The owner's list of helpers: add one (with an invite code), give one a new code, change a role, or remove one."""
+        what, ident, role = body.get("do"), str(body.get("id", "")), body.get("role")
+        if what == "list":
+            return {"helpers": self.helper_list(), "roles": sorted(HELPER_ACTIONS)}
+        if what == "add":
+            name = " ".join(str(body.get("name", "")).split())
+            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}", name) or role not in HELPER_ACTIONS:
+                raise Problem("a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores", 400)
+            with self.lock:
+                if name.lower() == "owner" or any(h["name"].lower() == name.lower() for h in self.helpers.values()):
+                    raise Problem("there's already a helper with that name", 409)
+                if len(self.helpers) >= MAX_HELPERS:
+                    raise Problem(f"that's {MAX_HELPERS} helpers already. remove one first.", 409)
+                ident, code = secrets.token_hex(6), invite_code()
+                self.helpers[ident] = {"name": name, "role": role, "added": int(time.time() * 1000),
+                                       "invite": invite_digest(code), "invite_until": time.time() + INVITE_SECONDS}
+                save_state("helpers.json", self.helpers)
+            note(None, f"added {name} as a {role}")
+            return {"code": code, "id": ident, "helpers": self.helper_list()}
+        with self.lock:
+            helper = self.helpers.get(ident)
+        if not helper:
+            raise Problem("that helper isn't there any more", 404)
+        if what == "invite":  # a lost password, or a code that ran out: the old password stops working
+            code = invite_code()
+            with self.lock:
+                helper.pop("hash", None)
+                helper.update(invite=invite_digest(code), invite_until=time.time() + INVITE_SECONDS)
+                self.sign_out(ident)
+                self.forget_two_step(ident)
+                save_state("helpers.json", self.helpers)
+            note(None, f"made a new invite code for {helper['name']}")
+            return {"code": code, "id": ident, "helpers": self.helper_list()}
+        if what == "role":
+            if role not in HELPER_ACTIONS:
+                raise Problem("bad request", 400)
+            with self.lock:
+                helper["role"] = role
+                save_state("helpers.json", self.helpers)
+            note(None, f"made {helper['name']} a {role}")
+            return {"helpers": self.helper_list()}
+        if what == "remove":
+            with self.lock:
+                self.helpers.pop(ident, None)
+                self.sign_out(ident)
+                self.forget_two_step(ident)
+                save_state("helpers.json", self.helpers)
+            note(None, f"removed {helper['name']}")
+            return {"helpers": self.helper_list()}
+        raise Problem("bad request", 400)
+
+    def forget_two_step(self, who):
+        steps = load_state(TWO_STEP_FILE)
+        if steps.pop(who, None) is not None:
+            save_state(TWO_STEP_FILE, steps)
+
+    def sign_out(self, who):
+        """Every device of that helper. Call it holding self.lock."""
+        self.sessions = {t: e for t, e in self.sessions.items() if e[1] != who}
+        save_state("sessions.json", self.sessions)
+
+    # pairing: a phone or computer scans a code on a page that's already signed in, and it's signed in too
+
+    def pair_address(self):
+        """Where a new device opens the panel: Tailscale's name for this computer first, then the Cloudflare one."""
+        for kind, hosts in (("tailscale", self.tailnet_hosts), ("cloudflare", self.public_hosts)):
+            if hosts:
+                return kind, sorted(hosts)[0]
+        return None, None
+
+    def pairing_code(self, body):
+        """The owner's: status, new (a code that works once, for ten minutes) or cancel."""
+        what = body.get("do")
+        if what not in ("status", "new", "cancel"):
+            raise Problem("bad request", 400)
+        kind, host = self.pair_address()
+        answer = {"kind": kind, "host": host, "setup": tailscale_command()}
+        with self.lock:
+            if what == "cancel" and self.pairing:
+                self.pairing = None
+                note(None, "cancelled a pairing code")
+            if what == "new":
+                if not host:
+                    raise Problem("nothing reaches this panel from outside yet. set up tailscale first.", 409)
+                code = secrets.token_urlsafe(18)
+                self.pairing = [hashlib.sha256(code.encode()).hexdigest(), time.time() + PAIR_SECONDS]
+                url = f"https://{host}/#pair={code}"
+                answer.update(url=url, qr=qr.rows(url))
+            if self.pairing and self.pairing[1] <= time.time():
+                self.pairing = None
+            answer["until"] = int(self.pairing[1] * 1000) if self.pairing else None
+        if what == "new":
+            note(None, "made a pairing code")
+        return answer
+
+    def pair(self, code):
+        """A new device, with the code from the owner's screen: it's signed in as the owner. The code works once."""
+        with self.login_lock:
+            self.not_too_fast()
+            digest = hashlib.sha256(code.encode()).hexdigest()
+            with self.lock:
+                wanted, until = self.pairing or ("", 0)
+                good = wanted and until > time.time() and hmac.compare_digest(digest, wanted)
+                if good:
+                    self.pairing = None
+            if not good:
+                self.wrong()
+                note(None, "someone tried a pairing code that wasn't right", True)
+                raise Problem("that code has been used, or it's more than ten minutes old. make a new one in settings.", 403)
+            self.failures = 0
+        note(None, "paired a new device")
+        return self.new_session()
+
+    def logout(self, token):
+        with self.lock:
+            if self.sessions.pop(session_key(token), None):
+                save_state("sessions.json", self.sessions)
+
+    # reading
+
+    def server(self, ident):
+        server = self.servers.get(ident)
+        if not server:
+            raise Problem("no such server", 404)
+        return server
+
+    def about(self, me=None):
+        """What this panel is and what its servers can do. API.md says what an app can count on."""
+        return {"api": API, "version": self.version, "name": self.name, "me": me, "servers": [
+            {"id": s["id"], "tab": s["tab"], "name": s["name"], "game": s.get("players") or s["id"], "installed": bool(s.get("unit")), "can": abilities(s)} for s in self.servers.values()]}
+
+    def state(self, ident, cursor, me=None):
+        tabs = [{"id": s["id"], "tab": s["tab"]} for s in self.servers.values()]
+        server = self.server(ident or next(iter(self.servers)))
+        result = {"servers": tabs, "id": server["id"], "name": server["name"], "me": me,
+                  "installed": bool(server.get("unit")), "now": int(time.time() * 1000), "build": self.build(), "version": self.version, "host": self.name, "can": abilities(server)}
+        if not result["installed"]:
+            if server.get("build_unit"):
+                result["building"] = self.building(server)
+            return result
+        # One question for everything. The page asks every two seconds, so this has to stay cheap.
+        found = units(*filter(None, (server["unit"], server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."))))
+        info = found.get(server["unit"], {})
+        result.update(self.status(server, info, found))
+        result["restarts"] = int(info.get("NRestarts") or 0)  # after crashes, since someone last started it
+        used, limit = process_memory(info.get("MainPID", "0"))
+        disk = os.statvfs(server.get("disk", "/"))
+        result["memory"] = {"used": used, "limit": limit}
+        result["disk"] = {"used": (disk.f_blocks - disk.f_bfree) * disk.f_frsize,
+                          "total": disk.f_blocks * disk.f_frsize}
+        minecraft = "chat" in games.of(server).can
+        # The first time, the page also wants what's older. Those are three searches, so they run at the same time.
+        with ThreadPoolExecutor(2) as pool:
+            older = [pool.submit(find, server) for find in (older_chat, older_problems)] if minecraft and not cursor else []
+            log = result["log"] = read_log(server, cursor)
+            if minecraft and log["reset"] and not older:  # the page's place in the log is gone
+                older = [pool.submit(find, server) for find in (older_chat, older_problems)]
+        if minecraft:
+            # Only what the log doesn't have. The page picks the chat out of the log itself.
+            first = log["lines"][0]["time"] if log["lines"] else float("inf")
+            result["chat"], result["problems"] = ([line for line in found.result() if line["time"] < first] for found in older) if older else ([], [])
+            result["pace"] = self.paces.get(server["id"]) if result["status"] == "online" else None
+        result["files"] = bool(server.get("files_socket"))
+        result["locked"] = self.locked(server)
+        now, held, wish = run_id(info), self.unapplied.get(server["id"]), self.wishes.get(server["id"])
+        result["unapplied"] = held["changed"] if held and now and held["run"] == now else []  # when it's off, they go in at the next start
+        wait = result["empty_wait"] = server.get("empty_seconds", 180)
+        result["when_empty"] = {"since": self.empty_since.get(server["id"]), "wait": wait} if wish and wish["run"] == now else None
+        result["job"] = self.shown_job(server, found)
+        result["console"] = bool(server.get("rcon_port"))
+        if server.get("backup_unit"):
+            result["backups"] = self.backups(server)
+            result["backups"].update(self.backup_news(server, found.get(server["backup_unit"], {})))
+        return result
+
+    def locked(self, server):
+        """The settings someone locked on the page. Both start out locked."""
+        return [key for key in LOCKS if self.locks.get(server["id"], {}).get(key, True)]
+
+    def status(self, server, info, found=None):
+        active = info.get("ActiveState", "")
+        out = {"players": None, "uptime": None}
+        if active == "active":
+            started = int(info.get("ActiveEnterTimestampMonotonic") or 0) / 1e6
+            out["uptime"] = max(0, int(time.clock_gettime(time.CLOCK_MONOTONIC) - started))
+            out["status"] = "online"
+            if server.get("players") in games.KINDS:
+                try:
+                    out["players"] = games.of(server).players(server, lambda commands: self.ask_console(server, commands))
+                except (OSError, ValueError, Problem):
+                    out["status"] = "starting" if out["uptime"] < 300 else "not answering"
+        else:
+            out["status"] = {"activating": "starting", "deactivating": "stopping",
+                             "failed": "crashed"}.get(active, "offline")
+            if active == "inactive" and info.get("InvocationID") and self.fell.get(server["id"]) == info["InvocationID"]:
+                out["status"] = "crashed"
+        if restore_running(server, found):
+            out["status"] = "restoring"
+        return out
+
+    def backups(self, server):
+        items = []
+        try:
+            with open(server["backup_list"]) as f:
+                for line in f:
+                    name, _, size = line.strip().rpartition(" ")
+                    match = BACKUP_FILE.fullmatch(name.removeprefix("kept/"))
+                    if match and size.isdigit():
+                        kept = name.startswith("kept/")
+                        same = next((b for b in items if b["id"] == match[1]), None)
+                        if same:  # the same backup in both folders
+                            same["kept"] = same["kept"] or kept
+                            continue
+                        when = time.mktime(time.strptime(match[1], "%Y-%m-%d-%H-%M"))
+                        items.append({"id": match[1], "time": int(when * 1000), "size": int(size), "kept": kept})
+        except (OSError, ValueError):
+            pass
+        items.sort(key=lambda b: b["id"], reverse=True)
+        hours = backup_hours(server)
+        return {"items": items, "next": next_backup(hours), "hours": hours, "keep": server.get("backup_keep", 12)}
+
+    def backup_news(self, server, info):
+        """Whether a backup is running, and what the logs say. Those are only read again after a backup, or now and then."""
+        key = info.get("ActiveState"), info.get("InactiveExitTimestampMonotonic")
+        old = self.logged.get(server["id"])
+        if not old or old[0] != key or time.monotonic() - old[1] >= server.get("log_seconds", 30):
+            copies = last_copies(server)
+            # "copy" and "copy_to": the one that's furthest behind, for apps from before there could be more than one.
+            worst = min(copies, key=lambda c: (not c["failed"], c["time"] or 0), default=None)
+            old = key, time.monotonic(), {"problem": last_problem(server.get("backup_tag")), "copies": copies,
+                                          "copy": worst and {"time": worst["time"], "failed": worst["failed"]}, "copy_to": worst["name"] if worst else
+                                          server.get("copy_to", "the other computer"), "untested": failed_test(server.get("check_tag"))}
+            self.logged[server["id"]] = old
+        return {"running": key[0] == "activating", **old[2]}
+
+    # doing
+
+    def building(self, server):
+        """A Minecraft server being built from the first page: whether it's going, and what the installer said last."""
+        info = unit_info(server["build_unit"])
+        lines = run("journalctl", "-t", BUILD_TAG, "-n", "12", "-o", "cat", "--no-pager", "-q", f"_SYSTEMD_INVOCATION_ID={info.get('InvocationID', '')}").stdout \
+            if info.get("InvocationID") else ""
+        lines = [line[:300] for line in lines.splitlines() if line.strip() and not line.startswith("{")]  # not the installer's own notes for itself
+        return {"running": info.get("ActiveState") in ("activating", "active"), "failed": info.get("Result") not in (None, "", "success"),
+                "lines": lines, "memory": memory_total(), "eula": "https://aka.ms/MinecraftEULA", "adopt": adopt_command()}
+
+    def build_server(self, server, body):
+        """The first page's "build it": the answers go to a file that classypanel-build.service reads as root, and checks again."""
+        if not server.get("build_unit") or server.get("unit"):
+            raise Problem("this server is already there", 409)
+        version, mode, memory = str(body.get("version") or "latest").strip(), body.get("mode"), body.get("memory")
+        hours = body.get("hours", list(server.get("backup_hours") or [0, 12]))
+        if body.get("eula") is not True:
+            raise Problem("minecraft only runs once you agree to mojang's eula", 400)
+        if version != "latest" and not re.fullmatch(r"[0-9][0-9A-Za-z.-]{0,39}", version) or mode not in ("modded", "datapacks", "paper") or \
+                not isinstance(memory, int) or isinstance(memory, bool) or not 1 <= memory <= 64 or not good_hours(hours):
+            raise Problem("bad request", 400)
+        if self.building(server)["running"]:
+            raise Problem("it's already being built", 409)
+        path = os.path.join(os.path.dirname(SESSION_FILE), "build.json")
+        with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"version": version, "mode": mode, "memory": f"{memory}G", "eula": True, "hours": ",".join(map(str, sorted(hours)))}, f)
+        os.replace(path + ".new", path)
+        unit_action("start", server["build_unit"])
+        kind = {"modded": "with mods", "paper": "paper, with plugins"}.get(mode, "plain")
+        note(server, f"pressed build, for minecraft {'(newest)' if version == 'latest' else version}, {kind}, {memory} gb")
+        return {"ok": True}
+
+    def manage_copies(self, server, body):
+        """The computers that keep backup copies. Adding or removing one goes to classypanel-copies.service, which checks it again as root."""
+        if not server.get("copy_tag"):
+            raise Problem("this server's backups can't be copied to another computer yet", 409)
+        do, name = body.get("do"), str(body.get("name") or "").strip()
+        if do in ("add", "remove"):
+            key = " ".join(str(body.get("key") or "").split()[:2])  # the line may end with its own name
+            if not COPY_NAME.fullmatch(name) or do == "add" and not COPY_KEY.fullmatch(key):
+                raise Problem("a name has up to 30 letters, numbers, dots, dashes or underscores, with no spaces" if not COPY_NAME.fullmatch(name) else
+                              "that isn't the key line from the copy script. it starts with ssh-ed25519.", 400)
+            listed = [c["name"] for c in last_copies(server)]
+            if do == "remove" and name not in listed:
+                raise Problem(f"there's no computer called {name}", 404)
+            path = os.path.join(os.path.dirname(SESSION_FILE), "copies.json")
+            with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump({"do": do, "name": name, "key": key if do == "add" else ""}, f)
+            os.replace(path + ".new", path)
+            if systemctl("start", COPIES_UNIT, 60):
+                said = (last_problem("backup-copies") or "").removeprefix("ERROR").strip(": .")
+                raise Problem((said[:1].lower() + said[1:] + "." if said else "that didn't work. try again in a moment."), 422 if said else 500)
+            self.logged.pop(server["id"], None)  # so the list is read again
+            note(server, f"let {name} keep backup copies" if do == "add" else f"stopped {name} from keeping backup copies")
+        elif do != "list":
+            raise Problem("unknown action", 404)
+        return {"copies": last_copies(server), "address": own_address(), "user": server.get("user", "minecraft")}
+
+    def copy_script(self, ident, kind):
+        """The script another computer runs to keep copies, with this computer's address filled in."""
+        server = self.server(ident)
+        if not server.get("copy_tag"):
+            raise Problem("not found", 404)
+        fill = {"@SERVER@": own_address() or "", "@USER@": server.get("user", "minecraft")}
+
+        def read(name):
+            with open(os.path.join(CLIENTS, name), encoding="utf-8") as f:
+                text = f.read()
+            for key, value in fill.items():
+                text = text.replace(key, value)
+            return text.encode()
+        if kind == "mac-linux":
+            return read("classypanel-copies.sh"), "application/x-sh", "classypanel-copies.sh"
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for name in ("install-copies.ps1", "copy-backups.ps1"):
+                z.writestr(f"classypanel-copies/{name}", read(name).replace(b"\n", b"\r\n"))
+        return out.getvalue(), "application/zip", "classypanel-copies.zip"
+
+    def set_times(self, server, body):
+        """When backups run. The answer goes to a file that classypanel-backup-times.service reads as root, and checks again."""
+        timer, hours = backup_timer(server), body.get("hours")
+        if not timer:
+            raise Problem("this server's backups aren't started by the panel's timer, so their times can't be changed here.", 409)
+        if not good_hours(hours):
+            raise Problem("bad request", 400)
+        hours = sorted(hours)
+        path = os.path.join(os.path.dirname(SESSION_FILE), "backup-times.json")
+        with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"timer": timer, "hours": ",".join(map(str, hours))}, f)
+        os.replace(path + ".new", path)
+        if systemctl("start", TIMES_UNIT, 60):  # quick, so the page shows the new times right away
+            raise Problem("the backup times didn't change. " + (last_problem("backup-times") or "try again in a moment."), 500)
+        note(server, "set the backups to " + ", ".join(f"{h:02}:00" for h in hours))
+        return {"ok": True, "hours": hours}
+
+    def act(self, ident, action, body):
+        server = self.server(ident)
+        if action == "build":
+            with self.action_lock:
+                return self.build_server(server, body)
+        if not server.get("unit"):
+            raise Problem("this server isn't installed yet")
+        if action == "times":
+            with self.action_lock:
+                return self.set_times(server, body)
+        if action == "copies":
+            with self.action_lock:
+                return self.manage_copies(server, body)
+        if action == "command":
+            said = re.fullmatch(r"\s*/?say\s+(.+)", str(body.get("command")))
+            if said and "chat" in games.of(server).can:  # Minecraft would say it's from [Rcon]
+                if self.tell(server, said[1].strip()):
+                    raise Problem("nobody is online to read that.")
+                return {"reply": ""}
+            stop = games.of(server).stop_command
+            if stop and stop.fullmatch(str(body.get("command"))):
+                raise Problem("use the stop button instead. it warns players before the server goes down.")
+            reply = self.command(server, body.get("command"))
+            typed = body["command"].strip().removeprefix("/")
+            if typed != "list":
+                note(server, f"typed in the console: {typed}")
+            return {"reply": reply}
+        if action == "rules":
+            replies = self.ask_console(server, [f"gamerule {rule}" for rule in RULES])
+            found = {rule: re.search(r"set to (true|false)\b", reply) for rule, reply in zip(RULES, replies)}
+            return {"rules": {rule: match[1] == "true" for rule, match in found.items() if match}}  # another version may not have them all
+        if action == "rule":
+            rule, on = body.get("rule"), body.get("on")
+            if rule not in RULES or not isinstance(on, bool):
+                raise Problem("bad request", 400)
+            reply = self.command(server, f"gamerule {rule} {str(on).lower()}")
+            if not re.search(rf"set to {str(on).lower()}\b", reply):
+                raise Problem(f"minecraft said: {reply[:200]}")
+            note(server, f"turned the game rule {rule.replace('_', ' ')} {'on' if on else 'off'}")
+            return {"ok": True}
+        if action == "whenempty":
+            on = body.get("on") is True
+            if self.wish(server, on) is None and not on:
+                raise Problem("there's nothing to cancel any more.")
+            note(server, "asked for a restart when nobody is online" if on else "called off the restart when nobody is online")
+            return {"ok": True}
+        if action == "lock":
+            key, on = body.get("key"), body.get("on")
+            if key not in LOCKS or not isinstance(on, bool):
+                raise Problem("bad request", 400)
+            with self.lock:
+                self.locks.setdefault(ident, {})[key] = on
+                save_state("locks.json", self.locks)
+            return {"locked": self.locked(server)}
+        if action == "player":
+            return {"reply": self.player(server, body)}
+        if action == "cancel":
+            with self.action_lock:
+                if ident not in self.countdowns:
+                    raise Problem("it's too late to cancel. it's already going ahead.")
+                self.countdowns[ident].set()
+            note(server, "cancelled during the countdown")
+            return {"ok": True}
+        why = re.sub(r"\s*\.{3}\s*$", "…", str(body.get("why") or "")).strip(" .")
+        if len(why) > 100 or not why.isprintable():
+            raise Problem("that reason doesn't fit in a chat message. keep it under 100 letters.", 400)
+        # One action at a time, so two clicks can't race each other.
+        with self.action_lock:
+            self.need_quiet(server)
+            if action in ("stop", "restart") and self.backing_up(server):
+                # Minecraft writes the world when it stops, so the backup would be half old and half new.
+                raise Problem("a backup is running, and stopping now could spoil it. try again when it's done, in about two minutes.")
+            if action == "apply" and server.get("files_socket") and server.get("backup_unit"):
+                self.begin_apply(server, body)
+            elif action in ("stop", "restart") and self.online_players(server, 3):
+                self.begin(server, "warning", self.run_power, action, why)
+            elif action in ("start", "stop", "restart"):
+                self.notice(server, action, why)
+                unit_action(action, server["unit"])
+            elif action == "backup" and server.get("backup_unit"):
+                unit_action("start", server["backup_unit"])
+            elif action == "restore" and server.get("restore_unit"):
+                wanted = str(body.get("backup", ""))
+                if not BACKUP_ID.fullmatch(wanted) or \
+                        wanted not in {b["id"] for b in self.backups(server)["items"]}:
+                    raise Problem("that backup doesn't exist", 404)
+                if unit_info(server["backup_unit"]).get("ActiveState") == "activating":
+                    raise Problem("a backup is running. wait for it to finish.")
+                self.announce(server, "The server is going back to an earlier backup soon, with a countdown first. Anything you do from now on won't be kept.")
+                self.notice(server, "restore")
+                self.settled[ident] = unit_info(server["unit"]).get("InvocationID")  # the restore decides when it starts
+                unit_action("start", server["restore_unit"].replace("@.", f"@{wanted}."))
+            elif action == "delete" and server.get("delete_unit"):
+                wanted, have = str(body.get("backup", "")), {b["id"] for b in self.backups(server)["items"]}
+                if not BACKUP_ID.fullmatch(wanted) or wanted not in have:
+                    raise Problem("that backup doesn't exist", 404)
+                if len(have) == 1:
+                    raise Problem("that's the only backup left, so it stays.")
+                if unit_info(server["backup_unit"]).get("ActiveState") == "activating":
+                    raise Problem("a backup is running. wait for it to finish.")
+                if systemctl("start", server["delete_unit"].replace("@.", f"@{wanted}."), 130):
+                    raise Problem("the backup couldn't be deleted. the console says why.", 500)
+            else:
+                raise Problem("unknown action", 404)
+        if action == "restore":
+            note(server, "pressed restore, for the backup from {}-{}-{}, {}:{}".format(*wanted.split("-")))
+        elif action != "delete":  # its script says so
+            note(server, {"backup": "pressed back up now", "apply": "pressed back up, test and restart"}.get(action, f"pressed {action}") + (f", reason: {why}" if why else ""))
+        return {"ok": True}
+
+    def files(self, ident, request, body=None, size=0):
+        server = self.server(ident)
+        if not server.get("files_socket"):
+            raise Problem("this server has no files page", 404)
+        if request.get("op") not in ("read", "extras", "players"):
+            if request.get("op") in INTERNAL or request.get("kind") == "server":
+                raise Problem("unknown action", 404)
+            self.need_quiet(server)
+        before = self.saved_settings(server) if request.get("op") == "write" and request.get("path") == "server.properties" else None
+        reply = self.helper(server, request, body, size)
+        if request.get("op") == "players":  # who was removed from the list stays off it, until they play again or get a role
+            gone = self.forgotten.get(server["id"], {})
+            reply["players"] = [p for p in reply["players"] if not (p["id"] in gone and not (p["op"] or p["listed"] or p["banned"]) and (p["seen"] or 0) <= gone[p["id"]])]
+        if before is not None:
+            self.hold_change(server, before, reply["text"])
+        if request.get("op") == "write":
+            note(server, f"edited {request.get('path')}")
+        elif request.get("op") == "empty":
+            note(server, "emptied the trash")
+        if "mods" in reply:
+            reply["updates"] = self.updates.get(server["id"])
+            latest, setup = (reply["updates"] or {}).get("latest"), reply["setup"]
+            after = reply["next"] or setup
+            reply["upgrade"] = latest if latest and setup and newer(latest, after["version"]) else None
+            # A newer build of Paper for the same Minecraft: its fixes, nothing else changes.
+            build, built = (reply["updates"] or {}).get("build"), paper_build(after)
+            reply["build"] = build["build"] if build and built and not reply["upgrade"] and build["game"] == after["version"] and \
+                build["build"] > built else None
+            # Datapacks that were made for an older Minecraft than the one that's coming, or than this one.
+            game = reply["upgrade"] or (after or {}).get("version")
+            gone = {c["file"] for c in reply["pending"] if c["kind"] == "datapacks" and c["do"] in ("remove", "off", "add")}
+            coming = [c["file"] for c in reply["pending"] if c["kind"] == "datapacks" and c["do"] in ("add", "on")]
+            on = [i["file"] for i in reply["datapacks"] if i["on"] and i["file"] not in gone] + coming
+            reply["behind"] = {"game": game, "files": sorted(f for f in on if packs.behind(f, game))} if game and after["mode"] != "plain" else None
+        return reply
+
+    def hold_change(self, server, before, after):
+        """Minecraft only reads its settings when it starts. Remember what it started with, so the page can say what's waiting."""
+        ident, now = server["id"], run_id(unit_info(server["unit"]))
+        with self.lock:
+            held = self.unapplied.get(ident)
+            if not held or held["run"] != now:
+                held = {"run": now, "before": settings_in(before)}
+            old, new = held["before"], settings_in(after)
+            held["changed"] = sorted(key for key in {**old, **new} if old.get(key) != new.get(key))
+            self.unapplied[ident] = held
+            save_state("unapplied.json", self.unapplied)
+
+    # notifications, only for what needs someone to look
+
+    def watch(self):
+        while True:
+            time.sleep(self.config.get("watch_seconds", 30))
+            for server in self.servers.values():
+                if not server.get("unit"):
+                    continue
+                can = games.of(server).can
+                for work in [w for w, need in ((self.revive, "revive"), (self.sample, "pace")) if need in can]:
+                    try:
+                        work(server)
+                    except Exception as error:
+                        print(f"{work.__name__}: {error!r}", file=sys.stderr, flush=True)
+            try:
+                if self.devices:
+                    self.raise_alerts(self.troubles(), time.time())
+            except Exception as error:
+                print(f"notifications: {error!r}", file=sys.stderr, flush=True)
+
+    def sample(self, server):
+        """How busy the game is, for the dashboard, and once in a while a point for the graphs."""
+        ident, info = server["id"], unit_info(server["unit"])
+        pid, status = info.get("MainPID", "0"), self.status(server, info)
+        load = self.meters.setdefault(ident, Pace()).measure(pid)
+        # Right after a start it's always busy.
+        lag = games.of(server).lag_line
+        behind = bool(lag) and (status["uptime"] or 0) > 300 and bool(run("journalctl", "-o", "cat", "--no-pager", "-q", "-n", "1", "--since=-2min", "--grep", lag,
+                                                                          f"_SYSTEMD_UNIT={server['unit']}").stdout)
+        word = pace_word(load, behind)
+        self.paces[ident] = {"word": word, "load": load} if word and (status["uptime"] or 0) > 60 else None
+        if status["players"]:
+            self.peaks[ident] = max(self.peaks.get(ident) or 0, status["players"]["online"])
+        now, points = time.time(), self.history.get(ident, [])
+        if not points or now - points[-1][0] >= self.config.get("history_seconds", 300) or now < points[-1][0]:
+            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), process_memory(pid)[0], self.peaks.pop(ident, None)]]
+            self.history[ident] = points
+            save_state("history.json", self.history)
+
+    def revive(self, server):
+        """After most crashes Minecraft closes the normal way, so to systemd it looks like someone stopped it, and it stays off.
+        Start it again, unless it keeps happening."""
+        ident, info = server["id"], unit_info(server["unit"])
+        ended = info.get("InvocationID")
+        if info.get("ActiveState") != "inactive" or not ended or self.settled.get(ident) == ended or self.fell.get(ident) == ended:
+            return
+        with self.action_lock:
+            if self.busy(server) or restore_running(server) or run_id(unit_info(server["unit"])):
+                return
+            job = self.jobs.get(ident) or {}
+            # After a change that went wrong, the panel has already decided what's best for the world.
+            if job.get("step") == "failed" and time.time() * 1000 - job["ended"] < 900_000 or not fell_over(server["unit"], ended):
+                self.settled[ident] = ended
+                return
+            now = time.monotonic()
+            falls = self.falls[ident] = [t for t in self.falls.get(ident, []) if now - t < 900] + [now]
+            self.fell[ident] = ended
+            save_state("fell.json", self.fell)
+            if len(falls) < 3:
+                unit_action("start", server["unit"])
+        note(server, "the server crashed, so the panel started it again" if len(falls) < 3 else
+             f"the server crashed {len(falls)} times in 15 minutes, so it stays off for now", True)
+
+    def raise_alerts(self, troubles, now):
+        """Tell about each trouble once, and again every day while it lasts (copies every week). If nobody could be reached, try again in five minutes."""
+        changed = False
+        for kind, trouble in troubles.items():
+            told = self.alerts.get(kind)
+            if not trouble:  # False means it's over. None means it can't be told yet, so that changes nothing.
+                changed |= trouble is False and self.alerts.pop(kind, None) is not None
+            elif not told or now - told["time"] >= (300 if not told["sent"] else 7 * 86400 if kind.startswith("copy") else 86400):
+                self.alerts[kind] = {"time": now, "sent": self.push(kind, *trouble)}
+                changed = True
+        if changed:
+            save_state("alerts.json", self.alerts)
+
+    def troubles(self):
+        """What's wrong right now: a title and a text for each kind, False if it's fine, or None to wait and see."""
+        found = {}
+        for server in self.servers.values():
+            if server.get("unit"):
+                found.update({f"{kind}-{server['id']}": trouble for kind, trouble in self.server_troubles(server).items()})
+        disk = os.statvfs("/")
+        used = 1 - disk.f_bavail / disk.f_blocks
+        found["disk"] = ("The disk is almost full", f"{used:.0%} is used, and {disk.f_bavail * disk.f_frsize / 2 ** 30:.0f} GB is left. Backups and the world need room to be saved.") \
+            if used >= self.config.get("disk_full", 0.9) else False if used < 0.87 else None
+        left, limit = free_memory() / 2 ** 20, self.config.get("memory_low", 400)
+        self.memory_since = (self.memory_since or time.monotonic()) if left < limit else None
+        low = self.memory_since and time.monotonic() - self.memory_since >= self.config.get("patience", 300)
+        found["memory"] = ("Memory is running low", f"The computer has had less than {limit} MB left for a few minutes. Minecraft may get slow or stop. A restart frees memory.") \
+            if low else False if left > limit * 1.5 else None
+        return found
+
+    def server_troubles(self, server):
+        ident, name, now, patience = server["id"], server["name"], time.monotonic(), self.config.get("patience", 300)
+        units_now = units(*filter(None, (server["unit"], server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."))))
+        info = units_now.get(server["unit"], {})
+        status = self.status(server, info, units_now)
+        count, (before, times) = int(info.get("NRestarts") or 0), self.crashes.get(ident, (None, []))
+        falls = [t for t in self.falls.get(ident, []) if now - t < 900]  # the ones systemd doesn't count
+        times = [t for t in times if now - t < 900] + ([now] * (count - before) if before is not None and count > before else [])
+        if self.busy(server) or status["status"] in ("offline", "restoring"):  # someone did that
+            down, times = False, []
+        elif len(times) + len(falls) >= 3:
+            down = f"{name} keeps crashing", f"It crashed {len(times) + len(falls)} times in the last 15 minutes. The console in the panel may say why."
+        elif status["status"] == "online":
+            down = False if status["uptime"] >= min(patience, 600) else None
+        else:
+            down = None
+        if status["status"] == "online" or down is False:
+            self.down_since.pop(ident, None)
+        elif now - self.down_since.setdefault(ident, now) >= patience and not down:
+            down = (f"{name} isn't answering", "It's running, but it hasn't answered for a few minutes. A restart may help.") if status["status"] == "not answering" else \
+                (f"{name} is down", "It hasn't come back by itself. The console in the panel may say why.")
+        self.crashes[ident] = count, times
+        found = {"down": down}
+        if server.get("backup_unit"):
+            news, items = self.backup_news(server, units_now.get(server["backup_unit"], {})), self.backups(server)["items"]
+            age = time.time() - items[0]["time"] / 1000 if items else 0
+            missing = age > 26 * 3600 and status["status"] == "online" and status["uptime"] > 26 * 3600
+            found["backup"] = None if news["running"] else ("A backup failed", f"{name}: " + (news["problem"].removeprefix("ERROR").strip(": .") or "the panel has the details") + ".") if news["problem"] else \
+                ("Backups have stopped", f"There hasn't been a new backup of {name} for {age / 3600:.0f} hours.") if missing else False
+            # A newer backup takes the place of one that didn't pass.
+            bad = news["untested"] and not (items and items[0]["id"] > news["untested"])
+            days = self.config.get("copy_days", 3)
+            for copy in news["copies"]:
+                ago, there = (time.time() - copy["time"] / 1000) / 86400 if copy["time"] else None, copy["name"]
+                # One that never made a copy gets a few days from when it was let in.
+                late = ago > days if ago is not None else bool(copy["since"]) and time.time() - copy["since"] / 1000 > days * 86400
+                found["copy" + ("" if copy["first"] else "-" + there)] = (f"{there} hasn't copied a backup", (f"The last copy is from {ago:.0f} days ago. " if ago else
+                                                                           "None of its tries worked yet. ") + f"Is {there} off or asleep when it should copy?") if late else False
+            found["test"] = ("A backup didn't pass its test", f"{name}: the newest backup may not be usable. Make a new one with \"back up now\".") if bad else False
+        return found
+
+    def push(self, kind, title, text):
+        """Send it to every device. True if at least one of them will get it."""
+        return any([self.push_to(ident, kind, title, text)[0] for ident in list(self.devices)])
+
+    def push_to(self, ident, kind, title, text):
+        device = self.devices.get(ident)
+        server = next((s for s in self.servers.values() if s.get("updates_socket")), None)
+        if not device or not server:
+            return False, "this device isn't on the list any more. switch its notifications off and on."
+        try:
+            reply = self.online(server, push.message(device, self.push_key, kind[:32], title, text[:500], OPENS.get(kind.partition("-")[0], "")))
+        except Problem as problem:
+            print(f"notifications: {problem}", file=sys.stderr, flush=True)
+            return False, str(problem)
+        if 200 <= reply["code"] < 300:
+            return True, ""
+        print(f"notifications: {urlsplit(device['endpoint']).netloc} said {reply['code']} {reply['said']!r}", file=sys.stderr, flush=True)
+        if reply["code"] in (404, 410):  # it was switched off on the device, or the app was removed
+            self.forget(ident)
+            return False, "this device doesn't take notifications from the panel any more. switch them off and on."
+        return False, f"the notification service refused it ({reply['code']}). details are in: journalctl -u classypanel"
+
+    def forget(self, ident):
+        with self.lock:
+            if self.devices.pop(ident, None):
+                save_state("devices.json", self.devices)
+
+    def notifications(self, body):
+        """The devices that get notifications, and switching them on and off."""
+        what, ident = body.get("do"), str(body.get("id"))
+        if what == "add":
+            endpoint, p256dh, auth = (str(body.get(k)) for k in ("endpoint", "p256dh", "auth"))
+            if not push.check(endpoint, p256dh, auth):
+                raise Problem("this browser's notifications don't work with the panel.", 400)
+            name = re.sub(r"[^a-z ]", "", str(body.get("name")))[:30] or "device"
+            ident = hashlib.sha256(endpoint.encode()).hexdigest()[:16]
+            with self.lock:
+                if ident not in self.devices and len(self.devices) >= 10:
+                    raise Problem("ten devices is the most. remove one first.")
+                old = self.devices.get(ident)
+                self.devices[ident] = {"endpoint": endpoint, "p256dh": p256dh, "auth": auth, "name": name, "time": old["time"] if old else int(time.time() * 1000)}
+                save_state("devices.json", self.devices)
+        elif what == "remove":
+            self.forget(ident)
+        elif what == "test":
+            sent, problem = self.push_to(ident, "hello", "It works", "This is how the panel tells you when something needs your attention.")
+            if not sent:
+                raise Problem(problem, 502)
+        elif what != "list":
+            raise Problem("bad request", 400)
+        with self.lock:
+            if not self.push_key:
+                self.push_key = push.new_key()
+                save_state("push-key.json", {"key": self.push_key})
+        return {"key": push.public(self.push_key), "you": ident, "devices": [{"id": i, "name": d["name"], "time": d["time"]} for i, d in self.devices.items()]}
+
+    # restart when empty
+
+    def wish(self, server, on):
+        """Restart once, when nobody has been online for a while. A restart or stop before that ends the wish."""
+        ident, now = server["id"], run_id(unit_info(server["unit"]))
+        if on and not now:
+            raise Problem("the server isn't running, so there's nothing to restart.")
+        with self.lock:
+            had = self.wishes.pop(ident, None)
+            self.empty_since.pop(ident, None)
+            if on:
+                self.wishes[ident] = {"run": now}
+            if on or had:
+                save_state("when-empty.json", self.wishes)
+        return had
+
+    def watch_empty(self, server):
+        while True:
+            time.sleep(server.get("empty_poll", 10))
+            try:
+                self.check_empty(server)
+            except Problem:
+                pass  # busy with something else, so it waits for that
+            except Exception as error:
+                print(f"restart when empty: {error!r}", file=sys.stderr, flush=True)
+
+    def check_empty(self, server):
+        ident = server["id"]
+        wish = self.wishes.get(ident)
+        if not wish:
+            return
+        if wish["run"] != run_id(unit_info(server["unit"])):
+            self.wish(server, False)
+            return
+        if self.online_players(server) != 0:  # also when it can't tell
+            self.empty_since.pop(ident, None)
+            return
+        since = self.empty_since.setdefault(ident, int(time.time() * 1000))
+        if time.time() * 1000 - since < server.get("empty_seconds", 180) * 1000:
+            return
+        with self.action_lock:
+            self.need_quiet(server)
+            # Someone may have joined or cancelled it just now.
+            if self.wishes.get(ident) is not wish or self.backing_up(server) or self.online_players(server) != 0:
+                return
+            self.wish(server, False)
+            self.notice(server, "restart")
+            unit_action("restart", server["unit"])
+        note(server, "restarted, because nobody was online")
+
+    # mod updates
+
+    # updates of classypanel itself
+
+    def check_release_now_and_then(self):
+        time.sleep(90)
+        while True:
+            if time.time() - self.release.get("time", 0) / 1000 > RELEASE_CHECK_HOURS * 3600:
+                try:
+                    self.check_release()
+                except Problem as problem:
+                    print(f"release check: {problem}", file=sys.stderr, flush=True)
+            time.sleep(1800)
+
+    def check_release(self):
+        server = next((s for s in self.servers.values() if s.get("updates_socket")), None)
+        if not server:
+            raise Problem("this panel has no update checker to go online with", 409)
+        try:
+            reply = self.online(server, {"op": "release", "current": version()})
+        except Problem as problem:
+            self.release = {**self.release, "time": int(time.time() * 1000), "error": str(problem)}
+            save_state("release.json", self.release)
+            raise
+        self.release = {"time": int(time.time() * 1000), "newest": reply.get("newest"), "why": reply.get("why"), "error": None}
+        save_state("release.json", self.release)
+
+    def release_info(self):
+        """What the settings page shows under "panel updates"."""
+        current, newest = version(), self.release.get("newest")
+        number = lambda v: tuple(int(p) for p in v.split("."))  # noqa: E731
+        if not (isinstance(newest, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", newest) and number(newest) > number(current)):
+            newest = None
+        info = unit_info(SELF_UPDATE_UNIT)
+        lines = run("journalctl", "-t", SELF_UPDATE_TAG, "-n", "12", "-o", "cat", "--no-pager", "-q", f"_SYSTEMD_INVOCATION_ID={info.get('InvocationID', '')}").stdout \
+            if info.get("InvocationID") else ""
+        return {"current": current, "newest": newest, "checked": self.release.get("time"), "why": self.release.get("why"), "error": self.release.get("error"),
+                "running": info.get("ActiveState") in ("activating", "active"), "failed": info.get("Result") not in (None, "", "success"),
+                "lines": [line[:300] for line in lines.splitlines() if line.strip()]}
+
+    def panel_update(self, body):
+        """The settings page's "panel updates": check now, or install the newest signed release, as root, through its own service."""
+        do = body.get("do")
+        if do == "check":
+            self.check_release()
+        elif do == "install":
+            info = self.release_info()
+            if info["running"]:
+                raise Problem("the update is already going", 409)
+            if not info["newest"] or body.get("version") != info["newest"]:
+                raise Problem("there's no newer classypanel to install. check again.", 409)
+            path = os.path.join(os.path.dirname(SESSION_FILE), "self-update.json")
+            with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump({"version": info["newest"]}, f)
+            os.replace(path + ".new", path)
+            unit_action("start", SELF_UPDATE_UNIT)
+            print(f"panel update to {info['newest']} started", file=sys.stderr, flush=True)
+            time.sleep(0.3)
+        elif do != "status":
+            raise Problem("bad request", 400)
+        return self.release_info()
+
+    def check_daily(self, server):
+        time.sleep(FIRST_LOOK)
+        try:
+            self.helper(server, {"op": "extras"})  # says which Minecraft this is, so its lists are made without waiting for a visit
+        except Exception as error:
+            print(f"first look: {error}", file=sys.stderr, flush=True)
+        while True:
+            last = (self.updates.get(server["id"]) or {}).get("time", 0) / 1000
+            if time.time() - last > 23 * 3600:
+                try:
+                    self.check_updates(server)
+                except Exception as error:
+                    print(f"update check: {error}", file=sys.stderr, flush=True)
+            time.sleep(3600)
+
+    def check_updates(self, server):
+        found = self.helper(server, {"op": "extras"})
+        setup = known_setup(found)
+        game, paper = setup["version"], setup["mode"] == "paper"
+        with ThreadPoolExecutor(2) as pool:
+            # Meanwhile, because it asks someone else. A Paper server can only go as far as Paper has a stable build.
+            latest = pool.submit(self.online, server, {"op": "paper" if paper else "versions"})
+            build = pool.submit(self.online, server, {"op": "paper", "game": game}) if paper else None
+            updates = {"time": int(time.time() * 1000), "game": game, "files": self.look_up(server, found, game)}
+        try:
+            updates["latest"] = latest.result()["game"]
+            if build:
+                updates["build"] = {"game": game, "build": build.result()["build"]}
+        except Problem as problem:  # the mods still count
+            print(f"update check: {problem}", file=sys.stderr, flush=True)
+        with self.lock:
+            self.updates[server["id"]] = updates
+            save_state("updates.json", self.updates)
+
+    def build(self):
+        """An open page loads itself again when this changes."""
+        check_lists()
+        return self.version + "-" + static_file("index.html")[1]
+
+    def helper(self, server, request, body=None, size=0):
+        reply = ask_helper(server["files_socket"], request, body, size)
+        if isinstance(reply, dict) and isinstance(reply.get("setup"), dict):
+            self.want_lists(str(reply["setup"].get("version") or ""))
+        return reply
+
+    def want_lists(self, version):
+        """Asks for the console's suggestions for this version, if there are none yet. Not more than once a day."""
+        if not GAME_VERSION.fullmatch(version) or version == lists_version() or time.time() - self.lists_asked.get(version, 0) < 86400:
+            return
+        self.lists_asked[version] = time.time()
+        try:
+            unit_action("start", f"classypanel-lists@{version}.service")
+        except Problem as problem:
+            print(f"console lists: {problem}", file=sys.stderr, flush=True)
+
+    def online(self, server, request):
+        reply, sock, _ = ask_updates(server["updates_socket"], request)
+        sock.close()
+        return reply
+
+    def look_up(self, server, found, game, upgrade=False):
+        files = [{"hash": i["info"]["sha512"], "kind": kind} for kind in ADDONS for i in found[kind] if i["on"]]
+        return self.online(server, {"op": "check", "files": files, "game": game, "upgrade": upgrade})["files"]
+
+    def fetch(self, server, kind, name, request, job=None, **more):
+        """Download one file and hand it to files.py, which checks its fingerprint."""
+        reply, sock, stream = ask_updates(server["updates_socket"], request)
+        with sock:
+            size = reply.get("size") or request["size"]
+            return self.helper(server, {"op": "upload", "kind": kind, "file": name, "size": size, **more},
+                               Counted(stream, size, job["steps"][0], name) if job else stream, size)
+
+    def fetch_mod(self, server, kind, new, replaces=None, job=None):
+        return self.fetch(server, kind, new["file"], {"op": "download", "url": new["url"], "size": new["size"]}, job,
+                          sha512=new["sha512"], replaces=replaces)
+
+    def get_update(self, server, mark):
+        """Download one update and queue it."""
+        new = (self.updates.get(server["id"]) or {}).get("files", {}).get(mark) or {}
+        if new.get("state") != "update":
+            raise Problem("there's no update for that file. check for updates again.", 404)
+        found = self.helper(server, {"op": "extras"})
+        old = next(((kind, i["file"]) for kind in ADDONS for i in found[kind]
+                    if i["on"] and i["info"]["sha512"] == mark), None)
+        if not old:
+            raise Problem("that file has changed since the last check. check for updates again.")
+        self.fetch_mod(server, old[0], new, old[1])
+
+    def add_missing(self, server, ident):
+        """Find the mod that another one needs, and queue it."""
+        found = self.helper(server, {"op": "extras"})
+        problem = next((p for p in found["problems"] if p["id"] == ident and p["kind"] == "missing"), None)
+        if not problem:
+            raise Problem("that isn't missing any more", 404)
+        game = (found["next"] or known_setup(found))["version"]
+        # Modrinth's own list of what the new versions need, in case the mod goes by another name there.
+        listed = [n for f in (self.updates.get(server["id"]) or {}).get("files", {}).values() for n in f.get("needs_ids", [])]
+        tries, last = list(dict.fromkeys([ident, ident.replace("_", "-"), *listed]))[:8], None
+        for project in tries:
+            try:
+                new = self.online(server, {"op": "find", "project": project, "game": game})
+            except Problem as error:
+                last = last or error
+                continue
+            if any(c["kind"] == "mods" and c["file"] == new["file"] for c in found["pending"]):
+                continue
+            after = self.fetch_mod(server, "mods", new)
+            if not any(p["id"] == ident and p["kind"] == "missing" for p in after["problems"]):
+                return
+            self.helper(server, {"op": "cancel", "kind": "mods", "file": new["file"]})  # a different mod with that name
+        raise last or Problem(f"i couldn't find {ident} on modrinth. add it by hand, or turn off the mod that needs it.")
+
+    def update(self, ident, body):
+        server = self.server(ident)
+        if not server.get("updates_socket"):
+            raise Problem("this server has no update checker", 404)
+        op = body.get("op")
+        if op == "check":
+            self.check_updates(server)
+            return self.files(ident, {"op": "extras"})
+        if op == "prepare":
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_prepare, body.get("version"), body.get("mode"), bool(body.get("fabric")))
+        elif op in ("get", "add"):
+            self.need_quiet(server)
+            if op == "get":
+                self.get_update(server, str(body.get("hash", "")))
+            else:
+                self.add_missing(server, str(body.get("id", "")))
+        else:
+            raise Problem("unknown action", 404)
+        return self.files(ident, {"op": "extras"})
+
+    # jobs that take a while. the page shows how far they are.
+
+    def busy(self, server):
+        return (self.jobs.get(server["id"]) or {}).get("step") not in (None, "ready", "done", "failed")
+
+    def need_quiet(self, server):
+        if restore_running(server):
+            raise Problem("a restore is running. wait for it to finish.")
+        if self.busy(server):
+            raise Problem("the panel is busy with mods or an upgrade. wait for that to finish.")
+
+    def plan(self, server, job, *steps):
+        """Set out the steps for the page. "seconds" is how long a finished one took, "expect" how long it usually takes."""
+        job["steps"] = [{"id": s, "label": STEPS[s][0], "state": "todo", "expect": self.expect(server, s)} for s in steps]
+
+    def expect(self, server, step):
+        if step == "backup":
+            seconds = last_backup_seconds(server.get("backup_tag"))
+            if seconds:
+                return seconds
+        return self.timings.get(step) or STEPS[step][1]
+
+    def go(self, job, step, name=None):
+        """Move on to a step. Several steps can share one name, which is what the rest of the code looks at."""
+        self.close(job, "done")
+        row = next((r for r in job["steps"] if r["id"] == step), None)
+        if not row:
+            row = {"id": step, "label": STEPS[step][0], "expect": self.timings.get(step) or STEPS[step][1]}
+            job["steps"] = [r for r in job["steps"] if r["state"] != "todo"] + [row]
+        row.update(state="now", began=int(time.time() * 1000), percent=None)
+        job["step"] = name or step
+
+    def close(self, job, state):
+        """Finish the current step, and remember how long it took."""
+        for row in job["steps"]:
+            if row["state"] == "now":
+                seconds = max(1, round(time.time() - row["began"] / 1000))
+                row.update(state=state, seconds=seconds, percent=None)
+                if state == "done" and row["id"] != "download":  # downloads differ too much to learn from
+                    with self.lock:
+                        self.timings[row["id"]] = seconds
+                        save_state("timings.json", self.timings)
+
+    def shown_job(self, server, found):
+        """The job for the page. Backups and restores started on their own get a step too."""
+        job = self.jobs.get(server["id"])
+        if self.busy(server):
+            return job
+        for step, unit in (("restore", restore_running(server, found)), ("backup", server.get("backup_unit"))):
+            info = found.get(unit, {})
+            if is_running(info):
+                ago = time.clock_gettime(time.CLOCK_MONOTONIC) - int(info.get("InactiveExitTimestampMonotonic") or 0) / 1e6
+                began = int((time.time() - ago) * 1000)
+                return {"step": step, "alone": True, "time": began, "error": None, "steps": [
+                    {"id": step, "label": STEPS[step][0], "state": "now", "began": began, "percent": None, "expect": self.expect(server, step)}]}
+        return job
+
+    def begin(self, server, step, work, *args):
+        previous = self.jobs.get(server["id"]) or {}
+        job = {"step": step, "error": None, "time": int(time.time() * 1000), "backed_up": previous.get("backed_up", 0),
+               "backup_began": previous.get("backup_began", 0), "steps": []}
+        self.jobs[server["id"]] = job
+        mark = BUSY_FILE + server["id"]
+        with open(mark, "w"):
+            pass
+
+        def guarded():
+            quiet = False
+            try:
+                work(server, job, *args)
+            except CalledOff as problem:
+                self.close(job, "failed")
+                job.update(step="done", cancelled=True, done=str(problem))
+            except Problem as problem:
+                quiet = isinstance(problem, NotNow) or step == "download"  # getting something ready never touches the server
+                self.close(job, "failed")
+                job.update(step="failed", error=str(problem))
+                note(server, str(problem), True)
+            except Exception as error:
+                print(f"job: {error!r}", file=sys.stderr, flush=True)
+                self.close(job, "failed")
+                job.update(step="failed", error="something went wrong. details are in: journalctl -u classypanel")
+            finally:
+                job["ended"] = int(time.time() * 1000)
+                if os.path.exists(mark):
+                    os.remove(mark)
+                if job["step"] == "failed" and not quiet:
+                    self.push("job", f"Something went wrong with {server['name']}", job["error"])
+        threading.Thread(target=guarded, daemon=True).start()
+
+    # getting another Minecraft version or mode ready. nothing here touches the running server.
+
+    def run_prepare(self, server, job, version, mode, newest_fabric):
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        found = self.helper(server, {"op": "extras"})
+        now = known_setup(found)
+        chosen = found["next"] or now
+        version, mode = version or chosen["version"], mode or chosen["mode"]
+        if (mode == "paper") != (now["mode"] == "paper"):
+            raise Problem("a paper server stays a paper server, and a fabric or plain one can't become one: "
+                          "paper keeps the nether and the end in folders of their own.", 422)
+        if mode == "paper":
+            info = self.online(server, {"op": "paper", "game": version})  # always its newest stable build
+            loader, launcher = None, info["file"]
+            if not self.helper(server, {"op": "have", "file": launcher})["have"]:
+                self.fetch(server, "server", launcher, {"op": "download", "url": info["url"], "size": info["size"]}, job,
+                           sha256=info["sha256"])
+            return self.finish_prepare(server, job, found, now, version, mode, loader, launcher, info["java"])
+        info = self.online(server, {"op": "versions", "game": version})
+        loader, launcher = now["loader"], now["launcher"]
+        fabric = None
+        if mode == "modded" and (newest_fabric or not (launcher or "").startswith(f"fabric-server-mc.{version}-") or
+                                 not self.helper(server, {"op": "have", "file": launcher})["have"]):
+            if not info["loader"]:
+                raise Problem(f"fabric doesn't support minecraft {version} yet, so mods can't run on it. wait a few days, or upgrade "
+                              "with datapacks only and turn the mods back on later.")
+            loader, fabric = info["loader"], info["launcher"]
+            launcher = f"fabric-server-mc.{version}-loader.{loader}-launcher.{fabric}.jar"
+        # Mojang's own file. Fabric's launcher uses it too.
+        jar = f"{version}-server.jar"
+        if not self.helper(server, {"op": "have", "file": jar, "sha1": info["server"]["sha1"]})["have"]:
+            self.fetch(server, "server", jar, {"op": "download", "url": info["server"]["url"], "size": info["server"]["size"]}, job,
+                       sha1=info["server"]["sha1"])
+        if fabric and not self.helper(server, {"op": "have", "file": launcher})["have"]:
+            self.fetch(server, "server", launcher, {"op": "launcher", "game": version, "loader": loader, "launcher": fabric}, job)
+        self.finish_prepare(server, job, found, now, version, mode, loader, launcher, info["java"])
+
+    def finish_prepare(self, server, job, found, now, version, mode, loader, launcher, java):
+        """Queue the version, and the newest mods, plugins and datapacks for it."""
+        wanted = {"op": "setup", "version": version, "mode": mode, "loader": loader, "launcher": launcher, "java": java}
+        missed = []
+        self.helper(server, wanted)
+        if version != now["version"] or (mode == "modded" and now["mode"] != "modded"):
+            files = self.look_up(server, found, version, upgrade=True)
+            unlisted = []
+            for kind in ADDONS:
+                for item in found[kind]:
+                    new = files.get(item["info"]["sha512"], {})
+                    if not item["on"] or any(c["kind"] == kind and c["file"] == new.get("file") for c in found["pending"]):
+                        continue
+                    if new.get("state") == "update":
+                        try:
+                            self.fetch_mod(server, kind, new, item["file"], job)
+                        except Problem as problem:
+                            missed.append(f"{item['file']}: {problem}")
+                    elif new.get("state") in ("none", "unknown") and kind != "datapacks":
+                        unlisted.append(item["info"].get("name") or item["file"])
+            self.helper(server, {**wanted, "unlisted": unlisted})
+        if missed:
+            raise Problem(("an update" if len(missed) == 1 else "some updates") + " didn't download, so press the button again. " + " ".join(missed))
+        self.close(job, "done")
+        job["step"] = "ready"
+
+    # back up, test, then restart with the waiting changes
+
+    def begin_apply(self, server, body):
+        found = self.helper(server, {"op": "extras"})
+        if not found["pending"] and not found["next"]:
+            raise Problem("there are no changes waiting")
+        if found["problems"]:
+            raise Problem("not yet: " + ". ".join(p["text"] for p in found["problems"][:5]) + ".", 422)
+        if unit_info(server["backup_unit"]).get("ActiveState") == "activating":
+            raise Problem("a backup is running. wait for it to finish.")
+        tested = passed(found) or not server.get("test_unit")
+        online = self.sure_players(server)
+        if online and found["next"]:
+            raise Problem("someone is online. switching versions or modes has to wait until nobody is.")
+        if online and not tested:
+            raise Problem("someone is online. the test start needs the server's spare memory, so it has to wait until nobody is.")
+        agreed = body.get("players")
+        self.begin(server, "backup", self.run_apply, found, tested, agreed if isinstance(agreed, int) else 0)
+
+    # telling players what's going on
+
+    def tell(self, server, text, who="@a"):
+        """A message to players, the way their game shows one (games.py). Minecraft only answers when it didn't arrive."""
+        if not text.isprintable():
+            raise Problem("that isn't a message i can send", 400)
+        line = games.of(server).tell_command(text, None if who == "@a" else who)
+        if not line:
+            raise Problem("this server can't show that to players", 400)
+        reply = self.command(server, line)
+        if not reply and who == "@a":
+            print(f"said {server['id']}: {text}", file=sys.stderr, flush=True)
+        return reply
+
+    def announce(self, server, text, who="@a"):
+        """Tells players what's going on. If it doesn't arrive, the work goes on."""
+        if "tell" not in games.of(server).can or self.online_players(server) == 0:  # None: it lags, but may still pass it on
+            return False
+        try:
+            self.tell(server, text, who)
+        except Problem as problem:
+            print(f"telling players: {problem}", file=sys.stderr, flush=True)
+        return True
+
+    def notice(self, server, why, reason=""):
+        """What players see when they're disconnected, or try to join while the server is off.
+        mc-save.sh and doorman.py read it."""
+        text = {"stop": "{} is off for now. See you later!", "restart": "{} is restarting. Try again in a minute.",
+                "update": "{} is restarting for an update. Try again in a minute.",
+                "test": "{} is getting an update. Try again in a few minutes.",
+                "restore": "{} is going back to an earlier backup. Try again in a few minutes."}.get(why)
+        if text and reason:
+            first, rest = text.split(". ", 1)
+            text = f"{first}. {because(reason)} {rest}"
+        if "notice" not in games.of(server).can or not text:
+            return
+        try:
+            with open(NOTICE_FILE + ".new", "w") as f:
+                f.write(text.replace("{}", server["name"], 1) + "\n")
+            os.replace(NOTICE_FILE + ".new", NOTICE_FILE)
+        except OSError as error:
+            print(f"notice: {error}", file=sys.stderr, flush=True)
+
+    def count_down(self, server, what, more, why=""):
+        """Tell players when and why, and give them the time to get safe. "why" and "more" go with the first message."""
+        steps = server.get("countdown", [30, 10, 5])
+        called_off = self.countdowns[server["id"]] = threading.Event()
+        try:
+            for now, after in zip(steps, steps[1:] + [0]):
+                self.announce(server, f"{why} {server['name']} {what} in {now} seconds. {more}".strip() if now == steps[0] else
+                              f"{server['name']} {what} in {now} seconds.")
+                if called_off.wait(now - after):
+                    break
+        finally:
+            with self.action_lock:  # from here on, "cancel" says it's too late
+                del self.countdowns[server["id"]]
+        if not called_off.is_set() and self.backing_up(server):  # a scheduled one, that began during the countdown
+            self.announce(server, f"Never mind, {server['name']} stays online.")
+            raise NotNow("a backup just started, so nothing was stopped. try again when it's done, in about two minutes.")
+        if called_off.is_set():
+            self.announce(server, f"Never mind, {server['name']} stays online.")
+            raise CalledOff("the server stayed online, and players were told.")
+        try:
+            with open(os.path.join(os.path.dirname(NOTICE_FILE), "warned"), "w"):  # so mc-save.sh doesn't count down again
+                pass
+        except OSError as error:
+            print(f"warned: {error}", file=sys.stderr, flush=True)
+
+    def backing_up(self, server):
+        return bool(server.get("backup_unit")) and unit_info(server["backup_unit"]).get("ActiveState") == "activating"
+
+    def greet_joiners(self, server, over, told):
+        """While a job runs, tell whoever joins that something is coming."""
+        known = None
+        while not over.wait(server.get("greet_seconds", 5)):
+            try:
+                names = set(minecraft_players(server["game_port"])["names"])
+            except (OSError, ValueError):
+                continue  # off, for example during the test
+            for name in names - (names if known is None else known):
+                if re.fullmatch(r"[A-Za-z0-9_]{1,16}", name):
+                    time.sleep(server.get("greet_pause", 2))  # let them load in first
+                    self.announce(server, "An update is being prepared. You can keep playing.", name)
+                    told.append(name)
+            known = names
+
+    def run_power(self, server, job, action, why):
+        """Stop or restart with people on: they get a countdown first."""
+        self.plan(server, job, "warning", *["restart", "starting"] if action == "restart" else ["stop"])
+        self.go(job, "warning")
+        self.count_down(server, "restarts" if action == "restart" else "closes", "The world is saved first" +
+                        (", and it's back in about a minute." if action == "restart" else "."),
+                        because(why or ("Restarting server…" if action == "restart" else "Stopping server…")))
+        self.notice(server, action, why)
+        self.go(job, action)
+        if systemctl(action, server["unit"]):
+            raise Problem(f"the server didn't {action}. look at the console.")
+        if action == "restart":
+            job["done"] = "the server is back online."
+            self.go(job, "starting")
+            if not self.wait_online(server, time.time(), server.get("start_seconds", 240)):
+                raise Problem("the server hasn't come back online. look at the console.")
+        self.close(job, "done")
+        job.update(step="done", done=job.get("done") or "the server is off. the world was saved.")
+
+    def online_players(self, server, tries=1):
+        """How many are on. None if the server is running but doesn't say, for example when it's lagging."""
+        for left in reversed(range(tries)):
+            info = unit_info(server["unit"])
+            players = self.status(server, info)["players"]
+            if players:
+                return players["online"]
+            if info.get("ActiveState") != "active" or server.get("players") not in games.KINDS:
+                return 0
+            if left:
+                time.sleep(server.get("poll_seconds", 2))
+        return None
+
+    def sure_players(self, server):
+        online = self.online_players(server, 3)
+        if online is None:
+            raise Problem("the server isn't answering, so i can't tell if anyone is online, and nothing was restarted. try again in a "
+                          "minute, or stop the server first.")
+        return online
+
+    def wait_online(self, server, began, seconds):
+        restarts = unit_info(server["unit"]).get("NRestarts", "0")
+        while time.time() - began < seconds:
+            info = unit_info(server["unit"])
+            if info.get("ActiveState") == "failed" or info.get("NRestarts", "0") != restarts:
+                return False  # it crashed, and systemd is trying again
+            if self.status(server, info)["status"] == "online":
+                return True
+            time.sleep(server.get("poll_seconds", 2))
+        return False
+
+    def run_apply(self, server, job, found, tested, agreed):
+        over, told = threading.Event(), []
+        self.announce(server, "An update is being prepared. You can keep playing, and there's a countdown before any restart.")
+        if "chat" in games.of(server).can:
+            threading.Thread(target=self.greet_joiners, args=(server, over, told), daemon=True).start()
+        try:
+            self.run_changes(server, job, found, tested, agreed)
+        except Problem:
+            if told or agreed:
+                self.announce(server, "The update is on hold for now.")
+            raise
+        finally:
+            over.set()
+
+    def run_changes(self, server, job, found, tested, agreed):
+        upgrade = bool(found["next"])
+        stopped = False
+        # A backup from the last 10 minutes still counts, if someone joining stopped the last try.
+        backed_up = time.time() - job["backed_up"] <= 600
+        self.plan(server, job, *[] if backed_up else ["backup"], *[] if tested else ["copy", "boot"], *["warning"] if agreed else [],
+                  "restart", "starting")
+        try:
+            if not backed_up:
+                self.back_up(server, job)
+            if not tested:
+                self.need_players(server, 0)
+                self.go(job, "copy", "test")
+                if free_memory() < server.get("test_memory", 3_300_000_000) and \
+                        unit_info(server["unit"]).get("ActiveState") == "active":
+                    job["paused"] = stopped = True  # not enough memory for both, and nobody is playing
+                    self.notice(server, "test")
+                    if systemctl("stop", server["unit"]):
+                        raise Problem("the server didn't stop for the test start, so nothing was changed.")
+                self.follow_test(server, job)
+                test = self.helper(server, {"op": "extras"})
+                if not passed(test):
+                    result = test["test"] or {}
+                    details = result.get("details") or []
+                    raise Problem("the test start failed, so nothing was changed. " + (result.get("reason") or "it didn't finish") + "." +
+                                  (" " + " ".join(details[:4]) if details else ""))
+            online = self.need_players(server, 0 if upgrade else agreed)
+            if online:
+                self.go(job, "warning")
+                self.count_down(server, "restarts for an update", "The world is saved first, and it's back in a minute or two.")
+            if restore_running(server):
+                raise NotNow("a restore is running, so nothing was restarted.")
+            if self.backing_up(server):
+                raise NotNow("a backup is running, so nothing was restarted. try again when it's done, in about two minutes.")
+            # Going back after an upgrade means restoring this backup, so it has to include everyone's latest play.
+            for _ in range(3):
+                if not upgrade or not joined_since(server, job["backup_began"]):
+                    break
+                self.back_up(server, job)
+                self.need_players(server, 0)
+            else:
+                if joined_since(server, job["backup_began"]):
+                    raise NotNow("people keep joining, so nothing was restarted. try again when it's quiet.")
+            backup = self.fresh_backup(server, job["backup_began"]) if upgrade else None
+            self.need_players(server, 0 if upgrade else max(agreed, online))
+            self.go(job, "restart")
+            self.notice(server, "update")
+            self.helper(server, {"op": "arm"})
+        except Exception:
+            if stopped:
+                systemctl("start", server["unit"])
+            raise
+        job["backed_up"] = 0
+        began = time.time()
+        if not systemctl("restart", server["unit"], 300):
+            self.go(job, "starting")
+            if self.wait_online(server, began, server.get("start_seconds", 240) * (3 if upgrade else 1)):
+                after = self.helper(server, {"op": "extras"})
+                if after["next"] or after["pending"]:
+                    raise Problem("the server is back, but the changes didn't go in. they're still waiting. the console says why.")
+                self.close(job, "done")
+                job["step"] = "done"
+                note(server, "the changes went in: " + changed(found))
+                return
+        self.roll_back(server, job, upgrade, backup)
+
+    def follow_test(self, server, job):
+        """Run the test start, and pass on how far it is."""
+        test = threading.Thread(target=systemctl, args=("start", server["test_unit"], 3600), daemon=True)
+        test.start()
+        began = time.time()
+        while test.is_alive():
+            test.join(server.get("poll_seconds", 1))
+            try:
+                far = self.helper(server, {"op": "progress"})
+            except Problem:
+                continue  # only the display misses out
+            if far.get("time", 0) < began:
+                continue  # still about the last test
+            row = next(r for r in job["steps"] if r["id"] == "copy")
+            if far.get("stage") == "copy" and row["state"] == "now":
+                row["percent"] = far.get("percent")
+            elif far.get("stage") == "boot" and row["state"] == "now":
+                self.go(job, "boot", "test")
+
+    def need_players(self, server, allowed):
+        online = self.sure_players(server)
+        if online > allowed:
+            raise NotNow("someone joined meanwhile, so nothing was restarted. the backup is done. "
+                          "press the button again when you're ready.")
+        return online
+
+    def back_up(self, server, job):
+        self.go(job, "backup")
+        job["backup_began"] = time.time()
+        if systemctl("start", server["backup_unit"], 3600):
+            raise Problem("the backup failed, so nothing was restarted. your changes are still waiting.")
+        job["backed_up"] = time.time()
+
+    def fresh_backup(self, server, began):
+        """The backup that was just made. Rolling back to an older one would lose what was played since."""
+        for _ in range(30):
+            items = self.backups(server)["items"]
+            if items and items[0]["time"] / 1000 >= began - 60:
+                return items[0]["id"]
+            time.sleep(server.get("poll_seconds", 2))
+        raise Problem("the new backup isn't in the list yet, so nothing was restarted. try again in a minute.")
+
+    def roll_back(self, server, job, upgrade, backup):
+        """The server didn't come back. Put the old mods back, or after an upgrade the old server and world."""
+        self.close(job, "failed")
+        self.go(job, "undo")
+        self.notice(server, "test")
+        note(server, "the server didn't come back with the changes, so they're being undone", True)
+        if upgrade:
+            # The new version may have changed the world already, so only the backup is sure to fit the old one.
+            systemctl("stop", server["unit"])
+            if systemctl("start", server["restore_unit"].replace("@.", f"@{backup}."), 3600):
+                raise Problem("the server didn't come back, and putting the backup back failed too. the server is off so nothing gets "
+                              "worse. the console says why.")
+            systemctl("start", server["unit"])
+        else:
+            try:
+                self.helper(server, {"op": "undo"})
+                self.helper(server, {"op": "arm"})
+            except Problem as problem:  # nothing to put back, so the mods aren't the cause
+                print(f"roll back: {problem}", file=sys.stderr, flush=True)
+            systemctl("restart", server["unit"])
+        if self.wait_online(server, time.time(), server.get("start_seconds", 240)):
+            self.close(job, "done")
+            raise Problem("the server didn't come back with the changes, so i put everything back how it was. it's online again. "
+                          "the console shows what went wrong.")
+        raise Problem("the server didn't come back with the changes. i put the old ones back, but it still isn't online. look at the console.")
+
+    def command(self, server, command):
+        if not server.get("rcon_port"):
+            raise Problem("this server has no console")
+        command = command.strip().removeprefix("/") if isinstance(command, str) else ""
+        if not command or len(command.encode()) > 1400 or not command.isprintable():
+            raise Problem("that isn't a command i can send", 400)
+        before = self.saved_settings(server) if re.fullmatch(r"(minecraft:)?whitelist +(on|off)", command) else None
+        reply, = self.ask_console(server, [command])
+        if before:
+            self.keep_settings(server, before)
+        return reply
+
+    def ask_console(self, server, commands):
+        if not server.get("rcon_port"):
+            raise Problem("this server has no console")
+        try:
+            with open(os.path.join(CREDENTIALS, server["rcon_credential"])) as f:
+                password = f.read().strip()
+            return rcon(server["rcon_port"], password, commands)
+        except (OSError, ValueError) as error:
+            print(f"console: {error!r}", file=sys.stderr, flush=True)
+            raise Problem("the server's console isn't answering", 502)
+
+    # players
+
+    def player(self, server, body):
+        if "players" not in games.of(server).can:
+            raise Problem("this server has no players page", 404)
+        if body.get("do") == "forget":
+            return self.unlist(server, body)
+        shape, name = PLAYER_COMMANDS.get(str(body.get("do"))), body.get("name")
+        if not shape:
+            raise Problem("unknown action", 404)
+        # Only a plain name. Something like @a would mean everyone.
+        if "{}" in shape and not (isinstance(name, str) and PLAYER_NAME.fullmatch(name)):
+            raise Problem("that isn't a player name. they have up to 16 letters, numbers and underscores.", 400)
+        command = shape.format(name)
+        reply = self.command(server, command)
+        if not re.search(r"\bnot\b|already|nothing changed|no player", reply, re.I):  # the page looks for the same words
+            note(server, {"kick": "kicked {}", "ban": "banned {}", "unban": "unbanned {}", "op": "made {} an operator", "deop": "made {} a normal player",
+                          "allow": "added {} to the whitelist", "disallow": "removed {} from the whitelist", "whitelist-on": "turned the whitelist on",
+                          "whitelist-off": "turned the whitelist off"}[body["do"]].format(name))
+        return reply
+
+    def unlist(self, server, body):
+        """Take a player off the players list: no operator, not on the whitelist. Their things in the world are kept, and once they play again they're back."""
+        name, ident = body.get("name"), body.get("id")
+        if not (isinstance(name, str) and PLAYER_NAME.fullmatch(name) and isinstance(ident, str) and re.fullmatch(r"[0-9a-f]{32}", ident)):
+            raise Problem("that isn't a player name. they have up to 16 letters, numbers and underscores.", 400)
+        self.ask_console(server, [f"deop {name}", f"whitelist remove {name}"])
+        with self.lock:
+            self.forgotten.setdefault(server["id"], {})[ident] = int(time.time() * 1000)
+            save_state("forgotten.json", self.forgotten)
+        note(server, f"removed {name} from the players list")
+        return f"removed {name} from the list"
+
+    def saved_settings(self, server):
+        if not server.get("files_socket"):
+            return None
+        try:
+            return self.helper(server, {"op": "read", "path": "server.properties"})["text"]
+        except Problem:
+            return None
+
+    def keep_settings(self, server, before):
+        """Minecraft writes all the settings it started with back to the file when the whitelist is switched. That undoes what was
+        saved since and waits for a restart, so put that back."""
+        now = self.helper(server, {"op": "read", "path": "server.properties"})
+        line = re.compile(r"^[ \t]*([\w.-]+)[ \t]*[=:].*$", re.M)
+        wanted = {m[1]: m[0] for m in line.finditer(before) if m[1] != "white-list"}
+        text = line.sub(lambda m: wanted.pop(m[1], m[0]), now["text"])
+        if text != now["text"]:
+            self.helper(server, {"op": "write", "path": "server.properties", "text": text, "mark": now["mark"]})
+
+    def skin(self, ident, player):
+        """A player's skin. Mojang is asked once a day, and the last one is kept in case it doesn't answer."""
+        server = self.server(ident)
+        if not server.get("updates_socket"):
+            raise Problem("not found", 404)
+
+        def stale(known):
+            return not known or time.time() - known["time"] > 86400
+        known = self.skins.get(player)
+        with self.skin_lock if stale(known) else contextlib.nullcontext():  # one question to Mojang at a time, but nobody waits for a skin that's here
+            known, now = self.skins.get(player), time.time()
+            if stale(known) and now >= self.skins_rest:
+                try:
+                    known = self.skins[player] = {"time": now, "png": self.online(server, {"op": "skin", "player": player})["skin"]}
+                    for old in sorted(self.skins, key=lambda p: self.skins[p]["time"])[:-300]:
+                        del self.skins[old]
+                    save_state("skins.json", self.skins)
+                except Problem:
+                    self.skins_rest = now + 60
+        if not known or not known["png"]:
+            raise Problem("no skin", 404)
+        return base64.b64decode(known["png"])
+
+
+def because(why):
+    """The reason as its own sentence. "Updating server…" already is one."""
+    return why if why.endswith("…") else f"Reason: {why}."
+
+
+def changed(found):
+    """The waiting changes in a few words."""
+    words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off"}
+    parts = [f"{words[c['do']]} {c['file']}" for c in found["pending"] if not c.get("replaced")]
+    if found["next"]:
+        parts.insert(0, f"minecraft {found['next']['version']}, {found['next']['mode']}")
+    return ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else "")
+
+
+def joined_since(server, began):
+    """Has anyone joined since then, even if they've left again? Chat that says so only costs an extra backup."""
+    out = run("journalctl", f"_SYSTEMD_UNIT={server['unit']}", f"--since=@{int(began)}", "-o", "cat", "--no-pager", "-q").stdout
+    return " joined the game" in out
+
+
+class Counted:
+    """Counts a download as it's read, for the progress bar."""
+
+    def __init__(self, stream, size, row, name):
+        self.stream, self.size, self.row, self.seen = stream, size, row, 0
+        row.update(percent=0, detail=name)
+
+    def read(self, count):
+        data = self.stream.read(count)
+        self.seen += len(data)
+        self.row["percent"] = self.seen * 100 // self.size
+        return data
+
+
+def last_backup_seconds(tag):
+    """The backup script logs lines like "OK: server-....tar.gz (3.2G, 104s)"."""
+    if not tag:
+        return None
+    text = run("journalctl", "-t", tag, "-n", "20", "-o", "cat", "--no-pager", "-q").stdout
+    times = re.findall(r"^OK: .*, (\d+)s\)", text, re.M)
+    return int(times[-1]) if times else None
+
+
+def paper_build(setup):
+    """The build of Paper this setup runs, or None."""
+    match = setup and setup["mode"] == "paper" and re.fullmatch(r"paper-.+-([0-9]{1,6})\.jar", setup.get("launcher") or "")
+    return int(match[1]) if match else None
+
+
+def known_setup(found):
+    if not found["setup"]:
+        raise Problem("i can't tell which minecraft version this is. details are in: journalctl -u classypanel-files", 500)
+    return found["setup"]
+
+
+def passed(found):
+    """Did exactly this queue pass its test start?"""
+    test = found["test"] or {}
+    return bool(test.get("ok")) and test.get("mark") == found["mark"]
+
+
+def newer(a, b):
+    try:
+        return [int(n) for n in a.split(".")] > [int(n) for n in b.split(".")]
+    except ValueError:
+        return False
+
+
+def next_backup(hours):
+    """The next scheduled time, in the server's own time zone."""
+    now = time.time()
+    day = time.localtime(now)
+    times = [time.mktime((day.tm_year, day.tm_mon, day.tm_mday + d, h, 0, 0, 0, 0, -1))
+             for d in (0, 1) for h in hours]
+    return int(min((t for t in times if t > now), default=0) * 1000) or None
+
+
+def last_problem(tag):
+    if not tag:
+        return None
+    text = run("journalctl", "-t", tag, "-n", "1", "-o", "cat", "--no-pager", "-q").stdout.strip()
+    return text[:300] if text.startswith("ERROR") else None
+
+
+def failed_test(tag):
+    """The backup that didn't pass the monthly test, until a later one passes."""
+    problem = last_problem(tag)
+    match = re.search(r"server-(\d{4}(?:-\d\d){4})", problem or "")
+    return match[1] if match else "unknown" if problem else None
+
+
+def copy_computers(server):
+    """The computers that may download backups, by name, and since when that file says so."""
+    try:
+        with open(COPY_KEYS) as f:
+            lines, since = f.read().splitlines(), int(os.fstat(f.fileno()).st_mtime * 1000)
+    except OSError:
+        return [], None
+    names = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 3 and parts[:2] == ["restrict", "ssh-ed25519"]:
+            names.append(copy_name(parts[3] if len(parts) > 3 else "", server))
+    return list(dict.fromkeys(names)), since
+
+
+def copy_name(name, server):
+    """The first computer that kept copies had no name of its own, or was COPY_TO-backup: servers.json's copy_to says it."""
+    first = server.get("copy_to")
+    legacy = ("", "classypanel-backup", "the other computer", "other-computer") + ((first + "-backup",) if first else ())
+    return first or "the other computer" if name in legacy else name
+
+
+def last_copies(server):
+    """For each computer that keeps copies: when it last made a verified one, how many it keeps, and whether its latest try failed."""
+    names, since = copy_computers(server)
+    tag = server.get("copy_tag")
+    out = run("journalctl", "-t", tag, "-n", "300", "-o", "json", "--no-pager", "-q").stdout if tag and names else ""
+    found = {name: {"name": name, "time": None, "failed": False, "kept": None, "file": None, "first": i == 0, "since": since} for i, name in enumerate(names)}
+    for raw in out.splitlines():
+        try:
+            item = json.loads(raw)
+            text, when = str(item.get("MESSAGE")), int(item["__REALTIME_TIMESTAMP"]) // 1000
+        except (ValueError, KeyError):
+            continue
+        match = COPY_LINE.match(text)
+        copy = match and found.get(copy_name(match[2], server))
+        if not copy:
+            continue
+        copy["failed"] = match[1] == "ERROR"
+        if match[1] == "OK":
+            copy.update(time=when, kept=int(match[4]), file=match[3])
+    return list(found.values())
+
+
+def adopt_command():
+    """The line that brings in a server this computer already has. Only root can, so the page shows it to paste."""
+    return f"sudo bash {shlex.quote(source_folder() + '/deploy/minecraft/new-minecraft.sh')} --adopt /path/to/your/server"
+
+
+def source_folder():
+    """Where install.sh was run from, which is where its scripts are."""
+    try:
+        with open(os.environ.get("CLASSYPANEL_SOURCE", "/opt/classypanel/source")) as f:
+            source = f.read().strip()
+    except OSError:
+        source = ""
+    return source if re.fullmatch(r"/[A-Za-z0-9/._ -]{1,200}", source) else "/path/to/classypanel"
+
+
+def tailscale_command():
+    """The line that sets up Tailscale for the panel. It needs root, so the page shows it to paste."""
+    return f"sudo bash {shlex.quote(source_folder() + '/deploy/tailscale.sh')}"
+
+
+def own_address():
+    """This computer's address on the home network, for the copy scripts to reach it."""
+    return next(iter(run("hostname", "-I").stdout.split()), None)
+
+
+# ---------- sessions and passwords ----------
+
+def password_file():
+    """The password that counts: the one set in the terminal, or else the one from the first-run page."""
+    return next((path for path in (PASSWORD_FILE, OWNER_FILE) if os.path.exists(path)), None)
+
+
+def session_key(token):
+    """Only this fingerprint is stored, so a copy of the file can't be used to sign in.
+    The password is mixed in, so changing it signs every device out."""
+    with open(password_file() or PASSWORD_FILE, "rb") as f:
+        return hmac.new(f.read(), token.encode(), "sha256").hexdigest()
+
+
+def load_state(name):
+    try:
+        with open(os.path.join(os.path.dirname(SESSION_FILE), name)) as f:
+            value = json.load(f)
+            return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(name, value):
+    """Keep something for after a restart. On a full disk that doesn't work, but everything else should: that's when you need the panel."""
+    path = os.path.join(os.path.dirname(SESSION_FILE), name)
+    try:
+        with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(value, f)
+        os.replace(path + ".new", path)
+    except OSError as error:
+        print(f"couldn't save {name}: {error}", file=sys.stderr, flush=True)
+
+
+def load_sessions():
+    """Each signed-in device: until when, and who (empty for the owner). Before helpers, it was only until when."""
+    try:
+        with open(SESSION_FILE) as f:
+            return {str(k): [float(v), ""] if isinstance(v, (int, float)) else [float(v[0]), str(v[1])] for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError, TypeError, IndexError, KeyError):
+        return {}
+
+
+TWO_STEP_FILE = "two-step.json"  # for each account that has it on, the authenticator secret and the last code used
+OWNER_KEY = "owner"  # the owner's entry in it. Helpers' ids are hex, so they can't clash
+
+
+def totp(secret, step):
+    """The 6-digit code an authenticator app shows for this 30-second step (RFC 6238, the kind they all use)."""
+    digest = hmac.new(base64.b32decode(secret), struct.pack(">Q", step), "sha1").digest()
+    start = digest[-1] & 15
+    return f"{(struct.unpack('>I', digest[start:start + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def code_step(secret, code, last):
+    """Which step the code is from, if it's right: this one, or one either side, for a phone's clock that's a little off.
+    None if it's wrong, or was used already."""
+    code, now = re.sub(r"\s", "", str(code)), int(time.time() // 30)
+    if not re.fullmatch(r"\d{6}", code):
+        return None
+    return next((step for step in (now - 1, now, now + 1) if step > last and hmac.compare_digest(totp(secret, step), code)), None)
+
+
+def two_step_off():
+    """For a lost phone: sudo python3 /opt/classypanel/panel.py two-step-off. Switches it off for the owner."""
+    global SESSION_FILE
+    SESSION_FILE = os.path.join(os.environ.get("STATE_DIRECTORY") or "/var/lib/classypanel-sessions", "sessions.json")
+    steps = load_state(TWO_STEP_FILE)
+    if steps.pop(OWNER_KEY, None) is None:
+        return print("Two-step sign-in was already off for the owner.")
+    with open(os.path.join(os.path.dirname(SESSION_FILE), TWO_STEP_FILE), "r+") as f:  # the same file, so it keeps its owner
+        f.truncate(0)
+        json.dump(steps, f)
+    print("Two-step sign-in is off for the owner. Sign in with the password alone, then turn it on again in settings.")
+
+
+INVITE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # none that look alike
+
+
+def invite_code():
+    code = "".join(secrets.choice(INVITE_LETTERS) for _ in range(12))
+    return "-".join(code[i:i + 4] for i in (0, 4, 8))
+
+
+def invite_digest(code):
+    """Only this is kept, so the helpers file can't be used to join."""
+    plain = re.sub(r"[^A-Z0-9]", "", str(code).upper())
+    return hashlib.sha256(plain.encode()).hexdigest() if plain else ""
+
+
+def check_hash(password, stored):
+    """A helper's password. With nothing stored it still takes as long, so a wrong name and a wrong password look alike."""
+    try:
+        salt, wanted = (bytes.fromhex(part) for part in stored.split())
+    except (AttributeError, ValueError):
+        salt, wanted = b"0" * 16, b""
+    return hmac.compare_digest(hash_password(password, salt), wanted) and bool(wanted)
+
+
+def hash_password(password, salt):
+    return hashlib.scrypt(password.encode(), salt=salt, n=2 ** 15, r=8, p=1, maxmem=64 * 1024 ** 2)
+
+
+def check_password(password):
+    with open(password_file()) as f:
+        salt, wanted = (bytes.fromhex(part) for part in f.read().split())
+    return hmac.compare_digest(hash_password(password, salt), wanted)
+
+
+def set_password():
+    first = getpass.getpass("New panel password (at least 10 characters): ")
+    if len(first) < 10:
+        sys.exit("Too short. Nothing was changed.")
+    if getpass.getpass("Type it again: ") != first:
+        sys.exit("Those didn't match. Nothing was changed.")
+    salt = secrets.token_bytes(16)
+    temp = PASSWORD_FILE + ".new"
+    with open(temp, "w") as f:
+        f.write(f"{salt.hex()} {hash_password(first, salt).hex()}\n")
+    os.chmod(temp, 0o640)
+    if os.geteuid() == 0:
+        import grp
+        os.chown(temp, 0, grp.getgrnam("classypanel").gr_gid)
+    os.replace(temp, PASSWORD_FILE)
+    print("Password saved.")
+
+
+# ---------- web ----------
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "classypanel"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+    timeout = 30
+    # The head and the body of an answer go out apart. Without this, the body first waits 40 ms for the other side to confirm the head.
+    disable_nagle_algorithm = True
+    unread = False  # is what the browser sent still waiting? Then nothing else can come over this connection
+    panel = None
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, body, kind="application/json", extra=(), cache="no-store", packed=None):
+        """"packed" makes a smaller version of the body, for a browser that can read that."""
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        if packed is None and len(data) > 4000 and kind == "application/json":
+            def packed():
+                return gzip.compress(data, 4)
+        self.send_response(status)
+        if packed and status == 200:
+            self.send_header("Vary", "Accept-Encoding")
+            if re.search(r"\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))", self.headers.get("Accept-Encoding", "")):
+                data = packed()
+                self.send_header("Content-Encoding", "gzip")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.send_header("Content-Type", kind)
+        if status != 304:
+            self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "
+                         "style-src 'self' 'sha256-V8QQ0bM8vK+sYGxIPWsoI2Yh4qMjP/+s12MYfNsLYGE='; font-src 'self'; "
+                         "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        for name, value in extra:
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def token(self):
+        try:
+            jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+            return jar[COOKIE].value if COOKIE in jar else ""
+        except cookies.CookieError:
+            return ""
+
+    def cookie(self, token, age):
+        https = self.headers.get("X-Forwarded-Proto") == "https" or self.headers.get("Host", "") in self.panel.tailnet_hosts
+        secure = "; Secure" if https else ""
+        return ("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
+
+    def guarded(self, work):
+        WHO.name = None  # each request starts as nobody
+        try:
+            # Refuse other host names, so a hostile web page can't point its own name at this panel.
+            host = self.headers.get("Host", "")
+            if host not in self.panel.hosts:
+                raise Problem("unknown host", 421)
+            # A safety net for setup mistakes: on the public name, refuse anything that didn't come
+            # through the Cloudflare login. The tunnel's "Protect with Access" does the real check.
+            # The icons are harmless, and iPhones may fetch them without signing in.
+            if host in self.panel.public_hosts and not self.headers.get("Cf-Access-Jwt-Assertion") \
+                    and not self.path.startswith("/icon-"):
+                raise Problem("the cloudflare login isn't set up for this address", 403)
+            work()
+        except Problem as problem:
+            self.sorry(problem.status, str(problem), problem.more)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except Exception as error:
+            print(f"error: {error!r}", file=sys.stderr, flush=True)
+            self.sorry(500, "something went wrong. details are in: journalctl -u classypanel")
+
+    def sorry(self, status, text, more=None):
+        self.close_connection |= self.unread
+        try:
+            self.reply(status, {**(more or {}), "error": text})
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):  # the browser has already gone
+            self.close_connection = True
+
+    def need_session(self, owner=False):
+        """Who's asking. With owner, only the owner may."""
+        me = self.panel.me(self.token())
+        if not me:
+            raise Problem("sign in first", 401)
+        WHO.name = me["name"] if me["role"] != "owner" else None
+        if owner and me["role"] != "owner":
+            raise Problem(f"only the owner can do that. a {me['role']} can't.", 403)
+        return me
+
+    def do_GET(self):
+        self.guarded(self.get)
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self.unread = True
+        self.guarded(self.post)
+
+    def get(self):
+        url = urlsplit(self.path)
+        if url.path in FILES:
+            check_lists()
+            name, kind = FILES[url.path]
+            data, tag = static_file(name)
+            packed = functools.partial(small_file, name) if name.endswith((".html", ".js", ".css", ".svg", ".md", ".webmanifest")) else None
+            # The page asks for its files by version, so the browser can keep those and open without asking again.
+            if url.query == "v=" + tag:
+                return self.reply(200, data, kind, cache="private, max-age=31536000, immutable", packed=packed)
+            # Anything else it may keep, but has to ask if it's still the newest.
+            same = tag in self.headers.get("If-None-Match", "")  # Cloudflare may put W/ in front
+            return self.reply(304 if same else 200, b"" if same else data, kind, [("ETag", f'"{tag}"')], "private, no-cache", packed)
+        if url.path == "/api/setup":  # before signing in, so the page knows which form to show
+            return self.reply(200, {"open": self.panel.setup_open()})
+        if url.path == "/api/about":
+            return self.reply(200, self.panel.about(self.need_session()))
+        if url.path == "/api/state":
+            me = self.need_session()
+            query = parse_qs(url.query)
+            cursor = query.get("cursor", [""])[0]
+            if cursor and not CURSOR.fullmatch(cursor):
+                raise Problem("bad cursor", 400)
+            state, token = self.panel.state(query.get("server", [""])[0], cursor or None, me), self.token()
+            return self.reply(200, state, extra=[self.cookie(token, SESSION_SECONDS)] if self.panel.renew(token) else [])
+        events = re.fullmatch(r"/api/([a-z0-9]+)/events", url.path)
+        if events:
+            self.need_session()
+            server = self.panel.server(events[1])
+            return self.reply(200, {"events": read_events(server) if server.get("unit") else []})
+        script = re.fullmatch(r"/api/([a-z0-9]+)/copies/(windows|mac-linux)", url.path)
+        if script:
+            self.need_session(owner=True)
+            data, kind, name = self.panel.copy_script(script[1], script[2])
+            return self.reply(200, data, kind, [("Content-Disposition", f'attachment; filename="{name}"')])
+        history = re.fullmatch(r"/api/([a-z0-9]+)/history", url.path)
+        if history:
+            self.need_session()
+            return self.reply(200, {"points": self.panel.history.get(self.panel.server(history[1])["id"], []), "every": 300})
+        skin = re.fullmatch(r"/api/([a-z0-9]+)/skin", url.path)
+        player = re.fullmatch(r"player=([0-9a-f]{32})", url.query)
+        if skin and player:
+            self.need_session()
+            return self.reply(200, self.panel.skin(skin[1], player[1]), "image/png", cache="private, max-age=86400")
+        raise Problem("not found", 404)
+
+    def post(self):
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            size = -1
+        url = urlsplit(self.path)
+        path = url.path
+        files = re.fullmatch(r"/api/([a-z0-9]+)/(files|upload)", path)
+        # Only someone who is signed in may send anything big.
+        big = files and self.headers.get("X-Classypanel") == "1" and (self.panel.me(self.token()) or {}).get("role") == "owner"
+        limit = (100_000_000 if files[2] == "upload" else 4_000_000) if big else 8192
+        if not 0 <= size <= limit:
+            self.close_connection = True
+            raise Problem("that's too big" if big else "bad request size", 413 if big else 400)
+        if big and files[2] == "upload":
+            self.need_session(owner=True)
+            self.close_connection = True  # in case it's refused before the end
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            request = {"op": "upload", "kind": query.get("kind"), "file": query.get("file"), "size": size}
+            return self.reply(200, self.panel.files(files[1], request, self.rfile, size))
+        raw = self.rfile.read(size)
+        self.unread = False
+        # Other sites can't send this header, so they can't press buttons here.
+        if self.headers.get("X-Classypanel") != "1":
+            raise Problem("bad request", 403)
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise Problem("bad request", 400)
+        if path == "/api/login":
+            token = self.panel.login(str(body.get("password", ""))[:1000], str(body.get("name") or "")[:100], str(body.get("code") or "")[:20])
+            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+        if path == "/api/join":
+            token = self.panel.join(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000])
+            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+        if path == "/api/pair":
+            token = self.panel.pair(str(body.get("code", ""))[:100])
+            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+        if path == "/api/setup":
+            token = self.panel.claim(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000])
+            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+        me = self.need_session()
+        if path == "/api/logout":
+            self.panel.logout(self.token())
+            return self.reply(200, {"ok": True}, extra=[self.cookie("", 0)])
+        if path == "/api/two-step":  # each person's own account, helpers too
+            return self.reply(200, self.panel.two_step(me, body))
+        match = re.fullmatch(r"/api/([a-z0-9]+)/([a-z]+)", path)
+        looks = files and files[2] == "files" and body.get("op") == "players"  # the players page, for anyone signed in
+        if me["role"] != "owner" and not looks and not (match and not files and match[2] in HELPER_ACTIONS[me["role"]]):
+            raise Problem(f"only the owner can do that. a {me['role']} can't.", 403)
+        if path == "/api/helpers":
+            return self.reply(200, self.panel.manage_helpers(body))
+        if path == "/api/notifications":
+            return self.reply(200, self.panel.notifications(body))
+        if path == "/api/panel-update":
+            return self.reply(200, self.panel.panel_update(body))
+        if path == "/api/pairing":
+            return self.reply(200, self.panel.pairing_code(body))
+        if files:
+            if files[2] == "upload" or body.get("op") == "upload" or body.get("op") in INTERNAL:
+                raise Problem("bad request", 400)
+            return self.reply(200, self.panel.files(files[1], body))
+        updates = re.fullmatch(r"/api/([a-z0-9]+)/updates", path)
+        if updates:
+            return self.reply(200, self.panel.update(updates[1], body))
+        if not match:
+            raise Problem("not found", 404)
+        self.reply(200, self.panel.act(match[1], match[2], body))
+
+
+def main():
+    if sys.argv[1:] == ["set-password"]:
+        return set_password()
+    if sys.argv[1:] == ["two-step-off"]:
+        return two_step_off()
+    with open(CONFIG) as f:
+        Handler.panel = Panel(json.load(f))
+    if not password_file() and not os.path.exists(SETUP_FILE):
+        sys.exit("No password set yet. Run: sudo python3 /opt/classypanel/panel.py set-password")
+    ThreadingHTTPServer.request_queue_size = 64  # a page that opens asks for everything at once
+    server = ThreadingHTTPServer(("127.0.0.1", Handler.panel.port), Handler)
+    server.daemon_threads = True
+    print(f"classypanel is on http://127.0.0.1:{Handler.panel.port}", file=sys.stderr, flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

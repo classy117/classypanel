@@ -1,0 +1,18 @@
+// The panel's user may do exactly these things, and nothing else.
+polkit.addRule(function(action, subject) {
+    if (subject.user != "classypanel") return polkit.Result.NOT_HANDLED;
+    if (action.id == "org.freedesktop.systemd1.manage-units") {
+        var unit = action.lookup("unit");
+        var verb = action.lookup("verb");
+        if (unit == "@UNIT@" && (verb == "start" || verb == "stop" || verb == "restart"))
+            return polkit.Result.YES;
+        if ((unit == "minecraft-backup.service" || unit == "minecraft-test.service" || unit == "classypanel-build.service" ||
+             unit == "classypanel-backup-times.service" || unit == "classypanel-copies.service" || unit == "classypanel-self-update.service") && verb == "start")
+            return polkit.Result.YES;
+        if (/^classypanel-lists@[0-9][0-9A-Za-z.-]{0,39}\.service$/.test(unit) && verb == "start")
+            return polkit.Result.YES;
+        if (/^minecraft-(restore|delete)@[0-9]{4}(-[0-9]{2}){4}\.service$/.test(unit) && verb == "start")
+            return polkit.Result.YES;
+    }
+    return polkit.Result.NO;
+});

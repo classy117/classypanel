@@ -1,0 +1,9 @@
+[Unit]
+Description=Let a computer keep backup copies, or stop it, as chosen on the panel
+
+[Service]
+Type=oneshot
+# Reads the answer the panel left, checks it again, and changes which keys may download backups.
+ExecStart=/opt/classypanel/copies.sh
+SyslogIdentifier=backup-copies
+TimeoutStartSec=1min

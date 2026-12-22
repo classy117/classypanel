@@ -1,0 +1,13 @@
+// The panel's user may start, stop and restart Zomboid, back it up, and restore or delete one of its backups.
+// Everything else goes on to 50-classypanel.rules.
+polkit.addRule(function(action, subject) {
+    if (subject.user != "classypanel" || action.id != "org.freedesktop.systemd1.manage-units") return polkit.Result.NOT_HANDLED;
+    var verb = action.lookup("verb");
+    if (action.lookup("unit") == "zomboid.service" && (verb == "start" || verb == "stop" || verb == "restart"))
+        return polkit.Result.YES;
+    if (action.lookup("unit") == "zomboid-backup.service" && verb == "start")
+        return polkit.Result.YES;
+    if (/^zomboid-(restore|delete)@[0-9]{4}(-[0-9]{2}){4}\.service$/.test(action.lookup("unit")) && verb == "start")
+        return polkit.Result.YES;
+    return polkit.Result.NOT_HANDLED;
+});

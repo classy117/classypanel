@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""The panel's only part that goes online. It asks Modrinth about mods and plugins, and Mojang, Fabric and Paper
+about Minecraft versions, and downloads them. It can't see the server's files: the panel hands it fingerprints, and hands what it downloads
+to files.py, which checks the fingerprint again before queueing anything.
+"""
+import base64
+import http.client
+import json
+import os
+import re
+import socket
+import sys
+import threading
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote, urlencode
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import push  # noqa: E402
+import release  # noqa: E402
+
+API = os.environ.get("MODRINTH_API", "https://api.modrinth.com/v2")
+CDN = os.environ.get("MODRINTH_CDN", "https://cdn.modrinth.com")
+MOJANG = os.environ.get("MOJANG_META", "https://piston-meta.mojang.com")
+MOJANG_FILES = os.environ.get("MOJANG_FILES", "https://piston-data.mojang.com")
+PROFILES = os.environ.get("MOJANG_PROFILES", "https://sessionserver.mojang.com")
+TEXTURES = os.environ.get("MOJANG_TEXTURES", "https://textures.minecraft.net")
+FABRIC = os.environ.get("FABRIC_META", "https://meta.fabricmc.net")
+PAPER = os.environ.get("PAPER_API", "https://fill.papermc.io")
+PAPER_FILES = os.environ.get("PAPER_FILES", "https://fill-data.papermc.io")
+# Paper and Modrinth both ask for a name that says what's asking, and where to find out more.
+HEADERS = {"User-Agent": "classypanel (+https://github.com/classy117/classypanel)", "Content-Type": "application/json"}
+LOADERS = {"mods": ["fabric"], "datapacks": ["datapack"], "plugins": ["paper", "spigot", "bukkit"]}
+PAGES = {"mods": "mod", "datapacks": "datapack", "plugins": "plugin"}
+PAPER_JAR = re.compile(r"paper-([0-9][0-9A-Za-z.-]*?)-([0-9]{1,6})\.jar")
+# Full releases only, unless the installed file is already a test version.
+ALLOWED = {"release": {"release"}, "beta": {"release", "beta"}, "alpha": {"release", "beta", "alpha"}}
+MAX_SIZE = 400_000_000
+VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
+
+
+class Problem(Exception):
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+web = urllib.request.build_opener(NoRedirect)
+
+
+def api(path, body=None):
+    return fetch(f"{API}/{path}", "modrinth", body)
+
+
+def fetch(url, who, body=None):
+    request = urllib.request.Request(url, headers=HEADERS, data=None if body is None else json.dumps(body).encode())
+    try:
+        with web.open(request, timeout=20) as reply:
+            return json.loads(reply.read(20_000_000) or b"null")
+    except urllib.error.HTTPError as error:
+        raise Problem(f"{who} is busy. try again in a minute." if error.code == 429
+                      else f"{who} answered with an error ({error.code})", error.code)
+    except (OSError, ValueError, http.client.HTTPException):  # the last one when the answer is cut off
+        raise Problem(f"can't reach {who} right now")
+
+
+def main_file(version):
+    files = version.get("files") or []
+    return next((f for f in files if f.get("primary")), files[0] if files else None)
+
+
+def newest(current, versions):
+    allowed = ALLOWED.get(current.get("version_type"), {"release"})
+    good = [v for v in versions if v.get("version_type") in allowed and main_file(v)
+            and v.get("status", "listed") == "listed"]
+    return max(good, key=lambda v: v["date_published"], default=None)
+
+
+def offer(version, kind):
+    """What the panel needs to show and download one version of a mod."""
+    file = main_file(version)
+    page = PAGES[kind]
+    return {"version": str(version["version_number"])[:80], "type": version["version_type"],
+            "file": re.sub(r"[^A-Za-z0-9 ._+()\[\]-]", "-", file["filename"])[:120],
+            "url": file["url"], "size": file["size"], "sha512": file["hashes"]["sha512"],
+            "page": f"https://modrinth.com/{page}/{quote(version['project_id'], safe='')}/version/{quote(version['id'], safe='')}"}
+
+
+def find(project, game):
+    """The newest release of a missing mod. Most projects are named after the mod's id."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{2,64}", str(project)) or not VERSION.fullmatch(str(game)):
+        raise Problem("bad request")
+    query = urlencode({"loaders": '["fabric"]', "game_versions": json.dumps([game])})
+    try:
+        versions = api(f"project/{project}/version?{query}")
+    except Problem as problem:
+        if problem.code != 404:
+            raise
+        versions = []
+    best = newest({}, versions)
+    if not best:
+        raise Problem(f"i couldn't find {project} for minecraft {game} on modrinth. add it by hand, or turn off the mod that needs it.")
+    return offer(best, "mods")
+
+
+def versions(game=None):
+    """What's needed to run one Minecraft version, or the newest release."""
+    if game is not None and not VERSION.fullmatch(str(game)):
+        raise Problem("bad request")
+    listed = fetch(f"{MOJANG}/mc/game/version_manifest_v2.json", "mojang")
+    game = game or listed["latest"]["release"]
+    entry = next((v for v in listed["versions"] if v["id"] == game), None)
+    if not entry or not entry["url"].startswith(MOJANG + "/"):
+        raise Problem(f"mojang has no minecraft {game}")
+    details = fetch(entry["url"], "mojang")
+    server = details["downloads"]["server"]
+    result = {"game": game, "java": details.get("javaVersion", {}).get("majorVersion", 0),
+              "server": {"url": server["url"], "size": server["size"], "sha1": server["sha1"]}, "loader": None}
+    try:
+        loaders = fetch(f"{FABRIC}/v2/versions/loader/{quote(game)}", "fabric")
+    except Problem as problem:
+        if problem.code not in (400, 404):
+            raise
+        loaders = []  # Fabric doesn't know this version yet
+    loader = next((v["loader"]["version"] for v in loaders if v["loader"].get("stable")), None)
+    if loader:
+        launcher = next(v["version"] for v in fetch(f"{FABRIC}/v2/versions/installer", "fabric") if v.get("stable"))
+        result.update(loader=loader, launcher=launcher)
+    return result
+
+
+def paper(game=None):
+    """Paper's newest stable build for one Minecraft version, or for the newest version that has one.
+    Paper's own advice: only stable builds, and only the download address it gives."""
+    if game is not None and not VERSION.fullmatch(str(game)):
+        raise Problem("bad request")
+    if game is None:
+        listed = fetch(f"{PAPER}/v3/projects/paper", "paper").get("versions") or {}
+        # Newest first. Test versions (26.5-rc-1, 1.21.11-pre5) have a dash.
+        tries = [v for group in listed.values() for v in group if VERSION.fullmatch(str(v)) and "-" not in v][:5]
+    else:
+        tries = [game]
+    for version in tries:
+        try:
+            builds = fetch(f"{PAPER}/v3/projects/paper/versions/{quote(version)}/builds", "paper")
+        except Problem as problem:
+            if problem.code == 404 and game is not None:
+                raise Problem(f"paper doesn't have minecraft {game}", 404)
+            raise
+        stable = [b for b in builds if b.get("channel") == "STABLE" and isinstance(b.get("id"), int)]
+        if not stable:
+            continue
+        best = max(stable, key=lambda b: b["id"])
+        jar = (best.get("downloads") or {}).get("server:default") or {}
+        name, url, size, sha256 = jar.get("name"), jar.get("url"), jar.get("size"), (jar.get("checksums") or {}).get("sha256")
+        if not (isinstance(name, str) and (match := PAPER_JAR.fullmatch(name)) and match[1] == version and match[2] == str(best["id"])
+                and isinstance(url, str) and url.startswith(PAPER_FILES + "/") and isinstance(size, int) and 0 < size <= MAX_SIZE
+                and isinstance(sha256, str) and re.fullmatch(r"[0-9a-f]{64}", sha256)):
+            raise Problem("paper's answer doesn't look right")
+        details = fetch(f"{PAPER}/v3/projects/paper/versions/{quote(version)}", "paper")
+        java = ((details.get("version") or {}).get("java") or {}).get("version", {}).get("minimum", 0)
+        return {"game": version, "build": best["id"], "file": name, "url": url, "size": size, "sha256": sha256,
+                "java": java if isinstance(java, int) else 0}
+    raise Problem(f"paper has no stable build for minecraft {game} yet" if game else "paper has no stable build yet")
+
+
+def check(files, game, upgrade=False):
+    """files: a list of {"hash", "kind"}. Returns what is known about each hash. With "upgrade", a file
+    that isn't marked for this Minecraft version is replaced by one that is, even by an older one."""
+    if not re.fullmatch(r"[0-9A-Za-z._-]{1,40}", str(game)) or len(files) > 200:
+        raise Problem("bad request")
+    kinds = {f["hash"]: f["kind"] for f in files if re.fullmatch(r"[0-9a-f]{128}", f["hash"]) and f["kind"] in LOADERS}
+    if not kinds:
+        return {}
+    known = api("version_files", {"hashes": list(kinds), "algorithm": "sha512"})
+    have = {v["project_id"] for v in known.values()}
+
+    def look(mark):
+        query = urlencode({"loaders": json.dumps(LOADERS[kinds[mark]]), "game_versions": json.dumps([game])})
+        return api(f"project/{quote(known[mark]['project_id'], safe='')}/version?{query}")
+    with ThreadPoolExecutor(6) as pool:  # one question for each file, a few at a time
+        here = [mark for mark in kinds if mark in known]
+        listed = dict(zip(here, pool.map(look, here)))
+    result, wanted = {}, set()
+    for mark, kind in kinds.items():
+        current = known.get(mark)
+        if not current:
+            result[mark] = {"state": "unknown"}
+            continue
+        best = newest(current, listed[mark])
+        marked = game in current.get("game_versions", [])
+        if not best:
+            result[mark] = {"state": "current" if marked else "none"}
+            continue
+        if best["id"] == current["id"] or best["date_published"] <= current["date_published"] and (marked or not upgrade):
+            result[mark] = {"state": "current"}
+            continue
+        links = [d for d in best.get("dependencies", []) if d.get("project_id")]
+        needs = [d["project_id"] for d in links if d.get("dependency_type") == "required" and d["project_id"] not in have]
+        clashes = [d["project_id"] for d in links if d.get("dependency_type") == "incompatible" and d["project_id"] in have]
+        wanted.update(needs + clashes)
+        result[mark] = {"state": "update", **offer(best, kind), "needs": needs, "needs_ids": needs, "clashes": clashes}
+    if wanted:
+        names = {p["id"]: p["title"] for p in api("projects?" + urlencode({"ids": json.dumps(sorted(wanted))}))}
+        for item in result.values():
+            for key in ("needs", "clashes"):
+                if key in item:
+                    item[key] = [str(names.get(i, i))[:80] for i in item[key]]
+    return result
+
+
+def skin(player):
+    """A player's skin as a PNG, or None if they have none."""
+    if not re.fullmatch(r"[0-9a-f]{32}", str(player)):
+        raise Problem("bad request")
+    try:
+        profile = fetch(f"{PROFILES}/session/minecraft/profile/{player}", "mojang") or {}
+    except Problem as problem:
+        if problem.code != 404:
+            raise
+        profile = {}
+    packed = next((p["value"] for p in profile.get("properties", []) if p.get("name") == "textures"), None)
+    url = json.loads(base64.b64decode(packed)).get("textures", {}).get("SKIN", {}).get("url", "") if packed else ""
+    match = re.fullmatch(r"https?://textures\.minecraft\.net/texture/([0-9a-f]{10,100})", url)
+    if not match:
+        return None
+    try:
+        with web.open(urllib.request.Request(f"{TEXTURES}/texture/{match[1]}", headers={"User-Agent": HEADERS["User-Agent"]}), timeout=20) as reply:
+            data = reply.read(200_000)
+    except OSError:
+        raise Problem("can't reach mojang right now")
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise Problem("that skin isn't a picture")
+    return base64.b64encode(data).decode()
+
+
+def send_push(request):
+    """Pass a locked message on to the maker of a browser. Says what it answered."""
+    wanted = {"Authorization", "TTL", "Urgency", "Topic", "Content-Encoding", "Content-Type"}
+    if not push.SERVICES.fullmatch(str(request["endpoint"])) or set(request["headers"]) != wanted:
+        raise Problem("bad request")
+    ask = urllib.request.Request(request["endpoint"], data=base64.b64decode(request["body"]), method="POST",
+                                 headers={**request["headers"], "User-Agent": "web-push/1.0"})
+    try:
+        with web.open(ask, timeout=20) as reply:
+            return {"code": reply.status, "said": ""}
+    except urllib.error.HTTPError as error:
+        return {"code": error.code, "said": error.read(300).decode("utf-8", "replace")}
+    except OSError:
+        raise Problem("can't reach the notification service right now")
+
+
+def launcher(game, loader, version, conn):
+    """Fabric's small launcher. Its size isn't known beforehand, so it's read first."""
+    if not all(VERSION.fullmatch(str(v)) for v in (game, loader, version)):
+        raise Problem("bad request")
+    url = f"{FABRIC}/v2/versions/loader/{quote(game)}/{quote(loader)}/{quote(version)}/server/jar"
+    try:
+        with web.open(urllib.request.Request(url, headers={"User-Agent": HEADERS["User-Agent"]}), timeout=30) as reply:
+            data = reply.read(20_000_000)
+    except OSError:
+        raise Problem("the download from fabric didn't work")
+    conn.sendall(json.dumps({"size": len(data)}).encode() + b"\n" + data)
+
+
+def download(url, size, conn):
+    if not str(url).startswith((CDN + "/", MOJANG_FILES + "/", PAPER_FILES + "/")) or not isinstance(size, int) or not 0 < size <= MAX_SIZE:
+        raise Problem("that download isn't allowed")
+    request = urllib.request.Request(quote(url, safe=":/%+~()[]!$&',;=@"), headers={"User-Agent": HEADERS["User-Agent"]})
+    try:
+        reply = web.open(request, timeout=30)
+    except OSError:  # includes HTTP errors
+        raise Problem("the download didn't work")
+    with reply:
+        conn.sendall(b'{"ok": true}\n')
+        while size:
+            chunk = reply.read(min(size, 262144))
+            if not chunk:
+                return  # too short: the panel notices
+            conn.sendall(chunk)
+            size -= len(chunk)
+
+
+def serve_one(conn):
+    with conn:
+        conn.settimeout(60)
+        try:
+            request = json.loads(conn.makefile("rb").readline(1_000_000))
+            if request["op"] == "download":
+                return download(request["url"], request["size"], conn)
+            if request["op"] == "launcher":
+                return launcher(request["game"], request["loader"], request["launcher"], conn)
+            if request["op"] == "versions":
+                reply = versions(request.get("game"))
+            elif request["op"] == "paper":
+                reply = paper(request.get("game"))
+            elif request["op"] == "skin":
+                reply = {"skin": skin(request["player"])}
+            elif request["op"] == "push":
+                reply = send_push(request)
+            elif request["op"] == "release":  # a newer classypanel, signed with the release key
+                try:
+                    reply = release.check(str(request.get("current", "")))
+                except release.Problem as problem:
+                    raise Problem(str(problem))
+            elif request["op"] == "find":
+                reply = find(request["project"], request["game"])
+            else:
+                reply = {"files": check(request["files"], request["game"], bool(request.get("upgrade")))}
+        except Problem as problem:
+            reply = {"error": str(problem), "status": 502}
+        except Exception as error:
+            print(f"error: {error!r}", file=sys.stderr, flush=True)
+            reply = {"error": "the update check went wrong. details are in: journalctl -u classypanel-updates", "status": 500}
+        try:
+            conn.sendall(json.dumps(reply).encode() + b"\n")
+        except OSError:
+            pass
+
+
+def main():
+    if os.environ.get("LISTEN_FDS"):
+        listener = socket.socket(fileno=3)
+    else:
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(os.environ["UPDATES_SOCKET"])
+        listener.listen()
+    print("ready", flush=True)
+    while True:
+        conn, _ = listener.accept()
+        threading.Thread(target=serve_one, args=(conn,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()

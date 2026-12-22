@@ -1,0 +1,23 @@
+[Unit]
+Description=Delete the Minecraft backup from %i
+
+[Service]
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Type=oneshot
+User=@USER@
+ExecStart=/opt/classypanel/mc-delete.sh %i
+SyslogIdentifier=mc-delete
+TimeoutStartSec=2min
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+# The backups are all it can change. The world and the passwords are out of reach.
+ReadWritePaths=@BASE@/backups @BASE@/kept-backups
+InaccessiblePaths=@BASE@/server @BASE@/tools
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true

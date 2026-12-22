@@ -1,0 +1,40 @@
+[Unit]
+Description=classypanel, the private game server panel
+After=network.target
+
+[Service]
+User=classypanel
+# Lets the panel read logs. It has no other special group.
+SupplementaryGroups=systemd-journal
+# systemd hands over the console password, so the panel needs no access to @BASE@.
+LoadCredential=minecraft-rcon:@BASE@/tools/rcon.pass
+ExecStart=/usr/bin/python3 -I /opt/classypanel/panel.py
+# Remembers who is signed in, in /var/lib/classypanel-sessions
+StateDirectory=classypanel-sessions
+StateDirectoryMode=0700
+# Where it leaves the reason for a stop, for mc-save.sh and doorman.py
+RuntimeDirectory=classypanel-notice
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=5
+
+MemoryMax=250M
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# It can only talk to this machine, in and out.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+[Unit]
+Description=classypanel file helper, for Minecraft configs, mods and datapacks
+Requires=classypanel-files.socket
+
+[Service]
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+User=@USER@
+ExecStart=/usr/bin/python3 -I /opt/classypanel/files.py
+UMask=0027
+MemoryMax=300M
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+# All of @BASE@, because a restore swaps the server folder for a new one.
+ReadWritePaths=@BASE@
+InaccessiblePaths=@BASE@/backups @BASE@/tools
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX

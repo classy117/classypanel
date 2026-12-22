@@ -1,0 +1,24 @@
+[Unit]
+Description=Delete the Zomboid backup from %i
+
+[Service]
+# The same script as Minecraft's, pointed at Zomboid's backups.
+Environment=MC_BASE=/opt/zomboid
+Type=oneshot
+User=zomboid
+ExecStart=/opt/classypanel/mc-delete.sh %i
+SyslogIdentifier=pz-delete
+TimeoutStartSec=2min
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+# The backups are all it can change. The world and the passwords are out of reach.
+ReadWritePaths=/opt/zomboid/backups
+InaccessiblePaths=/opt/zomboid/data /opt/zomboid/server /opt/zomboid/rcon.pass /opt/zomboid/admin.pass
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true

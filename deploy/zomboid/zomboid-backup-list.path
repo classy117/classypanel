@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh the panel's Zomboid backup list when its backups folder changes
+
+[Path]
+PathChanged=/opt/zomboid/backups
+
+[Install]
+WantedBy=multi-user.target

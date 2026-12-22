@@ -1,0 +1,44 @@
+#!/bin/bash
+# Remove classypanel. Minecraft, its worlds and its backups are not touched.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run this with sudo."; exit 1; }
+cd "$(dirname "$(readlink -f "$0")")"
+# Where things are on this computer, the same way install.sh found them.
+settings=$(python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.json) || { echo "Nothing was removed."; exit 1; }
+eval "$settings"
+# If the panel switched versions, Minecraft's unit has to keep starting that one: an older
+# version could damage the world.
+if [ -e "$MC_BASE/server/.classypanel.json" ]; then
+  if now=$(runuser -u "$MC_USER" -- env MC_BASE="$MC_BASE" python3 -I /opt/classypanel/start.py --print); then
+    printf '# The version and mode chosen in classypanel, before it was removed.\n[Service]\nExecStart=\nExecStart=%s\n' "$now" \
+      > "/etc/systemd/system/$MC_UNIT.d/version.conf"
+    echo "Minecraft keeps its version and mode: see $MC_UNIT.d/version.conf"
+  else
+    echo "Couldn't tell which Minecraft version to keep. Nothing was removed."; exit 1
+  fi
+fi
+systemctl stop minecraft-doorman.service classypanel-files.service classypanel-updates.service || true
+# The scheduled backups go back to the $MC_USER user's crontab.
+if crontab -u "$MC_USER" -l 2>/dev/null | grep -q '^# moved to minecraft-backup.timer by classypanel: '; then
+  crontab -u "$MC_USER" -l | sed 's/^# moved to minecraft-backup.timer by classypanel: //' | crontab -u "$MC_USER" -
+fi
+systemctl disable --now minecraft-backup.timer minecraft-check.timer classypanel.service classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path minecraft-backup-list.service || true
+rm -f /etc/systemd/system/{classypanel.service,classypanel-files.service,classypanel-files.socket,classypanel-updates.service,classypanel-updates.socket,minecraft-backup.service,minecraft-backup.timer,minecraft-check.service,minecraft-check.timer,minecraft-test.service,minecraft-doorman.service,minecraft-test-files.service,minecraft-restore@.service,minecraft-delete@.service,minecraft-backup-list.service,minecraft-backup-list.path,classypanel-build.service,classypanel-backup-times.service,classypanel-copies.service,classypanel-self-update.service,classypanel-lists@.service}
+rm -f /etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf  # backup times chosen on the panel
+rmdir --ignore-fail-on-non-empty /etc/systemd/system/minecraft-backup.timer.d 2>/dev/null || true
+rm -f "/etc/systemd/system/$MC_UNIT.d/"{classypanel-doorman,classypanel-save,classypanel-mods,classypanel-start}.conf
+rmdir --ignore-fail-on-non-empty "/etc/systemd/system/$MC_UNIT.d" 2>/dev/null || true
+rm -f /etc/polkit-1/rules.d/50-classypanel.rules
+# Stop sharing the panel on Tailscale, if tailscale.sh did. Tailscale itself stays.
+if command -v tailscale >/dev/null && grep -q '"tailnet_hosts"' /etc/classypanel/servers.json 2>/dev/null; then
+  port=$(python3 -I -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("port", 8090)))' /etc/classypanel/servers.json)
+  tailscale serve --https=443 "http://127.0.0.1:$port" off || true
+fi
+rm -rf /opt/classypanel /etc/classypanel /var/lib/classypanel /var/lib/classypanel-sessions /var/lib/classypanel-lists
+if [ -e /etc/ssh/sshd_config.d/classypanel.conf ]; then
+  rm -f /etc/ssh/sshd_config.d/classypanel.conf /etc/ssh/classypanel-backup-key
+  systemctl reload ssh
+fi
+systemctl daemon-reload
+id classypanel >/dev/null 2>&1 && userdel classypanel
+echo "classypanel is gone. Old file versions and removed mods are still in $MC_BASE/panel-files, and backups from before upgrades in $MC_BASE/kept-backups."

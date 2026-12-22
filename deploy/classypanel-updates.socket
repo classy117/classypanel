@@ -1,0 +1,11 @@
+[Unit]
+Description=Socket for the classypanel update checker
+
+[Socket]
+ListenStream=/run/classypanel-updates.sock
+# Only the panel can connect.
+SocketUser=classypanel
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

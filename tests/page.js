@@ -1,0 +1,289 @@
+'use strict';
+// Opens the real page in a made-up browser, to see that it starts, and that the console's suggestions do what they should.
+// It knows nothing about looks: no sizes, no styles. Run with: node tests/page.js   (test_panel.py does too, if node is there)
+// With "iphone" or "android" after it, it's a phone, and the haptics are tried too.
+const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
+// The console's lists aren't shipped: python3 app/lists.py make 26.4 tests/lists makes them from Mojang's server, once.
+const STATIC = path.join(__dirname, '../app/static/'), LISTS = path.join(__dirname, 'lists/');
+const text = (name) => fs.readFileSync((['commands.js', 'names.js'].includes(name) ? LISTS : STATIC) + name, 'utf8');
+
+class Event { constructor(type, more) { Object.assign(this, { type, bubbles: true, defaultPrevented: false }, more); } preventDefault() { this.defaultPrevented = true; } stopPropagation() { this.stopped = true; } }
+class Target {
+  constructor() { this.heard = {}; }
+  addEventListener(type, work, first) { (this.heard[(first === true ? 'first ' : '') + type] ||= []).push(work); }
+  removeEventListener() {}
+  fire(type, more) {
+    const event = new Event(type, { target: this, ...more });
+    for (const work of (this !== document && document.heard['first ' + type]) || []) work.call(document, event);
+    for (let at = this; at && !event.stopped; at = event.bubbles ? at.parentNode || (at === document ? window : null) : null) {
+      event.currentTarget = at;
+      for (const work of [at['on' + type], ...(at.heard[type] || [])]) if (work) work.call(at, event);
+    }
+    return event;
+  }
+}
+const camel = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
+class Node extends Target {
+  constructor(tag) { super(); Object.assign(this, { tagName: tag.toUpperCase(), childNodes: [], attributes: {}, parentNode: null, data: '', value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, offsetHeight: 0, offsetWidth: 0 });
+    this.style = { setProperty() {}, removeProperty() {} };
+    this.dataset = new Proxy({}, { get: (_, k) => this.attributes['data-' + k], set: (_, k, v) => { this.attributes['data-' + k] = String(v); return true; } });
+    const list = () => (this.attributes.class || '').split(/\s+/).filter(Boolean), put = (all) => { this.attributes.class = [...new Set(all)].join(' '); };
+    this.classList = { contains: (c) => list().includes(c), add: (...c) => put([...list(), ...c]), remove: (...c) => put(list().filter((x) => !c.includes(x))), replace: (a, b) => put(list().map((x) => (x === a ? b : x))),
+      toggle: (c, on = !list().includes(c)) => { put(on ? [...list(), c] : list().filter((x) => x !== c)); return on; } };
+  }
+  get children() { return this.childNodes.filter((n) => n.tagName !== '#TEXT'); }
+  get firstElementChild() { return this.children[0] || null; } get lastChild() { return this.childNodes.at(-1) || null; } get childElementCount() { return this.children.length; }
+  get textContent() { return this.data + this.childNodes.map((n) => n.textContent).join(''); }
+  set textContent(value) { this.replaceChildren(...(value === '' ? [] : [String(value)])); }
+  get isConnected() { return this === document.documentElement || Boolean(this.parentNode && this.parentNode.isConnected); }
+  get options() { return this.children; }
+  setAttribute(k, v) { this.attributes[k] = String(v); } getAttribute(k) { return this.attributes[k] ?? null; } removeAttribute(k) { delete this.attributes[k]; } hasAttribute(k) { return k in this.attributes; }
+  append(...nodes) { for (let n of nodes) { if (!(n instanceof Node)) { const t = new Node('#text'); t.data = String(n); n = t; } n.remove(); n.parentNode = this; this.childNodes.push(n); } }
+  remove() { if (this.parentNode) { const all = this.parentNode.childNodes; all.splice(all.indexOf(this), 1); this.parentNode = null; } }
+  replaceChildren(...nodes) { for (const n of [...this.childNodes]) n.remove(); this.data = ''; this.append(...nodes); }
+  put(where, nodes) { const parent = this.parentNode, at = parent.childNodes.indexOf(this) + where; const held = parent.childNodes.splice(at); parent.append(...nodes); parent.childNodes.push(...held); }
+  after(...nodes) { this.put(1, nodes); } before(...nodes) { this.put(0, nodes); } replaceWith(...nodes) { this.put(0, nodes); this.remove(); }
+  contains(node) { for (; node; node = node.parentNode) if (node === this) return true; return false; }
+  matches(selector) { return selector.split(',').some((one) => {
+    const parts = one.trim().replace(/\s*>\s*/g, ' ').split(/\s+(?![^[(]*[\])])/), fits = (node, part) => {
+      part = part.replace(/:not\(([^)]*)\)/g, (_, no) => { if (node.matches(no)) part = null; return ''; });
+      return [...part.matchAll(/([#.]?)([\w-]+)|\[([\w-]+)(?:="?([^\]"]*)"?)?\]/g)].every(([, kind, name, key, value]) => (key ? key in node.attributes && (value === undefined || node.attributes[key] === value) : kind === '#' ? node.id === name : kind === '.' ? node.classList.contains(name) : node.tagName === name.toUpperCase()));
+    };
+    if (!fits(this, parts.pop())) return false;
+    let at = this.parentNode;
+    while (parts.length && at) { if (fits(at, parts.at(-1))) parts.pop(); at = at.parentNode; }
+    return !parts.length;
+  }); }
+  querySelectorAll(selector) { return this.children.flatMap((n) => [...(n.matches(selector) ? [n] : []), ...n.querySelectorAll(selector)]); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  closest(selector) { for (let n = this; n; n = n.parentNode) if (n.matches(selector)) return n; return null; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  focus() { const old = document.activeElement; if (old === this || this.disabled) return; document.activeElement = this; if (old) old.fire('blur', { bubbles: false }); this.fire('focus', { bubbles: false }); }
+  blur() { if (document.activeElement === this) { document.activeElement = document.body; this.fire('blur', { bubbles: false }); } }
+  click() { if (!this.disabled) this.fire('click'); }
+  setSelectionRange(a) { this.selectionStart = a; } scrollIntoView() {} scrollTo() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
+  requestSubmit() { this.fire('submit'); } getContext() { return new Proxy({}, { get: (all, name) => all[name] || (() => {}), set: (all, name, value) => { all[name] = value; return true; } }); }
+}
+for (const [name, key] of Object.entries({ id: 'id', className: 'class', role: 'role', title: 'title', type: 'type', htmlFor: 'for', src: 'src', href: 'href' })) Object.defineProperty(Node.prototype, name, { get() { return this.attributes[key] || ''; }, set(v) { this.attributes[key] = String(v); } });
+for (const name of ['hidden', 'disabled', 'checked', 'open', 'inert']) Object.defineProperty(Node.prototype, name, { get() { return name in this.attributes; }, set(v) { if (v) this.attributes[name] = ''; else delete this.attributes[name]; } });
+
+const phone = process.argv[2], buzzes = [];
+if (phone === 'iphone') Node.prototype.switch = false;
+const window = globalThis, document = new Node('document');
+Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, scrollTo() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
+  MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, pushState() {} } });
+window.window = window;
+let frames = 1;
+window.requestAnimationFrame ||= (work) => setTimeout(() => work(1e6 + 50 * frames++), 5);  // time goes by faster here
+window.cancelAnimationFrame ||= clearTimeout;
+window.getComputedStyle ||= () => ({ paddingLeft: '10px', paddingRight: '24px', translate: 'none', scale: 'none' });
+const store = () => { const all = {}; return { getItem: (k) => all[k] ?? null, setItem: (k, v) => { all[k] = String(v); }, removeItem: (k) => delete all[k] }; };
+for (const [name, value] of Object.entries({ localStorage: store(), sessionStorage: store(), navigator: { userAgent: 'test', ...(phone === 'android' && { vibrate: (pattern) => buzzes.push(pattern) }) } })) Object.defineProperty(window, name, { value, configurable: true });
+document.createElement = (tag) => new Node(tag);
+document.createElementNS = (_, tag) => new Node(tag);
+document.documentElement = new Node('html');
+document.append(document.documentElement);
+document.getElementById = (id) => document.querySelector('#' + id);
+document.hidden = false;
+let open = document.documentElement;
+for (const [, close, tag, inside, words] of text('index.html').replace(/<!--.*?-->|<!doctype[^>]*>|<style>.*?<\/style>/gs, '').matchAll(/<(\/?)([\w-]+)((?:"[^"]*"|[^>"])*)>|([^<]+)/g)) {
+  if (words) { if (words.trim()) open.append(words); continue; }
+  if (tag === 'html') continue;
+  if (close) { if (open.tagName === tag.toUpperCase()) open = open.parentNode; continue; }
+  const node = new Node(tag);
+  for (const [, name, value = ''] of inside.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) node.attributes[name] = value;
+  if ('value' in node.attributes) node.value = node.attributes.value;
+  open.append(node);
+  if (!/^(meta|link|img|input|path|rect|br)$/.test(tag) && !inside.endsWith('/')) open = node;
+}
+document.body = document.querySelector('body');
+document.body.append = (script) => {  // a script the page asks for later
+  Node.prototype.append.call(document.body, script);
+  if (script.tagName !== 'SCRIPT') return;
+  setTimeout(() => { vm.runInThisContext(text(script.src.slice(1)), { filename: script.src }); script.onload(); }, 5);
+};
+document.activeElement = document.body;
+
+// A small server behind it
+const asked = [];
+let refuse = null, away = 0;
+const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: [],
+  players: { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }, memory: { used: 1e9, limit: 5e9 }, disk: { used: 1e9, total: 9e9 }, log: { reset: true, cursor: 'c', lines: [{ time: Date.now(), level: 'INFO', text: 'hello' }] }, chat: [], problems: [], files: true, console: true,
+  locked: [], unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
+const person = (name, more) => ({ id: '', name, listed: false, op: false, banned: false, reason: '', seen: 1, ...more });
+window.fetch = async (where, { body } = {}) => {
+  const request = body && JSON.parse(body), end = String(where).split('?')[0].split('/').pop();
+  if (end === 'state' && away) { away--; throw new Error('no connection'); }
+  asked.push([end, request]);
+  if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
+  const answer = { state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
+    { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
+  return { ok: true, status: 200, json: async () => structuredClone(answer) };
+};
+const broken = [];
+process.on('unhandledRejection', (error) => broken.push(error));
+const settle = () => new Promise((done) => setTimeout(done, 20));
+
+(async () => {
+  for (const [, name] of text('index.html').matchAll(/<script src="\/([\w.]+)"/g)) vm.runInThisContext(text(name), { filename: name });
+  await settle();
+  const $ = document.getElementById, box = $('command'), shown = () => ($('hints').hidden ? null : $('hints').children.map((row) => row.children[0].textContent));
+  assert.equal($('panel').hidden, false, 'the page opens');
+  assert.match($('log').textContent, /hello/);
+  const type = (value) => { box.focus(); box.value = value; box.selectionStart = value.length; box.fire('input'); };
+  const key = (name, more) => box.fire('keydown', { key: name, ...more });
+
+  assert.equal(typeof globalThis.GAME_NAMES, 'undefined', 'the long lists are only loaded when you go to the console');
+  box.focus();
+  await settle();
+  assert.equal(shown(), null, 'nothing pops up before you type');
+  type('ki');
+  assert.deepEqual(shown(), ['kick', 'kill']);
+  assert.equal(box.getAttribute('aria-expanded'), 'true');
+  assert.ok(key('Tab').defaultPrevented);
+  assert.equal(box.value, 'kick ');
+  assert.deepEqual(shown(), ['BlockyBea', 'MossyMo', '@a'], 'the names follow right away');
+
+  // The arrows show each one in the box, and go around through what you typed.
+  key('ArrowDown'); assert.equal(box.value, 'kick BlockyBea');
+  key('ArrowDown'); assert.equal(box.value, 'kick MossyMo');
+  assert.equal($(box.getAttribute('aria-activedescendant')).getAttribute('aria-selected'), 'true');
+  key('ArrowDown'); key('ArrowDown'); assert.equal(box.value, 'kick ');
+  assert.equal(box.getAttribute('aria-activedescendant'), null);
+  key('ArrowUp'); assert.equal(box.value, 'kick @a');
+  key('Escape'); assert.deepEqual([box.value, shown()], ['kick ', null], 'escape puts back what you typed');
+  assert.ok(!key('Tab').defaultPrevented, 'without suggestions, tab moves on as usual');
+
+  type('ban '); assert.deepEqual(shown(), ['BlockyBea', 'MossyMo', 'CaveDave'], 'online first, and nobody who is banned already');
+  type('pardon '); assert.deepEqual(shown(), ['GrieferGreg']);
+  type('ban dave'); assert.deepEqual(shown(), ['CaveDave']);
+  $('hints').children[0].click();
+  assert.equal(box.value, 'ban CaveDave ');
+  assert.equal(asked.filter(([what]) => what === 'command').length, 0, 'nothing is sent until you send it');
+  assert.ok($('hints').fire('mousedown').defaultPrevented, 'pressing one keeps the keyboard open');
+  type('tp 10 64 '); assert.equal(shown(), null);
+
+  // Items, by any word of the name, and with spaces too.
+  type('give BlockyBea '); assert.equal(shown()[0], 'diamond');
+  type('give BlockyBea diamond_sw'); assert.deepEqual(shown(), ['diamond_sword']);
+  type('give BlockyBea diamond sw'); assert.deepEqual(shown(), ['diamond_sword']);
+  key('ArrowDown'); assert.equal(box.value, 'give BlockyBea diamond_sword');
+  key('ArrowDown'); assert.equal(box.value, 'give BlockyBea diamond sw');
+  key('Tab'); assert.equal(box.value, 'give BlockyBea diamond_sword ');
+  assert.ok(!$('hints').classList.contains('next'), 'nothing moves while you use the keys');
+  type('give BlockyBea sword'); assert.ok(shown().length > 4 && shown().every((name) => name.includes('sword')));
+  type('give BlockyBea minecraft:elyt'); key('Tab'); assert.equal(box.value, 'give BlockyBea minecraft:elytra ');
+  type('give BlockyBea diamond_sword '); assert.deepEqual([shown(), $('hints').children[0].classList.contains('says')], [['1', '16', '64'], false]);
+  type('give BlockyBea torch'); key('Tab'); assert.ok($('hints').children[2].classList.contains('says'), 'a number keeps its note on a phone');
+  type('give BlockyBea diamond 5'); assert.equal(shown(), null);
+  type('clear MossyMo dirt'); assert.equal(shown()[0], 'dirt');
+
+  // Mobs, effects, sounds, places and what else there is in the game.
+  for (const [typing, first] of [['summon ', 'zombie'], ['summon iron g', 'iron_golem'], ['effect give MossyMo night v', 'night_vision'], ['effect give MossyMo speed 60 ', '0'], ['enchant MossyMo sharpness ', '5'], ['time set ', 'day'],
+    ['locate structure ', '#village'], ['locate biome ch', 'cherry_grove'], ['playsound cow hurt', 'entity.cow.hurt'], ['setblock ~ ', '~ ~'], ['setblock 0 0 0 oak_log[', 'axis='], ['gamerule keep', 'keep_inventory'], ['execute as @a at @s run summon pig ', '~ ~ ~'],
+    ['kill @e[', 'type='], ['kill @e[type=zombie', 'zombie]'], ['kill @e[type=cow,limit=5', '5]'], ['give MossyMo diamond_sword[enchantments={sharpness:5', '5}]'],
+    ['team join ', 'red'], ['scoreboard players add MossyMo ', 'deaths'], ['datapack disable gra', '"file/graves v1.zip"'], ['function ', 'graves:load']]) { type(typing); assert.equal((shown() || [])[0], first, typing); }
+  for (const typing of ['say summon ', 'tp MossyMo 1 64 ', 'kill @e[type=nothing', 'give MossyMo diamond 1 ', 'time set day ', 'summon mod:thing']) { type(typing); assert.equal(shown(), null, typing); }
+  type('kill @'); assert.ok(shown().includes('@e')); type('kill '); assert.ok(!shown().includes('@e'), 'killing everything isn\'t suggested by itself');
+  type('kill @e[ty'); key('Tab'); assert.equal(box.value, 'kill @e[type='); $('hints').children[0].click(); assert.equal(box.value, 'kill @e[type=zombie');
+  assert.ok($('hints').classList.contains('next'));
+  key('Tab'); assert.deepEqual([box.value, shown()], ['kill @e[type=zombie]', null]);
+  type('give MossyMo beacon'); $('commandForm').fire('submit'); await settle();
+  type('give MossyMo '); assert.deepEqual(shown().slice(0, 2), ['beacon', 'diamond'], 'what you used before comes first');
+  for (const command of ['give MossyMo cake', 'give MossyMo cake', 'say torch', 'execute run say elytra']) { type(command); $('commandForm').fire('submit'); await settle(); }
+  type('give MossyMo '); assert.deepEqual(shown().slice(0, 3), ['cake', 'beacon', 'diamond'], 'most used first');
+  type('g'); assert.equal(shown()[0], 'give', 'also for commands');
+  assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem('used'))).sort(), ['beacon', 'cake', 'execute', 'give', 'say'], 'never who it was for, or what you said');
+
+  // Enter sends what's in the box, never something you didn't pick.
+  type('li');
+  assert.ok(shown().includes('list'));
+  $('commandForm').fire('submit');
+  await settle();
+  assert.deepEqual(asked.filter(([what]) => what === 'command').at(-1)[1], { command: 'li' });
+  assert.deepEqual([box.value, shown()], ['', null]);
+  key('ArrowUp'); assert.equal(box.value, 'li', 'without suggestions, the arrows bring back earlier commands');
+  key('ArrowDown'); assert.equal(box.value, '');
+  refuse = 'no answer';
+  type('seed'); $('commandForm').fire('submit'); await settle();
+  assert.equal(box.value, 'seed', 'a command that failed stays in the box');
+  refuse = null;
+  type('w'); assert.ok(shown()); box.blur(); assert.equal(shown(), null);
+
+  // Haptics: an iPhone needs a finger on a real switch, and an Android phone vibrates.
+  const players = document.querySelectorAll('#views button')[1], rule = document.querySelector('#rules .switch-box');
+  assert.equal($('feelBox').hidden, !phone);
+  assert.equal(rule.hasAttribute('switch'), phone === 'iphone');
+  if (phone === 'iphone') {
+    const tap = players.querySelector('.tap'), [inside] = tap.children;
+    let presses = 0;
+    players.addEventListener('click', () => presses++);
+    const at = () => document.querySelectorAll('#views button').findIndex((b) => b.getAttribute('aria-pressed') === 'true'), finger = (type) => bar.fire(type, { isPrimary: true, button: 0, pointerId: 1, clientX: 1 }), bar = $('views');
+    players.offsetWidth = 50;
+    finger('pointerdown'); finger('pointerup');
+    assert.equal(at(), 0, 'nothing changes before the haptic, or an iphone leaves it out');
+    tap.fire('click'); assert.deepEqual([at(), presses], [0, 0]);
+    inside.fire('click');  // what a browser does for one press on a label
+    assert.deepEqual([at(), presses], [1, 1], 'the button is pressed once');
+    await new Promise((done) => setTimeout(done, 450)); document.querySelectorAll('#views button')[0].click();
+    finger('pointerdown'); finger('pointerup'); assert.equal(at(), 0);
+    await new Promise((done) => setTimeout(done, 330)); assert.equal(at(), 1, 'without a click it still goes there');
+    players.offsetWidth = 0;
+    ask('sure? yes.', 'do it', () => {}); assert.ok($('confirmYes').querySelector('.tap')); assert.equal($('confirmYes').textContent, 'do it');
+    ask('sure? yes.', 'again', () => {}); assert.equal($('confirmYes').querySelectorAll('.tap').length, 1); closeAsk();
+    const lock = document.querySelector('.lock'), was = lock.getAttribute('aria-pressed'), before = asked.length, [key] = lock.querySelector('.tap').children;
+    key.parentNode.fire('click'); key.fire('click');
+    assert.notEqual(lock.getAttribute('aria-pressed'), was); await settle();
+    assert.equal(asked.slice(before).filter(([what]) => what === 'lock').length, 1, 'one press locks it once');
+    assert.ok($('stop').querySelector('.tap')); run('restart'); await settle(); buttons();
+    for (const name of ['stop', 'restart']) assert.equal($(name).querySelectorAll('.tap').length, 1, 'still there with new words on it');
+    assert.ok($('logo').querySelector('.tap'));
+    $('feelOn').checked = false; $('feelOn').fire('change');
+    assert.deepEqual([players.querySelector('.tap'), rule.hasAttribute('switch'), $('feelOn').hasAttribute('switch')], [null, false, true], 'turned off');
+  } else if (phone) {
+    buzzes.length = 0;
+    players.offsetWidth = 50;
+    for (const type of ['pointerdown', 'pointerup']) $('views').fire(type, { isPrimary: true, button: 0, pointerId: 1, clientX: 1 });
+    assert.equal(players.getAttribute('aria-pressed'), 'true'); players.offsetWidth = 0;
+    rule.fire('change'); toast('done'); showProblem('no'); showProblem('');
+    assert.deepEqual(buzzes, [10, 10, [10, 50, 10], [15, 60, 15]]);
+    const lock = document.querySelector('.lock');
+    lock.setAttribute('aria-pressed', 'false'); lock.click(); assert.deepEqual(buzzes.pop(), [8, 45, 16]); await settle();
+    lock.setAttribute('aria-pressed', 'true'); lock.click(); assert.deepEqual(buzzes.pop(), [16, 45, 8]); await settle();
+    buzzes.length = 4;
+    $('logo').click(); $('logo').click(); assert.deepEqual(buzzes.pop().length, 7); assert.equal(buzzes.length, 4);
+    $('stop').click(); assert.equal(buzzes.at(-1), 10); $('confirmYes').click();
+    assert.deepEqual(buzzes.slice(5), [10, [20, 80, 20, 80, 20]], 'a triple tap when the server stops'); await settle();
+    buzzes.length = 4;
+    $('feelOn').checked = false; $('feelOn').fire('change'); rule.fire('change');
+    assert.equal(buzzes.length, 4, 'turned off');
+  } else { players.click(); assert.equal(players.querySelector('.tap'), null); }
+
+  // The logo types its name once, a press while it does changes nothing, and nothing of it stays behind.
+  const film = () => $('logo').querySelectorAll('.film').length, seen = new Set();
+  assert.equal(film(), phone === 'android' ? 1 : 0);
+  $('logo').click(); $('logo').click(); assert.equal(film(), 1);
+  for (let k = 0; k < 400 && film(); k++) { seen.add($('logo').querySelector('.film').dataset.text.length); await new Promise((done) => setTimeout(done, 5)); }
+  assert.deepEqual([film(), $('logo').parentNode.classList.contains('names'), $('tabs').style.translate || '', $('logout').style.opacity, $('host').style.translate], [0, false, '', '', '']);
+  assert.ok(seen.has(10) && seen.has(4), 'classypanel, and panel');
+  $('logo').click(); $('panel').hidden = true; for (let k = 0; k < 100 && film(); k++) await settle(); assert.equal(film(), 0, 'signing out ends it'); $('panel').hidden = false;
+
+  drawAlerts({ devices: [] }); assert.deepEqual([$('devicesMore').hidden, $('devices').hidden], [true, true]);
+  drawAlerts({ devices: [{ id: 'a', name: 'iphone', time: 1 }, { id: 'b', name: 'pc', time: 1 }] });
+  assert.equal($('devicesMore').textContent, '2 devices get these'); assert.equal($('devices').hidden, true);
+  $('devicesMore').click(); assert.equal($('devices').hidden, false);
+
+  if (phone) await new Promise((done) => setTimeout(done, 450));  // right after a finger, a click is the same press
+  for (const button of document.querySelectorAll('#views button')) { button.click(); await settle(); }
+  assert.equal($('configPage').hidden, false, 'every page opens');
+
+  // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
+  $('offline').hidden = true;
+  away = 2; await refresh(); assert.equal($('offline').hidden, true, 'one miss says nothing');
+  await refresh(); assert.equal($('offline').hidden, false, 'two do');
+  await refresh(); assert.equal($('offline').hidden, true);
+  away = 1; await refresh(); assert.equal($('offline').hidden, true, 'and it starts counting again');
+  assert.deepEqual(broken, []);
+  console.log('ok');
+  process.exit(0);
+})().catch((error) => { console.error(error); process.exit(1); });

@@ -1,0 +1,9 @@
+[Unit]
+Description=Update classypanel to a signed release from GitHub, as chosen on the panel
+
+[Service]
+Type=oneshot
+# Reads the version the panel asked for, then downloads, checks and installs that release. Minecraft keeps running.
+ExecStart=/opt/classypanel/self-update.sh
+SyslogIdentifier=classypanel-update
+TimeoutStartSec=20min

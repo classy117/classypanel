@@ -1,0 +1,2 @@
+# The key that signs classypanel releases. deploy/release.sh --new-key made it.
+classypanel-release namespaces="classypanel-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILW3Q6ga9+KAeVOkW1frXjAynCBJsjJfh4xM29DfhwQ/

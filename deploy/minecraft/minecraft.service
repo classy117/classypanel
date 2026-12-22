@@ -1,0 +1,28 @@
+[Unit]
+Description=Minecraft server, run by classypanel
+After=network.target
+
+[Service]
+User=@USER@
+Nice=1
+WorkingDirectory=@BASE@/server
+# The panel starts the version and mode chosen there. install.sh adds that, and keeps this line as the memory limit.
+ExecStart=@JAVA@ -Xmx@MEMORY@ -jar @JAR@ nogui
+
+# Stopping: systemd sends SIGTERM, Minecraft saves the world and exits, and
+# systemd waits up to 2 minutes for that.
+KillMode=mixed
+TimeoutStopSec=120
+SuccessExitStatus=143
+
+# Restart after a crash, but not after a normal stop.
+Restart=on-failure
+RestartSec=10
+
+ProtectHome=true
+ProtectSystem=full
+PrivateDevices=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

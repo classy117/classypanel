@@ -1,0 +1,36 @@
+[Unit]
+Description=Test start of a copy of the Minecraft server
+Requires=minecraft-test-files.service
+After=minecraft-test-files.service
+
+[Service]
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/classypanel/trial.py run
+TimeoutStartSec=30min
+User=@USER@
+SyslogIdentifier=mc-test
+UMask=0027
+# The real server comes first: for the processor, the disk, and when memory runs out.
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryMax=3G
+MemorySwapMax=0
+OOMScoreAdjust=1000
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@BASE@
+# It works on a copy. The real server and its passwords are out of reach.
+ReadOnlyPaths=@BASE@/server
+InaccessiblePaths=@BASE@/tools
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+# Not RestrictSUIDSGID: it blocks openat2, and tar can't unpack anything without that.
+# No network at all, so it can't clash with the real server and nobody can join it.
+PrivateNetwork=true

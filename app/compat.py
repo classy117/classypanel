@@ -1,0 +1,198 @@
+"""Reads what Fabric mods say they need, and checks a whole set of mods together. Also reads the little a Paper plugin says.
+
+It follows Fabric's own rules for version ranges. When it can't read something it says nothing,
+because the test start has the last word.
+"""
+import io
+import json
+import re
+import zipfile
+
+MAX_JSON = 1_000_000
+MAX_INNER = 60_000_000
+UNREADABLE = (OSError, ValueError, KeyError, AttributeError, TypeError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError)
+ADDS = (("blocks", re.compile(r"assets/(?!minecraft/)[^/]+/blockstates/.+\.json")),
+        ("items", re.compile(r"assets/(?!minecraft/)[^/]+/items/.+\.json")),
+        ("creatures", re.compile(r"data/(?!minecraft/)[^/]+/loot_table/entities/.+\.json")))
+TERRAIN = re.compile(r"data/[^/]+/(worldgen|dimension|dimension_type)/.+\.json")
+
+
+def scan(source, depth=0):
+    """What a mod jar declares, with the mods packed inside it. {} if it can't be read."""
+    try:
+        with zipfile.ZipFile(source) as z:
+            if z.getinfo("fabric.mod.json").file_size > MAX_JSON:
+                return {}
+            data = json.loads(z.read("fabric.mod.json").decode("utf-8", "replace"), strict=False)
+            names = z.namelist()
+            mod = {"id": str(data["id"])[:100], "name": str(data.get("name") or data["id"])[:100], "version": str(data.get("version", ""))[:100],
+                   "client": data.get("environment") == "client",
+                   "provides": [str(p) for p in data.get("provides", [])],
+                   "depends": ranges(data.get("depends")), "breaks": ranges(data.get("breaks")),
+                   "adds": [what for what, shape in ADDS if any(shape.fullmatch(n) for n in names)], "inside": []}
+            for jar in data.get("jars", []) if depth < 5 else []:
+                try:
+                    if z.getinfo(jar["file"]).file_size <= MAX_INNER:
+                        inner = scan(io.BytesIO(z.read(jar["file"])), depth + 1)
+                        if inner:
+                            mod["inside"].append(inner)
+                            mod["adds"] += [a for a in inner["adds"] if a not in mod["adds"]]
+                except UNREADABLE:
+                    pass
+            return mod
+    except UNREADABLE:
+        return {}
+
+
+PLUGIN_FILES = ("paper-plugin.yml", "plugin.yml")
+
+
+def plugin(source):
+    """What a Paper plugin says about itself: {"id", "name", "version", "api"}. {} if it isn't one.
+
+    Only the few plain "key: value" lines at the top of its plugin.yml are read; there is no YAML reader here."""
+    try:
+        with zipfile.ZipFile(source) as z:
+            inside = next((n for n in PLUGIN_FILES if n in z.namelist()), None)
+            if not inside or z.getinfo(inside).file_size > MAX_JSON:
+                return {}
+            text = z.read(inside).decode("utf-8", "replace")
+    except UNREADABLE:
+        return {}
+    said = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"([A-Za-z-]+)\s*:\s*(.*?)\s*", line.split(" #")[0])
+        if match and match[1] not in said:
+            said[match[1]] = match[2].strip("'\"")[:100]
+    if not said.get("name") or not said.get("main"):
+        return {}
+    found = {"id": said["name"].lower(), "name": said["name"], "version": said.get("version", "")}
+    if re.fullmatch(r"\d+(\.\d+){1,2}", said.get("api-version", "")):
+        found["api"] = said["api-version"]
+    return found
+
+
+def ranges(value):
+    return {str(k): [str(i) for i in (v if isinstance(v, list) else [v])] for k, v in value.items()} if isinstance(value, dict) else {}
+
+
+def changes_terrain(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            return any(TERRAIN.fullmatch(n) for n in z.namelist())
+    except UNREADABLE:
+        return False
+
+
+# ---------- versions ----------
+
+def parse(text):
+    """"1.2.3-rc.1+build" as ([1, 2, 3], "rc.1"), or None if it isn't that kind of version."""
+    core, dash, early = text.split("+")[0].partition("-")
+    parts = core.split(".")
+    return ([int(p) for p in parts], early if dash else None) if all(p.isascii() and p.isdigit() for p in parts) else None
+
+
+def compare(a, b):
+    size = max(len(a[0]), len(b[0]))
+    x, y = (v[0] + [0] * (size - len(v[0])) for v in (a, b))
+    if x != y:
+        return -1 if x < y else 1
+    if a[1] is None or b[1] is None:
+        return (a[1] is None) - (b[1] is None)
+    # Numbers sort before words, and a shorter one before a longer one.
+    x, y = ([(0, int(p), "") if p.isascii() and p.isdigit() else (1, 0, p) for p in v[1].split(".") if p] for v in (a, b))
+    return (x > y) - (x < y)
+
+
+def newer(a, b):
+    """Is version a newer than b? None if that can't be told."""
+    x, y = parse(a), parse(b)
+    return compare(x, y) > 0 if x and y else None
+
+
+def fits_one(version, term):
+    sign, wanted = re.fullmatch(r"(>=|<=|>|<|=|~|\^)?\s*(.*)", term).groups()
+    if wanted in ("*", ""):
+        return True
+    have = parse(version)
+    parts = re.split(r"[.]", wanted)
+    if parts[-1] in ("x", "X", "*"):
+        fixed = [p for p in parts if p not in ("x", "X", "*")]
+        return have[0][:len(fixed)] == [int(p) for p in fixed] if have and all(p.isdigit() for p in fixed) else None
+    want = parse(wanted)
+    if not have or not want:
+        return True if version == wanted else None
+    order = compare(have, want)
+    if sign in ("~", "^"):
+        keep = 2 if sign == "~" else 1
+        same = (have[0] + [0, 0])[:keep] == (want[0] + [0, 0])[:keep]
+        return order >= 0 and same
+    return {">=": order >= 0, "<=": order <= 0, ">": order > 0, "<": order < 0}.get(sign, order == 0)
+
+
+def fits(version, wanted):
+    """True, False, or None when it can't be told. A list means any of them; spaces mean all of them."""
+    answers = []
+    for choice in wanted:
+        each = [fits_one(version, term) for term in re.sub(r"([<>=~^])\s+", r"\1", choice).split()] or [True]
+        answers.append(False if False in each else None if None in each else True)
+    return True if True in answers or not answers else None if None in answers else False
+
+
+
+def made_for(mod, file):
+    """The Minecraft version a mod is for, "any" if it doesn't ask for one, or None if it can't be told.
+
+    Many mods name it in their version or file name, like 0.27.0+mc26.4. That only counts if it fits what the mod
+    asks for. Otherwise it's the lowest version the mod asks for."""
+    wanted = mod["depends"].get("minecraft")
+    if not wanted or "*" in wanted:
+        return "any"
+    named = [v for v in re.findall(r"(?:\+|mc-?)(\d+(?:\.\d+){1,2})(?![\d.]*\d)", mod["version"] + " " + file, re.I) if fits(v, wanted)]
+    asked = [v for choice in wanted for v in re.findall(r"(?<![<\d.])(?:>=|[~^=])?(?<![<\d.])(\d+(?:\.\d+)+)", re.sub(r"([<>=~^])\s+", r"\1", choice).replace("<=", "<"))]
+    return max(named or asked, key=lambda v: [int(p) for p in v.split(".")], default=None)
+
+
+# ---------- the whole set ----------
+
+def problems(mods, game, loader, java):
+    """mods: a list of (file, scan). Returns what would stop this set from starting."""
+    present, chosen = {"minecraft": [game], "fabricloader": [loader]}, {}
+    if java:
+        present["java"] = [str(java)]
+
+    def add(mod, file, top):
+        if not mod or mod["client"]:
+            return  # a server skips client-only mods
+        for ident in [mod["id"], *mod["provides"]]:
+            present.setdefault(ident, []).append(mod["version"])
+        old = chosen.get(mod["id"])
+        if not old or (newer(mod["version"], old[0]["version"]) and not old[2]):
+            chosen[mod["id"]] = (mod, file, top)
+        for inner in mod["inside"]:
+            add(inner, file, False)
+    names = {mod["id"]: mod["name"] for _, mod in mods if mod}
+    parents = {file: mod["name"] for file, mod in mods if mod}
+    for file, mod in mods:
+        add(mod, file, True)
+    found = []
+    for mod, file, _ in chosen.values():
+        def note(kind, ident, text):
+            item = {"file": file, "kind": kind, "id": ident, "text": f"{parents[file]} {text}"}
+            if item not in found:
+                found.append(item)
+        for ident, wanted in mod["depends"].items():
+            have = present.get(ident)
+            name, need = names.get(ident, ident), "" if wanted == ["*"] else " " + " or ".join(wanted)
+            if ident == "mixinextras":  # comes with Fabric itself, often in a newer version than a mod packs
+                continue
+            if have is None:
+                note("missing", ident, f"needs {name}{need}, which isn't here")
+            elif all(fits(v, wanted) is False for v in have):
+                note("version", ident, f"needs {name}{need}, but this would have {have[0]}")
+        for ident, wanted in mod["breaks"].items():
+            have = present.get(ident)
+            if have and all(fits(v, wanted) for v in have):
+                note("breaks", ident, f"doesn't work with {names.get(ident, ident)} {have[0]}")
+    return found

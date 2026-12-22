@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+
+# The console's lists, made by app/lists.py from Mojang's server for the tests. Not shipped.
+tests/lists/

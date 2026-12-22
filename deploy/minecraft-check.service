@@ -1,0 +1,13 @@
+[Unit]
+Description=Test the newest Minecraft backup by unpacking all of it. Changes nothing.
+
+[Service]
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Type=oneshot
+ExecStart=/opt/classypanel/mc-restore.sh --check newest
+SyslogIdentifier=mc-check
+TimeoutStartSec=1h
+# Minecraft always goes first.
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle

@@ -1,0 +1,12 @@
+[Unit]
+Description=List the checked Zomboid backups for the panel
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=zomboid
+ExecStart=/opt/classypanel/list-backups.sh /opt/zomboid/backups
+StandardOutput=truncate:/var/lib/classypanel/zomboid-backups
+
+[Install]
+WantedBy=multi-user.target

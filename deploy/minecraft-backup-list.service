@@ -1,0 +1,12 @@
+[Unit]
+Description=List the checked Minecraft backups for the panel
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=@USER@
+ExecStart=/opt/classypanel/list-backups.sh @BASE@/backups @BASE@/kept-backups
+StandardOutput=truncate:/var/lib/classypanel/minecraft-backups
+
+[Install]
+WantedBy=multi-user.target

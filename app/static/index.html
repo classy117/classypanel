@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en" data-build="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<style>html{background:#000}</style>
+<title>classypanel</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<!-- use-credentials: without it, the Cloudflare login blocks this file and the app can't be installed -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="classypanel">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preload" as="font" type="font/woff2" href="/inter.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="/inter-tight.woff2" crossorigin>
+<link rel="preload" as="script" href="/app.js">
+<link rel="stylesheet" href="/style.css">
+<!-- iPhones show white while the app opens unless there is a picture in exactly their size. made by icon.py -->
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1320x2868.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1260x2736.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/icon-start-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="/icon-start-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/icon-start-750x1334.png">
+</head>
+<body>
+<!-- the logo, far out of focus, behind everything. made by icon.py -->
+<img class="light" src="/glow.png" alt="">
+
+<!-- mark.svg, but part of the page: it has to be there in the first frame, right where the launch picture had it -->
+<div id="boot" class="boot"><svg width="96" height="79" role="img" aria-label="loading" viewBox="10.7704 14.4715 42.4696 35.0585"><path d="M39.09 18.19A17.53 17.53 0 1 0 28.30 49.53L28.30 49.53A4.99 4.99 0 0 0 28.30 39.55L28.30 39.55A7.55 7.55 0 1 1 32.95 26.05L32.95 26.05A4.99 4.99 0 0 0 39.09 18.19Z" fill="#efeeea"/><rect class="cursor" x="36.79" y="39.55" width="16.45" height="9.98" rx="4.99" fill="#ff8a2a"/></svg><p class="stuck">this is taking longer than usual. <a href="/?signin">try again</a></p></div>
+
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="glass">
+    <h1><img src="/mark.svg" alt="">@NAME@</h1>
+    <input id="ownerName" type="text" name="username" value="@NAME@" autocomplete="username" hidden>
+    <label for="helperName" class="helper" hidden>your name</label>
+    <input id="helperName" class="helper" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
+    <label for="password">password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <label for="loginCode" class="second" hidden>the 6-digit code from your app</label>
+    <input id="loginCode" class="second" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" hidden>
+    <button class="btn solid" type="submit">sign in</button>
+    <p id="loginError" role="alert"></p>
+    <div class="others"><button id="asHelper" class="plain words" type="button">i'm a helper</button><button id="haveInvite" class="plain words" type="button">i have an invite code</button></div>
+  </form>
+  <form id="joinForm" class="glass" hidden>
+    <h1><img src="/mark.svg" alt="">@NAME@</h1>
+    <p class="lead">type the invite code the owner sent you, then choose the password you'll sign in with, along with your name.</p>
+    <label for="inviteCode">invite code</label>
+    <input id="inviteCode" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN" maxlength="40" required>
+    <label for="joinPassword">password, at least 10 letters</label>
+    <input id="joinPassword" type="password" autocomplete="new-password" minlength="10" required>
+    <label for="joinPasswordAgain">the same again</label>
+    <input id="joinPasswordAgain" type="password" autocomplete="new-password" minlength="10" required>
+    <button class="btn solid" type="submit">join</button>
+    <p id="joinError" role="alert"></p>
+    <div class="others"><button id="joinBack" class="plain words" type="button">back to sign in</button></div>
+  </form>
+  <form id="setupForm" class="glass" hidden>
+    <h1><img src="/mark.svg" alt="">@NAME@</h1>
+    <p class="lead">a new classypanel. type the code that install.sh showed, then choose the password you'll sign in with.</p>
+    <input type="text" name="username" value="@NAME@" autocomplete="username" hidden>
+    <label for="setupCode">setup code</label>
+    <input id="setupCode" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN" maxlength="40" required>
+    <label for="newPassword">password, at least 10 letters</label>
+    <input id="newPassword" type="password" autocomplete="new-password" minlength="10" required>
+    <label for="newPasswordAgain">the same again</label>
+    <input id="newPasswordAgain" type="password" autocomplete="new-password" minlength="10" required>
+    <button class="btn solid" type="submit">make it yours</button>
+    <p id="setupError" role="alert"></p>
+  </form>
+</main>
+
+<div id="panel" class="wrap" hidden>
+  <header class="glass">
+    <button id="logo" class="logo" type="button"><!-- mark.svg, with the "c" as one line, so it can grow. 218 of its 266 degrees are the "c" --><span class="turns" aria-hidden="true"><svg viewBox="10.7704 14.4715 42.4696 35.0585"><path class="arc" pathLength="266" d="M28.3 44.54A12.54 12.54 0 1 1 40.81 31.125"/></svg><svg class="stem" viewBox="2.0058 5.7069 59.9989 52.5878"><path d="M41.78 44.54h11.47"/></svg></span><span id="host">@NAME@</span></button>
+    <nav id="tabs" aria-label="Servers"></nav>
+    <button id="logout" class="plain">sign out</button>
+  </header>
+  <p id="offline" class="notice glass" role="alert" hidden></p>
+
+  <main id="server" hidden>
+    <section class="top">
+      <div>
+        <h1 id="name"></h1>
+        <div class="status" role="status"><span id="dot" class="dot off"></span><span id="status"></span></div>
+      </div>
+      <div class="actions">
+        <button id="start" class="btn solid">start</button>
+        <button id="restart" class="btn">restart</button>
+        <button id="stop" class="btn">stop</button>
+      </div>
+    </section>
+
+    <section id="job" class="notice glass job" aria-label="Progress" hidden>
+      <div class="row">
+        <button id="jobShort" class="plain" aria-expanded="false" aria-controls="steps">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle id="ring" cx="18" cy="18" r="15" pathLength="100"/><path class="yes" pathLength="1" d="M12 18.5l4 4 8-9"/><path class="no" d="M13 13l10 10M23 13l-10 10"/></svg>
+          <span><span id="jobStep" role="status"></span><small id="jobLeft"></small></span>
+        </button>
+        <button id="jobCancel" class="btn small" hidden>cancel</button>
+        <button id="jobClose" class="plain round" aria-label="close" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      </div>
+      <ol id="steps" hidden></ol>
+      <p id="jobText" hidden></p>
+    </section>
+
+    <section id="waits" class="notice glass quiet" aria-label="Restart pending" hidden>
+      <i class="dot new"></i><span role="status"><span id="waitsText"></span><small id="waitsMore"></small></span>
+      <button id="waitsRestart" class="btn small">restart now</button>
+      <button id="waitsCancel" class="btn small" hidden>don't restart</button>
+    </section>
+
+    <nav id="views" class="views glass" aria-label="Pages">
+      <i class="slider" aria-hidden="true" hidden></i>
+      <button data-view="main" class="plain" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="2.4"/><rect x="13" y="3" width="8" height="6" rx="2.4"/><rect x="3" y="15" width="8" height="6" rx="2.4"/><rect x="13" y="11" width="8" height="10" rx="2.4"/></svg>overview</button>
+      <button data-view="players" class="plain" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.6" r="3.9"/><path d="M1.8 18.6c0-3.5 3.2-5.7 7.2-5.7s7.2 2.2 7.2 5.7c0 .9-.6 1.4-1.5 1.4H3.3c-.9 0-1.5-.5-1.5-1.4z"/><circle cx="17" cy="8.6" r="3"/><path d="M18 18.2h2.8c.9 0 1.5-.5 1.5-1.3 0-2.5-2.3-4.1-5.2-4.1-.6 0-1.1.1-1.6.2 1.6 1.2 2.5 3 2.5 5.2z"/></svg>players</button>
+      <button data-view="mods" class="plain" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7A3 3 0 0 1 5.5 4h3.3c.8 0 1.5.3 2.1.8l1.2 1.1c.3.3.6.4 1 .4h5.4a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3z"/></svg>files<b id="modsCount" hidden></b></button>
+      <button data-view="config" class="plain" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h8M19.5 7.5h1M3.5 16.5h1M12.5 16.5h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="15.5" cy="7.5" r="3.3"/><circle cx="8.5" cy="16.5" r="3.3"/></svg>settings</button>
+    </nav>
+
+    <div id="mainPage" class="page">
+    <h2>dashboard</h2>
+    <dl class="stats glass">
+      <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
+      <div><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd><dd id="names" class="names"></dd></div>
+      <div><dt>server memory</dt><dd id="memory"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
+      <div><dt>disk used</dt><dd id="disk"></dd></div>
+    </dl>
+    <div class="columns">
+      <div id="place" class="place"><section id="console" class="console">
+        <div id="shade" class="shade" aria-hidden="true"><img class="light" src="/glow.png" alt=""></div>
+        <div class="row">
+          <div id="feeds" class="switch">
+            <i class="slider" aria-hidden="true" hidden></i>
+            <h2><button id="showLog" aria-pressed="true">console</button></h2>
+            <h2><button id="showChat" aria-pressed="false">chat<b id="chatCount" hidden></b></button></h2>
+          </div>
+          <div class="tools"><button id="onlyBad" class="sift" aria-pressed="false" aria-label="show only warnings and errors" title="show only warnings and errors"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5h14"/><path d="M5 12h14"/><path d="M5 16.5h14"/></svg></button>
+          <button id="bigger" class="sift" aria-pressed="false" aria-label="bigger console" title="bigger"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="out"><path d="M13.5 5.5h5v5M18.5 5.5l-5 5"/><path d="M10.5 18.5h-5v-5M5.5 18.5l5-5"/></g><g class="in"><path d="M18.5 10.5h-5v-5M13.5 10.5l5-5"/><path d="M5.5 13.5h5v5M10.5 13.5l-5 5"/></g></svg></button></div>
+        </div>
+        <div id="stage" class="stage">
+        <div id="logBox" class="glass dark">
+          <p id="onlyNote" class="only-note" hidden><span role="status">only warnings and errors</span><button id="showAll" class="plain words" type="button">show all</button></p>
+          <div class="feed"><div id="log" tabindex="0" role="log" aria-label="Server console"></div><button id="logJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
+          <form id="commandForm">
+            <div id="hints" class="hints" role="listbox" aria-label="Suggestions" hidden></div>
+            <input id="command" role="combobox" aria-autocomplete="list" aria-controls="hints" aria-expanded="false" aria-label="Console command" placeholder="type a command, like list" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="1000">
+            <button id="send" class="btn small" type="submit">send</button>
+          </form>
+        </div>
+        <div id="chatBox" class="glass dark" hidden>
+          <div class="feed"><div id="chat" tabindex="0" role="log" aria-label="Game chat"></div><button id="chatJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
+          <form id="chatForm">
+            <input id="chatText" aria-label="Message to everyone in the game" placeholder="say something to everyone" autocomplete="off" enterkeyhint="send" maxlength="250">
+            <button id="chatSend" class="btn small" type="submit">send</button>
+          </form>
+        </div>
+        </div>
+      </section></div>
+      <section id="backups" class="backups">
+        <div class="row"><h2>backups</h2><button id="backup" class="btn small">back up now</button></div>
+        <div class="glass box">
+          <p id="copy" hidden></p>
+          <p id="backupProblem" class="bad" hidden></p>
+          <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". the logs under "settings" say more.</p>
+          <div id="backupList"></div>
+          <button id="backupMore" class="plain fold" aria-expanded="false" aria-controls="backupOld" hidden></button>
+          <div id="backupOld" hidden></div>
+        </div>
+      </section>
+    </div>
+    </div>
+
+    <div id="playersPage" class="page" hidden>
+      <div class="columns">
+        <section class="half">
+          <div class="row"><h2>players</h2></div>
+          <div class="glass box"><p id="peopleNote" hidden></p><div id="people"></div>
+            <button id="bannedMore" class="plain fold" aria-expanded="false" aria-controls="banned" hidden></button>
+            <div id="banned" hidden></div>
+          </div>
+        </section>
+        <section class="half">
+          <div class="row"><h2>whitelist</h2><button id="listToggle" class="btn small" hidden></button></div>
+          <div class="glass box">
+            <p id="listText"></p>
+            <form id="allowForm">
+              <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="16" required>
+              <button id="allow" class="btn small" type="submit">add player</button>
+            </form>
+            <div id="listed"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div id="modsPage" class="page" hidden>
+      <section class="version">
+        <div class="row"><h2>details</h2></div>
+        <div class="glass box">
+          <dl class="running">
+            <div><dt>version</dt><dd id="versionText"></dd></div>
+            <div><dt>mode</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change mode<select id="mode" aria-label="Change mode"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" aria-expanded="false" aria-controls="someOffList"></button><div id="someOffList" hidden></div></dd></div>
+          </dl>
+          <p id="versionNext" class="wait" hidden></p>
+          <div id="upgradeRow" class="item" hidden><div id="upgradeText"></div><button id="upgrade" class="btn small"></button></div>
+          <div class="item"><div><span id="updateText" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
+            <button id="checkUpdates" class="btn small turns">check for updates</button></div>
+          <div id="behind" class="item" hidden><div><span id="behindText"></span><small>older packs often still work, and the test start checks them. to update them, pick the same packs on <a href="https://vanillatweaks.net/picker/datapacks/" target="_blank" rel="noopener noreferrer">vanilla tweaks</a> and add the zip you get here, as it is.</small></div></div>
+          <p id="undoRow" hidden>not happy with the last changes? <button id="undo" class="plain words">undo them</button></p>
+          <div id="pending" class="notice" role="region" aria-label="Waiting changes" hidden>
+            <div id="problems" class="problems" hidden></div>
+            <div id="packProblems" class="problems" hidden></div>
+            <span id="pendingText"></span>
+            <button id="pendingRestart" class="btn fills">back up, test and restart</button>
+            <button id="pendingClear" class="btn danger">cancel</button>
+          </div>
+        </div>
+      </section>
+      <div class="columns">
+        <section id="modsBox" class="half">
+          <div class="row"><h2>mods</h2><button id="addMods" class="btn small turns">add mods</button></div>
+          <div class="glass box"><div id="mods"></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button><div id="modsRest" hidden></div></div>
+        </section>
+        <section id="pluginsBox" class="half" hidden>
+          <div class="row"><h2>plugins</h2><button id="addPlugins" class="btn small turns">add plugins</button></div>
+          <div class="glass box"><div id="plugins"></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button><div id="pluginsRest" hidden></div></div>
+        </section>
+        <section class="half">
+          <div class="row"><h2>datapacks</h2><button id="addDatapacks" class="btn small turns">add datapacks</button></div>
+          <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks"></div><button id="datapacksMore" class="plain fold" aria-expanded="false" aria-controls="datapacksRest" hidden></button><div id="datapacksRest" hidden></div></div>
+        </section>
+      </div>
+      <section id="trashBox" hidden>
+        <div class="row"><h2>trash</h2><button id="trashEmpty" class="btn small danger">empty trash</button></div>
+        <div class="glass box">
+          <button id="trashMore" class="plain fold" aria-expanded="false" aria-controls="trashRest"></button>
+          <div id="trashRest" hidden>
+            <p>removed and replaced files stay here until you empty it.</p>
+            <div id="trash"></div>
+          </div>
+        </div>
+      </section>
+      <input id="picker" type="file" multiple hidden>
+    </div>
+
+    <div id="configPage" class="page" hidden>
+      <h2 class="group"><b id="groupServer">this server</b><small>only this server</small></h2>
+      <section id="configBox" class="glass part">
+        <h2><button id="configMore" class="folder" aria-expanded="false" aria-controls="configRest"><span>config<small id="configSum">difficulty, player limit, distances and more.</small></span></button></h2>
+        <div id="configRest" hidden>
+      <form id="editor" class="detail" novalidate hidden>
+        <div class="row intro"><p>these take effect after a restart.</p><button id="editRaw" class="plain words" type="button">edit as text</button></div>
+        <div id="settings"></div>
+        <textarea id="editText" aria-label="Server settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off" hidden></textarea>
+        <p id="editProblem" class="bad" role="alert" hidden></p>
+        <div class="actions"><span id="editNote" role="status"></span><button id="editSave" class="btn fills" type="submit">save</button>
+          <button id="editDiscard" class="btn danger" type="button" hidden>discard changes</button></div>
+      </form>
+        </div>
+      </section>
+      <section id="rulesBox" class="glass part" hidden>
+        <h2><button id="rulesMore" class="folder" aria-expanded="false" aria-controls="rulesRest"><span>game rules<small id="rulesSum">what players and creatures can do.</small></span></button></h2>
+        <div id="rulesRest" hidden>
+          <div class="detail">
+            <p id="rulesNote"></p>
+            <div id="rules" hidden></div>
+          </div>
+        </div>
+      </section>
+      <section id="timesBox" class="glass part owner-only" hidden>
+        <h2><span class="folder still"><span>backup times<small id="timesSum"></small></span><span class="pop"><select id="times" aria-label="Backup times" aria-describedby="timesSum"></select></span></span></h2>
+      </section>
+      <section id="copiesBox" class="glass part owner-only" hidden>
+        <h2><button id="copiesMore" class="folder" aria-expanded="false" aria-controls="copiesRest"><span>backup copies<small id="copiesSum">other computers that keep their own copies of your backups.</small></span></button></h2>
+        <div id="copiesRest" hidden>
+          <div class="detail">
+            <div id="copyList"></div>
+            <div class="steps">
+              <p><b>1</b><span>on the computer that should keep copies, open this panel and get the script for it.</span></p>
+              <div class="get"><a id="copyWindows" class="btn small" href="#" download>windows</a><a id="copyMacLinux" class="btn small" href="#" download>mac or linux</a></div>
+              <p><b>2</b><span>run it. on windows, unzip it, right-click install-copies.ps1 and choose "run with powershell". on a mac or linux, in terminal: <code>bash ~/Downloads/classypanel-copies.sh</code></span></p>
+              <p><b>3</b><span>it shows a key line that starts with ssh-ed25519. paste it here, and it makes its first copy.</span></p>
+            </div>
+            <form id="copyForm" class="add">
+              <input id="copyKey" aria-label="The key line from the script" placeholder="ssh-ed25519 AAAA…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+              <input id="copyName" aria-label="The computer's name" placeholder="its name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" required>
+              <button id="copyAdd" class="btn small" type="submit">let it in</button>
+            </form>
+            <p id="copyNote" class="small"></p>
+          </div>
+        </div>
+      </section>
+      <section id="logsBox" class="glass part">
+        <h2><button id="logsMore" class="folder" aria-expanded="false" aria-controls="logsRest"><span>logs<small id="logsSum">what happened lately.</small></span></button></h2>
+        <div id="logsRest" hidden>
+          <div class="feed"><div id="logs" tabindex="0" role="region" aria-label="Logs, newest at the bottom"></div><button id="logsJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
+        </div>
+      </section>
+      <h2 class="group owner-only"><b>the panel</b><small>every server on @NAME@</small></h2>
+      <section id="releaseBox" class="glass part owner-only">
+        <h2><button id="releaseMore" class="folder" aria-expanded="false" aria-controls="releaseRest"><span>panel updates<small id="releaseSum">new versions of classypanel, checked before they go in.</small></span></button></h2>
+        <div id="releaseRest" hidden>
+          <div class="detail">
+            <p id="releaseText"></p>
+            <pre id="releaseLines" hidden></pre>
+            <div class="get"><button id="releaseGo" class="btn small solid" type="button" hidden>update</button><button id="releaseCheck" class="btn small" type="button">check now</button></div>
+            <p class="small">every release is signed. before anything goes in, its signature is checked, and every file in it against the signature. minecraft keeps running while the panel updates.</p>
+          </div>
+        </div>
+      </section>
+      <section id="pairBox" class="glass part owner-only">
+        <h2><button id="pairMore" class="folder" aria-expanded="false" aria-controls="pairRest"><span>pair a device<small id="pairSum">open the panel on your phone from anywhere, by scanning a code. no password to type.</small></span></button></h2>
+        <div id="pairRest" hidden>
+          <div class="detail">
+            <div id="pairReady" class="steps" hidden>
+              <p><b>1</b><span id="pairStep1"></span></p>
+              <p><b>2</b><span>point its camera at the code, and open the link it finds.</span></p>
+              <p><b>3</b><span>it opens here, signed in as you. to keep it as an app on an iphone: share, then add to home screen.</span></p>
+              <div id="pairCard" class="pair" hidden>
+                <div id="pairCode" class="qr"></div>
+                <div class="side">
+                  <p id="pairTime" aria-live="polite"></p>
+                  <code id="pairLink"></code>
+                  <div class="get"><button id="pairCopy" class="btn small" type="button">copy link</button><button id="pairCancel" class="btn small" type="button">cancel</button></div>
+                </div>
+              </div>
+              <div class="get"><button id="pairGo" class="btn small solid" type="button">show a code</button></div>
+              <p class="small">a code works once, for ten minutes, and signs that device in as you, the owner. show it only to your own devices.</p>
+            </div>
+            <div id="pairSetup" hidden>
+              <p>nothing outside your home can reach this panel yet. tailscale fixes that without opening anything to the internet: only devices signed in to your own tailscale account get in. on this computer, run:</p>
+              <code id="pairCommand" class="command"></code>
+              <div class="get"><button id="pairCommandCopy" class="btn small" type="button">copy</button><button id="pairAgain" class="btn small" type="button">check again</button></div>
+              <p class="small">it asks before it installs tailscale, and shows a link to sign in. minecraft keeps running.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="helpersBox" class="glass part owner-only">
+        <h2><button id="helpersMore" class="folder" aria-expanded="false" aria-controls="helpersRest"><span>helpers<small id="helpersSum">people you let in. moderators run the game with players, viewers only look.</small></span></button></h2>
+        <div id="helpersRest" hidden>
+          <div class="detail">
+            <div id="helperList"></div>
+            <form id="helperForm" class="add">
+              <input id="helperNew" aria-label="Helper's name" placeholder="their name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30" required>
+              <span class="pop"><select id="helperRole" aria-label="Role"><option value="moderator">moderator</option><option value="viewer">viewer</option></select></span>
+              <button id="helperAdd" class="btn small" type="submit">invite</button>
+            </form>
+            <div id="inviteBox" class="invite" hidden>
+              <p id="inviteText"></p>
+              <div class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
+            </div>
+            <p class="small">moderators get the console, chat, player actions, and start and restart. viewers see everything and press nothing. only you get files, backups, settings and this list.</p>
+          </div>
+        </div>
+      </section>
+      <h2 class="group"><b>you</b><small>your own sign-in and this device</small></h2>
+      <section id="twoStepBox" class="glass part">
+        <h2><label class="folder plainly"><span>two-step sign-in<small id="twoStepSum">a code from an authenticator app after your password. only for your own account.</small></span><input id="twoStepOn" type="checkbox" role="switch" class="switch-box" aria-label="two-step sign-in" aria-describedby="twoStepSum"></label></h2>
+        <form id="twoStepForm" class="detail two-step" hidden>
+          <p id="twoStepText"></p>
+          <div id="twoStepKey" class="key" hidden><div id="twoStepQr" class="qr"></div><code id="twoStepSecret"></code><a id="twoStepLink" class="btn small" href="#">open in an app</a></div>
+          <div class="add"><input id="twoStepCode" aria-label="6-digit code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+            <button id="twoStepGo" class="btn small" type="submit"></button><button id="twoStepCancel" class="btn small" type="button">cancel</button></div>
+          <p id="twoStepError" class="bad" role="alert"></p>
+        </form>
+      </section>
+      <section id="alertsBox" class="glass part owner-only">
+        <h2><label class="folder plainly"><span>notifications<small>when something needs you, like a server that's down or a failed backup. only on this device.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notifications" aria-describedby="alertsNote"></label></h2>
+        <p id="alertsNote" hidden></p>
+        <button id="devicesMore" class="plain fold" aria-expanded="false" aria-controls="devices" hidden></button>
+        <div id="devices" hidden></div>
+      </section>
+      <section id="feelBox" class="glass part" hidden>
+        <h2><label class="folder plainly"><span>haptics<small>a light tap when you press something. only on this device.</small></span><input id="feelOn" type="checkbox" role="switch" class="switch-box" aria-label="haptics"></label></h2>
+      </section>
+    </div>
+  </main>
+
+  <main id="missing" class="missing" hidden>
+    <h1 id="missingName"></h1>
+    <p id="missingText">not installed yet. once this server exists, this page gets the same controls: start and stop, console, players and backups.</p>
+    <form id="buildForm" class="glass box" hidden>
+      <h2>build it here</h2>
+      <label class="setting picks"><span>kind of server<small id="buildKindNote"></small></span>
+        <span class="pop"><select id="buildKind" aria-label="Kind of server" aria-describedby="buildKindNote">
+          <option value="modded" selected>fabric, for mods</option><option value="paper">paper, for plugins</option><option value="datapacks">vanilla</option></select></span></label>
+      <label class="setting"><span>minecraft version<small id="buildVersionNote">leave it empty for the newest release.</small></span>
+        <input id="buildVersion" class="short" placeholder="newest" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40"></label>
+      <label class="setting"><span>memory, in gb<small id="buildMemoryNote"></small></span>
+        <input id="buildMemory" type="number" min="1" max="64" step="1" required></label>
+      <label class="setting picks"><span>backups<small id="buildTimesNote"></small></span>
+        <span class="pop"><select id="buildTimes" aria-label="Backup times" aria-describedby="buildTimesNote"></select></span></label>
+      <label class="setting"><span>i agree to mojang's eula<small>minecraft's server only runs once you do. <a id="buildEula" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">read it</a></small></span>
+        <input id="buildAgree" type="checkbox" role="switch" class="switch-box"></label>
+      <div class="actions"><button id="buildGo" class="btn solid" type="submit">build it</button></div>
+      <p id="buildError" class="bad" role="alert"></p>
+    </form>
+    <section id="adoptBox" class="glass box" hidden>
+      <h2>or bring in one you have</h2>
+      <p>a server already on this computer: stop it, then run this in a terminal, with its folder at the end. the panel runs a copy, finds its version and its mods or plugins, and keeps its world, settings and whitelist. your folder stays as it is.</p>
+      <code id="adoptCommand"></code>
+    </section>
+    <section id="building" class="glass box" hidden aria-live="polite">
+      <h2 id="buildingTitle">building</h2>
+      <pre id="buildingLines"></pre>
+    </section>
+  </main>
+  <footer><span id="whoami" hidden></span><span id="version"></span><button id="notesOpen" class="plain words">patch notes</button></footer>
+</div>
+<dialog id="notes" class="glass" aria-labelledby="notesTitle">
+  <div class="row"><h2 id="notesTitle">patch notes</h2><button id="notesClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="notesList"></div>
+</dialog>
+<dialog id="confirm" class="glass" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmText"></p>
+  <div id="whyBox" hidden><label for="why">tell players why (optional)</label><div id="whys" class="actions"><button type="button" class="btn small" data-why="Updating server…" aria-pressed="false">update</button><button type="button" class="btn small" data-why="Configuring server files…" aria-pressed="false">config</button><button type="button" class="btn small" data-why="Performing server maintenance…" aria-pressed="false">maintenance</button></div><input id="why" placeholder="or type your own" autocomplete="off" enterkeyhint="done" maxlength="100"></div>
+  <div class="actions"><button id="confirmYes" class="btn solid"></button><button id="confirmLater" class="btn" hidden></button><button id="confirmNo" class="btn">cancel</button></div>
+</dialog>
+<div id="drop" class="drop" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg><b id="dropTitle"></b><span id="dropText" role="status"></span></div></div>
+<div id="menu" class="menu glass" role="menu" hidden></div>
+<div id="problem" class="notice glass" role="alert" hidden><span id="problemText"></span><button id="problemClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+<div id="toast" class="notice glass quiet"><i class="dot"></i><span id="toastText" role="status"></span></div>
+<script src="/app.js"></script>
+<link rel="prefetch" as="script" href="/names.js" id="namesFile">
+<script src="/commands.js"></script>
+<script src="/suggest.js"></script>
+<script src="/logo.js"></script>
+</body>
+</html>

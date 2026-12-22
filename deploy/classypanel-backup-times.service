@@ -1,0 +1,9 @@
+[Unit]
+Description=Change when backups run, as chosen on the panel
+
+[Service]
+Type=oneshot
+# Reads the answer the panel left, checks it again, and writes a drop-in next to that server's backup timer.
+ExecStart=/opt/classypanel/backup-times.sh
+SyslogIdentifier=backup-times
+TimeoutStartSec=1min

@@ -1,0 +1,32 @@
+{
+  "name": "",
+  "port": 8090,
+  "hosts": [],
+  "servers": [
+    {
+      "id": "minecraft",
+      "tab": "minecraft",
+      "name": "minecraft",
+      "unit": "minecraft.service",
+      "user": "minecraft",
+      "base": "/opt/minecraft",
+      "log_tags": ["mc-backup", "mc-restore", "mc-offsite", "mc-test", "mc-delete", "mc-check"],
+      "hide_lines": "Thread RCON Client /127\\.0\\.0\\.1 (started|shutting down)",
+      "players": "minecraft",
+      "game_port": 25565,
+      "rcon_port": 25575,
+      "rcon_credential": "minecraft-rcon",
+      "backup_unit": "minecraft-backup.service",
+      "backup_tag": "mc-backup",
+      "backup_hours": [0, 12],
+      "backup_list": "/var/lib/classypanel/minecraft-backups",
+      "test_unit": "minecraft-test.service",
+      "restore_unit": "minecraft-restore@.service",
+      "delete_unit": "minecraft-delete@.service",
+      "copy_tag": "mc-offsite",
+      "check_tag": "mc-check",
+      "files_socket": "/run/classypanel-files.sock",
+      "updates_socket": "/run/classypanel-updates.sock"
+    }
+  ]
+}

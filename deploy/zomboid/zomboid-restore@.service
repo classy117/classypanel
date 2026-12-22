@@ -1,0 +1,8 @@
+[Unit]
+Description=Restore the Zomboid backup from %i
+
+[Service]
+Type=oneshot
+ExecStart=/opt/classypanel/zomboid-restore.sh %i
+SyslogIdentifier=pz-restore
+TimeoutStartSec=30min

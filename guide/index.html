@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>classypanel beta guide</title>
+<!-- The beta guide: putting classypanel on your own computer, step by step, and what's new. BETA.md says the same for GitHub. -->
+<style>
+@font-face{font-family:"Inter";font-weight:300 600;font-display:swap;src:url(../app/static/inter.woff2) format("woff2")}
+@font-face{font-family:"Inter Tight";font-weight:500 600;font-display:swap;src:url(../app/static/inter-tight.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(../app/static/jetbrains-mono.woff2) format("woff2")}
+:root{color-scheme:dark;--ink:#efeeea;--soft:#d9d8d3;--dim:#b9b8b3;--faint:#9f9e98;--brand:#ff8a2a;--head:"Inter Tight",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{background:#000}
+body{margin:0;min-height:100vh;color:var(--ink);font:350 17px/1.6 Inter,system-ui,sans-serif;text-transform:lowercase;-webkit-font-smoothing:antialiased;
+  background:radial-gradient(900px 520px at 78% -120px,rgb(255 138 42/.16),transparent 70%),radial-gradient(700px 600px at -10% 40%,rgb(255 255 255/.035),transparent 70%),#000}
+main{width:min(760px,100%);margin:0 auto;padding:56px 24px 96px}
+h1,h2,h3{margin:0;font-family:var(--head);font-weight:600;letter-spacing:-.03em}
+a{color:var(--ink);text-decoration-color:rgb(255 138 42/.6);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--brand)}
+code,pre{font-family:var(--mono);text-transform:none}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:44px}
+.top svg{width:44px;height:36px}
+.top span{font:600 22px/1 var(--head);letter-spacing:-.03em}
+.top .tag{margin-left:auto;padding:6px 12px;border:1px solid rgb(255 138 42/.45);border-radius:999px;color:var(--brand);font:400 13px/1 var(--mono)}
+.hero h1{font-size:clamp(40px,7vw,60px);line-height:1.02}
+.hero h1 b{color:var(--brand);font-weight:600}
+.hero p{max-width:600px;margin:18px 0 0;color:var(--soft);font-size:19px}
+nav{display:flex;flex-wrap:wrap;gap:10px;margin:30px 0 56px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1px solid rgb(255 255 255/.14);border-radius:999px;background:rgb(255 255 255/.06);box-shadow:inset 0 1px 0 rgb(255 255 255/.14);text-decoration:none;color:var(--soft)}
+nav a.solid{background:var(--ink);border-color:var(--ink);color:#000;font-weight:450}
+.glass{border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35)}
+section{margin:0 0 72px}
+section>h2{font-size:30px;line-height:1.2;margin-bottom:8px}
+section>p.lead{margin:0 0 26px;color:var(--dim)}
+.need{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.need div{padding:18px 20px}
+.need b{display:block;margin-bottom:4px;font:600 17px/1.3 var(--head);letter-spacing:-.02em}
+.need span{color:var(--dim);font-size:15px}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:step}
+ol.steps>li{position:relative;margin:0 0 14px;padding:22px 24px 22px 76px;counter-increment:step}
+ol.steps>li::before{content:counter(step);position:absolute;left:22px;top:21px;display:grid;place-items:center;width:34px;height:34px;border:1px solid rgb(255 138 42/.5);border-radius:50%;color:var(--ink);font:600 14px/1 var(--mono);box-shadow:0 0 0 5px rgb(255 138 42/.06)}
+ol.steps h3{font-size:20px;line-height:1.4;margin-bottom:6px}
+ol.steps p{margin:0 0 12px;color:var(--soft);font-size:16px}
+ol.steps p:last-child{margin-bottom:0}
+ol.steps p.small{color:var(--dim);font-size:14px}
+pre{margin:0 0 12px;padding:14px 16px;border:1px solid rgb(255 255 255/.1);border-radius:14px;background:rgb(0 0 0/.45);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font-size:13.5px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+pre .c{color:var(--faint)}
+p code,li code{padding:2px 7px;border-radius:7px;background:rgb(255 255 255/.07);font-size:.86em}
+.note{margin:0 0 14px;padding:16px 20px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06);color:var(--soft);font-size:15px}
+.note b{color:var(--ink);font-weight:500}
+.new{display:grid;gap:12px}
+.new article{padding:22px 24px}
+.new .v{display:inline-block;margin-bottom:8px;color:var(--brand);font:400 13px/1 var(--mono)}
+.new h3{font-size:21px;line-height:1.3;margin-bottom:6px}
+.new p{margin:0;color:var(--soft);font-size:16px}
+ul.plain{margin:0;padding:0 0 0 20px;color:var(--soft)}
+ul.plain li{margin:0 0 8px}
+ul.plain li::marker{color:var(--brand)}
+footer{padding-top:28px;border-top:1px solid rgb(255 255 255/.1);color:var(--faint);font-size:13px;line-height:1.6}
+footer p{margin:0 0 8px}
+footer .legal{text-transform:none}
+@media(max-width:560px){.need{grid-template-columns:1fr}main{padding:36px 18px 72px}ol.steps>li{padding:20px 18px 20px 64px}ol.steps>li::before{left:16px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <svg viewBox="10.7704 14.4715 42.4696 35.0585" aria-hidden="true"><path d="M39.09 18.19A17.53 17.53 0 1 0 28.30 49.53L28.30 49.53A4.99 4.99 0 0 0 28.30 39.55L28.30 39.55A7.55 7.55 0 1 1 32.95 26.05L32.95 26.05A4.99 4.99 0 0 0 39.09 18.19Z" fill="#efeeea"/><rect x="36.79" y="39.55" width="16.45" height="9.98" rx="4.99" fill="#ff8a2a"/></svg>
+    <span>classypanel</span>
+    <span class="tag">beta</span>
+  </div>
+
+  <div class="hero">
+    <h1>your server,<br>from your <b>phone</b>.</h1>
+    <p>thanks for trying classypanel early. this guide puts it on your own computer, builds a minecraft server or brings in the one you have, and gets it on your phone. it takes about twenty minutes.</p>
+  </div>
+  <nav><a class="solid" href="#install">start installing</a><a href="#new">what's new</a><a href="#help">if something goes wrong</a></nav>
+
+  <section id="need">
+    <h2>what you need</h2>
+    <p class="lead">a computer that stays on. an old pc or a mini pc is perfect.</p>
+    <div class="need">
+      <div class="glass"><b>ubuntu or debian</b><span>ubuntu server 24.04 is what it's tested on. debian 12 works too. 64-bit.</span></div>
+      <div class="glass"><b>4 gb of memory</b><span>8 gb or more is better, for mods or more than a few players.</span></div>
+      <div class="glass"><b>10 gb free</b><span>for the server, its world and twelve backups.</span></div>
+      <div class="glass"><b>ssh and sudo</b><span>you sign in to it from another computer, and can run commands as root.</span></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>install it</h2>
+    <p class="lead">on the server, in a terminal or over ssh. nothing here stops anything already running.</p>
+    <ol class="steps">
+      <li class="glass">
+        <h3>get classypanel</h3>
+        <p>it comes from github. git fetches it, and the second package lets the panel send notifications.</p>
+<pre>sudo apt install -y git python3-cryptography
+git clone https://github.com/classy117/classypanel.git ~/classypanel</pre>
+        <p class="small">during the beta the repository is private, so classy117 adds you to it first. sign in to github when git asks.</p>
+      </li>
+      <li class="glass">
+        <h3>run the installer</h3>
+<pre>sudo bash ~/classypanel/install.sh</pre>
+        <p>it adds a limited <code>classypanel</code> user, the panel and a few small services. it opens no ports.</p>
+        <p>then it offers to set up tailscale, which lets your own devices reach the panel from anywhere without opening it to the internet. it's free for personal use. say yes, and sign in with the link it shows. it ends with the panel's address and a one-time setup code.</p>
+      </li>
+      <li class="glass">
+        <h3>open it the first time</h3>
+        <p>install <a href="https://tailscale.com/download">tailscale</a> on your own computer, sign in with the same account, and go to the address it printed. it looks like this:</p>
+<pre>https://your-server.tail1234.ts.net</pre>
+        <p>type the setup code, and choose the owner's password. ten letters or more.</p>
+        <p class="small">without tailscale: run the <code>ssh -L</code> line it printed on your own computer, leave it open, and go to http://localhost:8090.</p>
+      </li>
+      <li class="glass">
+        <h3>build your server, or bring yours in</h3>
+        <p><b>a new one:</b> the minecraft tab asks for the version, fabric for mods, paper for plugins or plain vanilla, how much memory, and your yes to <a href="https://aka.ms/MinecraftEULA">mojang's eula</a>. it gets java too if it's missing, and shows its progress.</p>
+        <p><b>one you have already:</b> stop it, then point the panel at its folder. the panel runs a copy, and your folder stays exactly as it was.</p>
+<pre>sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server</pre>
+        <p class="small">forge, neoforge and quilt servers aren't supported yet. it says so before it changes anything.</p>
+      </li>
+      <li class="glass">
+        <h3>let your friends join</h3>
+        <p>if ufw is on, the installer already opened minecraft's port. players outside your home also need your router to send port <code>25565</code> (tcp) to this computer. that's called port forwarding, in your router's settings.</p>
+      </li>
+      <li class="glass">
+        <h3>put it on your phone</h3>
+        <p>put the tailscale app on your phone and sign in with the same account. in the panel, open settings, then <b>pair a device</b>, and press <b>show a code</b>. scan it with the phone's camera, and it opens signed in.</p>
+        <p class="small">to keep it as an app on an iphone: share, then add to home screen. skipped tailscale before? <code>sudo bash ~/classypanel/deploy/tailscale.sh</code> sets it up.</p>
+      </li>
+      <li class="glass">
+        <h3>make it yours</h3>
+        <ul class="plain">
+          <li><b>two-step sign-in</b> in settings, with any authenticator app.</li>
+          <li><b>backup copies</b> on another windows, mac or linux computer, so a dead disk doesn't take the world with it.</li>
+          <li><b>helpers</b>: let a friend in as a moderator or a viewer, with an invite code.</li>
+          <li><b>notifications</b> when the server is down or a backup fails.</li>
+        </ul>
+      </li>
+    </ol>
+    <div class="note"><b>updates come to you.</b> settings, then panel updates, says when a new classypanel is out. every release is signed and checked file by file before it goes in, and minecraft keeps running while it does.</div>
+  </section>
+
+  <section id="new">
+    <h2>what's new</h2>
+    <p class="lead">the biggest update yet: everything a beta needs, in five parts.</p>
+    <div class="new">
+      <article class="glass"><span class="v">1.33.0</span><h3>an easier first visit</h3><p>the installer sets up tailscale for you and ends with the address, so there's no ssh tunnel. settings are in three clear parts.</p></article>
+      <article class="glass"><span class="v">1.32.0</span><h3>the panel from anywhere</h3><p>tailscale in one script, and pairing: scan a code and your phone is signed in. the panel draws its own codes, so nothing about it goes to another website.</p></article>
+      <article class="glass"><span class="v">1.31.0</span><h3>updates from github</h3><p>new versions show up in settings and go in with one press, signed and checked before anything changes.</p></article>
+      <article class="glass"><span class="v">1.30.0</span><h3>bring in your server</h3><p>already have a minecraft server? the panel takes in a copy of it, world, mods, plugins and all, and leaves yours untouched.</p></article>
+      <article class="glass"><span class="v">1.29.0</span><h3>copies on any computer</h3><p>up to ten windows, mac or linux computers can each keep checked copies of your backups, added from the panel.</p></article>
+    </div>
+  </section>
+
+  <section id="help">
+    <h2>if something goes wrong</h2>
+    <p class="lead">if the panel breaks, the server keeps running. you can always fix things over ssh.</p>
+    <ol class="steps">
+      <li class="glass"><h3>see what the panel said</h3>
+<pre>journalctl -u classypanel -n 50</pre></li>
+      <li class="glass"><h3>repair or update it</h3><p>running the installer again is always safe. it keeps your settings.</p>
+<pre>cd ~/classypanel && git pull && sudo bash install.sh</pre></li>
+      <li class="glass"><h3>forgot the password</h3>
+<pre>sudo python3 /opt/classypanel/panel.py set-password</pre></li>
+      <li class="glass"><h3>tell classy117</h3><p>what you did, what it said, and a screenshot if there is one. you're helping make it better for everyone.</p></li>
+    </ol>
+    <p class="small" style="color:var(--dim);font-size:15px">to take it all out: <code>sudo bash ~/classypanel/uninstall.sh</code>. minecraft, its worlds and its backups stay.</p>
+  </section>
+
+  <footer>
+    <p>classypanel is free software under the agpl-3.0.</p>
+    <p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
+  </footer>
+</main>
+</body>
+</html>

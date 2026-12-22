@@ -1,0 +1,25 @@
+[Unit]
+Description=Tells players that Minecraft is off, on its port
+
+[Service]
+Environment=DOORMAN_PORT=@GAME_PORT@
+# A throwaway user that owns nothing.
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /opt/classypanel/doorman.py
+# Minecraft waits for this to stop, so never wait long.
+TimeoutStopSec=3
+InaccessiblePaths=@BASE@
+MemoryMax=80M
+TasksMax=60
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service

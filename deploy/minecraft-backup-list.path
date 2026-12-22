@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the panel's backup list when the backups folder changes
+
+[Path]
+PathChanged=@BASE@/backups
+PathChanged=@BASE@/kept-backups
+
+[Install]
+WantedBy=multi-user.target

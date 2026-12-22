@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.33.3: A better doorkeeper (2026-12-22)
+- Fixed: the limit on wrong passwords and codes is stricter, and counts apart for each device that has signed in before. Updating is recommended for everyone who has helpers.
+- Someone else's wrong tries no longer keep you out on a device you've signed in on. A device picks this up at its next sign-in, or within a day of using the panel.
+
 ## 1.33.2: Hello, everyone (2026-12-22)
 - New: the readme starts with what the panel looks like and three lines to install it, there's a form for reporting bugs, and a page on reporting security problems privately.
 - Fixed: on Ubuntu 24.04 and Debian 12, a new Minecraft server was built and started, but the build was then marked as failed, and the backup times picked with it weren't set.

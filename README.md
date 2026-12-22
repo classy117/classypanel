@@ -129,6 +129,10 @@ route, so the tunnel checks that login too. The panel itself refuses any address
 and any address not listed there at all. Sign-ins
 last 30 days and are stored as fingerprints in `/var/lib/classypanel-sessions`.
 
+After five wrong passwords or codes there's a wait, from 30 seconds up to 15 minutes. Each device an account has signed in
+on before (`known.json`) has a count of its own, and everyone else shares one that is forgotten after an hour without a
+wrong try. So strangers can't keep you out on your own devices. On a new device you may have to wait, or pair it.
+
 ## reaching it from anywhere
 
 `sudo bash deploy/tailscale.sh` puts the panel on [Tailscale](https://tailscale.com), free for personal use. Only

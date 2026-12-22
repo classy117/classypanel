@@ -7,6 +7,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 ## rules
 
 - Sign in with `POST /api/login`. It sets a cookie that lasts 30 days from the last use. Send it with everything else.
+  Keep the second cookie, `classypanel-device`, too, also after signing out: it lets this device have its own limit on wrong tries.
 - Every `POST` needs the header `X-Classypanel: 1`, and a JSON object as its body (`{}` when there's nothing to say).
 - When something doesn't work you get a status of 400 or higher, with `{"error": "..."}` in words that can be shown to a person.
   401 means: sign in again.

@@ -3702,6 +3702,56 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/helpers", {"do": "list"})[1]["helpers"], [])
         self.assertEqual(self.ask("/api/helpers", {"do": "remove", "id": ident})[0], 404)
 
+    def device(self):
+        """The cookie that remembers this device, from the last answer."""
+        return next((c.split(";")[0] for c in self.headers.get_all("Set-Cookie") or [] if c.startswith("classypanel-device=")), "")
+
+    def test_a_helper_signing_in_gives_nobody_more_tries(self):
+        self.sign_in()
+        code, _ = self.invite()
+        self.join(code)
+        self.cookie, seen = "", []
+        for turn in range(12):
+            seen.append(self.ask("/api/login", {"password": f"guess {turn}"})[0])
+            if turn < 4:
+                self.assertEqual(self.ask("/api/login", {"name": "BlockyBea", "password": "a long password"})[0], 200)
+        self.assertEqual(seen, [403] * 5 + [429] * 7)
+
+    def test_a_stranger_cannot_keep_a_known_device_out(self):
+        self.sign_in()
+        mine = self.device()
+        self.assertTrue(mine)
+        code, _ = self.invite()
+        self.join(code)
+        theirs = self.device()
+        self.cookie = ""
+        for _ in range(5):
+            self.assertEqual(self.ask("/api/login", {"password": "nope"})[0], 403)
+        right = {"password": "correct horse"}
+        self.assertEqual(self.ask("/api/login", right)[0], 429)  # a device nobody knows waits
+        self.assertEqual(self.as_(theirs, "/api/login", right)[0], 429)  # a helper's device is only known for the helper
+        self.assertEqual(self.as_("classypanel-device=made-up", "/api/login", right)[0], 429)
+        self.assertEqual(self.as_(mine, "/api/login", right)[0], 200)
+        self.assertEqual(self.device(), "")  # it has its cookie already
+        for _ in range(5):  # but it has a limit of its own
+            self.assertEqual(self.as_(mine, "/api/login", {"password": "nope"})[0], 403)
+        self.assertEqual(self.as_(mine, "/api/login", right)[0], 429)
+        self.assertEqual(self.as_(mine, "/api/state")[0], 401)  # and it signs nobody in by itself
+
+    def test_wrong_passwords_do_not_block_an_invite(self):
+        self.sign_in()
+        code, ident = self.invite()
+        owner, self.cookie = self.cookie, ""
+        for _ in range(5):
+            self.ask("/api/login", {"password": "nope"})
+        self.cookie = owner
+        self.assertEqual(self.join(code)[0], 200)
+        theirs = self.device()
+        self.ask("/api/helpers", {"do": "remove", "id": ident})
+        with open(os.path.join(self.dir, "known.json")) as f:
+            self.assertEqual({who for who, _ in json.load(f).values()}, {""})  # a removed helper's device is forgotten
+        self.assertTrue(theirs)
+
     def test_an_old_invite_runs_out(self):
         self.sign_in()
         code, ident = self.invite()

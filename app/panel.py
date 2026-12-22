@@ -97,6 +97,10 @@ INVITE_SECONDS = 7 * 24 * 3600
 MAX_HELPERS = 20
 WHO = threading.local()  # who sent the request being answered, so the logs can say who did what
 COOKIE = "classypanel"
+DEVICE_COOKIE = "classypanel-device"  # says which account signed in here before. It doesn't sign anyone in
+DEVICE_SECONDS = 365 * 24 * 3600
+MAX_DEVICES = 20  # that each account's known devices are kept for, the latest used
+FORGET_TRIES = 3600  # seconds without a wrong try, after which the old ones no longer count
 # The game rules the page has a switch for. Minecraft keeps them in the world and changes them right away.
 RULES = ("keep_inventory", "natural_health_regeneration", "pvp", "fall_damage", "immediate_respawn", "locator_bar", "show_death_messages",
          "show_advancement_messages", "spawn_monsters", "mob_griefing", "spawn_phantoms", "spawn_patrols", "raids", "spawn_wardens",
@@ -672,8 +676,8 @@ class Panel:
                 threading.Thread(target=self.check_daily, args=(server,), daemon=True).start()
             if "chat" in games.of(server).can:
                 threading.Thread(target=self.watch_empty, args=(server,), daemon=True).start()
-        self.failures = 0
-        self.blocked_until = 0.0
+        self.tries = {}  # wrong tries: [how many, blocked until, when the last one was], see not_too_fast()
+        self.known = load_state("known.json")  # devices someone signed in on before: [whose, last used], by fingerprint
         self.release = load_state("release.json")  # the newest signed classypanel on GitHub, when it was last asked
         threading.Thread(target=self.watch, daemon=True).start()
         if any(s.get("updates_socket") for s in self.servers.values()):
@@ -681,10 +685,13 @@ class Panel:
 
     # sign-in
 
-    def login(self, password, name="", code=""):
+    def login(self, password, name="", code="", device=""):
         """The owner signs in with the password alone, a helper with their name too. With two-step on, a code after it."""
         with self.login_lock:
-            self.not_too_fast()
+            with self.lock:
+                asked = next((i for i, h in self.helpers.items() if h["name"].lower() == name.strip().lower()), None) if name.strip() else ""
+            tries = self.device_key(device, asked) or "passwords"
+            self.not_too_fast(tries)
             if not password_file():
                 raise Problem("this panel has no owner yet. set it up first.", 409)
             who = ""
@@ -695,14 +702,14 @@ class Panel:
             else:
                 good = check_password(password)
             if not good:
-                self.wrong()
+                self.wrong(tries)
                 note(None, f"someone typed a wrong password{' for ' + name.strip()[:30] if name.strip() else ''}", True)
                 raise Problem("wrong name or password" if name.strip() else "wrong password", 403)
-            self.second_step(who, code)
-            self.failures = 0
+            self.second_step(who, code, tries)
+            self.right(tries)
         return self.new_session(who)
 
-    def second_step(self, who, code):
+    def second_step(self, who, code, tries):
         """The code from an authenticator app, for an account that has two-step sign-in on. Call it holding login_lock."""
         steps = load_state(TWO_STEP_FILE)  # read each time, so the terminal can switch it off: see two_step_off()
         mine = steps.get(who or OWNER_KEY) or {}
@@ -712,7 +719,7 @@ class Panel:
             raise Problem("type the 6-digit code from your authenticator app", 401, code_needed=True)
         step = code_step(mine["secret"], code, mine.get("last", 0))
         if step is None:
-            self.wrong()
+            self.wrong(tries)
             note(None, "someone typed a wrong two-step code", True)
             raise Problem("that code isn't right. it changes every 30 seconds, so type the one showing now.", 403, code_needed=True)
         mine["last"] = step  # each code works once
@@ -738,15 +745,16 @@ class Panel:
                 label = f"classypanel ({self.name}): {me['name']}"
                 uri = f"otpauth://totp/{quote(label)}?secret={secret}&issuer=classypanel&digits=6&period=30"
                 return {"on": False, "secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr": qr.rows(uri)}
-            self.not_too_fast()
+            tries = "account " + key  # they're signed in, so only their own tries count
+            self.not_too_fast(tries)
             secret = mine.get("pending" if what == "confirm" else "secret")
             if not secret:
                 raise Problem("start again: there's nothing to confirm" if what == "confirm" else "two-step sign-in is already off", 409)
             step = code_step(secret, str(body.get("code", "")), mine.get("last", 0))
             if step is None:
-                self.wrong()
+                self.wrong(tries)
                 raise Problem("that code isn't right. it changes every 30 seconds, so type the one showing now.", 403)
-            self.failures = 0
+            self.right(tries)
             if what == "confirm":
                 steps[key] = {"secret": secret, "last": step}
             else:
@@ -755,21 +763,58 @@ class Panel:
         note(None, "turned two-step sign-in " + ("on" if what == "confirm" else "off"))
         return {"on": what == "confirm"}
 
-    def wrong(self):
-        self.failures += 1
-        if self.failures >= 5:
-            self.blocked_until = time.monotonic() + min(30 * 2 ** (self.failures - 5), 900)
+    # Wrong tries are counted apart: for each device someone signed in on before, for each account that's signed in, and
+    # together for everyone else, with passwords and codes apart too. So a stranger can't block the people who belong here.
+    # What everyone else got wrong isn't forgotten when one of them signs in, only after an hour without a wrong try.
+
+    def not_too_fast(self, tries):
+        count, until, last = self.tries.get(tries, (0, 0, 0))
+        now = time.monotonic()
+        if until > now:
+            raise Problem(f"too many tries. wait {int(until - now) + 1} seconds.", 429)
+        if count and now - last > FORGET_TRIES:
+            del self.tries[tries]
+
+    def wrong(self, tries):
+        count, now = self.tries.get(tries, (0,))[0] + 1, time.monotonic()
+        self.tries[tries] = (count, now + min(30 * 2 ** min(count - 5, 10), 900) if count >= 5 else 0, now)
+
+    def right(self, tries):
+        if tries not in ("passwords", "codes"):
+            self.tries.pop(tries, None)
+
+    def device_key(self, device, who):
+        """What this device's own wrong tries are counted under, if that account signed in on it before."""
+        key = session_key(device) if device and password_file() else ""
+        with self.lock:
+            return "device " + key if key in self.known and self.known[key][0] == who else ""
+
+    def remember(self, token, device):
+        """After a sign-in: a new device cookie, or nothing if this device has the right one already."""
+        with self.lock:
+            session, now = self.sessions.get(session_key(token)), int(time.time())
+            if not session:  # signed out meanwhile
+                return ""
+            who = session[1]
+            key = session_key(device) if device else ""
+            fresh = "" if key in self.known and self.known[key][0] == who else secrets.token_urlsafe(32)
+            self.known[session_key(fresh) if fresh else key] = [who, now]
+            mine = sorted((k for k, v in self.known.items() if v[0] == who), key=lambda k: self.known[k][1], reverse=True)
+            for old in mine[MAX_DEVICES:]:
+                del self.known[old]
+            save_state("known.json", self.known)
+        return fresh
 
     def join(self, code, password):
         """A helper's first visit: the invite code the owner gave them, and the password they choose."""
         with self.login_lock:
-            self.not_too_fast()
+            self.not_too_fast("codes")
             digest, now = invite_digest(code), time.time()
             with self.lock:
                 who = next((i for i, h in self.helpers.items() if h.get("invite") and hmac.compare_digest(h["invite"], digest)
                             and h.get("invite_until", 0) > now), "")
             if not who:
-                self.wrong()
+                self.wrong("codes")
                 note(None, "someone typed a wrong invite code", True)
                 raise Problem("that invite code isn't right, or it's more than a week old. ask the owner for a new one.", 403)
             if not 10 <= len(password) <= 200:
@@ -783,16 +828,10 @@ class Panel:
                 helper.pop("invite", None)
                 helper.pop("invite_until", None)
                 save_state("helpers.json", self.helpers)
-            self.failures = 0
             name = helper["name"]
         WHO.name = name
         note(None, f"joined as a {helper['role']}")
         return self.new_session(who)
-
-    def not_too_fast(self):
-        wait = self.blocked_until - time.monotonic()
-        if wait > 0:
-            raise Problem(f"too many tries. wait {int(wait) + 1} seconds.", 429)
 
     def setup_open(self):
         """A new panel waits for its owner: nobody has chosen a password, and install.sh left a code."""
@@ -801,7 +840,7 @@ class Panel:
     def claim(self, code, password):
         """The first-run page: the code from install.sh, and the owner's password. Then they're signed in."""
         with self.login_lock:
-            self.not_too_fast()
+            self.not_too_fast("codes")
             if not self.setup_open():
                 raise Problem("this panel already has an owner. sign in instead.", 409)
             try:
@@ -811,9 +850,7 @@ class Panel:
                 raise Problem("the setup code can't be read. run install.sh again.", 500)
             plain = lambda text: re.sub(r"[^A-Z0-9]", "", text.upper())
             if not plain(wanted) or not hmac.compare_digest(plain(code), plain(wanted)):
-                self.failures += 1
-                if self.failures >= 5:
-                    self.blocked_until = time.monotonic() + min(30 * 2 ** (self.failures - 5), 900)
+                self.wrong("codes")
                 note(None, "someone typed a wrong setup code", True)
                 raise Problem("that isn't the code install.sh showed", 403)
             if not 10 <= len(password) <= 200:
@@ -824,7 +861,6 @@ class Panel:
                     f.write(f"{salt.hex()} {hash_password(password, salt).hex()}\n")
             except FileExistsError:
                 raise Problem("this panel already has an owner. sign in instead.", 409)
-            self.failures = 0
         note(None, "the owner set up the panel")
         return self.new_session()
 
@@ -933,7 +969,9 @@ class Panel:
     def sign_out(self, who):
         """Every device of that helper. Call it holding self.lock."""
         self.sessions = {t: e for t, e in self.sessions.items() if e[1] != who}
+        self.known = {k: v for k, v in self.known.items() if v[0] != who}
         save_state("sessions.json", self.sessions)
+        save_state("known.json", self.known)
 
     # pairing: a phone or computer scans a code on a page that's already signed in, and it's signed in too
 
@@ -972,7 +1010,7 @@ class Panel:
     def pair(self, code):
         """A new device, with the code from the owner's screen: it's signed in as the owner. The code works once."""
         with self.login_lock:
-            self.not_too_fast()
+            self.not_too_fast("codes")
             digest = hashlib.sha256(code.encode()).hexdigest()
             with self.lock:
                 wanted, until = self.pairing or ("", 0)
@@ -980,10 +1018,9 @@ class Panel:
                 if good:
                     self.pairing = None
             if not good:
-                self.wrong()
+                self.wrong("codes")
                 note(None, "someone tried a pairing code that wasn't right", True)
                 raise Problem("that code has been used, or it's more than ten minutes old. make a new one in settings.", 403)
-            self.failures = 0
         note(None, "paired a new device")
         return self.new_session()
 
@@ -2687,17 +2724,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def token(self):
+    def token(self, name=COOKIE):
         try:
             jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-            return jar[COOKIE].value if COOKIE in jar else ""
+            return jar[name].value if name in jar else ""
         except cookies.CookieError:
             return ""
 
-    def cookie(self, token, age):
+    def cookies(self, token):
+        """For someone who is signed in: the one that keeps them signed in, and the one that remembers this device."""
+        fresh = self.panel.remember(token, self.token(DEVICE_COOKIE))
+        return [self.cookie(token, SESSION_SECONDS)] + ([self.cookie(fresh, DEVICE_SECONDS, DEVICE_COOKIE)] if fresh else [])
+
+    def cookie(self, token, age, name=COOKIE):
         https = self.headers.get("X-Forwarded-Proto") == "https" or self.headers.get("Host", "") in self.panel.tailnet_hosts
         secure = "; Secure" if https else ""
-        return ("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
+        return ("Set-Cookie", f"{name}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
 
     def guarded(self, work):
         WHO.name = None  # each request starts as nobody
@@ -2771,7 +2813,7 @@ class Handler(BaseHTTPRequestHandler):
             if cursor and not CURSOR.fullmatch(cursor):
                 raise Problem("bad cursor", 400)
             state, token = self.panel.state(query.get("server", [""])[0], cursor or None, me), self.token()
-            return self.reply(200, state, extra=[self.cookie(token, SESSION_SECONDS)] if self.panel.renew(token) else [])
+            return self.reply(200, state, extra=self.cookies(token) if self.panel.renew(token) else [])
         events = re.fullmatch(r"/api/([a-z0-9]+)/events", url.path)
         if events:
             self.need_session()
@@ -2825,17 +2867,18 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise Problem("bad request", 400)
         if path == "/api/login":
-            token = self.panel.login(str(body.get("password", ""))[:1000], str(body.get("name") or "")[:100], str(body.get("code") or "")[:20])
-            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+            token = self.panel.login(str(body.get("password", ""))[:1000], str(body.get("name") or "")[:100], str(body.get("code") or "")[:20],
+                                     self.token(DEVICE_COOKIE))
+            return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/join":
             token = self.panel.join(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000])
-            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+            return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/pair":
             token = self.panel.pair(str(body.get("code", ""))[:100])
-            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+            return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/setup":
             token = self.panel.claim(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000])
-            return self.reply(200, {"ok": True}, extra=[self.cookie(token, SESSION_SECONDS)])
+            return self.reply(200, {"ok": True}, extra=self.cookies(token))
         me = self.need_session()
         if path == "/api/logout":
             self.panel.logout(self.token())

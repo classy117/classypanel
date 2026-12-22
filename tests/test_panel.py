@@ -11,6 +11,7 @@ import io
 import json
 import math
 import os
+import random
 import re
 import shutil
 import socket
@@ -133,10 +134,19 @@ def add_clients(d):
         shutil.copy(f"{ROOT}/{name}", f"{d}/clients/")
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+def free_port(tries=random.SystemRandom()):
+    """A port for a program that starts in a moment. Not one of those Linux hands out by itself: until the program has it, any
+    connection on this computer could get the same one, and now and then a test failed over that."""
+    with open("/proc/sys/net/ipv4/ip_local_port_range") as f:
+        first = int(f.read().split()[0])
+    while True:
+        port = tries.randrange(first // 2, first) if first > 4096 else 0
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return s.getsockname()[1]
+            except OSError:
+                pass  # something has it already
 
 
 class FakeGame:
@@ -304,7 +314,14 @@ class PanelTest(unittest.TestCase):
     def launch(self):
         self.process = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "app", "panel.py")],
                                         env=self.env, stderr=subprocess.PIPE, text=True)
-        self.assertIn("classypanel is on", self.process.stderr.readline())
+        said = self.process.stderr.readline()
+        if "classypanel is on" not in said:
+            try:
+                rest = self.process.communicate(timeout=10)[1]  # it is stopping by itself, and still saying why
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                rest = self.process.communicate()[1]
+            self.fail("the panel didn't start: " + said + rest)
 
     def stop(self):
         self.process.terminate()
@@ -1845,6 +1862,7 @@ class UpdatesTest(FilesTest):
         self.push_says = 500
         self.wait_for(lambda: len(self.pushed) == 2)
         self.assertEqual(read(self.pushed[1][2])["text"], "oakcraft: no space left.")
+        self.wait_for(lambda: "backup-minecraft" in self.alerts())  # written down right after the try
         self.assertFalse(self.alerts()["backup-minecraft"]["sent"])  # so it tries again later
         self.put("lastbackup", "OK: fine")
         self.wait_for(lambda: self.alerts() == {})
@@ -2484,7 +2502,7 @@ class DoormanTest(unittest.TestCase):
                                         env={"DOORMAN_PORT": str(self.port), "NOTICE_FILE": self.file})
         self.addCleanup(self.process.communicate)
         self.addCleanup(self.process.terminate)
-        self.process.stdout.readline()
+        self.assertTrue(self.process.stdout.readline(), "the stand-in didn't start")
 
     def join(self, wants):
         conn = socket.create_connection(("127.0.0.1", self.port), timeout=5)
@@ -4614,7 +4632,7 @@ class DoorTest(unittest.TestCase):
                                      env={"DOOR_PORT": str(self.door_port), "DOOR_PANEL": os.path.join(self.dir, "door.sock")})
         self.addCleanup(self.door.communicate)
         self.addCleanup(self.door.terminate)
-        self.door.stdout.readline()
+        self.assertTrue(self.door.stdout.readline(), "the door didn't start")
         self.sign_in()
 
     def open_door(self):

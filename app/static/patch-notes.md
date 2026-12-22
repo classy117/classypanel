@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.38.2: One list (2026-12-22)
+- Changed: every settings page is one list from top to bottom now, on a computer as well as on a phone. No more cards next to each other.
+- Changed: in game settings, the save button only shows up once you change something.
+
 ## 1.38.1: In line (2026-12-22)
 - Changed: "who has access" is laid out like the other classypanel settings: the people across the page, and the switch for invite links under them.
 - Fixed: on a computer, a player's page has its way back again.

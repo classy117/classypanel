@@ -3064,15 +3064,14 @@ function drawLocks(data) {
 }
 
 // A card with its group's name above it. The first few go on the left and the rest on the right, so both sides end at about the same height.
-function groupCard(box, name, left) {
-  if (!box.children.length) box.append(make('div', 'stack'), make('div', 'stack'));
-  const card = make('div', 'glass box'), part = make('section'), [one, two] = box.children;
+function groupCard(box, name) {
+  const card = make('div', 'glass box'), part = make('section');
   part.append(make('h3', '', name), card);
-  (one.children.length < left ? one : two).append(part);
+  box.append(part);
   return card;
 }
 for (const [group, ...list] of SETTINGS) {
-  const card = groupCard($('settings'), group, 2);
+  const card = groupCard($('settings'), group);
   for (const [key, name, about, kind, usual] of list) {
     const row = make('label', 'setting'), words = make('span'), range = typeof kind[0] === 'number', slide = kind[2] === 'slide', menu = Array.isArray(kind) && !range;
     const control = make(menu ? 'select' : kind === 'text' ? 'textarea' : 'input'), problem = make('small', 'bad');
@@ -3170,7 +3169,7 @@ const RULES = [
 const ruleRows = {};
 let ruleTurn = Promise.resolve(), ruleCount = 0;  // one change at a time, so quick presses arrive in order
 for (const [group, ...list] of RULES) {
-  const card = groupCard($('rules'), group, 1);
+  const card = groupCard($('rules'), group);
   for (const [rule, name, about] of list) {
     const row = make('label', 'setting'), words = make('span'), control = make('input', 'switch-box');
     control.type = 'checkbox';
@@ -3362,7 +3361,10 @@ $('editDiscard').onclick = () => ask('discard your changes? the settings go back
   editProblem('');
   editState();
   openSettings();  // the server may have written to the file since
+  setTimeout(keepOn);
 }, true);
+// The button that was pressed is gone, so a keyboard goes on from the top of these settings.
+function keepOn() { if (document.activeElement === document.body) $('configTitle').focus({ preventScroll: true }); }
 let settling = false;  // just saved: the bar stays where it is until its tick has been seen
 function editState() {
   const text = $('editText').value, changed = dirty(), now = (name) => getSetting(text, name, controls.find(({ key }) => key === name).usual);
@@ -3402,6 +3404,7 @@ async function saveFile(file, text) {
 $('editor').onsubmit = async (event) => {
   event.preventDefault();
   if ($('editSave').disabled) return;
+  const held = document.activeElement === $('editSave');
   let saved = false;
   await spin($('editSave'), async () => {
     const file = opened, sent = $('editText').value;
@@ -3416,6 +3419,10 @@ $('editor').onsubmit = async (event) => {
   }, 'saving…');
   if (!saved) return;
   ticked($('editSave'));
-  setTimeout(() => { settling = false; if (opened) $('editor').classList.toggle('changed', dirty()); }, 1300);
+  setTimeout(() => {
+    settling = false;
+    if (opened) $('editor').classList.toggle('changed', dirty());
+    if (held && !dirty()) keepOn();
+  }, 1300);
 };
 window.addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });

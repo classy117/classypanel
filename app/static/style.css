@@ -104,7 +104,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 /* a small red button, like the big ones: soft red, full red under the pointer */
 .pill.danger{background-color:rgb(229 72 77/.16);box-shadow:inset 0 0 0 1px rgb(229 72 77/.5);color:#ffa5a7}
 .pill.danger:hover:not(:disabled,.busy),html:not(.swiping) .pill.danger:active:not(:disabled){background-color:#cd2b31;box-shadow:inset 0 0 0 1px #dd5257;color:#fff}
-.folder:hover{background-color:rgb(255 255 255/.03)}
+/* in settings, a control can be far from its name: this shows which row it is on */
+:is(.folder,#configPage .setting,#configPage .item):hover{background-color:rgb(255 255 255/.03)}
 .btn.solid:hover:enabled:not(.busy){border-color:#fff;background-color:#fff}
 /* clear like the other buttons, and white like a solid one under the pointer */
 .btn.fills:hover:enabled:not(.busy),html:not(.swiping) .btn.fills:active:enabled{border-color:#fff;background-color:#fff;color:#000}
@@ -371,12 +372,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .sides .folder::after{content:none}
 .sides .folder small:not(.wait){max-width:250px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sides .folder[aria-current=true]{background-color:rgb(255 255 255/.11);box-shadow:inset 3px 0 0 var(--ink)}
-#configPage .halves{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:24px}
-#configPage .halves>.stack{gap:24px}
 #configPage .back{display:none}
-#configPage .setting.picks{flex-wrap:wrap;justify-content:flex-start}
-#configPage .setting.picks>span:first-child{flex:1 1 100%}
-#configPage .setting.picks>.pop{max-width:100%}
 }
 /* the list stays in view while the settings scroll, when all of it fits */
 @media(min-width:900px) and (min-height:780px){.sides{position:sticky;top:calc(150px + env(safe-area-inset-top))}}
@@ -593,6 +589,7 @@ footer .words{margin:0;color:var(--dim)}
 .switch-box:checked::after{translate:20px;background-color:#111}
 html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{background-color:rgb(150 150 146/.45);box-shadow:var(--drop)}
 #editor .actions{align-items:center}
+#editor:not(.changed) #editSave{display:none}  /* it comes with the first change */
 #editNote{flex:1 1 100%;font-size:14px;color:var(--dim)}
 #editNote:empty{display:none}
 #editor.changed #editNote{color:var(--ink)}

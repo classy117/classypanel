@@ -342,7 +342,7 @@
         <h2 id="configTitle" tabindex="-1">game settings</h2>
       <form id="editor" novalidate hidden>
         <div class="row intro"><p>these take effect after a restart.</p><button id="editRaw" class="plain words" type="button">edit as text</button></div>
-        <div id="settings" class="halves"></div>
+        <div id="settings" class="stack"></div>
         <textarea id="editText" aria-label="Server settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off" hidden></textarea>
         <p id="editProblem" class="bad" role="alert" hidden></p>
         <div class="actions"><span id="editNote" role="status"></span><button id="editSave" class="btn fills" type="submit">save</button>
@@ -353,12 +353,11 @@
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="rulesTitle" tabindex="-1">game rules</h2>
         <div class="row intro"><p id="rulesNote"></p></div>
-        <div id="rules" class="halves" hidden></div>
+        <div id="rules" class="stack" hidden></div>
       </section>
       <section id="backupsRest" class="inside owner-only" aria-labelledby="backupsTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="backupsTitle" tabindex="-1">backups and restarts</h2>
-        <div class="halves">
         <div class="stack">
         <section id="timesBox" hidden>
           <h3>backups</h3>
@@ -372,7 +371,6 @@
           <div class="setting picks"><span><span>restart by itself</span><small id="planSum"></small></span><span class="pop"><select id="planDay" aria-label="Which day" aria-describedby="planSum"></select></span><span id="planAt" class="pop"><select id="planHour" aria-label="What time" aria-describedby="planSum"></select></span></div>
           </div>
         </section>
-        </div>
         <section id="copiesBox" hidden>
         <h3>copies on other computers</h3>
         <div class="glass box">

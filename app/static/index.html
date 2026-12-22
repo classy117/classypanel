@@ -337,8 +337,12 @@
         </form>
       </section>
         <section id="alertsBox" class="part owner-only">
-        <h3><label class="folder plainly"><span>notifications<small>when something needs you.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notifications" aria-describedby="alertsNote"></label></h3>
+        <h3><label class="folder plainly"><span>notifications<small id="alertsWhen">when something needs you.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notifications" aria-describedby="alertsNote"></label></h3>
         <p id="alertsNote" hidden></p>
+        <div id="alertsApp" hidden>
+          <h3><label class="folder plainly"><span>also when the app is closed<small>it stays by the clock.</small></span><input id="alertsClosed" type="checkbox" role="switch" class="switch-box" aria-label="notifications when the app is closed"></label></h3>
+          <h3 class="folder plainly"><span>see what they look like</span><button id="alertsTest" class="plain pill" type="button">send a test</button></h3>
+        </div>
         <button id="devicesMore" class="plain fold" aria-expanded="false" aria-controls="devices" hidden></button>
         <div id="devices" hidden></div>
       </section>

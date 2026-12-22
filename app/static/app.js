@@ -1900,9 +1900,9 @@ function showView(name) {
   else if (name !== 'config') { if (owner()) loadExtras(); }
   else {
     loadTwoStep();
+    loadAlerts();
     if (!owner()) return;  // a helper's settings page has only what's their own
     if (!dirty()) openSettings();
-    loadAlerts();
     loadHelpers();
     loadDoor();
     if (last && last.can?.includes('copies')) loadCopies();
@@ -3131,14 +3131,35 @@ async function signUp() {
   mine = data.you;
   return data;
 }
+// In the Windows app, the app itself asks the panel and shows them, for helpers too. It says here how that's set:
+// {notifications, closed, allowed}. The page can't use the app: it can only go to one of a few links, which the app catches.
+const inApp = () => window.classypanelApp;
+const askApp = (what) => { location.href = 'classypanel://notifications/' + what; };
+function drawApp() {
+  const app = inApp();
+  if (!app) return;
+  $('alertsBox').classList.remove('owner-only');
+  setText('alertsWhen', owner() ? 'when something needs you.' : 'when a server is down.');
+  $('alertsOn').checked = app.notifications && app.allowed;
+  $('alertsOn').disabled = !app.allowed;
+  $('alertsNote').hidden = app.allowed;
+  $('alertsNote').textContent = 'windows has them turned off for classypanel. turn them on in its settings, under system and notifications, and then open this page again.';
+  $('alertsApp').hidden = !app.notifications || !app.allowed;
+  $('alertsClosed').checked = app.closed;
+}
+window.addEventListener('classypanel-app', drawApp);
+$('alertsClosed').onchange = () => askApp($('alertsClosed').checked ? 'closed-on' : 'closed-off');
+$('alertsTest').onclick = () => { askApp('test'); toast('sent. if nothing pops up, "do not disturb" may be on in windows'); };
 // What it was last time, until the answer is in, so the toggle doesn't jump.
 $('alertsOn').checked = canPush && localStorage.getItem('alerts') === 'on' && Notification.permission === 'granted';
 // Addresses can change, so a device that's switched on checks in each time you open these settings.
 async function loadAlerts() {
+  drawApp();
+  if (!owner()) return;  // only the owner has a list of devices
   try {
     let data = await notifications({ do: 'list' });
     pushKey = data.key;
-    if (canPush && localStorage.getItem('alerts') === 'on' && Notification.permission === 'granted') data = await signUp();
+    if (!inApp() && canPush && localStorage.getItem('alerts') === 'on' && Notification.permission === 'granted') data = await signUp();
     else mine = '';
     drawAlerts(data);
   } catch (error) { failed(error); }
@@ -3149,10 +3170,11 @@ function drawAlerts(data) {
   $('alertsOn').disabled = !canPush || blocked;
   $('alertsNote').hidden = canPush && !blocked;
   $('alertsNote').textContent = blocked ? 'notifications from the panel are blocked on this device. allow them in its settings, and then open this page again.' : noPush;
+  drawApp();
   // The list is only for a test, or to turn off a device you don't have at hand.
   const count = data.devices.length;
   $('devicesMore').hidden = !count;
-  $('devicesMore').textContent = count === 1 ? '1 device gets these' : count + ' devices get these';
+  $('devicesMore').textContent = (count === 1 ? '1 ' + (inApp() ? 'other device gets' : 'device gets') : count + (inApp() ? ' other devices get' : ' devices get')) + ' these';
   if (!count) { $('devices').hidden = true; $('devicesMore').setAttribute('aria-expanded', 'false'); }
   $('devices').replaceChildren(...data.devices.map((d) => {
     const row = make('div', 'item'), text = make('div');
@@ -3164,6 +3186,7 @@ function drawAlerts(data) {
 }
 $('alertsOn').onchange = async () => {
   const on = $('alertsOn').checked;
+  if (inApp()) return askApp(on ? 'on' : 'off');
   $('alertsOn').disabled = true;
   try {
     // Phones only show the question right after a press, so it comes before anything else.

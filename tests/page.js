@@ -70,7 +70,7 @@ for (const name of ['hidden', 'disabled', 'checked', 'open', 'inert']) Object.de
 const phone = process.argv[2], buzzes = [];
 if (phone === 'iphone') Node.prototype.switch = false;
 const window = globalThis, document = new Node('document');
-Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, scrollTo() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
+Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, fire: Target.prototype.fire, scrollTo() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
   MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, back() {}, pushState() {} } });
 window.window = window;
 let frames = 1;
@@ -325,6 +325,17 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
   assert.equal($('doorBox').closest('.inside').id, 'helpersRest', 'the switch for the links is where the people are');
   $('helperRole').value = 'viewer'; $('helperRole').onchange(); assert.match($('roleNote').textContent, /^viewers/);
+
+  // In the Windows app, the app says how its notifications are set, and catches the links that change that.
+  assert.equal($('alertsApp').hidden, true, 'a browser has no such app');
+  const went = []; Object.defineProperty(location, 'href', { set: (to) => went.push(to), configurable: true });
+  const app = (more) => { window.classypanelApp = { notifications: true, closed: false, allowed: true, ...more }; window.fire('classypanel-app'); return [$('alertsOn').checked, $('alertsOn').disabled, $('alertsNote').hidden, $('alertsApp').hidden, $('alertsClosed').checked]; };
+  assert.deepEqual(app(), [true, false, true, false, false]); assert.equal($('alertsBox').classList.contains('owner-only'), false, 'helpers get them too');
+  assert.deepEqual(app({ closed: true }), [true, false, true, false, true]); assert.deepEqual(app({ notifications: false }), [false, false, true, true, false]);
+  assert.deepEqual(app({ allowed: false }), [false, true, false, true, false]); app(); drawAlerts({ devices: [{ id: 'a', name: 'iphone', time: 1 }] });
+  assert.deepEqual([$('alertsOn').checked, $('devicesMore').textContent], [true, '1 other device gets these']);
+  $('alertsOn').checked = false; $('alertsOn').onchange(); $('alertsClosed').checked = true; $('alertsClosed').onchange(); $('alertsTest').onclick();
+  assert.deepEqual(went, ['off', 'closed-on', 'test'].map((what) => 'classypanel://notifications/' + what)); delete window.classypanelApp;
 
   // The eye shows the password and hides it again, and sending the form always hides it.
   const eyes = document.querySelectorAll('.eye'), look = $('password').parentNode.querySelector('.eye');

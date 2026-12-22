@@ -368,6 +368,9 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .part .folder::after{margin:0 4px 0 auto;transform:rotate(-45deg)}
 .part .folder.plainly::after{content:none}
 @media(max-width:560px){.setting.picks{flex-wrap:wrap}.setting.picks>span{flex:1 1 100%}.setting.picks>.pop{flex:1 1 100%;max-width:none}.setting.picks select{width:100%}}
+#alertsApp h3{border-top:1px solid var(--line)}
+#alertsApp h3.folder{pointer-events:auto;cursor:default;background-color:transparent}
+#alertsTest{flex:none;margin-right:0}
 #alertsNote{margin:0;padding:0 var(--pad) 16px;font-size:14px;color:var(--dim)}
 /* what will happen, once it goes in or is saved, is classypanel orange. yellow is for warnings */
 .folder small.wait{color:var(--brand)}

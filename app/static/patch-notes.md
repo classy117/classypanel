@@ -1,5 +1,8 @@
 # Patch notes
 
+## 1.38.1: In line (2026-12-22)
+- Changed: "who has access" is laid out like the other classypanel settings: the people across the page, and the switch for invite links under them.
+
 ## 1.38.0: Side by side (2026-12-22)
 - Changed: on a computer, settings has its list on the left, and what you pick opens next to it. Every setting is one click away, and there's nothing to go back from. On a phone, each line still opens a page of its own.
 - Changed: all of the notification settings are together under "notifications". Two-step sign-in, vibration and the code for your phone are under "devices and sign-in".

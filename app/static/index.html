@@ -402,7 +402,9 @@
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="helpersTitle" tabindex="-1">who has access</h2>
-        <div class="halves">
+        <div class="stack">
+        <section>
+        <h3>people</h3>
         <div class="glass box">
             <div class="item you"><div><div class="title">you</div><small>owner, can do everything</small></div></div>
             <div id="helperList"></div>
@@ -420,6 +422,9 @@
             </div>
             </div>
         </div>
+        </section>
+        <section>
+        <h3>invite links</h3>
         <div class="glass list">
         <section id="doorBox" class="part owner-only">
         <h3><label class="folder plainly"><span>invite links work from anywhere<small id="doorSum">off. friends also need your tailscale, or another way to reach this computer.</small></span><input id="doorOn" type="checkbox" role="switch" class="switch-box" aria-label="invite links work from anywhere" aria-describedby="doorSum"></label></h3>
@@ -430,6 +435,7 @@
         </div>
       </section>
         </div>
+        </section>
         </div>
       </section>
       <section id="alertsRest" class="inside owner-only" aria-labelledby="alertsTitle" hidden>

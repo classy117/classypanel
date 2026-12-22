@@ -1,0 +1,10 @@
+[Unit]
+Description=Open or close the friends' door, as chosen on the panel
+
+[Service]
+Type=oneshot
+# Reads the answer the panel left, checks it again, and turns Tailscale's Funnel on or off.
+ExecStart=/opt/classypanel/door.sh
+SyslogIdentifier=classypanel-door-switch
+# The first time, it waits for the owner to allow Funnel on Tailscale's page.
+TimeoutStartSec=12min

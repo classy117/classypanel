@@ -41,6 +41,8 @@ HEADERS = {"User-Agent": "classypanel (+https://github.com/classy117/classypanel
 TAG = re.compile(r"v([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})")
 VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
 SIGNED = re.compile(r"classypanel ([0-9.]+)\ntree ([0-9a-f]{40})\n(-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]{40,4000}-----END SSH SIGNATURE-----)\n?")
+URGENT_TAG = re.compile(r"security-v([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})")
+URGENT = re.compile(r"classypanel ([0-9.]+) fixes a security problem\n(-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]{40,4000}-----END SSH SIGNATURE-----)\n?")
 MAX_TARBALL = 50 * 1024 * 1024
 
 
@@ -89,53 +91,75 @@ def signers():
         return False
 
 
-def verified(version, tree, signature):
-    """True if the release key signed exactly this version and tree."""
+def verified(said, signature):
+    """True if the release key signed exactly this text."""
     with tempfile.TemporaryDirectory() as work:
         with open(os.path.join(work, "said.sig"), "w") as f:
             f.write(signature + "\n")
         try:
             done = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", SIGNERS, "-I", NAMESPACE, "-n", NAMESPACE, "-s", os.path.join(work, "said.sig")],
-                                  input=f"classypanel {version}\ntree {tree}\n".encode(), capture_output=True, timeout=30)
+                                  input=said.encode(), capture_output=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             raise Problem("ssh-keygen, which checks the signature, isn't working")
     return done.returncode == 0
+
+
+def message(name):
+    """What's written in a tag, or nothing if it has no message of its own."""
+    ref = get_json(f"git/ref/tags/{name}")
+    target = ref.get("object") if isinstance(ref, dict) else None
+    if not isinstance(target, dict) or target.get("type") != "tag" or not re.fullmatch(r"[0-9a-f]{40}", str(target.get("sha"))):
+        return ""
+    tag = get_json(f"git/tags/{target['sha']}")
+    return str(tag.get("message", "")).replace("\r\n", "\n") if isinstance(tag, dict) else ""
 
 
 def release(version):
     """The signed tree of one release, from its tag. Refused unless the signature is right."""
     if not VERSION.fullmatch(version):
         raise Problem("that isn't a version")
-    ref = get_json(f"git/ref/tags/v{version}")
-    target = ref.get("object") if isinstance(ref, dict) else None
-    if not isinstance(target, dict) or target.get("type") != "tag" or not re.fullmatch(r"[0-9a-f]{40}", str(target.get("sha"))):
-        raise Problem(f"v{version} isn't a signed release")
-    tag = get_json(f"git/tags/{target['sha']}")
-    match = SIGNED.fullmatch(str(tag.get("message", "")).replace("\r\n", "\n")) if isinstance(tag, dict) else None
+    match = SIGNED.fullmatch(message(f"v{version}"))
     if not match or match[1] != version:
         raise Problem(f"v{version} isn't a signed release")
-    if not verified(version, match[2], match[3]):
+    if not verified(f"classypanel {version}\ntree {match[2]}\n", match[3]):
         raise Problem(f"the signature on v{version} isn't from the release key. it wasn't installed.")
     return match[2]
 
 
+def versions(prefix, pattern):
+    """The versions that have a tag like this, newest first."""
+    refs = get_json(f"git/matching-refs/tags/{prefix}")
+    return sorted({".".join(m.groups()) for r in refs if isinstance(r, dict) and (m := pattern.fullmatch(str(r.get("ref", "")).removeprefix("refs/tags/")))},
+                  key=number, reverse=True) if isinstance(refs, list) else []
+
+
+def urgent(current):
+    """The newest release after this one that fixes a security problem, or None. deploy/release.sh --security marks one with a
+    signed tag of its own, security-vX.Y.Z, because panels from before 1.34.0 only take release tags they know the shape of."""
+    for version in versions("security-v", URGENT_TAG):
+        if number(version) <= number(current):
+            break
+        match = URGENT.fullmatch(message(f"security-v{version}"))
+        if match and match[1] == version and verified(f"classypanel {version} fixes a security problem\n", match[2]):
+            return version
+    return None
+
+
 def check(current):
-    """The newest signed release after this one, if there is one."""
+    """The newest signed release after this one, if there is one, and the newest that fixes a security problem."""
     if not VERSION.fullmatch(current):
         raise Problem("that isn't a version")
     if not signers():
         return {"newest": None, "why": "this copy has no release key, so it can't check updates"}
-    refs = get_json("git/matching-refs/tags/v")
-    found = sorted({".".join(m.groups()) for r in refs if isinstance(r, dict) and (m := TAG.fullmatch(str(r.get("ref", "")).removeprefix("refs/tags/")))},
-                   key=number, reverse=True) if isinstance(refs, list) else []
-    for version in found:
+    for version in versions("v", TAG):
         if number(version) <= number(current):
             break
         try:
             release(version)
         except Problem:
             continue  # an unsigned tag isn't a release: look at the one before
-        return {"newest": version}
+        security = urgent(current)
+        return {"newest": version, **({"security": security} if security else {})}
     return {"newest": None}
 
 

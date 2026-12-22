@@ -49,7 +49,7 @@ if systemctl is-active --quiet classypanel && compgen -G '/run/classypanel-notic
   echo "The panel is in the middle of an update or restart. Try again when it's done. Nothing was changed."; exit 1
 fi
 
-python3 -I -c 'import cryptography' 2>/dev/null || echo "NOTE: notifications need this: sudo apt install python3-cryptography"
+python3 -I -c 'import cryptography' 2>/dev/null || echo "NOTE: notifications and passkeys need this: sudo apt install python3-cryptography"
 
 # Updates from the panel make backups too, so keep more of them. Another number you chose stays.
 if [ "$fresh" = no ] && grep -q '^KEEP=6$' "$MC_BASE/tools/backup.sh"; then
@@ -73,7 +73,7 @@ if [ -e /opt/classypanel/static/names.js ] && [ ! -e /var/lib/classypanel-lists/
 fi
 rm -f /opt/classypanel/static/commands.js /opt/classypanel/static/names.js
 install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh deploy/mc-save.sh deploy/mc-tell.sh deploy/send-backup.sh \
-  deploy/build-minecraft.sh deploy/backup-times.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh /opt/classypanel/
+  deploy/build-minecraft.sh deploy/backup-times.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
 install -m 644 deploy/release-signers /opt/classypanel/release-signers  # the key releases from GitHub must be signed with
 install -d -m 755 /opt/classypanel/copies  # what the panel hands out to computers that keep backup copies
 install -m 644 windows/install-copies.ps1 windows/copy-backups.ps1 mac-linux/classypanel-copies.sh /opt/classypanel/copies/
@@ -130,7 +130,8 @@ if [ "$fresh" = yes ]; then
   # Only the panel itself, without Minecraft's console password, which doesn't exist yet.
   sed -i '/^LoadCredential=minecraft-rcon:/d' "$out/classypanel.service"
   install -m 644 "$out/classypanel.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" \
-    "$out/classypanel-build.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" /etc/systemd/system/
+    "$out/classypanel-build.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" \
+    "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" /etc/systemd/system/
 else
 install -m 644 "$out"/*.service "$out"/*.path "$out"/*.socket "$out"/*.timer /etc/systemd/system/
 install -d -m 755 "/etc/systemd/system/$MC_UNIT.d"
@@ -196,6 +197,8 @@ fi
 systemctl stop classypanel-files.service classypanel-updates.service
 systemctl restart classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path classypanel.service
 fi
+
+systemctl try-restart classypanel-door.service  # only if the friends' door is open
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   if curl -fsS -o /dev/null "http://127.0.0.1:$PANEL_PORT/" 2>/dev/null; then

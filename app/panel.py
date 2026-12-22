@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import io
 import html
+import ipaddress
 import json
 import os
 import re
@@ -35,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import games  # noqa: E402
 from games import minecraft_players, read_varint, recv_exact, varint  # noqa: E402,F401  (the tests use these from here too)
 import packs  # noqa: E402
+import passkey  # noqa: E402
 import push  # noqa: E402
 import qr  # noqa: E402
 
@@ -94,7 +96,19 @@ SESSION_SECONDS = 30 * 24 * 3600
 # Everything else, like files, backups, settings and helpers, stays the owner's.
 HELPER_ACTIONS = {"moderator": {"command", "rules", "player", "cancel", "start", "restart", "whenempty"}, "viewer": set()}
 INVITE_SECONDS = 7 * 24 * 3600
+INVITE_SECONDS_MODERATOR = 24 * 3600  # they can do more, so their link has less time to go astray
 MAX_HELPERS = 20
+# The friends' door: an address on the internet, off until the owner turns it on, where only helpers can sign in. Its own
+# small program (door.py) stands in front and talks to the panel through DOOR_SOCKET. door.sh, as root, opens and closes
+# it, and leaves what's what in DOOR_FILE. What comes in that way can only ask for what's on these two lists.
+DOOR_SOCKET = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "door.sock")
+DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
+DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
+DOOR_GETS = re.compile(r"/api/(setup|about|state)|/api/[a-z0-9]+/(events|history|skin)")
+DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|whenempty)")
+DOOR_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net:(443|8443|10000)")
+ALONE, WITH_CODE = 15, 8  # letters a password needs at the door: on its own, and with a code from an app after it
+CONSOLE_PLAYERS = {"op", "deop", "forget"}  # what a moderator only gets along with the full console
 WHO = threading.local()  # who sent the request being answered, so the logs can say who did what
 COOKIE = "classypanel"
 DEVICE_COOKIE = "classypanel-device"  # says which account signed in here before. It doesn't sign anyone in
@@ -677,6 +691,9 @@ class Panel:
             if "chat" in games.of(server).can:
                 threading.Thread(target=self.watch_empty, args=(server,), daemon=True).start()
         self.tries = {}  # wrong tries: [how many, blocked until, when the last one was], see not_too_fast()
+        self.murmured, self.joining, self.door_seen = {}, {}, (None, {})  # the last is what DOOR_FILE said
+        for helper in self.helpers.values():  # before 1.34.0 every moderator had the full console, so those keep it
+            helper.setdefault("console", helper["role"] == "moderator")
         self.known = load_state("known.json")  # devices someone signed in on before: [whose, last used], by fingerprint
         self.release = load_state("release.json")  # the newest signed classypanel on GitHub, when it was last asked
         threading.Thread(target=self.watch, daemon=True).start()
@@ -685,12 +702,15 @@ class Panel:
 
     # sign-in
 
-    def login(self, password, name="", code="", device=""):
-        """The owner signs in with the password alone, a helper with their name too. With two-step on, a code after it."""
+    def login(self, password, name="", code="", device="", door=False):
+        """The owner signs in with the password alone, a helper with their name too. With two-step on, a code after it.
+        At the friends' door only helpers can, and wrong tries there don't count against anyone at home."""
+        if door and not name.strip():
+            raise Problem("type your name too. the owner signs in at home.", 403)
         with self.login_lock:
             with self.lock:
                 asked = next((i for i, h in self.helpers.items() if h["name"].lower() == name.strip().lower()), None) if name.strip() else ""
-            tries = self.device_key(device, asked) or "passwords"
+            tries = self.device_key(device, asked) or ("door passwords" if door else "passwords")
             self.not_too_fast(tries)
             if not password_file():
                 raise Problem("this panel has no owner yet. set it up first.", 409)
@@ -703,11 +723,22 @@ class Panel:
                 good = check_password(password)
             if not good:
                 self.wrong(tries)
-                note(None, f"someone typed a wrong password{' for ' + name.strip()[:30] if name.strip() else ''}", True)
+                if door:  # not the name: what strangers type isn't for the logs
+                    self.murmur("someone typed a wrong password at the friends' door")
+                else:
+                    note(None, f"someone typed a wrong password{' for ' + name.strip()[:30] if name.strip() else ''}", True)
                 raise Problem("wrong name or password" if name.strip() else "wrong password", 403)
             self.second_step(who, code, tries)
             self.right(tries)
+            if door and not self.fit_for_door(who):
+                raise Problem("your sign-in isn't strong enough for this address. ask the owner for a new invite link.", 403)
         return self.new_session(who)
+
+    def fit_for_door(self, who):
+        """Is this helper's way of signing in good enough for the internet? A passkey, two steps, or for a viewer a long password."""
+        helper = self.helpers.get(who) or {}
+        return bool(helper.get("passkeys") or helper.get("strong") and helper["role"] == "viewer" or
+                    (load_state(TWO_STEP_FILE).get(who) or {}).get("secret"))
 
     def second_step(self, who, code, tries):
         """The code from an authenticator app, for an account that has two-step sign-in on. Call it holding login_lock."""
@@ -726,7 +757,7 @@ class Panel:
         steps[who or OWNER_KEY] = mine
         save_state(TWO_STEP_FILE, steps)
 
-    def two_step(self, me, body):
+    def two_step(self, me, body, door=False):
         """Turning two-step sign-in on or off, for the account that's signed in."""
         what, key = body.get("do"), me["id"] or OWNER_KEY
         if what not in ("status", "start", "confirm", "off"):
@@ -742,9 +773,10 @@ class Panel:
                 secret = base64.b32encode(secrets.token_bytes(20)).decode()
                 steps[key] = {"pending": secret}
                 save_state(TWO_STEP_FILE, steps)
-                label = f"classypanel ({self.name}): {me['name']}"
-                uri = f"otpauth://totp/{quote(label)}?secret={secret}&issuer=classypanel&digits=6&period=30"
-                return {"on": False, "secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr": qr.rows(uri)}
+                return {"on": False, **self.two_step_card(me["name"], secret)}
+            helper = self.helpers.get(me["id"]) or {}
+            if what == "off" and door and not helper.get("passkeys") and not (helper.get("strong") and me["role"] == "viewer"):
+                raise Problem("you need it to sign in at this address, so it stays on.", 409)
             tries = "account " + key  # they're signed in, so only their own tries count
             self.not_too_fast(tries)
             secret = mine.get("pending" if what == "confirm" else "secret")
@@ -763,6 +795,11 @@ class Panel:
         note(None, "turned two-step sign-in " + ("on" if what == "confirm" else "off"))
         return {"on": what == "confirm"}
 
+    def two_step_card(self, name, secret):
+        """What an authenticator app needs to know, as text, as a link and as a code to scan."""
+        uri = f"otpauth://totp/{quote(f'classypanel ({self.name}): {name}')}?secret={secret}&issuer=classypanel&digits=6&period=30"
+        return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr": qr.rows(uri)}
+
     # Wrong tries are counted apart: for each device someone signed in on before, for each account that's signed in, and
     # together for everyone else, with passwords and codes apart too. So a stranger can't block the people who belong here.
     # What everyone else got wrong isn't forgotten when one of them signs in, only after an hour without a wrong try.
@@ -780,7 +817,7 @@ class Panel:
         self.tries[tries] = (count, now + min(30 * 2 ** min(count - 5, 10), 900) if count >= 5 else 0, now)
 
     def right(self, tries):
-        if tries not in ("passwords", "codes"):
+        if tries not in ("passwords", "codes", "door passwords"):
             self.tries.pop(tries, None)
 
     def device_key(self, device, who):
@@ -805,33 +842,125 @@ class Panel:
             save_state("known.json", self.known)
         return fresh
 
-    def join(self, code, password):
-        """A helper's first visit: the invite code the owner gave them, and the password they choose."""
+    def invited(self, code):
+        """Whose invite code this is, if it still works. Call it holding self.lock."""
+        digest, now = invite_digest(code), time.time()
+        return next((i for i, h in self.helpers.items() if h.get("invite") and hmac.compare_digest(h["invite"], digest)
+                     and h.get("invite_until", 0) > now), "")
+
+    # Through the door, wrong invite codes aren't counted: there are 787,662,783,788,549,761 codes, so nobody guesses one,
+    # and a limit for everyone together would only let a stranger keep the real ones out.
+
+    def invite(self, code):
+        """What a link's page says before someone joins: who it's for. Looking doesn't use it up."""
+        with self.lock:
+            helper = dict(self.helpers.get(self.invited(code)) or {})
+        if not helper:
+            self.murmur("someone tried an invite link that doesn't work")
+            raise Problem("this link has been used, cancelled or it's too old. ask for a new one.", 403)
+        return {"name": helper["name"], "role": helper["role"], "host": self.name, "letters": WITH_CODE if helper["role"] == "moderator" else ALONE}
+
+    def join(self, code, password, app_code="", door=False):
+        """A helper's first visit: the invite code the owner gave them, and the password they choose.
+        At the friends' door it has to be a better one, and a moderator adds an authenticator app too."""
         with self.login_lock:
-            self.not_too_fast("codes")
-            digest, now = invite_digest(code), time.time()
+            if not door:
+                self.not_too_fast("codes")
             with self.lock:
-                who = next((i for i, h in self.helpers.items() if h.get("invite") and hmac.compare_digest(h["invite"], digest)
-                            and h.get("invite_until", 0) > now), "")
+                who = self.invited(code)
+                helper = dict(self.helpers.get(who) or {})
             if not who:
+                if door:
+                    self.murmur("someone tried an invite link that doesn't work")
+                    raise Problem("this link has been used, cancelled or it's too old. ask for a new one.", 403)
                 self.wrong("codes")
                 note(None, "someone typed a wrong invite code", True)
-                raise Problem("that invite code isn't right, or it's more than a week old. ask the owner for a new one.", 403)
-            if not 10 <= len(password) <= 200:
-                raise Problem("the password needs at least 10 letters", 400)
+                raise Problem("that invite code isn't right, or it's too old. ask the owner for a new one.", 403)
+            two_steps, step = door and helper["role"] == "moderator", None
+            least = (WITH_CODE if two_steps else ALONE) if door else 10
+            if not least <= len(password) <= 200:
+                raise Problem(f"the password needs at least {least} letters", 400)
+            if door and too_common(password, helper["name"], self.name):
+                raise Problem("that password is too easy to guess. a few random words work well.", 400)
+            if two_steps:
+                digest = invite_digest(code)
+                self.joining = {i: v for i, v in self.joining.items() if v[0] == (self.helpers.get(i) or {}).get("invite")}
+                _, secret = self.joining.setdefault(who, (digest, base64.b32encode(secrets.token_bytes(20)).decode()))
+                if not app_code.strip():
+                    raise Problem("add this to an authenticator app, then type the code it shows", 409, two_step=self.two_step_card(helper["name"], secret))
+                step = code_step(secret, app_code, 0)
+                if step is None:
+                    raise Problem("that code isn't right. it changes every 30 seconds, so type the one showing now.", 403)
             salt = secrets.token_bytes(16)
-            with self.lock:
-                helper = self.helpers.get(who)
-                if not helper or helper.get("invite") != digest:  # removed, or a new code, meanwhile
-                    raise Problem("that invite code isn't right any more. ask the owner for a new one.", 403)
-                helper.update(hash=f"{salt.hex()} {hash_password(password, salt).hex()}", joined=int(now * 1000))
-                helper.pop("invite", None)
-                helper.pop("invite_until", None)
-                save_state("helpers.json", self.helpers)
-            name = helper["name"]
-        WHO.name = name
-        note(None, f"joined as a {helper['role']}")
+            more = {"hash": f"{salt.hex()} {hash_password(password, salt).hex()}", "strong": len(password) >= ALONE}
+            if step is not None:  # first, so there's never a moment without it
+                steps = load_state(TWO_STEP_FILE)
+                steps[who] = {"secret": secret, "last": step}
+                save_state(TWO_STEP_FILE, steps)
+            self.let_in(who, code, more, "a password and a code" if two_steps else "a password")
         return self.new_session(who)
+
+    def let_in(self, who, code, more, how):
+        """The invite is used up, and they're a helper now. Call it holding login_lock."""
+        with self.lock:
+            helper = self.helpers.get(who)
+            if not helper or self.invited(code) != who:  # removed, or a new code, meanwhile
+                raise Problem("that invite code isn't right any more. ask the owner for a new one.", 403)
+            helper.update(more, joined=int(time.time() * 1000), how=how)
+            helper.pop("invite", None)
+            helper.pop("invite_until", None)
+            self.joining.pop(who, None)
+            save_state("helpers.json", self.helpers)
+            name, role = helper["name"], helper["role"]
+        WHO.name = name
+        note(None, f"joined as a {role}, with {how}")
+        # Someone else may have opened the link first, so the owner should hear about it. It asks the internet, so nobody waits for it.
+        threading.Thread(target=self.push, args=("joined", f"{name} joined", f"{name} can use the panel now, as a {role}. Wasn't it them? Remove them in settings."), daemon=True).start()
+
+    def passkey(self, body, host):
+        """Joining or signing in at the friends' door with a passkey. Each takes two questions: "join" then "joined",
+        or "start" then "finish". Gives an answer for the page, or the new session's token."""
+        what, address, origin = body.get("do"), host.rpartition(":")[0], "https://" + host.removesuffix(":443")
+        code = str(body.get("code", ""))[:100]
+        if what == "start":
+            return {"challenge": passkey.challenge("sign in"), "host": address}, None
+        if what == "join":
+            self.invite(code)
+            with self.lock:
+                who = self.invited(code)
+                name = (self.helpers.get(who) or {}).get("name", "")
+            return {"challenge": passkey.challenge("join " + invite_digest(code)), "host": address, "panel": self.name, "name": name,
+                    "id": passkey.text(who.encode()), "kinds": passkey.KINDS}, None
+        with self.login_lock:
+            try:
+                if what == "joined":
+                    self.invite(code)
+                    with self.lock:
+                        who = self.invited(code)
+                    kept = passkey.new(body, "join " + invite_digest(code), address, origin)
+                    if self.passkey_owner(kept["id"])[0]:
+                        raise passkey.Refused("that passkey is in use already")
+                    self.let_in(who, code, {"passkeys": [{**kept, "added": int(time.time() * 1000)}]}, "a passkey")
+                elif what == "finish":
+                    who, kept = self.passkey_owner(str(body.get("id", "")))
+                    if not who:
+                        raise passkey.Refused("this panel doesn't know that passkey any more. ask the owner for a new link.")
+                    count = passkey.check(body, kept, "sign in", address, origin)
+                    with self.lock:
+                        if kept not in (self.helpers.get(who) or {}).get("passkeys", []):  # removed meanwhile
+                            raise passkey.Refused("this panel doesn't know that passkey any more. ask the owner for a new link.")
+                        if kept["count"] != count:
+                            kept["count"] = count
+                            save_state("helpers.json", self.helpers)
+                else:
+                    raise Problem("bad request", 400)
+            except passkey.Refused as no:
+                raise Problem(str(no), 403)
+        return {"ok": True}, self.new_session(who)
+
+    def passkey_owner(self, ident):
+        with self.lock:
+            return next(((i, k) for i, h in self.helpers.items() for k in h.get("passkeys", []) if k["id"] == ident), ("", None))
 
     def setup_open(self):
         """A new panel waits for its owner: nobody has chosen a password, and install.sh left a code."""
@@ -876,8 +1005,8 @@ class Panel:
         note(None, f"{name} signed in" if name else "someone signed in")
         return token
 
-    def me(self, token):
-        """Who this is: the owner, a helper with their role, or None if they aren't signed in."""
+    def me(self, token, door=False):
+        """Who this is: the owner, a helper with their role, or None if they aren't signed in. At the friends' door it's never the owner."""
         if not token or not password_file():
             return None
         with self.lock:
@@ -885,9 +1014,22 @@ class Panel:
             if until <= time.time():
                 return None
             if not who:
-                return {"id": "", "name": "owner", "role": "owner"}
+                return None if door else {"id": "", "name": "owner", "role": "owner"}
             helper = self.helpers.get(who)
-            return {"id": who, "name": helper["name"], "role": helper["role"]} if helper and helper.get("hash") else None
+            if not helper or not (helper.get("hash") or helper.get("passkeys")) or door and not self.fit_for_door(who):
+                return None
+            return {"id": who, "name": helper["name"], "role": helper["role"], "console": helper["role"] == "moderator" and helper.get("console") is True}
+
+    def allowed(self, me, ident, action, body):
+        """A moderator without the full console can still talk to players and look after them. The console could make anyone an operator."""
+        if me["role"] != "moderator" or me["console"]:
+            return
+        typed = str(body.get("command")).strip().removeprefix("/")
+        talk = typed == "list" or re.fullmatch(r"say\s+.+", typed) and "chat" in games.of(self.server(ident)).can
+        if action == "command" and not talk:
+            raise Problem("the owner hasn't given you the full console. you can still use the chat.", 403)
+        if action == "player" and str(body.get("do")) in CONSOLE_PLAYERS:
+            raise Problem("the owner hasn't given you the full console, and this is part of it.", 403)
 
     def renew(self, token):
         """Using the panel keeps you signed in. True if the browser has to hear about it, which is once a day at most."""
@@ -904,7 +1046,8 @@ class Panel:
 
     def helper_list(self):
         now = time.time()
-        return sorted(({"id": i, "name": h["name"], "role": h["role"], "added": h.get("added"), "joined": h.get("joined"),
+        return sorted(({"id": i, "name": h["name"], "role": h["role"], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"),
+                        "console": h["role"] == "moderator" and h.get("console") is True,
                         "invited": bool(h.get("invite")) and h.get("invite_until", 0) > now, "expired": bool(h.get("invite")) and h.get("invite_until", 0) <= now,
                         "invite_until": int(h.get("invite_until", 0) * 1000) or None}
                        for i, h in self.helpers.items()), key=lambda h: h["name"].lower())
@@ -913,7 +1056,7 @@ class Panel:
         """The owner's list of helpers: add one (with an invite code), give one a new code, change a role, or remove one."""
         what, ident, role = body.get("do"), str(body.get("id", "")), body.get("role")
         if what == "list":
-            return {"helpers": self.helper_list(), "roles": sorted(HELPER_ACTIONS)}
+            return {"helpers": self.helper_list(), "roles": sorted(HELPER_ACTIONS), "door": self.door_host()}
         if what == "add":
             name = " ".join(str(body.get("name", "")).split())
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}", name) or role not in HELPER_ACTIONS:
@@ -924,30 +1067,43 @@ class Panel:
                 if len(self.helpers) >= MAX_HELPERS:
                     raise Problem(f"that's {MAX_HELPERS} helpers already. remove one first.", 409)
                 ident, code = secrets.token_hex(6), invite_code()
-                self.helpers[ident] = {"name": name, "role": role, "added": int(time.time() * 1000),
-                                       "invite": invite_digest(code), "invite_until": time.time() + INVITE_SECONDS}
+                self.helpers[ident] = {"name": name, "role": role, "added": int(time.time() * 1000), "console": False,
+                                       "invite": invite_digest(code), "invite_until": time.time() + invite_seconds(role)}
                 save_state("helpers.json", self.helpers)
             note(None, f"added {name} as a {role}")
-            return {"code": code, "id": ident, "helpers": self.helper_list()}
+            return {"code": code, "link": self.invite_link(code), "id": ident, "helpers": self.helper_list()}
         with self.lock:
             helper = self.helpers.get(ident)
         if not helper:
             raise Problem("that helper isn't there any more", 404)
-        if what == "invite":  # a lost password, or a code that ran out: the old password stops working
+        if what == "invite":  # a lost password, or a code that ran out: the old password and passkey stop working
             code = invite_code()
             with self.lock:
-                helper.pop("hash", None)
-                helper.update(invite=invite_digest(code), invite_until=time.time() + INVITE_SECONDS)
+                for old in ("hash", "strong", "passkeys", "joined", "how"):
+                    helper.pop(old, None)
+                helper.update(invite=invite_digest(code), invite_until=time.time() + invite_seconds(helper["role"]))
                 self.sign_out(ident)
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
             note(None, f"made a new invite code for {helper['name']}")
-            return {"code": code, "id": ident, "helpers": self.helper_list()}
+            return {"code": code, "link": self.invite_link(code), "id": ident, "helpers": self.helper_list()}
+        if what == "console":
+            on = body.get("on")
+            if not isinstance(on, bool) or helper["role"] != "moderator":
+                raise Problem("bad request", 400)
+            with self.lock:
+                helper["console"] = on
+                save_state("helpers.json", self.helpers)
+            note(None, f"gave {helper['name']} the full console" if on else f"took the full console from {helper['name']}")
+            return {"helpers": self.helper_list()}
         if what == "role":
             if role not in HELPER_ACTIONS:
                 raise Problem("bad request", 400)
             with self.lock:
-                helper["role"] = role
+                if helper["role"] != role:
+                    helper.update(role=role, console=False)
+                    if helper.get("invite"):  # a link that's out gets the new role's time, if that's shorter
+                        helper["invite_until"] = min(helper.get("invite_until", 0), time.time() + invite_seconds(role))
                 save_state("helpers.json", self.helpers)
             note(None, f"made {helper['name']} a {role}")
             return {"helpers": self.helper_list()}
@@ -960,6 +1116,11 @@ class Panel:
             note(None, f"removed {helper['name']}")
             return {"helpers": self.helper_list()}
         raise Problem("bad request", 400)
+
+    def invite_link(self, code):
+        """The link that lets someone in, when the friends' door is open. What's after the # stays in their browser."""
+        host = self.door_host()
+        return f"https://{host.removesuffix(':443')}/#join={code}" if host else None
 
     def forget_two_step(self, who):
         steps = load_state(TWO_STEP_FILE)
@@ -1643,6 +1804,81 @@ class Panel:
 
     # mod updates
 
+    # the friends' door
+
+    def door_file(self):
+        """What door.sh wrote: {"state": "open", "host": ...}, {"state": "waiting", "link": ...}, {"state": "failed", "error": ...}, or nothing."""
+        try:
+            info = os.stat(DOOR_FILE)
+            if self.door_seen[0] != (info.st_mtime_ns, info.st_ino):
+                with open(DOOR_FILE) as f:
+                    found = json.load(f)
+                self.door_seen = (info.st_mtime_ns, info.st_ino), found if isinstance(found, dict) else {}
+        except (OSError, ValueError):
+            self.door_seen = None, {}
+        return self.door_seen[1]
+
+    def door_unsafe(self):
+        """The version that fixes something urgent, if this one doesn't have it yet. The door stays shut until then."""
+        fixed = self.release.get("security")
+        return fixed if isinstance(fixed, str) and newer(fixed, version()) else None
+
+    def door_host(self):
+        """The door's address while it's open, or None."""
+        found = self.door_file()
+        host = str(found.get("host"))
+        return host if found.get("state") == "open" and DOOR_HOST.fullmatch(host) and not self.door_unsafe() else None
+
+    def switch_door(self, on):
+        path = os.path.join(os.path.dirname(SESSION_FILE), "door-answer.json")
+        with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"do": "on" if on else "off"}, f)
+        os.replace(path + ".new", path)
+        unit_action("start", DOOR_UNIT)
+
+    def door(self, body):
+        """The owner's switch for the friends' door: status, on or off."""
+        what = body.get("do")
+        if what not in ("status", "on", "off"):
+            raise Problem("bad request", 400)
+        if what != "status":
+            if unit_info(DOOR_UNIT).get("ActiveState") in ("activating", "active"):
+                raise Problem("it's still busy with the last change. try again in a moment.", 409)
+            if what == "on":
+                if self.door_unsafe():
+                    raise Problem(f"update classypanel to {self.door_unsafe()} first. it fixes something that matters for this.", 409)
+                if not self.tailnet_hosts:
+                    raise Problem("set up tailscale first. it's what carries the connection.", 409, setup=tailscale_command())
+            self.switch_door(what == "on")
+            note(None, "opened the friends' door" if what == "on" else "closed the friends' door")
+            time.sleep(0.3)
+        found, busy = self.door_file(), unit_info(DOOR_UNIT).get("ActiveState") in ("activating", "active")
+        state = found.get("state") if found.get("state") in ("open", "waiting", "failed") else "closed"
+        if busy and state != "waiting":
+            state = "busy"
+        elif state == "waiting" and not busy:
+            state = "closed"
+        elif state == "open" and self.door_unsafe():
+            state = "shut"
+        link = str(found.get("link") or "")
+        return {"state": state, "host": self.door_host(), "unsafe": self.door_unsafe(), "ready": bool(self.tailnet_hosts), "setup": tailscale_command(),
+                "link": link if state == "waiting" and re.fullmatch(r"https://login\.tailscale\.com/[A-Za-z0-9/?=&._%-]{1,300}", link) else None,
+                "error": str(found.get("error") or "it didn't open. try again in a moment.")[:300] if state == "failed" else None}
+
+    def shut_if_unsafe(self):
+        """A newer classypanel fixes something urgent, so the door closes by itself. The panel refuses everyone there meanwhile."""
+        if self.door_unsafe() and self.door_file().get("state") == "open" and unit_info(DOOR_UNIT).get("ActiveState") not in ("activating", "active"):
+            self.switch_door(False)
+            note(None, f"closed the friends' door until classypanel is updated to {self.door_unsafe()}", True)
+            self.push("door", "The friends' door closed itself", f"classypanel {self.door_unsafe()} fixes something urgent. Update the panel, then let friends in again.")
+
+    def murmur(self, text):
+        """Something strangers can cause as often as they like, so the logs only get it now and then."""
+        now = time.monotonic()
+        if now - self.murmured.get(text, -FORGET_TRIES) >= FORGET_TRIES:
+            self.murmured[text] = now
+            note(None, text, True)
+
     # updates of classypanel itself
 
     def check_release_now_and_then(self):
@@ -1665,8 +1901,9 @@ class Panel:
             self.release = {**self.release, "time": int(time.time() * 1000), "error": str(problem)}
             save_state("release.json", self.release)
             raise
-        self.release = {"time": int(time.time() * 1000), "newest": reply.get("newest"), "why": reply.get("why"), "error": None}
+        self.release = {"time": int(time.time() * 1000), "newest": reply.get("newest"), "security": reply.get("security"), "why": reply.get("why"), "error": None}
         save_state("release.json", self.release)
+        self.shut_if_unsafe()
 
     def release_info(self):
         """What the settings page shows under "panel updates"."""
@@ -2636,6 +2873,38 @@ def invite_code():
     return "-".join(code[i:i + 4] for i in (0, 4, 8))
 
 
+def invite_seconds(role):
+    return INVITE_SECONDS_MODERATOR if role == "moderator" else INVITE_SECONDS
+
+
+COMMON = ("password", "passw0rd", "qwerty", "qwertz", "azerty", "asdf", "zxcvbn", "iloveyou", "letmein", "welcome", "minecraft", "creeper",
+          "enderman", "herobrine", "dragon", "monkey", "sunshine", "princess", "football", "baseball", "superman", "batman", "pokemon",
+          "trustno1", "admin", "login", "master", "shadow", "whatever", "starwars", "computer", "classypanel", "abc123", "moderator", "viewer")
+
+
+def too_common(password, *names):
+    """Is there little left of a password without the words everyone tries first, runs like 12345678, and the names that go with this panel?"""
+    left = password.lower().translate(str.maketrans("@$!", "asi"))
+    for word in sorted([w.lower() for name in names for w in (name, *re.findall(r"\w{3,}", name)) if len(w) > 2] + list(COMMON), key=len, reverse=True):
+        left = left.replace(word, "")
+    kept = [c for i, c in enumerate(left) if c.isalnum() and not (i and abs(ord(c) - ord(left[i - 1])) <= 1)]
+    return len(kept) < 5 or len(set(kept)) < 4
+
+
+def hide_addresses(text):
+    """Without anybody's internet address: Minecraft logs where each player joins from, and helpers don't need to know where people live."""
+    def swap(match):
+        found = match[0].strip(".") if "." in match[0] else match[0]
+        for part in (found, found.rpartition(":")[0]):  # older Javas put the port behind it with one more colon
+            try:
+                ip = ipaddress.ip_address(part)
+            except ValueError:
+                continue
+            return match[0] if ip.is_loopback or ip.is_unspecified else match[0].replace(part, "(hidden)")
+        return match[0]
+    return re.sub(r"(?<![\w.:])(?:\d{1,3}(?:\.\d{1,3}){3}(?!\.?\w)|[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(?!\w))", swap, text)
+
+
 def invite_digest(code):
     """Only this is kept, so the helpers file can't be used to join."""
     plain = re.sub(r"[^A-Z0-9]", "", str(code).upper())
@@ -2690,6 +2959,8 @@ class Handler(BaseHTTPRequestHandler):
     disable_nagle_algorithm = True
     unread = False  # is what the browser sent still waiting? Then nothing else can come over this connection
     panel = None
+    door = False  # is this the friends' door? See DoorHandler
+    COOKIES = COOKIE, DEVICE_COOKIE
 
     def log_message(self, *args):
         pass
@@ -2724,7 +2995,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def token(self, name=COOKIE):
+    def token(self, which=0):
+        name = self.COOKIES[which]
         try:
             jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
             return jar[name].value if name in jar else ""
@@ -2733,21 +3005,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def cookies(self, token):
         """For someone who is signed in: the one that keeps them signed in, and the one that remembers this device."""
-        fresh = self.panel.remember(token, self.token(DEVICE_COOKIE))
-        return [self.cookie(token, SESSION_SECONDS)] + ([self.cookie(fresh, DEVICE_SECONDS, DEVICE_COOKIE)] if fresh else [])
+        fresh = self.panel.remember(token, self.token(1))
+        return [self.cookie(token, SESSION_SECONDS)] + ([self.cookie(fresh, DEVICE_SECONDS, 1)] if fresh else [])
 
-    def cookie(self, token, age, name=COOKIE):
-        https = self.headers.get("X-Forwarded-Proto") == "https" or self.headers.get("Host", "") in self.panel.tailnet_hosts
+    def cookie(self, token, age, which=0):
+        https = self.door or self.headers.get("X-Forwarded-Proto") == "https" or self.headers.get("Host", "") in self.panel.tailnet_hosts
         secure = "; Secure" if https else ""
-        return ("Set-Cookie", f"{name}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
+        return ("Set-Cookie", f"{self.COOKIES[which]}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
 
     def guarded(self, work):
         WHO.name = None  # each request starts as nobody
         try:
-            # Refuse other host names, so a hostile web page can't point its own name at this panel.
             host = self.headers.get("Host", "")
-            if host not in self.panel.hosts:
-                raise Problem("unknown host", 421)
+            self.check_host(host)
             # A safety net for setup mistakes: on the public name, refuse anything that didn't come
             # through the Cloudflare login. The tunnel's "Protect with Access" does the real check.
             # The icons are harmless, and iPhones may fetch them without signing in.
@@ -2763,6 +3033,11 @@ class Handler(BaseHTTPRequestHandler):
             print(f"error: {error!r}", file=sys.stderr, flush=True)
             self.sorry(500, "something went wrong. details are in: journalctl -u classypanel")
 
+    def check_host(self, host):
+        """Refuse other host names, so a hostile web page can't point its own name at this panel."""
+        if host not in self.panel.hosts:
+            raise Problem("unknown host", 421)
+
     def sorry(self, status, text, more=None):
         self.close_connection |= self.unread
         try:
@@ -2772,7 +3047,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def need_session(self, owner=False):
         """Who's asking. With owner, only the owner may."""
-        me = self.panel.me(self.token())
+        me = self.panel.me(self.token(), self.door)
         if not me:
             raise Problem("sign in first", 401)
         WHO.name = me["name"] if me["role"] != "owner" else None
@@ -2803,7 +3078,7 @@ class Handler(BaseHTTPRequestHandler):
             same = tag in self.headers.get("If-None-Match", "")  # Cloudflare may put W/ in front
             return self.reply(304 if same else 200, b"" if same else data, kind, [("ETag", f'"{tag}"')], "private, no-cache", packed)
         if url.path == "/api/setup":  # before signing in, so the page knows which form to show
-            return self.reply(200, {"open": self.panel.setup_open()})
+            return self.reply(200, {"open": False, "door": True} if self.door else {"open": self.panel.setup_open()})
         if url.path == "/api/about":
             return self.reply(200, self.panel.about(self.need_session()))
         if url.path == "/api/state":
@@ -2813,12 +3088,20 @@ class Handler(BaseHTTPRequestHandler):
             if cursor and not CURSOR.fullmatch(cursor):
                 raise Problem("bad cursor", 400)
             state, token = self.panel.state(query.get("server", [""])[0], cursor or None, me), self.token()
+            if me["role"] != "owner":
+                state["door"] = self.door
+                for line in state.get("log", {}).get("lines", []) + state.get("chat", []) + state.get("problems", []):
+                    line["text"] = hide_addresses(line["text"])
+                    if "chat" in line:
+                        line["chat"]["text"] = hide_addresses(line["chat"]["text"])
             return self.reply(200, state, extra=self.cookies(token) if self.panel.renew(token) else [])
         events = re.fullmatch(r"/api/([a-z0-9]+)/events", url.path)
         if events:
-            self.need_session()
-            server = self.panel.server(events[1])
-            return self.reply(200, {"events": read_events(server) if server.get("unit") else []})
+            me, server = self.need_session(), self.panel.server(events[1])
+            found = read_events(server) if server.get("unit") else []
+            if me["role"] != "owner":
+                found = [{**event, "text": hide_addresses(event["text"])} for event in found]
+            return self.reply(200, {"events": found})
         script = re.fullmatch(r"/api/([a-z0-9]+)/copies/(windows|mac-linux)", url.path)
         if script:
             self.need_session(owner=True)
@@ -2844,7 +3127,7 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path
         files = re.fullmatch(r"/api/([a-z0-9]+)/(files|upload)", path)
         # Only someone who is signed in may send anything big.
-        big = files and self.headers.get("X-Classypanel") == "1" and (self.panel.me(self.token()) or {}).get("role") == "owner"
+        big = files and self.headers.get("X-Classypanel") == "1" and (self.panel.me(self.token(), self.door) or {}).get("role") == "owner"
         limit = (100_000_000 if files[2] == "upload" else 4_000_000) if big else 8192
         if not 0 <= size <= limit:
             self.close_connection = True
@@ -2868,11 +3151,16 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem("bad request", 400)
         if path == "/api/login":
             token = self.panel.login(str(body.get("password", ""))[:1000], str(body.get("name") or "")[:100], str(body.get("code") or "")[:20],
-                                     self.token(DEVICE_COOKIE))
+                                     self.token(1), self.door)
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/join":
-            token = self.panel.join(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000])
+            token = self.panel.join(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000], str(body.get("app_code") or "")[:20], self.door)
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
+        if path == "/api/invite" and self.door:
+            return self.reply(200, self.panel.invite(str(body.get("code", ""))[:100]))
+        if path == "/api/passkey" and self.door:
+            answer, token = self.panel.passkey(body, self.headers["Host"])
+            return self.reply(200, answer, extra=self.cookies(token) if token else [])
         if path == "/api/pair":
             token = self.panel.pair(str(body.get("code", ""))[:100])
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
@@ -2884,11 +3172,13 @@ class Handler(BaseHTTPRequestHandler):
             self.panel.logout(self.token())
             return self.reply(200, {"ok": True}, extra=[self.cookie("", 0)])
         if path == "/api/two-step":  # each person's own account, helpers too
-            return self.reply(200, self.panel.two_step(me, body))
+            return self.reply(200, self.panel.two_step(me, body, self.door))
         match = re.fullmatch(r"/api/([a-z0-9]+)/([a-z]+)", path)
         looks = files and files[2] == "files" and body.get("op") == "players"  # the players page, for anyone signed in
         if me["role"] != "owner" and not looks and not (match and not files and match[2] in HELPER_ACTIONS[me["role"]]):
             raise Problem(f"only the owner can do that. a {me['role']} can't.", 403)
+        if path == "/api/door":
+            return self.reply(200, self.panel.door(body))
         if path == "/api/helpers":
             return self.reply(200, self.panel.manage_helpers(body))
         if path == "/api/notifications":
@@ -2900,13 +3190,66 @@ class Handler(BaseHTTPRequestHandler):
         if files:
             if files[2] == "upload" or body.get("op") == "upload" or body.get("op") in INTERNAL:
                 raise Problem("bad request", 400)
-            return self.reply(200, self.panel.files(files[1], body))
+            answer = self.panel.files(files[1], body)
+            if me["role"] != "owner" and isinstance(answer.get("own"), dict):
+                answer["own"].pop("ip", None)  # the banned addresses, for the owner's console to suggest
+            return self.reply(200, answer)
         updates = re.fullmatch(r"/api/([a-z0-9]+)/updates", path)
         if updates:
             return self.reply(200, self.panel.update(updates[1], body))
         if not match:
             raise Problem("not found", 404)
+        self.panel.allowed(me, match[1], match[2], body)
         self.reply(200, self.panel.act(match[1], match[2], body))
+
+
+class DoorHandler(Handler):
+    """The friends' door: what door.py passes on from the internet. Only helpers can sign in, and only what's on the two lists is
+    here at all. That it's a stranger's request shows from the socket it came in on, never from anything it says about itself."""
+    door = True
+    disable_nagle_algorithm = False  # there's no such thing on this kind of socket
+    COOKIES = "classypanel-friend", "classypanel-friend-device"  # the owner's own cookies belong to the same name, so not those
+
+    def address_string(self):
+        return "door"
+
+    def check_host(self, host):
+        if not self.panel.door_host():
+            raise Problem("this address is closed right now. ask the owner of the panel.", 503)
+        if host != self.panel.door_host():
+            raise Problem("unknown host", 421)
+
+    def get(self):
+        path = urlsplit(self.path).path
+        if path not in FILES and not DOOR_GETS.fullmatch(path):
+            raise Problem("not found", 404)
+        super().get()
+
+    def post(self):
+        if not DOOR_POSTS.fullmatch(urlsplit(self.path).path):
+            raise Problem("not found", 404)
+        super().post()
+
+    def end_headers(self):
+        self.send_header("X-Robots-Tag", "noindex")  # so searching the web doesn't bring people here
+        super().end_headers()
+
+
+class DoorServer(ThreadingHTTPServer):
+    address_family = socket.AF_UNIX
+    daemon_threads = True
+
+    def server_bind(self):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(self.server_address)  # from before a restart
+        self.socket.bind(self.server_address)
+        # Any program on this computer may knock, as they can on the panel's own port. This way they only get less.
+        os.chmod(self.server_address, 0o666)
+        self.server_name, self.server_port = "door", 0
+
+    def get_request(self):
+        conn, _ = self.socket.accept()
+        return conn, ("door", 0)
 
 
 def main():
@@ -2921,6 +3264,11 @@ def main():
     ThreadingHTTPServer.request_queue_size = 64  # a page that opens asks for everything at once
     server = ThreadingHTTPServer(("127.0.0.1", Handler.panel.port), Handler)
     server.daemon_threads = True
+    if os.environ.get("RUNTIME_DIRECTORY"):
+        try:
+            threading.Thread(target=DoorServer(DOOR_SOCKET, DoorHandler).serve_forever, daemon=True).start()
+        except OSError as error:  # the panel itself goes on
+            print(f"the friends' door can't open: {error}", file=sys.stderr, flush=True)
     print(f"classypanel is on http://127.0.0.1:{Handler.panel.port}", file=sys.stderr, flush=True)
     server.serve_forever()
 

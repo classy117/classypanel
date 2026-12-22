@@ -7,6 +7,10 @@
 # password, and pushes only the tag. Panels check the signature against deploy/release-signers, and check every file
 # they download against the tree, so nothing GitHub or anyone else changed gets installed.
 #
+# If the release fixes a security problem, add --security. That pushes a second signed tag, security-vX.Y.Z, and panels
+# that are older close their friends' door until they're updated:
+#   bash ~/classypanel/deploy/release.sh --security
+#
 # The first time, make the key: bash deploy/release.sh --new-key
 # That writes its public half to deploy/release-signers. Commit that, and panels trust releases from then on.
 # To take a release back before anyone has it: git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z
@@ -25,6 +29,8 @@ if [ "${1:-}" = --new-key ]; then
   echo "Done. Commit and push deploy/release-signers. Keep $key safe: whoever has it, and its password, can release."
   exit 0
 fi
+security=no
+if [ "${1:-}" = --security ]; then security=yes; shift; fi
 [ $# -eq 0 ] || { echo "I don't know $1. See the top of this file."; exit 1; }
 
 [ -z "$(git status --porcelain)" ] || { echo "Some changes aren't committed. Commit them first. Nothing was released."; exit 1; }
@@ -50,8 +56,22 @@ ssh-keygen -q -Y sign -f "$key" -n classypanel-release "$work/said"
 ssh-keygen -Y verify -f deploy/release-signers -I classypanel-release -n classypanel-release -s "$work/said.sig" < "$work/said" >/dev/null ||
   { echo "That key isn't the one in deploy/release-signers. Nothing was released."; exit 1; }
 cat "$work/said" "$work/said.sig" > "$work/message"
+if [ $security = yes ]; then
+  printf 'classypanel %s fixes a security problem\n' "$version" > "$work/urgent"
+  ssh-keygen -q -Y sign -f "$key" -n classypanel-release "$work/urgent"
+  cat "$work/urgent" "$work/urgent.sig" > "$work/urgent-message"
+fi
 # Who made the tag: git's own settings. Without any, it says only classypanel, not this computer's name.
-TZ=UTC git -c user.name="$(git config user.name || echo classypanel)" -c user.email="$(git config user.email || echo releases@classypanel.invalid)" \
-  tag -a --cleanup=verbatim -F "$work/message" "v$version"
+tag() {
+  TZ=UTC git -c user.name="$(git config user.name || echo classypanel)" -c user.email="$(git config user.email || echo releases@classypanel.invalid)" \
+    tag -a --cleanup=verbatim -F "$1" "$2"
+}
+tag "$work/message" "v$version"
 git push -q "$remote" "refs/tags/v$version" || { git tag -d "v$version" >/dev/null; echo "The tag didn't reach GitHub. Nothing was released."; exit 1; }
+if [ $security = yes ]; then
+  tag "$work/urgent-message" "security-v$version"
+  git push -q "$remote" "refs/tags/security-v$version" || { git tag -d "security-v$version" >/dev/null
+    echo "WARNING: v$version is released, but older panels don't know it's a security fix: that tag didn't reach GitHub."; exit 1; }
+  echo "Older panels close their friends' door until they have it."
+fi
 echo "Released classypanel $version. Panels see it within 6 hours, or straight away with \"check now\"."

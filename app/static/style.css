@@ -731,6 +731,27 @@ dialog[open]::backdrop{opacity:0}
 #helpersRest p.small{margin:16px 0 4px;font-size:14px;color:var(--dim)}
 .login .others{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin-top:4px}
 .login .others .words{color:var(--dim);font-size:14px}
+.invite.long .code{flex-direction:column;align-items:flex-start}
+.invite.long code{font:400 14px/1.5 var(--mono);letter-spacing:0;overflow-wrap:anywhere}
+.invite .code+.words{margin:10px 0 0;font-size:14px;color:var(--dim)}
+/* a friend's first visit, and the owner's switch for it */
+.login .ways{display:grid;gap:12px}
+.login .ways .words{justify-self:center;margin:4px 0 0;font-size:14px;color:var(--dim)}
+.login .ways p.lead{margin:0;font-size:14px}
+.login .hello{font-size:30px;overflow-wrap:anywhere}
+.login .hello img{flex:none}
+.login .ways .qr{width:180px;margin:6px auto}
+.login .ways code{font:400 14px/1.5 var(--mono);text-align:center;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
+#friendHello,#friendText{text-transform:none}
+#friendAppLink,#doorAllow{display:inline-flex;align-items:center;justify-content:center;width:fit-content;text-decoration:none}
+#friendAppLink{justify-self:center;color:var(--ink)}
+#doorRest{padding-bottom:18px}
+#doorRest p{font-size:14px;color:var(--soft)}
+#doorRest p.bad{color:#ff8a8d}
+#doorRest .btn{margin-top:12px}
+#doorSetup{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#doorSetup code{font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
+[data-console=no] #commandForm{display:none!important}
 #whoami{color:var(--dim)}
 @media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
 /* what a helper may not press is not there. the panel refuses it too */

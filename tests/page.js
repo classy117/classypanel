@@ -268,6 +268,14 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.ok(seen.has(10) && seen.has(4), 'classypanel, and panel');
   $('logo').click(); $('panel').hidden = true; for (let k = 0; k < 100 && film(); k++) await settle(); assert.equal(film(), 0, 'signing out ends it'); $('panel').hidden = false;
 
+  // The friends' door says what's going on, and its switch only moves once it's true.
+  const door = { ready: true, host: null, link: null, unsafe: null, error: null, setup: '' };
+  drawDoor({ ...door, state: 'open', host: 'a.ts.net:8443' }); assert.deepEqual([$('doorOn').checked, $('doorAllow').hidden, $('doorSetup').hidden], [true, true, true]);
+  drawDoor({ ...door, state: 'shut', unsafe: '9.0.0' }); assert.equal($('doorOn').checked, false); assert.ok($('doorText').textContent.includes('9.0.0'));
+  drawDoor({ ...door, state: 'closed', ready: false, setup: 'sudo x' }); assert.deepEqual([$('doorRest').hidden, $('doorSetup').hidden, $('doorCommand').textContent], [false, false, 'sudo x']);
+  drawDoor({ ...door, state: 'closed' }); assert.equal($('doorRest').hidden, true);
+  $('doorOn').checked = true; $('doorOn').onchange(); assert.equal($('doorOn').checked, false, 'it asks first'); closeAsk();
+
   drawAlerts({ devices: [] }); assert.deepEqual([$('devicesMore').hidden, $('devices').hidden], [true, true]);
   drawAlerts({ devices: [{ id: 'a', name: 'iphone', time: 1 }, { id: 'b', name: 'pc', time: 1 }] });
   assert.equal($('devicesMore').textContent, '2 devices get these'); assert.equal($('devices').hidden, true);

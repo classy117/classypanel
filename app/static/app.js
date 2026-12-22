@@ -21,7 +21,9 @@ if (pageBuild && 'serviceWorker' in navigator) navigator.serviceWorker.register(
 if (location.search === '?signin') history.replaceState(null, '', '/' + location.hash);
 // A link from a pairing code: it signs this device in. It's taken out of the address first, so it isn't kept anywhere.
 const pairing = (location.hash.match(/^#pair=([\w-]{16,64})$/) || [])[1];
-if (pairing) history.replaceState(null, '', '/');
+// The same goes for a friend's invite link. The code only leaves this page when they press something.
+const joining = (location.hash.match(/^#join=([\w-]{8,64})$/) || [])[1];
+if (pairing || joining) history.replaceState(null, '', '/');
 
 // Load the page again, after putting the newest one on the device. If that doesn't work, this one stays for now.
 function renew() {
@@ -191,12 +193,14 @@ function showLogin() {
   showProblem('');
   $('panel').hidden = true;
   $('login').hidden = false;
+  $('friendForm').hidden = true;
   $('password').focus();
   // A new panel shows its first-run form instead, until its owner has claimed it.
   api('/api/setup').then((data) => {
     $('loginForm').hidden = data.open;
     $('setupForm').hidden = !data.open;
     if (data.open) $('setupCode').focus();
+    if (data.door) friendsDoor();
   }).catch(() => { /* the sign-in form stays */ });
 }
 
@@ -545,6 +549,7 @@ const owner = () => !last || !last.me || last.me.role === 'owner';
 function drawMe(me) {
   const role = me ? me.role : 'owner';
   if (document.body.dataset.role !== role) document.body.dataset.role = role;
+  document.body.dataset.console = me && me.console === false ? 'no' : 'yes';
   $('whoami').hidden = role === 'owner';
   setText('whoami', role === 'owner' ? '' : me.name + ', ' + role);
 }
@@ -907,6 +912,154 @@ $('copyForm').onsubmit = async (event) => {
   }, 'letting it in…');
 };
 
+// ---------- friends, at the address that's on the internet ----------
+
+// Only helpers sign in there, so the page asks for their name, or better, their passkey.
+const passkeys = Boolean(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+function friendsDoor() {
+  for (const el of document.querySelectorAll('#loginForm .helper')) el.hidden = false;
+  $('helperName').required = true;
+  $('ownerName').disabled = true;
+  $('loginOthers').hidden = true;
+  $('passkeyGo').hidden = !passkeys;
+  $('loginGo').textContent = passkeys ? 'sign in with a password' : 'sign in';
+  $('loginGo').className = passkeys ? 'btn' : 'btn solid';
+  (passkeys ? $('passkeyGo') : $('helperName')).focus();
+}
+const fromText = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const toText = (data) => btoa(String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// What a passkey window can come back with, in words. A closed window and a passkey that isn't there look the same on purpose.
+function passkeyProblem(error, otherwise) { return error.status ? error.message : error instanceof DOMException ? otherwise : 'can\'t reach the panel.'; }
+async function welcomeIn() {
+  for (const id of ['friendWord', 'friendCode', 'password', 'loginCode']) $(id).value = '';
+  $('friendForm').hidden = true;
+  $('loginForm').hidden = false;
+  cursor = shown = '';
+  await refresh();
+}
+$('passkeyGo').onclick = () => spin($('passkeyGo'), async () => {
+  $('loginError').textContent = '';
+  try {
+    const asked = await api('/api/passkey', { do: 'start' });
+    const found = await navigator.credentials.get({ publicKey: { challenge: fromText(asked.challenge), rpId: asked.host, userVerification: 'required', timeout: 120000 } });
+    await api('/api/passkey', { do: 'finish', id: toText(found.rawId), client: toText(found.response.clientDataJSON), auth: toText(found.response.authenticatorData), signature: toText(found.response.signature) });
+    await welcomeIn();
+  } catch (error) { $('loginError').textContent = passkeyProblem(error, 'that didn\'t sign you in. try again, or use your password.'); }
+});
+
+let friend = null;
+async function openInvite() {
+  try { friend = await api('/api/invite', { code: joining }); } catch (error) {
+    await refresh();  // which shows the sign-in page, unless they're in already
+    if (error.status === 404) {  // the owner's own address: there it goes with a password
+      if ($('login').hidden) return;
+      $('haveInvite').click();
+      $('inviteCode').value = joining;
+      $('joinPassword').focus();
+    } else if ($('login').hidden) showProblem(error.message); else $('loginError').textContent = error.status ? error.message : 'can\'t reach the panel.';
+    return;
+  }
+  ready();
+  const mod = friend.role === 'moderator';
+  setText('friendHello', 'hi ' + friend.name + '.');
+  setText('friendText', 'you\'ve been let into ' + friend.host + ' as a ' + friend.role + '. ' + (mod ? 'you can chat, look after players, and start or restart the server.' : 'you can see how the server is doing, who\'s on and the chat.'));
+  setText('friendWordLabel', 'choose a password, at least ' + friend.letters + ' letters');
+  $('friendWord').minLength = friend.letters;
+  $('friendName').value = friend.name;
+  $('panel').hidden = $('loginForm').hidden = true;
+  $('login').hidden = $('friendForm').hidden = false;
+  friendWay(!passkeys);
+  $('friendNoPasskey').hidden = passkeys;
+  $('friendBack').hidden = !passkeys;
+}
+function friendWay(password) {
+  $('friendPasskey').hidden = password;
+  $('friendPassword').hidden = !password;
+  $('friendWord').required = password;
+  $('friendError').textContent = '';
+  (password ? $('friendWord') : $('friendGo')).focus();
+}
+$('friendOther').onclick = () => friendWay(true);
+$('friendBack').onclick = () => friendWay(false);
+$('friendCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(location.origin + '/#join=' + joining); toast('copied'); } catch { $('friendError').textContent = 'copy didn\'t work here. go back to the message and copy the link there.'; }
+};
+$('friendGo').onclick = () => spin($('friendGo'), async () => {
+  $('friendError').textContent = '';
+  try {
+    const asked = await api('/api/passkey', { do: 'join', code: joining });
+    const made = await navigator.credentials.create({ publicKey: {
+      challenge: fromText(asked.challenge), rp: { id: asked.host, name: asked.panel }, user: { id: fromText(asked.id), name: asked.name, displayName: asked.name },
+      pubKeyCredParams: asked.kinds.map((alg) => ({ type: 'public-key', alg })), attestation: 'none', timeout: 120000,
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' } } });
+    const key = made.response.getPublicKey && made.response.getPublicKey();
+    if (!key) { friendWay(true); $('friendError').textContent = 'this passkey doesn\'t work with the panel. choose a password instead.'; return; }
+    await api('/api/passkey', { do: 'joined', code: joining, client: toText(made.response.clientDataJSON), auth: toText(made.response.getAuthenticatorData()), key: toText(key) });
+    await welcomeIn();
+  } catch (error) { $('friendError').textContent = passkeyProblem(error, 'no passkey was saved. try again, or use a password instead.'); }
+});
+$('friendForm').onsubmit = async (event) => {
+  event.preventDefault();
+  if ($('friendPassword').hidden) return;
+  await spin($('friendJoin'), async () => {
+    $('friendError').textContent = '';
+    try {
+      await api('/api/join', { code: joining, password: $('friendWord').value, ...(!$('friendApp').hidden && { app_code: $('friendCode').value }) });
+      $('friendApp').hidden = true;
+      await welcomeIn();
+    } catch (error) {
+      const app = error.data && error.data.two_step;
+      if (app) {  // the password is fine. now their authenticator app
+        const first = $('friendApp').hidden;
+        $('friendApp').hidden = false;
+        $('friendTip').hidden = true;
+        setText('friendSecret', app.secret);
+        $('friendAppLink').href = app.uri;
+        drawQr($('friendQr'), app.qr);
+        $('friendCode').required = true;
+        $('friendCode').focus();
+        if (first) return;
+      }
+      $('friendError').textContent = error.status ? error.message : 'can\'t reach the panel.';
+    }
+  }, 'joining…');
+};
+
+// The owner's switch for that address.
+let doorTimer = 0, doorHost = null;
+async function loadDoor(body) {
+  clearTimeout(doorTimer);
+  try { drawDoor(await api('/api/door', body || { do: 'status' })); } catch (error) { failed(error); if (body) loadDoor(); }
+}
+function drawDoor(d) {
+  const going = d.state === 'busy' || d.state === 'waiting', open = d.state === 'open';
+  doorHost = d.host;
+  $('doorOn').checked = open || going;
+  $('doorOn').disabled = d.state === 'busy';
+  setText('doorSum', open ? 'on. friends join with a link, and only helpers can sign in there.' : d.state === 'busy' ? 'just a moment…' : d.state === 'waiting' ? 'waiting for your yes on tailscale\'s page.' : 'off. only your own devices can reach this panel.');
+  const text = d.state === 'shut' ? 'it closed itself, because classypanel ' + d.unsafe + ' fixes something urgent. update the panel, then switch it on again.'
+    : d.state === 'waiting' ? 'tailscale wants to hear from you that this computer may be reached from outside. press allow on its page, and come back. this page notices by itself when it\'s done.'
+      : d.state === 'failed' ? d.error : !d.ready ? 'set up tailscale first. it\'s free, and it carries the connection. paste this on the server:' : open ? 'the address is ' + d.host + '.' : '';
+  setText('doorText', text);
+  $('doorText').className = d.state === 'failed' || d.state === 'shut' ? 'bad' : '';
+  $('doorRest').hidden = !text;
+  $('doorAllow').hidden = !d.link;
+  if (d.link) $('doorAllow').href = d.link;
+  $('doorSetup').hidden = d.ready;
+  setText('doorCommand', d.setup || '');
+  if (going) doorTimer = setTimeout(() => { if (!document.hidden && !$('configPage').hidden) loadDoor(); else doorTimer = setTimeout(loadDoor, 3000); }, 2000);
+}
+$('doorOn').onchange = () => {
+  const on = $('doorOn').checked;
+  $('doorOn').checked = !on;  // it moves once it's true
+  if (on) {
+    ask('let friends in from anywhere? friends open a link and join. they don\'t need tailscale. only helpers can sign in there: your own account doesn\'t work at that address. files, mods, backups and stopping the server stay on your own devices. ' +
+      'strangers can find the sign-in page. guesses are limited, and it closes itself if classypanel needs an urgent fix.', 'turn it on', () => loadDoor({ do: 'on' }));
+    $('confirmNo').textContent = 'not now';
+  } else ask('close it for everyone? your helpers can\'t reach the panel from outside until you turn it on again. nobody\'s account is lost.', 'turn it off', () => loadDoor({ do: 'off' }));
+};
+$('doorCommandCopy').onclick = () => copyText('doorCommand');
+
 // The owner's helpers: who they are, what they may do, and the code that lets a new one in.
 async function loadHelpers() {
   try { drawHelpers(await api('/api/helpers', { do: 'list' })); } catch (error) { failed(error); }
@@ -918,36 +1071,47 @@ function drawHelpers(data) {
     try {
       const answer = await api('/api/helpers', request);
       drawHelpers(answer);
-      if (answer.code) showInvite(list.find((h) => h.id === answer.id) || answer.helpers.find((h) => h.id === answer.id), answer.code);
+      if (answer.code) showInvite(answer);
       return answer;
     } catch (error) { failed(error); }
   });
   $('helperList').replaceChildren(...list.map((h) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
-    const state = h.joined ? 'joined ' + day(h.joined) : h.invited ? 'invited, the code works until ' + day(h.invite_until) : 'the invite code ran out';
-    text.append(make('div', 'name', h.name), make('small', h.expired ? 'warn' : '', h.role + ', ' + state));
+    const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited, it works until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
+    text.append(make('div', 'name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ' with the full console' : '') + ', ' + state));
     const other = h.role === 'moderator' ? 'viewer' : 'moderator';
     const more = dots('Options for ' + h.name, () => [
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
-      link('new invite code', 'A new invite code for ' + h.name, () => ask('a new invite code for ' + h.name + '?' + (h.joined ? ' their password stops working and they\'re signed out, until they use the new code.' : ''), 'new code', () => helpers({ do: 'invite', id: h.id }, more))),
-      link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove helper', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')]);
+      h.role === 'moderator' && (h.console ? link('take the full console', 'Take the full console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
+        : link('give the full console', 'Give ' + h.name + ' the full console', () => ask('full console for ' + h.name + '? it lets them type any command, and make players operators.', 'give it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
+      link('new invite', 'A new invite for ' + h.name, () => ask('a new invite for ' + h.name + '?' + (h.joined ? ' how they sign in now stops working and they\'re signed out, until they use the new invite.' : ''), 'new invite', () => helpers({ do: 'invite', id: h.id }, more))),
+      link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove helper', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
     row.append(text, buttons);
     return row;
   }));
+  if (invitedNow && !list.some((h) => h.id === invitedNow && !h.joined)) { invitedNow = ''; $('inviteBox').hidden = true; }  // it was used, or cancelled
 }
-function showInvite(helper, code) {
+let invitedNow = '';
+function showInvite(answer) {
+  const helper = answer.helpers.find((h) => h.id === answer.id), until = (day(helper.invite_until) + ', ' + clock(helper.invite_until)).toLowerCase();
+  invitedNow = helper.id;
   $('inviteBox').hidden = false;
-  setText('inviteText', 'send ' + helper.name + ' this code. it works once, for a week. they press "i have an invite code" on the sign-in page.');
-  setText('inviteCodeShown', code);
+  $('inviteBox').classList.toggle('long', !!answer.link);
+  setText('inviteText', answer.link ? 'send this link to ' + helper.name + '. it works once, until ' + until + '.'
+    : 'send ' + helper.name + ' this code. it works once, until ' + until + '. they press "i have an invite code" on the sign-in page.');
+  setText('inviteCodeShown', answer.link || answer.code);
 }
+$('inviteCancel').onclick = () => spin($('inviteCancel'), async () => {
+  try { drawHelpers(await api('/api/helpers', { do: 'remove', id: invitedNow })); toast('cancelled'); } catch (error) { failed(error); }
+});
 $('helperForm').onsubmit = async (event) => {
   event.preventDefault();
   await spin($('helperAdd'), async () => {
     try {
       const answer = await api('/api/helpers', { do: 'add', name: $('helperNew').value.trim(), role: $('helperRole').value });
       drawHelpers(answer);
-      showInvite(answer.helpers.find((h) => h.id === answer.id), answer.code);
+      showInvite(answer);
       $('helperNew').value = '';
     } catch (error) { failed(error); }
   }, 'inviting…');
@@ -1226,7 +1390,8 @@ document.addEventListener('visibilitychange', () => {
 if (pairing) {
   api('/api/pair', { code: pairing }).then(() => { refresh(); toast('this device is paired'); },
     (error) => refresh().finally(() => { $('loginError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }));
-} else refresh();
+} else if (joining) openInvite();
+else refresh();
 
 // ---------- the files page ----------
 
@@ -1575,6 +1740,7 @@ function showView(name) {
     loadAlerts();
     if (parts.has('rules')) loadRules();
     loadHelpers();
+    loadDoor();
     if (last && last.can?.includes('copies')) loadCopies();
     loadRelease();
   }
@@ -1880,12 +2046,12 @@ function drawPeople(data) {
   $('peopleNote').textContent = 'the server has to be online to change anything here.';
   $('people').replaceChildren(...(played.length ? played.map((p) => draw(p, [seen(p), p.op && 'operator', data.whitelist && !p.listed && 'not on the whitelist'], () => {
     const more = dots('Options for ' + p.name, () => [
-      p.op ? link('deop', 'Make ' + p.name + ' a normal player', () => go(p, 'deop', more)) :
-        link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go(p, 'op', more))),
+      document.body.dataset.console !== 'no' && (p.op ? link('deop', 'Make ' + p.name + ' a normal player', () => go(p, 'deop', more)) :
+        link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go(p, 'op', more)))),
       !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go(p, 'allow', more)),
       p.here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go(p, 'kick', more))),
       link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (p.here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go(p, 'ban', more))),
-      !p.here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'deopped', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (data.whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+      document.body.dataset.console !== 'no' && !p.here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'deopped', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (data.whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
     ].filter(Boolean));
     return [more];
   })) : [make('p', '', 'nobody has played here yet.')]));

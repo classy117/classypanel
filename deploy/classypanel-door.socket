@@ -1,0 +1,11 @@
+[Unit]
+Description=Where Tailscale brings visitors for the friends' door of classypanel
+
+[Socket]
+# On this computer only. It's reached from the internet through Tailscale's Funnel, while door.sh has that on.
+ListenStream=127.0.0.1:8091
+Backlog=128
+NoDelay=true
+
+[Install]
+WantedBy=sockets.target

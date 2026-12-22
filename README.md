@@ -120,8 +120,8 @@ It checks every 6 hours, or straight away with "check now". Minecraft keeps runn
 ## security
 
 The panel listens on 127.0.0.1 only and runs as the `classypanel` user. A polkit rule lets that
-user start, stop and restart `minecraft.service`, and start the backup and restore jobs. The owner and moderators can
-run any Minecraft console command, so make only people you trust moderators.
+user start, stop and restart `minecraft.service`, and start the backup and restore jobs. The owner, and the
+moderators the owner gave the full console, can run any Minecraft console command, so give that only to people you trust.
 
 To reach it from away from home, put it behind a Cloudflare Tunnel with Cloudflare Access in front, letting only
 your own email in, and list that address in `hosts` in servers.json. Turn on "Protect with Access" for the tunnel's
@@ -158,19 +158,36 @@ it off for the owner, and a new invite code clears a helper's. The keys are in `
 ## helpers
 
 The owner can let other people in, under "helpers" on the settings page. Add a name and a role, and the panel shows a
-one-time invite code that works for a week. The helper presses "i have an invite code" on the sign-in page, types it,
-and picks a password. After that they sign in under "i'm a helper", with their name.
+one-time invite: for a day if it's a moderator, a week if it's a viewer. If friends can come in from anywhere (below),
+it's a link. Otherwise it's a code: the helper presses "i have an invite code" on the sign-in page, types it, and picks a
+password. After that they sign in under "i'm a helper", with their name.
 
-- **moderator:** the console, chat, player actions (kick, ban, whitelist, op), and start and restart, with the usual
-  countdown for players.
+- **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
+  players. They read the console, but typing any command, and making operators, is a switch of its own for each of them.
 - **viewer:** sees the dashboard, console, players and logs, and can't press anything.
 - **only the owner:** stop, files, mods, datapacks, versions, backups and restores, settings, notifications and the
   helpers list.
 
+Helpers don't see players' internet addresses, which Minecraft writes in its log.
 The panel refuses everything a role may not do, not only the page. The logs name the helper who did something.
 Removing a helper, or giving them a new code, signs them out everywhere at once. Changing the owner's password signs
 everyone out. Helpers are kept in `/var/lib/classypanel-sessions/helpers.json`, with only fingerprints of their passwords
 and codes. Behind Cloudflare Access, add each helper's email to the Access rule too, or they can't reach the sign-in page.
+
+### friends from anywhere
+
+Off until you turn it on, under "let friends in from anywhere" on the settings page. Then an invite is a link, and a
+friend needs nothing but a browser. It needs [Tailscale](#reaching-it-from-anywhere) on the server, which carries the connection with its
+Funnel. The first time, Tailscale asks you to allow that on its own page. By hand: `sudo /opt/classypanel/door.sh on`, or `off`.
+
+- **The address** is `https://<this computer>.<your tailnet>.ts.net:8443`, on the internet. Strangers can find the sign-in
+  page. Tailscale passes the traffic along without being able to read it.
+- **Who gets in:** helpers only. The owner's account doesn't work there, and what's the owner's isn't there at all.
+- **How they sign in:** with a passkey, or with a password of 15 letters or more for a viewer, and one of 8 or more with
+  an authenticator app for a moderator. Helpers from before whose sign-in is weaker need a new invite.
+- **What stands in front:** `app/door.py`, a small program with no network, files or rights of its own. It passes on only
+  a short list of requests, over a socket the panel knows is the door, and the panel checks them all again.
+- **It closes itself** when a newer release fixes a security problem, until you've updated and turned it on again.
 
 ## suggestions in the console
 

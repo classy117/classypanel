@@ -42,6 +42,7 @@
 <main id="login" class="login" hidden>
   <form id="loginForm" class="glass">
     <h1><img src="/mark.svg" alt="">@NAME@</h1>
+    <button id="passkeyGo" class="btn solid" type="button" hidden>sign in with a passkey</button>
     <input id="ownerName" type="text" name="username" value="@NAME@" autocomplete="username" hidden>
     <label for="helperName" class="helper" hidden>your name</label>
     <input id="helperName" class="helper" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
@@ -49,9 +50,9 @@
     <input id="password" type="password" autocomplete="current-password" required>
     <label for="loginCode" class="second" hidden>the 6-digit code from your app</label>
     <input id="loginCode" class="second" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" hidden>
-    <button class="btn solid" type="submit">sign in</button>
+    <button id="loginGo" class="btn solid" type="submit">sign in</button>
     <p id="loginError" role="alert"></p>
-    <div class="others"><button id="asHelper" class="plain words" type="button">i'm a helper</button><button id="haveInvite" class="plain words" type="button">i have an invite code</button></div>
+    <div id="loginOthers" class="others"><button id="asHelper" class="plain words" type="button">i'm a helper</button><button id="haveInvite" class="plain words" type="button">i have an invite code</button></div>
   </form>
   <form id="joinForm" class="glass" hidden>
     <h1><img src="/mark.svg" alt="">@NAME@</h1>
@@ -65,6 +66,32 @@
     <button class="btn solid" type="submit">join</button>
     <p id="joinError" role="alert"></p>
     <div class="others"><button id="joinBack" class="plain words" type="button">back to sign in</button></div>
+  </form>
+  <form id="friendForm" class="glass" hidden>
+    <h1 class="hello"><img src="/mark.svg" alt=""><span id="friendHello"></span></h1>
+    <p id="friendText" class="lead"></p>
+    <div id="friendPasskey" class="ways">
+      <button id="friendGo" class="btn solid" type="button">join with a passkey</button>
+      <button id="friendOther" class="plain words" type="button">use a password instead</button>
+    </div>
+    <div id="friendPassword" class="ways" hidden>
+      <p id="friendNoPasskey" class="lead" hidden>this browser can't use passkeys. copy the link and open it in your phone's own browser, or choose a password. <button id="friendCopy" class="plain words" type="button">copy the link</button></p>
+      <input id="friendName" type="text" name="username" autocomplete="username" hidden>
+      <label for="friendWord" id="friendWordLabel">choose a password</label>
+      <input id="friendWord" type="password" autocomplete="new-password" maxlength="200">
+      <p id="friendTip" class="lead">four random words are easy to remember and hard to guess.</p>
+      <div id="friendApp" class="ways" hidden>
+        <p class="lead">moderators also type a code from an authenticator app. add this to yours, then type the code it shows.</p>
+        <div id="friendQr" class="qr"></div>
+        <code id="friendSecret"></code>
+        <a id="friendAppLink" class="btn small" href="#">open in an app</a>
+        <label for="friendCode">the 6-digit code from your app</label>
+        <input id="friendCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7">
+      </div>
+      <button id="friendJoin" class="btn solid" type="submit">join</button>
+      <button id="friendBack" class="plain words" type="button">use a passkey instead</button>
+    </div>
+    <p id="friendError" role="alert"></p>
   </form>
   <form id="setupForm" class="glass" hidden>
     <h1><img src="/mark.svg" alt="">@NAME@</h1>
@@ -348,6 +375,14 @@
           </div>
         </div>
       </section>
+      <section id="doorBox" class="glass part owner-only">
+        <h2><label class="folder plainly"><span>let friends in from anywhere<small id="doorSum">off. only your own devices can reach this panel.</small></span><input id="doorOn" type="checkbox" role="switch" class="switch-box" aria-label="let friends in from anywhere" aria-describedby="doorSum"></label></h2>
+        <div id="doorRest" class="detail" hidden>
+          <p id="doorText"></p>
+          <a id="doorAllow" class="btn solid small" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>
+          <div id="doorSetup" class="code" hidden><code id="doorCommand"></code><button id="doorCommandCopy" class="btn small" type="button">copy</button></div>
+        </div>
+      </section>
       <section id="helpersBox" class="glass part owner-only">
         <h2><button id="helpersMore" class="folder" aria-expanded="false" aria-controls="helpersRest"><span>helpers<small id="helpersSum">people you let in. moderators run the game with players, viewers only look.</small></span></button></h2>
         <div id="helpersRest" hidden>
@@ -361,8 +396,9 @@
             <div id="inviteBox" class="invite" hidden>
               <p id="inviteText"></p>
               <div class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
+              <button id="inviteCancel" class="plain words" type="button">cancel it</button>
             </div>
-            <p class="small">moderators get the console, chat, player actions, and start and restart. viewers see everything and press nothing. only you get files, backups, settings and this list.</p>
+            <p class="small">moderators get the chat, player actions, and start and restart. the full console is a switch of its own for each of them, because it can make anyone an operator. viewers see everything and press nothing. only you get files, backups, settings and this list.</p>
           </div>
         </div>
       </section>

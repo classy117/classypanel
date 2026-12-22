@@ -14,7 +14,10 @@ number, so ignore what you don't know. It goes up when something here stops work
 - `ID` is a server's `id` from `/api/about`. Only offer what's in that server's `can`.
 - `me` in `/api/about` and the state says who is signed in: `role` is owner, moderator or viewer. A helper signs in
   with `{"name", "password"}`. A moderator may only use command, rules, player, cancel, whenempty, start, restart and
-  the files op `players`. A viewer may only read. Anything else answers 403.
+  the files op `players`. Without `"console": true` in their `me`, command takes only `say` and `list`, and player no op,
+  deop or forget. A viewer may only read. Anything else answers 403.
+- At the friends' address (`"door": true` in `/api/setup` and in a helper's state) only helpers can sign in, and what
+  isn't for them answers 404. While it's closed, everything there answers 503.
 
 ## the panel
 
@@ -22,10 +25,13 @@ number, so ignore what you don't know. It goes up when something here stops work
 | --- | --- |
 | `POST /api/login` | `{"password"}` |
 | `POST /api/logout` | |
-| `POST /api/join` | `{"code", "password"}`: a helper's first sign-in, with the owner's invite code |
+| `POST /api/join` | `{"code", "password"}`: a helper's first sign-in, with the owner's invite code. At the friends' address a moderator gets 409 with `"two_step": {"secret", "uri", "qr"}` until `"app_code"` is there too |
+| `POST /api/invite` | `{"code"}`: who an invite is for, as `{"name", "role", "host", "letters"}`. It doesn't use it up. Only at the friends' address |
+| `POST /api/passkey` | `{"do": "join", "code"}` then `{"do": "joined", "code", "client", "auth", "key"}`, or `{"do": "start"}` then `{"do": "finish", "id", "client", "auth", "signature"}`. Only at the friends' address |
+| `POST /api/door` | `{"do": "status", "on" or "off"}`: the friends' address. Answers `{"state", "host", "link", "unsafe", "ready", "setup", "error"}`; `state` is closed, busy, waiting (for the owner, at `link`), open, shut (for an update) or failed. Owner only |
 | `POST /api/pair` | `{"code"}`: signs this device in as the owner, with the code from a pairing link (`https://<host>/#pair=CODE`). Each code works once, for ten minutes |
 | `POST /api/two-step` | `{"do": "status", "start", "confirm" or "off"}`, with `"code"`: two-step sign-in for the account that's signed in. With it on, `/api/login` answers 401 with `"code_needed": true` until it gets `"code"` too |
-| `POST /api/helpers` | `{"do": "list", "add", "invite", "role" or "remove"}`, with `"name"`, `"role"` or `"id"`. Owner only |
+| `POST /api/helpers` | `{"do": "list", "add", "invite", "role", "console" or "remove"}`, with `"name"`, `"role"`, `"on"` or `"id"`. A new invite has its `"code"`, and a `"link"` if the friends' address is open. Owner only |
 | `GET /api/about` | name, version, and the servers with what each one can do |
 | `GET /api/state?server=ID&cursor=CURSOR` | everything that changes. Ask every few seconds, with the `cursor` from the last answer's `log` to get only new lines |
 | `POST /api/notifications` | `{"do": "list", "add", "remove" or "test"}`, for web push |

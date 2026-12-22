@@ -11,8 +11,8 @@ they can run from their PC and their phone, with backups they can trust.
 - **Minecraft: Java Edition:** vanilla, Fabric and Paper. The server files come from Mojang, Fabric and Paper
   on the user's own machine. classypanel ships none of them.
 - **Project Zomboid** (classypanel 2.0), through the same game adapter as Minecraft.
-- **People:** one owner, plus helpers with a role: moderator (console, players, start and restart) or viewer
-  (since 1.26.0).
+- **People:** one owner, plus helpers with a role: moderator (chat, players, start and restart) or viewer
+  (since 1.26.0). They join from anywhere with one link and a passkey, if the owner turns that on (since 1.34.0).
 - **First visit:** install.sh offers Tailscale and ends with an address and a one-time code, no SSH tunnel (since 1.33.0).
 - **Install:** one command that installs classypanel and either builds a new server or adopts an existing one.
   Then a first-run page: owner account, server type and version, memory, backup times. Building a new Fabric or

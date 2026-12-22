@@ -17,13 +17,17 @@ if [ -e "$MC_BASE/server/.classypanel.json" ]; then
     echo "Couldn't tell which Minecraft version to keep. Nothing was removed."; exit 1
   fi
 fi
+# The friends' door closes first, so nothing of this stays on the internet.
+if [ -e /var/lib/classypanel/door.json ] || systemctl is-enabled --quiet classypanel-door.socket 2>/dev/null; then
+  bash deploy/door.sh off || { echo "The friends' door didn't close. Nothing was removed. See: tailscale funnel status"; exit 1; }
+fi
 systemctl stop minecraft-doorman.service classypanel-files.service classypanel-updates.service || true
 # The scheduled backups go back to the $MC_USER user's crontab.
 if crontab -u "$MC_USER" -l 2>/dev/null | grep -q '^# moved to minecraft-backup.timer by classypanel: '; then
   crontab -u "$MC_USER" -l | sed 's/^# moved to minecraft-backup.timer by classypanel: //' | crontab -u "$MC_USER" -
 fi
 systemctl disable --now minecraft-backup.timer minecraft-check.timer classypanel.service classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path minecraft-backup-list.service || true
-rm -f /etc/systemd/system/{classypanel.service,classypanel-files.service,classypanel-files.socket,classypanel-updates.service,classypanel-updates.socket,minecraft-backup.service,minecraft-backup.timer,minecraft-check.service,minecraft-check.timer,minecraft-test.service,minecraft-doorman.service,minecraft-test-files.service,minecraft-restore@.service,minecraft-delete@.service,minecraft-backup-list.service,minecraft-backup-list.path,classypanel-build.service,classypanel-backup-times.service,classypanel-copies.service,classypanel-self-update.service,classypanel-lists@.service}
+rm -f /etc/systemd/system/{classypanel.service,classypanel-files.service,classypanel-files.socket,classypanel-updates.service,classypanel-updates.socket,minecraft-backup.service,minecraft-backup.timer,minecraft-check.service,minecraft-check.timer,minecraft-test.service,minecraft-doorman.service,minecraft-test-files.service,minecraft-restore@.service,minecraft-delete@.service,minecraft-backup-list.service,minecraft-backup-list.path,classypanel-build.service,classypanel-backup-times.service,classypanel-copies.service,classypanel-self-update.service,classypanel-lists@.service,classypanel-door.socket,classypanel-door.service,classypanel-door-switch.service}
 rm -f /etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf  # backup times chosen on the panel
 rmdir --ignore-fail-on-non-empty /etc/systemd/system/minecraft-backup.timer.d 2>/dev/null || true
 rm -f "/etc/systemd/system/$MC_UNIT.d/"{classypanel-doorman,classypanel-save,classypanel-mods,classypanel-start}.conf

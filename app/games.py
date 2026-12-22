@@ -87,7 +87,7 @@ def minecraft_players(port):
 class Minecraft(Game):
     kind = "minecraft"
     can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace"})
-    stop_command = re.compile(r"\s*/?(minecraft:)?stop\s*")
+    stop_command = re.compile(r"\s*/?((minecraft:)?execute\b.*\brun\s+)?(minecraft:)?stop\s*", re.S)
     lag_line = r"[/ ]WARN\]: Can't keep up"  # Paper writes "[12:00:01 WARN]: "
 
     def players(self, server, console):

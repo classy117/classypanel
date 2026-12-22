@@ -1,0 +1,45 @@
+[Unit]
+Description=classypanel friends' door, which passes helpers from the internet on to the panel
+Requires=classypanel-door.socket
+After=classypanel-door.socket classypanel.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/classypanel/door.py
+Restart=on-failure
+RestartSec=2
+
+# Strangers can reach this one, so it gets nothing: a user of its own that exists only while it runs, no network, no
+# files, and one way out, the panel's socket for this door.
+DynamicUser=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+TemporaryFileSystem=/run:ro /var:ro /etc:ro
+BindReadOnlyPaths=/run/classypanel-notice
+MemoryMax=100M
+TasksMax=150
+CPUQuota=50%
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateUsers=true
+PrivateIPC=true
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077

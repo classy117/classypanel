@@ -1,5 +1,15 @@
 # Patch notes
 
+## 1.34.0: One link, and they're in (2026-12-22)
+- New: "let friends in from anywhere", under settings. Turn it on, invite someone by name, and send them the link. They open it, confirm with their face, fingerprint or PIN, and they're in. No Tailscale, no app and no email address. It's off until you turn it on.
+- Only helpers can sign in at that address. Your own account, files, mods, backups and stopping the server stay on your own devices.
+- New: helpers can join with a passkey. Without one, a viewer picks a password of 15 letters or more, and a moderator one of 8 and an authenticator app.
+- New: you get a notification when someone you invited joins, and the address closes itself when classypanel needs an urgent fix.
+- Changed: the full console is a switch of its own for each moderator now, and off for new ones, because the console can make anyone an operator. Your moderators from before keep it. The chat always works.
+- Changed: an invite for a moderator works for a day, and one for a viewer for a week.
+- Changed: helpers no longer see players' internet addresses in the console and the logs.
+- Fixed: the console sends more ways of typing "stop" to the stop button, so players get their warning.
+
 ## 1.33.3: A better doorkeeper (2026-12-22)
 - Fixed: the limit on wrong passwords and codes is stricter, and counts apart for each device that has signed in before. Updating is recommended for everyone who has helpers.
 - Someone else's wrong tries no longer keep you out on a device you've signed in on. A device picks this up at its next sign-in, or within a day of using the panel.

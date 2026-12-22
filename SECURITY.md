@@ -27,6 +27,8 @@ The newest release. Fixes come as a new one, offered in settings under "panel up
 
 - The panel answers on this computer only. Reaching it from elsewhere goes through Tailscale, an SSH tunnel or
   Cloudflare Access, which you set up yourself.
+- If the owner lets friends in from anywhere, one address is on the internet, where only helpers can sign in. A separate
+  program without network, files or rights stands in front of it.
 - It runs as its own limited user, and can start only the few jobs listed in `deploy/50-classypanel.rules`.
 - Releases are signed, and every file is checked before an update goes in.
 

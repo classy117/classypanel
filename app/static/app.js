@@ -160,9 +160,9 @@ function toast(text, color) {
 }
 // Small signs of life: a tick on a button that just did its work, a shake for a wrong password, a pulse when the server is up, and faces
 // that come and go. Each one answers something, plays once, and is left out for who asks their device for less motion.
-function moves(what, frames, time, then) {
+function moves(what, frames, time, then, easing) {
   if (calm.matches || !what.animate) return then && then();
-  const one = what.animate(frames, { duration: time, easing: 'cubic-bezier(.2,.7,.2,1)' });
+  const one = what.animate(frames, { duration: time, easing: easing || 'cubic-bezier(.2,.7,.2,1)' });
   if (then) one.onfinish = one.oncancel = then;
 }
 function ticked(button) {
@@ -2267,6 +2267,7 @@ function showPerson(name) {
   closeMenu();
   if (!name) { personPushed = false; setText('personFrom', 'players'); return; }
   pats = 0;
+  moods = [];
   toTop('players');
   for (const id of ['personPlayed', 'personFirst', 'personDeaths', 'personFar']) setText(id, '…');
   $('visitsBox').hidden = $('visitsRest').hidden = true;
@@ -2313,18 +2314,41 @@ function drawVisits(visits) {
   $('visitsMore').dataset.words = 'show ' + (rows.length - 8) + ' more';
   if ($('visitsRest').hidden) $('visitsMore').textContent = $('visitsMore').dataset.words;
 }
-// Pat a friend's head often enough and they like you back.
-let pats = 0;
+// Pat a friend's head often enough and they do something back. They like you first, and after that you never know, but it's never the same twice in a row.
+const turned = (...degrees) => degrees.map((d) => ({ transform: 'rotate(' + d + 'deg)' }));
+const MOODS = {
+  love: { bits: '\u2665', color: '#ff6b81', count: 7 },
+  annoyed: { bits: '#!?*', color: '#ff4d3d', count: 6, time: 620,
+    face: [0, -6, 6, -6, 6, -5, 5, -3, 0].map((x, i) => ({ transform: 'translateX(' + x + 'px)', filter: i % 8 ? 'sepia(1) saturate(6) hue-rotate(-45deg)' : 'none' })) },
+  dancing: { bits: '\u266a\u266b', color: '#7ee787', count: 6, time: 1500, face: turned(0, -14, 14, -14, 14, -14, 14, 0) },
+  dizzy: { bits: '\u2605', color: '#ffd84d', count: 6, time: 1000, face: turned(0, 360, 720, 712, 726, 720) },
+  sleepy: { bits: 'z', color: '#9ecbff', count: 4, time: 2200, apart: 320,
+    face: [0, 12, 14, 12, 14, 0].map((d, i) => ({ transform: 'rotate(' + d + 'deg)', filter: i % 5 ? 'brightness(.45)' : 'none' })) },
+  // about to blow up, like a creeper, and then it's only smoke
+  hissing: { bits: '\u25cf', color: '#c9c9c9', count: 9, time: 1300, after: 1000,
+    face: [1, 1.05, 1.08, 1.13, 1.17, 1.24, 1.3, .2, 1].map((size, i) => ({ transform: 'scale(' + size + ')', filter: i % 2 ? 'brightness(3) grayscale(1)' : 'none' })) },
+};
+let pats = 0, moods = [], mood = '';
+function react(name) {
+  const { bits, color, count, face: frames, time, apart = 0, after = 0 } = MOODS[mood = name], home = $('personFace');
+  if (frames && home.firstChild) moves(home.firstChild, frames, time, null, 'linear');
+  for (let i = 0; i < count; i++) {
+    const bit = make('i', 'bit', bits[i % bits.length]), side = (i - (count - 1) / 2) * 9;
+    bit.setAttribute('aria-hidden', 'true');
+    bit.style.color = color;
+    setTimeout(() => {
+      home.append(bit);
+      moves(bit, [{ opacity: 0, transform: 'translate(' + side + 'px,0) scale(.4)' }, { opacity: 1, offset: .25 }, { opacity: 0, transform: 'translate(' + side * 1.8 + 'px,' + (-46 - i * 13 % 30) + 'px) scale(1.1)' }], 900 + i * 90, () => bit.remove());
+    }, after + i * apart);
+  }
+}
 $('personFace').onclick = () => {
   moves($('personFace'), [{ transform: 'none' }, { transform: 'translateY(4px) scale(1.05,.9)' }, { transform: 'translateY(-7px)' }, { transform: 'none' }], 260);
   if (++pats % 5) return;
   buzz([10, 60, 10]);
-  for (let i = 0; i < 7; i++) {
-    const heart = make('i', 'heart', '\u2665'), side = (i - 3) * 9;
-    heart.setAttribute('aria-hidden', 'true');
-    $('personFace').append(heart);
-    moves(heart, [{ opacity: 0, transform: 'translate(' + side + 'px,0) scale(.4)' }, { opacity: 1, offset: .25 }, { opacity: 0, transform: 'translate(' + side * 1.8 + 'px,' + (-46 - i * 13 % 30) + 'px) scale(1.1)' }], 900 + i * 90, () => heart.remove());
-  }
+  if (pats === 5) return react('love');
+  if (!moods.length) moods = Object.keys(MOODS).filter((name) => name !== mood).sort(() => Math.random() - .5);
+  react(moods.pop());
 };
 
 function drawPeople(data) {
@@ -2342,7 +2366,9 @@ function drawPeople(data) {
     text.append(name, make('small', '', facts.filter(Boolean).join(', ')));
     buttons.append(...choices());
     for (const button of buttons.children) button.disabled = !on;
-    row.append(face(p.name, p.id), text, buttons);
+    const tile = face(p.name, p.id);
+    if (p.id) { tile.classList.add('opens'); tile.onclick = () => openPerson(p.name); }  // the name does the same, also from the keyboard
+    row.append(tile, text, buttons);
     return row;
   };
   const seen = (p) => p.here ? 'online now' : p.seen ? 'last seen ' + day(p.seen) + ', ' + clock(p.seen) : 'hasn\'t joined yet';

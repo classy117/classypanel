@@ -478,8 +478,10 @@ dialog>.actions .btn{flex:1 1 auto}
 .hello h2{margin:0;outline:0;text-transform:none;overflow-wrap:anywhere}
 .hello small{color:var(--dim);font-size:14px;line-height:1.5}
 #personFace{position:relative;flex:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.face.opens{cursor:pointer;transition:transform .15s}
+@media(hover:hover){.face.opens:hover{transform:scale(1.08)}}
 #personFace .face{width:64px;height:64px;border-radius:12px;font-size:28px}
-.heart{position:absolute;left:50%;top:-4px;margin-left:-8px;color:#ff6b81;font:normal 18px/1 var(--head);pointer-events:none}
+.bit{position:absolute;left:50%;top:-4px;margin-left:-8px;font:normal 18px/1 var(--head);pointer-events:none}
 #visits .long,#visitsRest .long{flex:none;color:var(--dim);font-size:14px}
 #names .face{width:24px;height:24px;border-radius:5px;font-size:13px}
 /* the menu goes under the name when it doesn't fit beside it */

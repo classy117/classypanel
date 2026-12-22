@@ -301,7 +301,12 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.deepEqual([$('person').hidden, $('playersHome').hidden, $('personName').textContent, $('personPlayed').textContent, $('personFar').textContent], [false, true, 'CaveDave', '1 h 30 min', '1.5 km']);
   assert.deepEqual([$('visits').children.length, $('visitsRest').children.length, $('visitsMore').textContent, $('visitsBox').hidden], [8, 2, 'show 2 more', false]);
   drawVisits(undefined); assert.equal($('visitsBox').hidden, true, 'a viewer gets no visits');
-  for (let i = 0; i < 5; i++) $('personFace').onclick(); $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
+  // Five pats for something back: love first, then every other mood once before one comes again, and never the same twice in a row.
+  const had = []; for (let i = 1; i <= 60; i++) { $('personFace').onclick(); if (i % 5 === 0) had.push(mood); }
+  assert.equal(had[0], 'love'); assert.equal(new Set(had.slice(1, 6)).size, 5); assert.ok(!had.slice(1, 6).includes('love')); assert.ok(had.every((m, i) => m !== had[i - 1]));
+  await new Promise((done) => setTimeout(done, 1100)); assert.equal($('personFace').querySelectorAll('.bit').length, 0, 'nothing is left behind');
+  $('personBack').click(); $('people').querySelector('.opens').onclick(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
+  $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
   openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opwhitelistkickban/); closeMenu();
   // Searching the console, and back to the live lines.
   $('searchLog').click(); assert.equal($('searchForm').hidden, false); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();

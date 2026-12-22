@@ -1,5 +1,11 @@
 # Patch notes
 
+## 1.38.0: Moods (2026-12-22)
+- Added: more goes on behind that friendly face. Keep patting to find out what.
+- Added: on the players page, a face opens someone's page too, just like their name.
+- Added: in the Windows app, all its notification settings are in settings, under "notifications": also when the app is closed, and a test to see what they look like. People you invited get them there too.
+- Fixed: for moderators and viewers, settings no longer starts with an empty card.
+
 ## 1.37.0: Regulars (2026-12-22)
 - Added: a page for each player: time played, first visit, deaths, distance, and when they were on. Press a name on the players page.
 - Added: press someone who's online, on the overview, to kick, ban or op them, or to open their page.

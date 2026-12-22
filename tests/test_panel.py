@@ -280,7 +280,8 @@ class PanelTest(unittest.TestCase):
         config.update(name="homebase", hosts=["panel.example.net"])
         config["servers"][0].update(name="oakcraft", copy_to="deskpc")
         config["servers"].append({"id": "zomboid", "tab": "zomboid", "name": "knoxtown", "unit": None})
-        config["servers"][0].update(countdown=[0.02, 0.01], poll_seconds=0.05, empty_poll=0.05, empty_seconds=0.3, log_seconds=0)
+        config["servers"][0].update(countdown=[0.02, 0.01], poll_seconds=0.05, empty_poll=0.05, empty_seconds=0.3, log_seconds=0,
+                                    download_socket=os.path.join(d, "download.sock"))  # not the one this computer may have
         config["servers"][0].update(game_port=self.game.status, rcon_port=self.game.rcon,
                                     backup_list=os.path.join(d, "list"))
         self.settings(config)
@@ -2835,7 +2836,7 @@ class ZomboidTest(unittest.TestCase):
     def settings(self, config):
         zomboid = config["servers"][0]
         zomboid.update(id="zomboid", tab="zomboid", name="knoxtown", players="zomboid", max_players=16, log_tags=[], hide_lines=None)
-        for key in ("files_socket", "updates_socket", "test_unit", "copy_tag", "copy_to"):  # copies to another computer are Minecraft's only
+        for key in ("files_socket", "updates_socket", "download_socket", "test_unit", "copy_tag", "copy_to"):  # copies to another computer are Minecraft's only
             zomboid.pop(key, None)
         del config["servers"][1:]
 

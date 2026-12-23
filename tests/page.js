@@ -112,7 +112,7 @@ const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid'
   players: { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }, memory: { used: 1e9, limit: 5e9 }, disk: { used: 1e9, total: 9e9 }, log: { reset: true, cursor: 'c', lines: [{ time: Date.now(), level: 'INFO', text: 'hello' }] }, chat: [], problems: [], files: true, console: true,
   locked: [], unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
 const amount = (key, value, low, high) => ({ key, value, kind: 'number', low, high, usual: value, whole: Number.isInteger(high) && !String(value).includes('.'), about: '' });
-const options = { presets: ['Apocalypse'], game: [amount('MaxPlayers', '8', 1, 254), { key: 'PVP', value: 'true', kind: 'switch', about: 'players can fight', later: false }],
+const options = { presets: ['Apocalypse'], game: [amount('MaxPlayers', '8', 1, 254), { key: 'PVP', value: 'true', kind: 'switch', about: 'players can fight', later: false }, { key: 'Open', value: 'true', kind: 'switch', usual: 'true', about: '', later: false }],
   world: [{ key: 'Zombies', value: '4', kind: 'menu', choices: [['1', 'Insane'], ['4', 'Normal']], usual: '4', about: '' }, amount('ZombieConfig.PopulationMultiplier', '0.65', 0, 4), { key: 'SomeMod.Loud', value: 'true', kind: 'switch', about: 'very' }] };
 const texts = { game: '# players can fight\nPVP=true\n\nMaxPlayers=8\n', world: 'SandboxVars = {\n    VERSION = 6,\n    Zombies = 4,\n    ZombieConfig = {\n        PopulationMultiplier = 0.65,\n    },\n    SomeMod = {\n        Loud = true,\n    },\n}\n' };
 const properties = { path: 'server.properties', mark: 'a', text: 'motd=hi\nmax-players=20\nwhite-list=true\nlevel-name=world\nmymod.speed=3\n' }, rules = { keep_inventory: false, pvp: true, random_tick_speed: 3 };
@@ -417,7 +417,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.match($('waitsText').textContent, /: how many zombies changed/, 'the number that goes with a menu isn\'t mentioned');
   const row = (name, box = 'setBody') => $(box).querySelectorAll('.setting').find((one) => one.children[0].children[0].textContent === name), field = (name, tag, box) => row(name, box).querySelectorAll(tag)[0];
   const put = (name, tag, value, box) => { field(name, tag, box).value = value; field(name, tag, box).fire('input'); }, lines = () => $('setList').querySelectorAll('small.wait').map((one) => one.textContent);
-  assert.equal($('setFind').placeholder, 'search all 5 settings'); assert.deepEqual([$('glanceTitle').textContent, $('glance').disabled], ['nothing changed yet', true]);
+  assert.equal($('setFind').placeholder, 'search all 6 settings'); assert.deepEqual([$('glanceTitle').textContent, $('glance').disabled], ['nothing changed yet', true]);
   openPart('others'); await settle(); assert.equal(row('loud').closest('.box').parentNode.children[0].textContent, 'from some mod', 'what a mod adds gets a part of its own');
   openPart('creatures'); await settle(); assert.equal(field('how many zombies', 'select').value, '4');
   put('how many zombies', 'select', '1'); assert.equal(book.edits.get('world:ZombieConfig.PopulationMultiplier'), '2.5', 'the menu fills in its number');
@@ -432,6 +432,11 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   row('how many zombies', 'changedRows').querySelector('.put').onclick({ preventDefault() {} }); assert.equal(book.edits.size, 0, 'put back'); put('how many zombies', 'select', '1', 'changedRows');
   put('player limit', 'input', '9'); assert.equal(field('player limit', 'input', 'changedRows').value, '9', 'what changes while it\'s open is added'); put('player limit', 'input', '8', 'changedRows'); assert.equal(field('player limit', 'input').value, '8');
   $('glance').click(); assert.deepEqual([$('glanceRest').hidden, $('changedRows').children.length, book.edits.size], [true, 0, 2]);
+  // All of them at once: the menu and the number it filled in. Who can join doesn't count as changed. What's locked stays.
+  { const kept = new Map(book.edits), changed = changedOnes(); setItem('game:Open', 'false'); assert.deepEqual(changedOnes(), changed); $('glance').click(); assert.deepEqual([$('revertRow').hidden, $('revertAll').disabled, $('revertKeeps').textContent], [false, false, '']);
+    last.locked = ['Zombies']; drawState(); assert.equal($('revertKeeps').textContent, 'the locked one stays.'); last.locked = [];
+    $('revertAll').onclick(); assert.deepEqual([changedOnes(), nowOf('game:Open'), $('revertAll').disabled, $('revertRow').hidden, $('glanceTitle').textContent], [[], 'false', true, false, 'nothing changed yet']);
+    $('glance').click(); book.edits = kept; drawState(); }
   openPart('text'); await settle(); assert.match($('editText').value, /PVP=true/); $('textFiles').children[1].onclick(); await settle();
   assert.match($('editText').value, /Zombies = 1,[^]*PopulationMultiplier = 2\.5,/);
   const typed = (from, to) => { $('editText').value = $('editText').value.replace(from, to); $('editText').oninput(); return $('editProblem').textContent; }, whole = $('editText').value;
@@ -469,7 +474,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
   assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available.*update.*Oak Town.*off/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
   assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'Modded', '1 mod is off', 'download update', '1 mod, 1 mb']);
-  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['maps', 'new map', 'make map', true]);
+  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['saves', 'new save', 'make save', true]);
   assert.match($('worlds').textContent, /Knox.*in use now.*Second Town.*mods that are off now: Lamps/);
   $('worldNew').click(); assert.equal($('worldForm').hidden, false); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
   assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-new', name: 'Third', seed: 'abc' }); await new Promise((done) => setTimeout(done, 900)); assert.equal($('worldForm').hidden, true);

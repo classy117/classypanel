@@ -2621,7 +2621,7 @@ class Panel:
             self.close(job, "done")
             said = what_it_said(server, began)
             job.update(step="done", done="the changes are in and the server is back online." + (" but the game couldn't find " + ", ".join(said["lost"][:5]) + "." if said["lost"] else ""))
-            words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "change": "changed", "order": "changed", "update": "updated", "world": "went to the map"}
+            words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "change": "changed", "order": "changed", "update": "updated", "world": "went to the save"}
             parts = (["a new version of zomboid"] if found["next"] else []) + [f"{words[c['do']]} {c['name']}" for c in found["pending"]] + \
                 [f"updated {item['name']}" for item in found["items"] if item["update"]]
             note(server, "the changes went in: " + ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else ""))

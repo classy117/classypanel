@@ -54,6 +54,9 @@ Before something ships:
 - "edit as text" is a small link at the bottom, for who's used to the files.
 - Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. A switch that works
   right away, like the whitelist on the players page, doesn't use the bar.
+- The box with changed settings is about how the game plays, next to how its makers ship it: a new world of the official Minecraft server, and
+  Zomboid's Apocalypse, which is what its server starts with. Never next to the panel's own choices. Who gets in (whitelist, password, ports), what the server is called and what it's linked to are the
+  owner's to fill in. They never count as changed, and "revert all" doesn't touch them. The list is `SERVERS_OWN` in `settings.js`.
 
 ## words
 
@@ -61,7 +64,8 @@ Before something ships:
 - Whole short sentences with a period for explanations. No period for titles, names and buttons.
 - Buttons say what happens: "back up now", "add mods", "make world". Not "ok" or "submit". The word is the same everywhere: it's always
   "remove", "check for updates", "whitelist".
-- Use the game's own word where players know it: worlds in Minecraft and maps in Zomboid, operators and admins.
+- Use the game's own word where players know it: worlds in Minecraft and saves in Zomboid, operators and admins. In Zomboid a save
+  is what's been played, with its characters, and a map is the land: Knox Country, and what mods add to it.
 - What went wrong comes with what to do next.
 - An empty list says "none yet." or "nothing yet."
 - If a button needs a paragraph next to it, the button is wrong.
@@ -74,7 +78,7 @@ Black, off-white `#efeeea` and tangerine `#ff8a2a`. The variables are at the top
 | --- | --- | --- |
 | off-white, filled | the one thing this page or window wants from you | save, start, make world |
 | glass | everything else you can press | restart, copy, add mods |
-| orange | yours: changed, or waiting for you | changed settings, a restart that's needed |
+| orange | yours: changed, or waiting for you. Orange glass is a button about that | changed settings, "revert all", a restart that's needed |
 | red | it can't be undone, throws something away, or is broken | delete, discard, a crash |
 | green | it's running | the dot next to "online" |
 
@@ -105,7 +109,7 @@ The layout, the search, the save bar, the windows and the wording are there. A n
 1. **Its settings**, in a file like `minecraft.js` or `zomboid.js`: the sections, the settings with their names and lines, how the game normally comes, and
    the basics. `settings.js` draws them.
 2. **Its files and commands**, in a program like `app/zomboid.py`: reading and writing the settings, worlds, players. It checks everything itself.
-3. **Its words**: worlds or maps, operators or admins, what you type to join.
+3. **Its words**: worlds or saves, operators or admins, what you type to join.
 4. **Its pictures and effects**: the player's portrait and full body, the reactions. The game's art is never in this repository. It comes from the
    game on the server, or from where the game's makers put it.
 5. **What it can do**: the panel hides what a game can't, and never shows a dead button.

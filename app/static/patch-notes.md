@@ -1,5 +1,11 @@
 # Patch notes
 
+## 1.44.1: Call it what it is (2026-12-23)
+- Improved: zomboid's game page uses the game's own words. "saves" are the worlds you've played, with their characters, and "maps" is the land: knox country, and what mods add to it.
+- Improved: in the box with changed settings, the way back is shorter: "revert to 4".
+- Added: "revert all" at the bottom of that box puts everything back to normal in one go. Nothing changes until you save.
+- Improved: the whitelist, passwords, the server's name and other things that are just yours don't count as changed settings any more, so "revert all" never touches them.
+
 ## 1.44.0: A whole new world (2026-12-23)
 - Added: worlds on minecraft and maps on zomboid. Start a new one with a name and a seed, go back to an old one, or throw one away. There's always a backup first, and the world you have is kept.
 - Added: every minecraft setting and game rule is in the panel now, also the ones with a number.

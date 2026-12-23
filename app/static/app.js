@@ -3219,10 +3219,10 @@ function listRows(kind, rows, quiet) {
 
 // ---------- worlds ----------
 
-// The worlds of a Minecraft server, and the maps of a Zomboid one: the one that's played, the ones that wait, and a new one. Another one
+// The worlds of a Minecraft server, and the saves of a Zomboid one: the one that's played, the ones that wait, and a new one. Another one
 // goes in at a restart, like the other changes, so there's always a backup first.
 function drawWorlds(data, steam) {
-  const list = data.worlds || [], word = steam ? 'map' : 'world';
+  const list = data.worlds || [], word = steam ? 'save' : 'world';
   $('worldsBox').hidden = !data.worlds;
   setText('worldsTitle', word + 's');
   setText('worldNew', 'new ' + word);
@@ -3230,7 +3230,7 @@ function drawWorlds(data, steam) {
   $('worldName').placeholder = 'name of the ' + word;
   $('worldName').setAttribute('aria-label', $('worldName').placeholder);
   $('worldPacksLine').hidden = steam || !data.datapacks.length;
-  setText('worldAbout', steam ? 'everyone starts over on it with a new character. it uses your world settings as they are now, and the whitelist stays. the map you have is kept, and you can go back to it any time.' :
+  setText('worldAbout', steam ? 'everyone starts over in it with a new character. it uses your maps and world settings as they are now, and the whitelist stays. the save you have is kept, and you can go back to it any time.' :
     'everyone starts over in it with nothing. the kind of world and the rest is under "for a new world" in the settings. the world you have is kept, and you can go back to it any time.');
   const going = data.pending.find((c) => (steam ? c.do === 'world' : c.kind === 'worlds')), to = going && (steam ? going.name : going.file);
   const fresh = to && !list.some((one) => !one.now && one.name === to) ? [{ name: to, fresh: true }] : [];
@@ -3315,7 +3315,7 @@ function drawWorkshop(data) {
     row.append(buttons);
     return row;
   }));
-  const going = data.pending.find((one) => one.do === 'world'), others = data.pending.length - (going ? 1 : 0), parts = [data.next && 'a new version of zomboid', others && count(others, 'change'), going && (data.worlds.some((one) => one.id && one.name === going.name) ? 'the map ' : 'a new map, ') + going.name].filter(Boolean);
+  const going = data.pending.find((one) => one.do === 'world'), others = data.pending.length - (going ? 1 : 0), parts = [data.next && 'a new version of zomboid', others && count(others, 'change'), going && (data.worlds.some((one) => one.id && one.name === going.name) ? 'the save ' : 'a new save, ') + going.name].filter(Boolean);
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' + (many ? ' solve the ' + (many === 1 ? 'problem' : 'problems') + ' above first.' : updates.length ? ' the ' + (updates.length === 1 ? 'update' : 'updates') + ' above will come along, because zomboid always starts with the newest version.' : '');
   setText('pendingRestart', !here ? 'back up and restart' : here === 1 ? 'apply update and restart' : 'apply updates and restart');
   hold();
@@ -3362,7 +3362,7 @@ function drawWorkshop(data) {
     if (!item.wait && !item.update) quiet.add(row);
     return row;
   }), quiet);
-  drawTrash(data.trash, { count: data.trash.length, size: data.trash.reduce((sum, item) => sum + item.size, 0) }, data.trash.some((item) => item.kind) ? 'thing' : 'mod', (item) => item.name, 'removed mods and maps stay here until you empty it.');
+  drawTrash(data.trash, { count: data.trash.length, size: data.trash.reduce((sum, item) => sum + item.size, 0) }, data.trash.some((item) => item.kind) ? 'thing' : 'mod', (item) => item.name, 'removed mods and saves stay here until you empty it.');
   // The first map is on top: where two want the same place, that one is there.
   const order = data.maps.map((map) => map.id), move = (at, to, button) => { const now = [...order]; now.splice(to, 0, ...now.splice(at, 1)); return alter(button, { do: 'maps', order: now }); };
   $('maps').replaceChildren(...data.maps.map((map, at) => {

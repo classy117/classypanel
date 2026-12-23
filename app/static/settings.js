@@ -8,6 +8,12 @@
 // while that's not known. What you change waits in "edits", by its id, until you save.
 let book = null;  // { of: the server's id, items, edits, wrong, sections, presets, raw } once they're here
 let sought = '';  // what you're searching for
+// Who gets in, what the server is called and what it's linked to. These aren't changes to the game, so they're never in the box with changes.
+const SERVERS_OWN = [
+  'white-list', 'enforce-whitelist', 'online-mode', 'prevent-proxy-connections', 'accepts-transfers', 'enable-query', 'query.port', 'motd', 'bug-report-link', 'status-contact-details',
+  'resource-pack', 'require-resource-pack', 'resource-pack-prompt', 'resource-pack-sha1', 'resource-pack-id', 'level-seed',
+  'Open', 'AutoCreateUserInWhiteList', 'Password', 'Public', 'PublicName', 'PublicDescription', 'ServerWelcomeMessage', 'DiscordEnable', 'DiscordToken', 'DiscordChatChannel', 'DiscordLogChannel', 'DiscordCommandChannel', 'WebhookAddress',
+];
 const LOCKS = ['difficulty', 'gamemode', 'Zombies', 'ZombieLore.Speed'];  // the settings with a lock next to them. the panel keeps who's locked, so every device shows the same
 let locking = false;
 let drawn = [];  // every row on the page: { id, area, row, show, lock }. a setting can be in more than one place
@@ -37,12 +43,16 @@ function newBook(items, sections, basics) {
 // ---------- changes ----------
 
 const showable = (item) => !item.gone;
-// Different from how the game comes, with what you changed. A password only says if there is one.
+// Different from how the game comes, with what you changed. Who gets in, what the server is called and what it's linked to don't count:
+// those are yours to fill in, so they have no normal, and "revert all" should never open the server or lock someone out.
 function differs(id) {
   const item = book.items.get(id), now = nowOf(id);
-  if (!showable(item) || item.usual === undefined || (now === null && !book.edits.has(id))) return false;
-  return item.kind === 'secret' ? (book.edits.has(id) ? now !== '' : item.set) : item.kind === 'number' ? !same(now, item.usual) : now !== item.usual;
+  if (!showable(item) || item.usual === undefined || item.kind === 'secret' || SERVERS_OWN.includes(item.key) || (now === null && !book.edits.has(id))) return false;
+  return item.kind === 'number' ? !same(now, item.usual) : now !== item.usual;
 }
+// "revert all" leaves what's locked.
+const isLocked = (item) => LOCKS.includes(item.key) && Boolean(last.locked && last.locked.includes(item.key));
+const revertable = (id) => !isLocked(book.items.get(id));
 const changedOnes = () => (book ? [...book.items.keys()].filter(differs) : []);
 function putEdit(id, value) {
   const item = book.items.get(id);
@@ -161,7 +171,7 @@ function settingRow(id, area) {
   if (area === 'changed') {
     one.put = make('button', 'plain words put');
     one.put.type = 'button';
-    one.put.textContent = item.kind === 'secret' || item.usual === '' ? 'empty it' : 'put it back to ' + said(item, item.usual);
+    one.put.textContent = item.usual === '' ? 'empty it' : 'revert to ' + said(item, item.usual);
     one.put.onclick = (event) => { event.preventDefault(); setItem(id, item.usual); };
     row.append(one.put);
   }
@@ -323,8 +333,8 @@ function drawGlance() {
   box.classList.toggle('calm', !n);
   setText('glanceCount', String(n));
   setText('glanceTitle', n ? (n === 1 ? 'setting' : 'settings') + ' changed from normal' : 'nothing changed yet');
-  setText('glanceText', n ? (open ? 'each one also has its own place in the settings.' : 'a quick look at what you\'ve changed so far.') : 'every setting is how the game comes.');
-  if (open) growGlance();
+  setText('glanceText', n ? (open ? 'each one also has its own place in the settings.' : 'a quick look at what you\'ve changed so far.') : 'the game plays how its makers meant it.');
+  if (open) { growGlance(); drawRevert(); }
 }
 
 let settling = false;  // just saved: the bar stays where it is until its tick has been seen
@@ -347,10 +357,23 @@ function drawBar(n) {
 function openGlance(on) {
   clearArea('changed');
   $('changedRows').replaceChildren(...(on ? changedOnes().map((id) => settingRow(id, 'changed')) : []));
+  $('revertRow').hidden = !on || !changedOnes().some(revertable);
   $('glanceRest').hidden = !on;
   $('glance').setAttribute('aria-expanded', String(on));
   if (on) feel();
   if (book) drawState();
+}
+// All of them at once. Like every change it waits for the save button, and "discard" takes it back. The button stays until the box is
+// closed, so nothing jumps.
+function drawRevert() {
+  const ones = changedOnes(), left = ones.filter((id) => !revertable(id)).length;
+  if (ones.some(revertable)) $('revertRow').hidden = false;
+  $('revertAll').disabled = !ones.some(revertable);
+  setText('revertKeeps', left ? (left === 1 ? 'the locked one stays.' : 'the locked ones stay.') : '');
+}
+function revertAll() {
+  // Some menus fill in numbers of their own, so it looks again until there's nothing left.
+  for (let round = 0; round < 3; round++) for (const id of changedOnes().filter(revertable)) setItem(id, book.items.get(id).usual);
 }
 // Something changed further down while it's open. It's added, and the page moves along, so what you're using stays where it is.
 function growGlance() {
@@ -572,6 +595,7 @@ function startSettings() {
   $('setFind').oninput = () => seek($('setFind').value);
   $('setFind').onkeydown = (event) => { if (event.key === 'Escape' && $('setFind').value) { event.stopPropagation(); seek(''); } };
   $('glance').onclick = () => openGlance($('glanceRest').hidden);
+  $('revertAll').onclick = revertAll;
   folded.push(() => openGlance(false));
   $('editSave').onclick = saveSettings;
   $('editDiscard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', discardSettings, true);

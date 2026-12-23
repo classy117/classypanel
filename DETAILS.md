@@ -410,9 +410,9 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   passwords. Changes wait until you press "back up and restart". Then the server is stopped, `zomboid.py` sets the world and the old
   mods aside in `/opt/zomboid/panel-files/before`, puts the new ones in, and fills in the `WorkshopItems`, `Mods` and `Map` lines of
   `NAME.ini`. If the server doesn't come up with them, all of that goes back and it starts again as it was.
-- Maps to play on: the one that's played is `data/Saves/Multiplayer/NAME`. The others wait in `data/worlds`, each with the world settings, seed and `ResetID` that
-  belong to it. Zomboid players start over with a new character on a new map. The accounts and the whitelist stay. It goes in at "back up and
-  restart", and if the server doesn't start on it, the old map is put back. Removed ones are in `panel-files/worlds-trash`.
+- Saves to play on: the one that's played is `data/Saves/Multiplayer/NAME`. The others wait in `data/worlds`, each with the world settings, seed and `ResetID` that
+  belong to it. Zomboid players start over with a new character in a new save. The accounts and the whitelist stay. It goes in at "back up and
+  restart", and if the server doesn't start on it, the old save is put back. Removed ones are in `panel-files/worlds-trash`.
 - Updates of mods: the game gets the newest version of its mods whenever it starts, also without the panel. Steam doesn't keep old
   versions, so a mod whose update breaks the server is turned off.
 - Vanilla: no mods and no maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.

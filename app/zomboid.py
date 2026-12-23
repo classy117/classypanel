@@ -726,7 +726,7 @@ def read_state():
         state = {}
     # "parked": while everything is off (vanilla), which mods and maps were on. "trash": what was removed, until somebody empties it.
     return {"next": state.get("next"), "kept": state.get("kept") or [], "undo": state.get("undo"), "parked": state.get("parked"), "trash": state.get("trash") or [],
-            "world": state.get("world"), "was": state.get("was")}  # the map that's coming, and the one from before, for "undo"
+            "world": state.get("world"), "was": state.get("was")}  # the save that's coming, and the one from before, for "undo"
 
 
 def write_state(state):
@@ -984,11 +984,11 @@ def empty_trash(state, now):
     state["trash"] = []
 
 
-# ---------- maps to play on ----------
+# ---------- saves to play on ----------
 #
-# A server has one map with everything players did on it: data/Saves/Multiplayer/NAME. To play on another one, that folder makes place for it.
+# A server has one save with everything players did on it: data/Saves/Multiplayer/NAME. To play on another one, that folder makes place for it.
 # The ones that aren't played wait in data/worlds, so they're in the backups too, each with the world settings and the two numbers that belong to it.
-# Accounts, the whitelist and the server settings stay the same on every map.
+# Accounts, the whitelist and the server settings stay the same in every save.
 
 WORLDS = os.path.join(BASE, "data", "worlds")
 WORLDS_TRASH = os.path.join(BASE, "panel-files", "worlds-trash")
@@ -1036,17 +1036,17 @@ def parked_worlds(home=WORLDS):
 
 
 def worlds(state):
-    """The map that's played, and the ones that wait. For those also which mods they had that are off now."""
+    """The save that's played, and the ones that wait. For those also which mods they had that are off now."""
     now, on = save_folder(), set((state["next"] or in_use())["mods"])
     found = [{"id": "", "name": label(now).get("name") or server_name(), "now": True, "size": folder_size(now), "played": played(now) if os.path.isdir(now) else None, "without": []}]
     for ident, said in sorted(parked_worlds().items(), reverse=True):
         folder = os.path.join(WORLDS, ident, "save")
-        found.append({"id": ident, "name": said.get("name") or "another map", "now": False, "size": folder_size(folder), "played": played(folder), "without": [m for m in said.get("mods") or [] if m not in on]})
+        found.append({"id": ident, "name": said.get("name") or "another save", "now": False, "size": folder_size(folder), "played": played(folder), "without": [m for m in said.get("mods") or [] if m not in on]})
     return found
 
 
 def thrown_worlds():
-    return [{"id": "world-" + ident, "kind": "worlds", "name": said.get("name") or "another map", "size": folder_size(os.path.join(WORLDS_TRASH, ident)),
+    return [{"id": "world-" + ident, "kind": "worlds", "name": said.get("name") or "another save", "size": folder_size(os.path.join(WORLDS_TRASH, ident)),
              "time": int(os.stat(os.path.join(WORLDS_TRASH, ident)).st_ctime * 1000)} for ident, said in parked_worlds(WORLDS_TRASH).items()]
 
 
@@ -1060,14 +1060,14 @@ def change_world(do, item, request, state):
         if not re.fullmatch(r"[A-Za-z0-9 _-]{0,40}", seed):
             raise Problem("use letters and numbers for the seed, at most 40 of them.", 400)
         if name.lower() in {one["name"].lower() for one in worlds(state)}:
-            raise Problem("there's a map with that name already. pick another one.")
+            raise Problem("there's a save with that name already. pick another one.")
         if not os.path.isdir(save_folder()):
-            raise Problem("this server hasn't made its first map yet. start it once first.")
+            raise Problem("this server hasn't made its first save yet. start it once first.")
         state["world"] = {"do": "new", "name": name, "seed": seed}
     else:
         ident = item.removeprefix("world-")
         if ident not in parked_worlds(WORLDS_TRASH if do == "restore" else WORLDS):
-            raise Problem("that map isn't here any more", 404)
+            raise Problem("that save isn't here any more", 404)
         if do == "world-use":
             state["world"] = {"do": "use", "id": ident}
         elif do == "restore":
@@ -1075,14 +1075,14 @@ def change_world(do, item, request, state):
             os.rename(os.path.join(WORLDS_TRASH, ident), os.path.join(WORLDS, ident))
         else:
             if state["world"] and state["world"].get("id") == ident:
-                raise Problem("that map is waiting for the restart. cancel that first.")
+                raise Problem("that save is waiting for the restart. cancel that first.")
             os.makedirs(WORLDS_TRASH, mode=0o750, exist_ok=True)
             os.rename(os.path.join(WORLDS, ident), os.path.join(WORLDS_TRASH, ident))
 
 
 def enter_world(going, aside, lines):
-    """The server is off. Its map makes place for another one, with the world settings that one had, or for a new one with the settings as they are.
-    ResetID tells players' own games that this is another map, so they start with a new character and don't remember the old one."""
+    """The server is off. Its save makes place for another one, with the world settings that one had, or for a new one with the settings as they are.
+    ResetID tells players' own games that this is another save, so they start with a new character and don't remember the old one."""
     now, path = save_folder(), files()["game"]
     text, sandbox = load(path), files()["world"]
     ids = {item["key"]: item["value"] for item in read_game(text) if item["key"] in ("ResetID", "Seed")}
@@ -1174,7 +1174,7 @@ def mods():
         elif state["next"] and not pending:
             pending.append({"do": "order", "id": "", "name": "the mod list"})
         if state["world"]:
-            pending.append({"do": "world", "id": "world", "name": state["world"].get("name") or (parked_worlds().get(state["world"].get("id")) or {}).get("name") or "another map"})
+            pending.append({"do": "world", "id": "world", "name": state["world"].get("name") or (parked_worlds().get(state["world"].get("id")) or {}).get("name") or "another save"})
         return {"game": {"version": game, "build": workshop.build_of(SERVER)}, "mode": "plain" if vanilla(now) else "modded", "next_mode": "plain" if vanilla(goal) else "modded",
                 "trash": sorted([*state["trash"], *thrown_worlds()], key=lambda t: t["time"], reverse=True), "worlds": worlds(state), "items": items, "pending": pending, "next": new_game(), "undo": bool(state["undo"] or state["was"] in parked_worlds()) and not state["next"] and not state["world"],
                 "problems": mod_problems(goal, gives, game, [i for i in goal["items"] if inside(i, game) is None]), "maps": map_list(added, gives)}

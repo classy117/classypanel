@@ -550,15 +550,15 @@ footer .words{margin:0;color:var(--dim)}
 .strip:focus-visible{outline-offset:-4px;border-radius:20px 20px 0 0}
 .strip canvas{transition:filter .5s,transform .5s var(--out)}
 .strip .now{position:absolute;left:var(--pad);bottom:16px;color:#fff;font-size:15px;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
-.strip .more{position:absolute;right:16px;bottom:12px;display:flex;align-items:center;gap:4px;height:36px;padding:0 10px 0 16px;border:1px solid rgb(255 255 255/.22);border-radius:18px;background:rgb(14 14 14/.72);color:#fff;font-size:15px;font-weight:500;transition:background-color .12s,border-color .12s}
-.strip .more svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.strip .more{position:absolute;right:18px;bottom:16px;width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 4px rgb(0 0 0/.9));transition:transform .16s var(--out)}
+@media(prefers-reduced-motion:reduce){.strip canvas,.strip .more{transition:none;transform:none!important}}
 .strip:disabled{opacity:1;cursor:default}
 .strip:disabled canvas{filter:grayscale(1) brightness(.4)}
 .strip:disabled .more{display:none}
 .strip:disabled .now{color:var(--soft)}
-@media(hover:hover){.strip:hover:enabled .more{border-color:rgb(255 255 255/.5);background:rgb(60 60 58/.85)}.strip:hover:enabled canvas{transform:scale(1.015)}}
-.strip:active:enabled .more{background:rgb(60 60 58/.85)}
-@media(max-width:640px){.strip{height:112px}.strip .now{bottom:14px}.strip .more{right:12px;bottom:10px}}
+@media(hover:hover){.strip:hover:enabled .more{transform:translateX(4px)}.strip:hover:enabled canvas{transform:scale(1.015)}}
+.strip:active:enabled .more{transform:translateX(4px)}
+@media(max-width:640px){.strip{height:112px}.strip .now{bottom:14px}.strip .more{right:14px;bottom:14px}}
 .tiles{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:10px;margin-top:8px}
 .tile{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;border:1px solid rgb(255 255 255/.12);border-radius:var(--in);background:rgb(255 255 255/.05);color:var(--ink);font:500 16px/1.4 Inter,system-ui,sans-serif;text-align:left;text-transform:inherit;cursor:pointer}
 .tile small{margin-top:2px;font-weight:350}

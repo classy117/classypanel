@@ -3181,6 +3181,22 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertIn("nobody is online", send(do="gunshot")[1]["error"])
         self.assertEqual(send(do="clear")[0], 200)
 
+    def test_the_last_day_of_zomboid(self):
+        self.sign_in()
+        self.stop()
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        self.put("config", json.dumps({**config, "watch_seconds": 0.05, "history_seconds": 0.2}))
+        self.launch()
+        points = []
+        for _ in range(200):
+            points = self.ask("/api/zomboid/history")[1]["points"]
+            if len([p for p in points if p[2] is not None]) > 2:
+                break
+            time.sleep(0.05)
+        self.assertGreater(len(points), 2)
+        self.assertEqual(points[-1][2], self.game.online)  # enough for the graph on the overview, like minecraft's
+
     def test_what_it_is_like_outside(self):
         self.sign_in()
         look = lambda: self.ask("/api/zomboid/outside")[1]  # noqa: E731

@@ -1,5 +1,8 @@
 # Patch notes
 
+## 1.50.1: Just an arrow (2026-12-23)
+- Improved: the live view on the overview has a small arrow in its corner instead of the word "actions". Tap anywhere on it to open them.
+
 ## 1.50.0: Room with a view (2026-12-23)
 - Added: the live view of your world is now on the overview, on top of the activity. You see the weather and the time in the game right away, for both games. It goes dark when the server is off.
 - Changed: tap that view to open the actions. The separate button is gone.

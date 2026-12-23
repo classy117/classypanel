@@ -589,11 +589,13 @@ function optionRow(page, item, name, about) {
   if (about && about !== '-') notes.push(about);
   else if (!about && item.about) notes.push(shortly(item.about));
   if (kind === 'number') notes.push(bounds + ', normally ' + Number(item.usual) + '.');
+  const usual = kind === 'menu' && item.usual && (item.choices.find(([value]) => value === item.usual) || [])[1];
+  if (usual && !/^normal$/i.test(usual)) notes.push('normally ' + usual.toLowerCase() + '.');
   if (item.later) notes.push('after a restart.');
   words.append(make('span', '', name));
   if (notes.length) words.append(make('small', '', notes.join(' ')));
   words.append(problem);
-  if (kind === 'menu') control.append(...item.choices.map(([value, label]) => new Option(label.toLowerCase() + (value === item.usual && !/^normal$/i.test(label) ? ' (normal)' : ''), value)));
+  if (kind === 'menu') control.append(...item.choices.map(([value, label]) => new Option(label.toLowerCase(), value)));
   else if (kind === 'number') { control.type = 'number'; control.min = item.low; control.max = item.high; control.step = whole ? 1 : 'any'; control.inputMode = item.low < 0 ? 'text' : whole ? 'numeric' : 'decimal'; control.onwheel = () => control.blur(); }
   else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); }
   else if (kind === 'secret') { control.type = 'password'; control.autocomplete = 'off'; row.classList.add('wide'); }

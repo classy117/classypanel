@@ -311,3 +311,93 @@
   };
   globalThis.suggest = suggest;
 })();
+
+// The same for Zomboid, whose console has far fewer commands. Which ones there are and what comes after them is written down here. The items, the
+// vehicles and the settings come from this server's own files (own), so what a mod adds is in there too. Commands that only do something to the one who
+// types them, in the game, are left out: here that's nobody. In the game's console names and items go between quotes.
+(() => {
+  const MOST = 8;
+  // A command, what it does, and what comes after it.
+  const TOWN = [['players', 'who is online'], ['servermsg', 'message to everyone', 'text'], ['additem', 'give a player items', 'online item count'], ['addvehicle', 'park a car next to a player', 'vehicle online'],
+    ['addxp', 'give a player experience', 'online skill'], ['teleportplayer', 'move a player to another', 'online online'], ['teleportto', 'move a player to a spot', 'online place'], ['kickuser', 'disconnect a player', 'online why text'],
+    ['banuser', 'keep a player out', 'free ban text'], ['unbanuser', 'undo a ban', 'banned'], ['setaccesslevel', 'admin, moderator…', 'anyone role'], ['godmodeplayer', 'nothing hurts a player', 'online switch'],
+    ['invisibleplayer', 'zombies don\'t see a player', 'online switch'], ['noclipplayer', 'walk through walls', 'online switch'], ['startrain', 'rain until you stop it', 'rain'], ['stoprain', 'end the rain'], ['startstorm', 'thunder and rain', 'hours'],
+    ['stopweather', 'clear the sky'], ['createhorde', 'zombies around a player', 'horde online'], ['chopper', 'a helicopter for someone', 'chopper'], ['gunshot', 'a shot near someone'], ['lightning', 'lightning near a player', 'online'],
+    ['thunder', 'thunder near a player', 'online'], ['save', 'save the world now'], ['changeoption', 'change a server setting', 'option value'], ['showoptions', 'all server settings'], ['reloadoptions', 'read the settings again'],
+    ['adduser', 'let someone join', 'new'], ['addusertowhitelist', 'someone online may join again', 'online'], ['addalltowhitelist', 'everyone online may join again'], ['removeuserfromwhitelist', 'take someone off the list', 'listed'],
+    ['setpassword', 'a new password for someone', 'anyone new'], ['voiceban', 'mute someone\'s voice', 'online switch'], ['connections', 'who is connected, and how'], ['checkModsNeedUpdate', 'are there newer mods'],
+    ['addtosafehouse', 'let someone in a safehouse', 'new'], ['kickfromsafehouse', 'put someone out of a safehouse', 'new'], ['releasesafehouse', 'end a safehouse', 'new'],
+    ['removemapsymbolsforuser', 'clear what someone drew on the map', 'anyone'], ['banid', 'ban a steam id', 'new'], ['unbanid', 'undo that', 'new'], ['banip', 'ban an address', 'new'], ['unbanip', 'undo that', 'new'], ['help', 'every command'], ['quit', 'save and stop the server']];
+  const AFTER = Object.fromEntries(TOWN.map(([word, , after = '']) => [word.toLowerCase(), after.split(' ')]));
+  // Short lists, with what each one means. They're written the way the game wants them.
+  const pairs = (text) => text.split(';').map((one) => { const [word, note = ''] = one.split('|'); return { word, note }; });
+  const PICK = {
+    count: pairs('1;5;10;50'), switch: pairs('-true|on;-false|off'), rain: pairs('20|a drizzle;55|rain;100|pouring'), hours: pairs('6|hours in the game;24|a day in the game'), horde: pairs('10|a few;50|a lot;100|good luck'),
+    chopper: pairs('stop|send it away;start|send one'), why: pairs('-r|with a reason'), ban: pairs('-r|with a reason;-ip|their address too'), text: [{ word: '"', note: 'then what you want to say, and another quote', half: true }],
+    role: pairs('user|plays along;moderator|keeps order;gm|game master, can give things;overseer|sees and gives a bit more;observer|only looks around;admin|can do everything;priority|always gets in').map((one) => ({ ...one, word: '"' + one.word + '"' })),
+    skill: pairs('Woodwork|carpentry;Cooking;Farming;Fishing;Trapping;PlantScavenging|foraging;Doctor|first aid;Electricity|electrical;MetalWelding|welding;Mechanics;Tailoring;Blacksmith|blacksmithing;Masonry;Pottery;Carving;'
+      + 'FlintKnapping|knapping;Glassmaking;Butchering;Husbandry|animal care;Tracking;Aiming;Reloading;Axe;Blunt|long blunt;SmallBlunt|short blunt;LongBlade;SmallBlade|short blade;Spear;Maintenance;Fitness;Strength;Sprinting;Lightfoot|lightfooted;Nimble;Sneak|sneaking')
+      .map((one) => ({ ...one, word: one.word + '=', half: true })),
+  };
+  const WHO = { online: (p) => p.online, anyone: () => true, free: (p) => !p.banned, banned: (p) => p.banned, listed: (p) => p.listed };
+
+  // Cut at spaces, but not between quotes. The last piece is the one being typed.
+  function pieces(text) {
+    const found = [];
+    let from = 0, quote = false;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '"') quote = !quote;
+      else if (text[i] === ' ' && !quote) { if (i > from) found.push(text.slice(from, i)); from = i + 1; }
+    }
+    return { before: found, from };
+  }
+  // Where the typed letters begin in a word, if that's where a part of it begins: "ammo" finds BoxOfAmmo and "box of ammo". -1 if it's not there.
+  function where(word, low) {
+    if (!low) return 0;
+    for (let at = word.toLowerCase().indexOf(low); at >= 0; at = word.toLowerCase().indexOf(low, at + 1)) if (!at || !/[a-z0-9]/i.test(word[at - 1]) || (/[A-Z]/.test(word[at]) && /[a-z0-9]/.test(word[at - 1]))) return at;
+    return -1;
+  }
+  function options(kind, before, people, own) {
+    if (WHO[kind]) return people.filter(WHO[kind]).filter((p) => kind !== 'online' || before.at(-1) !== '"' + p.name + '"').map((p) => ({ word: '"' + p.name + '"', note: kind !== 'online' && p.online ? 'online' : '' }));
+    if (kind === 'item' || kind === 'vehicle') {
+      const { first, called = {} } = GIVE.zomboid[kind + 's'], all = own[kind + 's'] || [], found = new Map(all.map((one) => [one[0], one]));
+      return [...new Set([...first.map((id) => found.get(id)).filter(Boolean), ...all])].map(([id, name]) => ({ word: '"' + id + '"', note: called[id] ? called[id] + ', ' + name.toLowerCase() : name.toLowerCase(), named: true }));
+    }
+    if (kind === 'option') return (own.options || []).map(({ key }) => ({ word: key }));
+    if (kind === 'value') {
+      const set = (own.options || []).find(({ key }) => key === before.at(-1));
+      if (!set) return [];
+      const some = set.kind === 'switch' ? [['true', 'on'], ['false', 'off']] : set.kind === 'menu' ? set.choices : set.kind === 'number' ? [[set.usual, 'normal'], [String(set.low), 'the lowest'], [String(set.high), 'the highest']] : [];
+      return some.filter(([value], i) => value !== undefined && some.findIndex(([other]) => other === value) === i).map(([value, note]) => ({ word: '"' + value + '"', note: note.toLowerCase() + (value === set.value ? ', as it is now' : '') }));
+    }
+    return PICK[kind] || [];
+  }
+
+  function suggestTown(text, people, own = {}, used = []) {
+    const lead = /^\s*\/?/.exec(text)[0].length, { before, from } = pieces(text.slice(lead)), typing = text.slice(lead + from), none = { from: text.length, options: [] };
+    if (!before.length && !typing) return none;
+    const kinds = before.length ? AFTER[before[0].toLowerCase()] || [] : null, kind = kinds ? kinds[before.length - 1] || '' : 'command';
+    if ((kind === 'text' && typing) || /^".*"$/.test(typing)) return none;  // it's your own words, or done
+    const all = kinds ? options(kind, before.slice(1), people, own) : TOWN.map(([word, note]) => ({ word, note })), low = typing.replace(/^"/, '').toLowerCase(), first = [], second = [], third = [];
+    const rank = new Map(used.map((word, i) => [word, i])), mine = kind === 'command' || kind === 'item' || kind === 'vehicle' || kind === 'skill' ? [...all.filter(({ word }) => rank.has(word)).sort((a, b) => rank.get(a.word) - rank.get(b.word)), ...all.filter(({ word }) => !rank.has(word))] : all;
+    for (const { word, note = '', named, half } of mine) {
+      const quoted = word[0] === '"' ? 1 : 0, whole = word.slice(quoted).toLowerCase(), bare = whole.replace(/"$/, '');
+      const more = !half && Boolean(kinds ? kinds[before.length] : AFTER[whole][0]);
+      if (bare === low && !quoted && !more) continue;  // it's all there already
+      let hit = where(word.slice(quoted), low), named_at = named || kind === 'skill' ? where(note, low) : -1;
+      if (hit < 0 && named_at < 0 && kind === 'command' && low.length > 2) hit = whole.indexOf(low);  // these are written as one word: "horde" finds createhorde
+      if (hit < 0 && named_at < 0) continue;
+      const one = { word, note, hit: hit < 0 ? word.length : hit + quoted, more };
+      // What's called exactly that comes first, then what begins with it.
+      (low && (note === low || bare.split('.')[1] === low) ? first : hit === 0 || named_at === 0 ? second : third).push(one);
+    }
+    return { from: lead + from, options: [...first, ...second, ...third].slice(0, MOST) };
+  }
+  // Only the command, and the item, vehicle or skill in it. Never who it was for, or what you said.
+  suggestTown.known = (text) => {
+    const { before: [command = '', ...rest] } = pieces(text.replace(/^\s*\/?/, '') + ' '), after = AFTER[command.toLowerCase()];
+    if (!after) return [];
+    return [TOWN.find(([word]) => word.toLowerCase() === command.toLowerCase())[0], ...rest.filter((word, i) => (after[i] === 'item' || after[i] === 'vehicle') && /^"[\w-]+\.[\w-]+"$/.test(word)), ...rest.filter((word, i) => after[i] === 'skill' && /^\w+=\d+$/.test(word)).map((word) => word.replace(/\d+$/, ''))];
+  };
+  globalThis.suggestTown = suggestTown;
+})();

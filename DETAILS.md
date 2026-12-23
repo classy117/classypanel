@@ -174,6 +174,9 @@ datapacks, their functions and banned addresses. `suggest.js` decides what fits,
 aren't in the lists, but can be typed as always. `node tests/page.js` opens the page in a made-up browser and tries all of
 this. It needs the lists once: `python3 app/lists.py make 26.4 tests/lists`.
 
+Zomboid's console has its own, at the end of `suggest.js`: its commands are written down there, and the items, vehicles and
+settings come from the server's own files, so a mod's are in there too. Only the owner gets those three.
+
 What you use most comes first. The browser keeps that (`used` in its storage), and only commands and names from the game go in.
 
 ## vibration

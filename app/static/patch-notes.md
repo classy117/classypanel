@@ -2,6 +2,7 @@
 
 ## 1.51.0: Two worlds, two homes (2026-12-23)
 - Added: zomboid's backups can be copied to your other computers too, like minecraft's. It's the same list of computers for both games. One that already keeps copies needs the new script once: press "add a computer" under backups, download it there and run it.
+- Added: zomboid's console helps you while you type, like minecraft's. It knows its commands, who's online, and every item, vehicle, skill and server setting, so "additem" and then "axe" is enough.
 - Fixed: on a server the panel built itself, computers couldn't fetch their copies.
 - Improved: the logs say how zomboid's monthly backup test went.
 

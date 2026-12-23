@@ -1513,10 +1513,11 @@ const HALF = 14 * 24 * 3600 * 1000;
 let used = {};  // { word: [how much it counts, when that was] }
 try { used = Object.assign({}, JSON.parse(localStorage.getItem('used'))); } catch (error) { /* starts empty */ }
 const worth = ([count, time]) => count * .5 ** ((Date.now() - time) / HALF);
+const adviser = () => (last.files ? suggest : suggestTown);  // each game has its own console
 const favorites = () => Object.keys(used).sort((a, b) => worth(used[b]) - worth(used[a]));
 function remember(command) {
   if (!globalThis.suggest) return;
-  for (const word of suggest.known(command)) used[word] = [(used[word] ? worth(used[word]) : 0) + 1, Date.now()];
+  for (const word of adviser().known(command)) used[word] = [(used[word] ? worth(used[word]) : 0) + 1, Date.now()];
   used = Object.fromEntries(favorites().slice(0, 200).map((word) => [word, used[word]]));
   localStorage.setItem('used', JSON.stringify(used));
 }
@@ -1530,12 +1531,12 @@ function hideHints() {
 }
 function peopleToSuggest() {
   const here = (last.players && last.players.names) || [], rest = known.id === current ? known.people : [];
-  return [...here.map((name) => ({ ...rest.find((p) => p.name === name), name, online: true })), ...rest.filter((p) => !here.includes(p.name))].filter((p) => /^\w{1,16}$/.test(p.name));
+  return [...here.map((name) => ({ ...rest.find((p) => p.name === name), name, online: true })), ...rest.filter((p) => !here.includes(p.name))].filter((p) => (last.files ? /^\w{1,16}$/.test(p.name) : !p.own && !p.name.includes('"')));
 }
 function showHints(pressed) {
   const box = $('command'), text = box.value;
-  if (!globalThis.suggest || !last || !last.files || box.disabled || document.activeElement !== box || box.selectionStart !== text.length) return hideHints();
-  const { from, options } = suggest(text, peopleToSuggest(), known.id === current ? known.own : {}, favorites());
+  if (!globalThis.suggest || !last || !(last.files || last.can?.includes('options')) || box.disabled || document.activeElement !== box || box.selectionStart !== text.length) return hideHints();
+  const { from, options } = adviser()(text, peopleToSuggest(), known.id === current ? known.own : {}, favorites());
   if (!options.length) return hideHints();
   hints = { typed: text, from, options, at: -1 };
   const letters = text.length - from;
@@ -1601,17 +1602,23 @@ function loadNames() {
   document.body.append(script);
 }
 $('command').onfocus = async () => {
-  loadNames();
+  if (!last || last.files) loadNames();
   if ($('command').value) showHints();
-  if (!last || !last.files || (known.id === current && Date.now() - known.time < 60000)) return;
+  if (!last || !(last.files || last.can?.includes('options')) || (known.id === current && Date.now() - known.time < 60000)) return;
   const id = current;
   Object.assign(known, { id, time: Date.now(), people: known.id === id ? known.people : [], own: known.id === id ? known.own : {} });
   try {
-    const { players, own } = await files({ op: 'players' });
+    const zomboid = !last.files, { players, own } = await files({ op: 'players' });
     if (id !== current) return;
-    known.own = own || {};
+    known.own = own || (zomboid ? known.own : {});
     known.people = players.sort((a, b) => (b.seen || 0) - (a.seen || 0));
     if (hints && hints.at < 0) showHints();
+    if (zomboid && owner()) {  // the items, vehicles and settings, which only the owner may read
+      const [things, set] = await Promise.all([allThings(id), api('/api/' + id + '/options', { op: 'read' })]);
+      if (id !== current) return;
+      known.own = { ...things, options: set.game.filter((one) => one.kind !== 'secret') };
+      if (hints && hints.at < 0) showHints();
+    }
   } catch (error) { known.time = 0; }  // who's online is still suggested
 };
 $('hints').onmousedown = (event) => event.preventDefault();  // keeps the cursor in the box, and a phone's keyboard open

@@ -548,6 +548,19 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   does('horde').click(); state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); assert.equal($('eventGo').disabled, true, 'they left');
   state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
   state.status = 'offline'; await refresh(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent], [false, true, 'the server is off']); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
+  // Zomboid's console: its own commands, with the items, vehicles and settings this server has
+  crew = [person('Big Al-2', { listed: true }), person('GrieferGreg', { banned: true }), person('admin', { op: true, own: true })]; openPage('main'); await refresh(); known.time = 0; box.blur(); box.focus(); await settle(); await settle();
+  for (const [typing, first] of [['pl', 'players'], ['horde', 'createhorde'], ['additem ', '"BlockyBea"'], ['additem mossy', '"MossyMo"'], ['additem "BlockyBea" ', '"Base.Axe"'], ['additem "BlockyBea" axe', '"Base.Axe"'], ['additem "BlockyBea" "pick', '"Base.Pickaxe"'],
+    ['addvehicle nyala', '"Base.CarNormal"'], ['addvehicle "Base.CarNormal" ', '"BlockyBea"'], ['teleportplayer "BlockyBea" ', '"MossyMo"'], ['addxp "MossyMo" carp', 'Woodwork='], ['unbanuser ', '"GrieferGreg"'], ['banuser big', '"Big Al-2"'], ['setaccesslevel "Big Al-2" mod', '"moderator"'],
+    ['changeoption maxp', 'MaxPlayers'], ['changeoption PVP ', '"true"'], ['godmodeplayer "MossyMo" ', '-true'], ['servermsg ', '"'], ['kickuser "MossyMo" -r ', '"']]) { type(typing); assert.equal((shown() || [])[0], first, typing); }
+  for (const typing of ['servermsg "horde', 'servermsg "to all"', 'additem "BlockyBea" "Base.Nothing', 'players', 'players ', 'nothing ', 'unbanuser "Big', 'teleportto "MossyMo" 10']) { type(typing); assert.equal(shown(), null, typing); }
+  type('unbanuser admin'); assert.equal(shown(), null, 'the console\'s own account isn\'t somebody');
+  type('additem big'); assert.equal(shown(), null, 'not online');
+  type('addi'); key('Tab'); assert.equal(box.value, 'additem '); key('Tab'); key('Tab'); assert.equal(box.value, 'additem "BlockyBea" "Base.Axe" '); assert.equal(shown()[0], '1');
+  type('additem "BlockyBea" firefighter'); assert.match($('hints').textContent, /"Base\.Axe".*firefighter axe/);
+  localStorage.removeItem('used'); used = {}; for (const command of ['additem "BlockyBea" "Base.Pickaxe" 2', 'servermsg "Base.Katana for all"', 'addxp "MossyMo" Axe=5']) { type(command); $('commandForm').fire('submit'); await settle(); }
+  assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem('used'))).sort(), ['"Base.Pickaxe"', 'Axe=', 'additem', 'addxp', 'servermsg'], 'never who it was for, or what you said');
+  type('additem "BlockyBea" '); assert.equal(shown()[0], '"Base.Pickaxe"', 'what you used before comes first'); type(''); box.blur(); crew = null;
   // Minecraft has its own, in the same window
   await other('minecraft'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 1, max: 20, names: ['BlockyBea'], ids: {} } }); await refresh(); $('eventsOpen').click();
   assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); assert.deepEqual([did(), hour, $('eventsSaid').textContent], [{ do: 'midnight' }, 0, 'it\'s the middle of the night.']);

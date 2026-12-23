@@ -1,5 +1,10 @@
 # Patch notes
 
+## 1.46.0: Something's out there (2026-12-23)
+- Added: events for zomboid. Make it rain, call in a helicopter, send a horde after a friend, or drop them a katana. The button is at the top of the overview, and only you as the owner have it. You'll see it happen in the panel too.
+- Added: zomboid's backups can be downloaded, from the menu next to each one, like minecraft's.
+- Added: zomboid's newest backup is tested every month, by unpacking all of it, like minecraft's. You hear about it if that ever fails.
+
 ## 1.45.0: Stay where you are (2026-12-23)
 - Improved: switching between minecraft and zomboid keeps you on the same page. Players goes to players, and an open part of the settings stays open if the other game has it too.
 - Added: a "maps" mode for zomboid. It keeps your maps on, with the mods they need, and turns the others off. It's under "change mode" once you have a mod with a map.

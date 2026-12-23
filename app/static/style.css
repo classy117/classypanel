@@ -96,8 +96,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#eventFind,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#eventFind,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -174,7 +174,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 
 .columns{display:flex;flex-wrap:wrap;align-items:flex-start;gap:32px}
 .place{flex:999 1 560px;min-width:0;min-height:var(--kept,0)}
-#mainPage>h2,.console h2,.row{margin-bottom:12px}
+.console h2,.row{margin-bottom:12px}
 /* two columns when there is room for them, and what stands alone keeps to the first one */
 .halves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(400px,100%),1fr));gap:32px;align-items:start}
 .stack{display:grid;gap:32px}
@@ -530,6 +530,37 @@ footer .words{margin:0;color:var(--dim)}
 #notes{width:min(620px,calc(100% - 28px))}
 #notes .row h2{margin:0}
 #notes section{padding:16px 0;border-top:1px solid var(--line)}
+/* what happens in the world: a view of it, and then what you can do */
+#events{width:min(560px,calc(100% - 28px))}
+#events .row h2{margin:0}
+#events :is(h3,h4){margin:0;outline:0}
+#events h4{margin:20px 0 8px;font:500 15px/1.5 Inter,system-ui,sans-serif}
+#events small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
+#events section{margin-top:16px}
+.outside{position:relative;height:112px;overflow:hidden;border-radius:var(--in);background:#0e0b0a}
+.outside canvas{display:block;width:100%;height:100%}
+.outside p{font-size:15px;position:absolute;left:14px;top:10px;right:14px;margin:0;color:#fff;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
+.outside p.bad{color:#ffb4b6}
+.tiles{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:10px;margin-top:8px}
+.tile{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;border:1px solid rgb(255 255 255/.12);border-radius:var(--in);background:rgb(255 255 255/.05);color:var(--ink);font:500 16px/1.4 Inter,system-ui,sans-serif;text-align:left;text-transform:inherit;cursor:pointer}
+.tile small{margin-top:2px;font-weight:350}
+.tile svg{flex:none;width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tile:disabled{opacity:.42;cursor:default}
+.tile.busy{background:rgb(255 255 255/.02);box-shadow:inset 0 2px 7px rgb(0 0 0/.55)}
+@media(max-width:480px){.tile{gap:10px;padding:10px 12px}.tile svg{width:24px;height:24px}.tiles[style*="3"] .tile{flex-direction:column;gap:4px;padding:10px 4px;text-align:center}}
+@media(hover:hover){.tile:hover:enabled:not(.busy){border-color:rgb(255 255 255/.3);background:rgb(255 255 255/.1)}}
+#eventStep .back{margin:12px 0 4px}
+#eventFind{display:block;width:100%;min-height:48px;margin:16px 0 12px;padding:0 20px;font-size:16px}
+.picks-of{display:flex;flex-wrap:wrap;gap:8px}
+#eventWhat small{flex:1 1 100%}
+.picks-of .one{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left}
+#eventWhat i{font-style:normal;font-weight:350;color:var(--dim)}
+#eventWho .one{padding-left:10px;text-transform:none}
+#eventWho .face{width:24px;height:24px;border-radius:5px;font-size:13px}
+#eventGo{width:100%;margin-top:24px}
+#eventsStage{position:fixed;inset:0;width:100vw;height:100vh;height:100lvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;pointer-events:none}
+#eventsStage:not(:popover-open,.on){display:none}
+#eventsStage.on{display:block;z-index:40}
 #notes small{display:block;font-size:14px;color:var(--dim)}
 #notes ul{margin:8px 0 0;padding-left:20px;color:var(--soft)}
 #notes li{margin-bottom:4px}
@@ -751,7 +782,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#eventFind,#chatText,#editText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass

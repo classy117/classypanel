@@ -157,7 +157,7 @@
     </nav>
 
     <div id="mainPage" class="page">
-    <h2>activity</h2>
+    <div class="row"><h2>activity</h2><button id="eventsOpen" class="btn small" type="button" aria-haspopup="dialog" hidden>events</button></div>
     <dl class="stats glass">
       <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
       <div><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd><dd id="names" class="names"></dd></div>
@@ -641,6 +641,21 @@
   <div class="row"><h2 id="notesTitle">patch notes</h2><button id="notesClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
   <div id="notesList"></div>
 </dialog>
+<dialog id="events" class="glass" aria-labelledby="eventsTitle">
+  <div class="row"><h2 id="eventsTitle">events</h2><button id="eventsClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div class="outside"><canvas id="eventsView" aria-hidden="true"></canvas><p id="eventsSaid" role="status"></p></div>
+  <div id="eventsList"></div>
+  <form id="eventStep" hidden>
+    <button id="eventBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>all events</button>
+    <h3 id="eventName" tabindex="-1"></h3>
+    <small id="eventAbout"></small>
+    <div id="eventWhatBox"><input id="eventFind" type="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div id="eventWhat" class="picks-of"></div></div>
+    <div id="eventWhoBox"><h4>who?</h4><div id="eventWho" class="picks-of"></div></div>
+    <div id="eventLevelBox"><h4 id="eventLevelAsk"></h4><div id="eventLevels" class="picks-of"></div></div>
+    <button id="eventGo" class="btn solid" type="submit"></button>
+  </form>
+</dialog>
+<canvas id="eventsStage" popover="manual" aria-hidden="true"></canvas>
 <dialog id="confirm" class="glass" aria-labelledby="confirmTitle" aria-describedby="confirmText">
   <h2 id="confirmTitle"></h2>
   <p id="confirmText"></p>
@@ -654,6 +669,7 @@
 <script src="/minecraft.js"></script>
 <script src="/zomboid.js"></script>
 <script src="/settings.js"></script>
+<script src="/events.js"></script>
 <script src="/app.js"></script>
 <link rel="prefetch" as="script" href="/names.js" id="namesFile">
 <script src="/commands.js"></script>

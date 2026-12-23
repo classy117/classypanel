@@ -28,7 +28,7 @@ Before something ships:
 
 | page | what's on it, in this order |
 | --- | --- |
-| **overview** | how it's doing, who's on, the console and the chat, backups, logs |
+| **overview** | how it's doing, who's on, the console and the chat, backups, logs. If the owner can make things happen in the world, that's the "events" button above it all |
 | **players** | everyone who has played, how to join, the whitelist, bans |
 | **game** | the version and mode, mods, worlds, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
@@ -102,7 +102,11 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Quick and small, between 0.12 and 0.3 seconds. It shows where something came from, and never makes you wait.
 - The big effects are for fun, and only happen when you press for them, like a player's picture. They come from the game: a creeper for
   Minecraft, zombies for Zomboid.
-- They use `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.
+- What a game can do that others can't gets no page of its own. It's a button where you'd look for it, that opens a window. The events of Zomboid are
+  one: a list in `events.js`, which another game can have as well.
+- An event plays over the whole page for at most eight seconds, in black shapes with a tangerine light behind them, on one canvas that can't be pressed. There
+  are never more than two flashes in a second, because fast ones are dangerous for some people.
+- The others use `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.
 
 ## a new game
 

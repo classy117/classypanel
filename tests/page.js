@@ -63,7 +63,7 @@ class Node extends Target {
   blur() { if (document.activeElement === this) { document.activeElement = document.body; this.fire('blur', { bubbles: false }); } }
   click() { if (!this.disabled) this.fire('click'); }
   setSelectionRange(a) { this.selectionStart = a; } scrollIntoView() {} scrollTo() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
-  requestSubmit() { this.fire('submit'); } getContext() { return new Proxy({}, { get: (all, name) => all[name] || (() => {}), set: (all, name, value) => { all[name] = value; return true; } }); }
+  requestSubmit() { this.fire('submit'); } getContext() { return new Proxy({}, { get: (all, name) => all[name] || (() => ({ addColorStop() {}, width: 9 })), set: (all, name, value) => { all[name] = value; return true; } }); }
 }
 for (const [name, key] of Object.entries({ id: 'id', className: 'class', role: 'role', title: 'title', type: 'type', htmlFor: 'for', src: 'src', href: 'href' })) Object.defineProperty(Node.prototype, name, { get() { return this.attributes[key] || ''; }, set(v) { this.attributes[key] = String(v); } });
 for (const name of ['hidden', 'disabled', 'checked', 'open', 'inert']) Object.defineProperty(Node.prototype, name, { get() { return name in this.attributes; }, set(v) { if (v) this.attributes[name] = ''; else delete this.attributes[name]; } });
@@ -127,8 +127,9 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'files' && request.op === 'write') Object.assign(properties, { text: request.text, mark: properties.mark + 'a' });
   if (end === 'files' && ['read', 'write'].includes(request.op)) return { ok: true, status: 200, json: async () => ({ ...properties }) };
   if (end === 'rule') rules[request.rule] = request.value;
+  if (end === 'options' && request.op === 'things') return { ok: true, status: 200, json: async () => ({ items: [['Base.Axe', 'Firefighter Axe', 'Tool Weapon'], ['Base.Katana', 'Katana', 'Weapon'], ['Base.Pickaxe', 'Pickaxe', 'Tool']], vehicles: [['Base.CarNormal', 'Chevalier Nyala', '']] }) };
   if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
-  const answer = { options, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  const answer = { options, event: {}, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, updates: shop, files: shop ? shop : request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
@@ -138,6 +139,7 @@ let shop = null;  // its add-ons
 const broken = [];
 process.on('unhandledRejection', (error) => broken.push(error));
 const settle = () => new Promise((done) => setTimeout(done, 20));
+const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await settle(); };  // for a busy computer
 
 (async () => {
   for (const [, name] of text('index.html').matchAll(/<script src="\/([\w.]+)"/g)) vm.runInThisContext(text(name), { filename: name });
@@ -355,11 +357,11 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   const nicks = $('chat').querySelectorAll('.nick').slice(-3), tiles = $('chat').querySelectorAll('.face').slice(-2);
   assert.deepEqual([...nicks, ...tiles].map((one) => { openPage('main'); return press(one); }), ['CaveDave', 'CaveDave', '', 'CaveDave', 'CaveDave']); openPage('main');
   // Searching the console, and back to the live lines.
-  $('searchLog').click(); assert.equal($('searchForm').hidden, false); assert.ok($('searchLog').classList.contains('moves')); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();
+  $('searchLog').click(); assert.equal($('searchForm').hidden, false); assert.ok($('searchLog').classList.contains('moves')); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await until(() => !$('found').hidden && $('foundLines').children.length);
   assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('foundNote').textContent, $('foundLines').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 lines found.', ['creeper', 'Creeper']]);
   $('searchClose').click(); assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('searchForm').hidden], [true, false, true]);
   // The same in the chat, and going back to the console ends it.
-  showFeed('chat'); assert.equal($('searchLog').title, 'search the chat'); $('searchLog').click(); $('chatFind').value = 'creeper'; asked.length = 0; $('chatSeek').fire('submit'); await settle();
+  showFeed('chat'); assert.equal($('searchLog').title, 'search the chat'); $('searchLog').click(); $('chatFind').value = 'creeper'; asked.length = 0; $('chatSeek').fire('submit'); await until(() => !$('chatFound').hidden && $('chatHits').children.length);
   assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatNote').textContent, $('chatHits').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 messages found.', ['creeper', 'Creeper']]);
   assert.equal($('chatHits').querySelectorAll('.nick')[0].textContent, 'CaveDave');
   showFeed('log'); assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatSeek').hidden, $('found').hidden], [true, false, true, true]);
@@ -509,6 +511,26 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   openPage('players'); await settle(); await other('zomboid'); assert.deepEqual([view, $('playersPage').hidden, $('mainPage').hidden], ['players', false, true]);
   openPage('config'); await settle(); openPart('loot'); await settle(); await other('minecraft'); assert.deepEqual([view, part, book.of], ['config', 'loot', 'minecraft']);
   openPart('performance'); await settle(); await other('zomboid'); assert.deepEqual([view, part], ['config', ''], 'zomboid has no such section'); openPage('main'); await other('minecraft'); assert.equal(view, 'main');
+
+  // The events window: only for the owner, and only while the game that has them is on.
+  const does = (id) => $('eventsList').querySelector('[data-event="' + id + '"]'), did = () => asked.filter(([end]) => end === 'event').at(-1)?.[1], step = async (button) => { button.click(); await new Promise((done) => setTimeout(done, 700)); };
+  assert.equal($('eventsOpen').hidden, true, 'minecraft has none');
+  await other('zomboid'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 0, max: 20, names: [], ids: {} } }); await refresh();
+  assert.equal($('eventsOpen').hidden, false); $('eventsOpen').click();
+  assert.deepEqual([$('events').open, does('rain').disabled, does('horde').disabled], [true, false, true], 'the weather needs nobody');
+  does('rain').click(); assert.equal($('eventGo').hidden, true); await step($('eventLevels').children[2]);
+  assert.deepEqual([did(), $('eventsSaid').textContent, $('eventStep').hidden], [{ do: 'rain', amount: 100 }, 'it\'s raining over knox country.', true]);
+  state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; await refresh();
+  await step(does('helicopter')); assert.deepEqual([did(), does('helicopter'), Boolean(does('leave'))], [{ do: 'helicopter' }, null, true], 'and then it can be sent away');
+  does('horde').click(); assert.equal($('eventGo').disabled, true, 'who?'); $('eventWho').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() }); assert.deepEqual(did(), { do: 'horde', who: 'MossyMo', amount: 25 });
+  does('item').click(); await settle(); $('eventWho').children[0].click(); $('eventFind').value = 'axe tool'; $('eventFind').oninput();
+  assert.deepEqual($('eventWhat').children.map((one) => one.textContent), ['Pickaxe', 'Firefighter Axe']); $('eventWhat').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() });
+  assert.deepEqual([did(), $('eventsSaid').textContent], [{ do: 'item', who: 'BlockyBea', what: 'Base.Axe', amount: 1 }, 'BlockyBea has it now.']);
+  for (const [name, show] of Object.entries(SHOWS)) { const kept = show.set(800, 600, { amount: 50, name: 'x' }); for (let t = 0; t < show.time; t += .1) show.draw(document.createElement('canvas').getContext('2d'), 800, 600, t, kept, { back: name === 'leave' }); }
+  does('horde').click(); state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); assert.equal($('eventGo').disabled, true, 'they left');
+  state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
+  state.status = 'offline'; await refresh(); assert.equal($('eventsOpen').hidden, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
+  await other('minecraft');
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

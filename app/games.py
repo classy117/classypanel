@@ -26,6 +26,7 @@ class Game:
     #   notice      tell players why it's off, on its port, while it's off
     #   schedule    planned restarts, which wait until nobody is online
     #   pace        how hard it's working, from how busy its main thread is
+    #   events      the owner can make something happen in the world, like rain
     can = frozenset()
     stop_command = None  # a console command that would stop it without a warning, so the panel sends people to the button
     reload_command = None  # a console command that makes it read its settings again
@@ -43,8 +44,13 @@ class Game:
 
     # What the players page can do, as console commands. The game does it, and its answer is shown.
     commands = {}
+    # What the events window can do: the console command, what's in its answer if it worked, and how the logs say it. {who} is a player,
+    # {amount} a number up to the last one here, and {what} something from the game's own lists.
+    events = {}
     name = re.compile(r"(?!)")  # what a player can be called
     name_rule = ""
+
+    alone = frozenset()  # the events that also work with nobody online
 
     def arrived(self, reply):
         """Did everyone get that message? Its answer says so."""
@@ -122,7 +128,16 @@ class Minecraft(Game):
 class Zomboid(Game):
     """Project Zomboid's dedicated server. Its RCON is set in servertest.ini, and stays off until it has a password."""
     kind = "zomboid"
-    can = frozenset({"chat", "tell", "schedule", "players", "pace"})
+    can = frozenset({"chat", "tell", "schedule", "players", "pace", "events"})
+    # A helicopter and a gunshot pick someone themselves, so those need somebody online as well.
+    alone = frozenset({"rain", "storm", "clear"})
+    events = {"rain": ("startrain {amount}", "started", "made it rain", 100), "storm": ("startstorm", "started", "started a thunderstorm", 0),
+              "clear": ("stopweather", "stopped", "cleared the sky", 0),
+              "helicopter": ("chopper", "launched", "sent a helicopter", 0), "leave": ("chopper stop", "deactivated", "called the helicopter back", 0),
+              "gunshot": ("gunshot", "fired", "fired a gunshot somewhere", 0), "lightning": ('lightning "{who}"', "triggered", "let lightning strike near {who}", 0),
+              "horde": ('createhorde {amount} "{who}"', "spawned", "sent {amount} zombies to {who}", 500),
+              "item": ('additem "{who}" "{what}" {amount}', "added", "gave {who} {amount} × {what}", 100),
+              "vehicle": ('addvehicle "{what}" "{who}"', "spawned", "put a {what} next to {who}", 0)}
     # The whitelist itself is a setting, so the panel turns it on and off there. Without a password, a player picks one the first time.
     commands = {"kick": 'kickuser "{}"', "ban": 'banuser "{}"', "unban": 'unbanuser "{}"', "op": 'setaccesslevel "{}" admin', "deop": 'setaccesslevel "{}" user',
                 "allow": 'adduser "{}"', "disallow": 'removeuserfromwhitelist "{}"'}

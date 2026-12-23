@@ -155,6 +155,11 @@ def free_port(tries=random.SystemRandom()):
                 pass  # something has it already
 
 
+# What Zomboid says to what the events window sends
+EVENT_SAYS = {"startrain": "Rain started", "startstorm": "Thunderstorm started", "stopweather": "Weather stopped", "chopper": "Chopper launched", "gunshot": "Gunshot fired", "lightning": "Lightning triggered",
+              "createhorde": "Horde spawned.", "additem": "Item Base.Axe Added in classy117's inventory.", "addvehicle": "ERROR: I can not spawn the vehicle. Invalid position. Try to change position."}
+
+
 class FakeGame:
     """Speaks just enough of the Minecraft status and RCON protocols."""
 
@@ -220,6 +225,8 @@ class FakeGame:
                     send(ident, 0, ("Players connected (%d): \n" % self.online + "-classy117\n" * self.online).encode())
                 elif text.startswith("servermsg "):
                     send(ident, 0, b"Message sent.")
+                elif text.split()[0] in EVENT_SAYS:
+                    send(ident, 0, EVENT_SAYS[text.split()[0]].encode() if "Nobody" not in text else b"No such user")
                 elif text == "long":
                     send(ident, 0, b"x" * 4096)
                     send(ident, 0, b"y" * 10)
@@ -3086,6 +3093,48 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual((usual["game:PVP"], usual["game:BadWordPolicy"], usual["game:DiscordToken"], usual["game:PublicName"]), ("true", "3", "", 'knox = "town"'))  # a name of its own is no change
         self.assertEqual((usual["world:Zombies"], usual["world:RemovalList"]), ("4", "Base.Hat"))  # what no comment says is as in the first preset
 
+    def test_events(self):
+        send = lambda **body: self.ask("/api/zomboid/event", body)  # noqa: E731
+        self.assertEqual(send(do="rain", amount=50)[0], 401)
+        self.sign_in()
+        self.assertIn("events", self.ask("/api/state")[1]["can"])
+        said = []
+        for body in ({"do": "rain", "amount": 50}, {"do": "storm"}, {"do": "clear"}, {"do": "helicopter"}, {"do": "gunshot"}, {"do": "lightning", "who": "classy117"},
+                     {"do": "horde", "who": "classy117", "amount": 25}, {"do": "item", "who": "classy117", "what": "Base.Axe", "amount": 2}):
+            self.assertEqual(send(**body), (200, {"ok": True}), body)
+            said.append([line for line in self.game.commands if line != "players"][-1])
+        self.assertEqual(said, ["startrain 50", "startstorm", "stopweather", "chopper", "gunshot", 'lightning "classy117"', 'createhorde 25 "classy117"', 'additem "classy117" "Base.Axe" 2'])
+        self.assertIn("open spot", send(do="vehicle", who="classy117", what="Base.Van")[1]["error"])
+        self.assertIn("isn't online", send(do="horde", who="Nobody", amount=5)[1]["error"])
+        self.assertIn("zomboid said", send(do="leave")[1]["error"])  # the made-up game always says it left
+        before = len(self.game.commands)
+        for body in ({"do": "horde", "who": "classy117", "amount": 501}, {"do": "horde", "who": "classy117", "amount": True}, {"do": "horde", "who": 'a" b', "amount": 5}, {"do": "horde", "amount": 5},
+                     {"do": "rain", "amount": 0}, {"do": "rain", "amount": "5"}, {"do": "item", "who": "classy117", "what": 'Base.Axe" 5', "amount": 1}, {"do": "item", "who": "classy117", "amount": 1}):
+            self.assertEqual(send(**body)[0], 400, body)
+        self.assertEqual(send(do="quit")[0], 404)
+        self.assertEqual(before, len(self.game.commands))
+        self.game.online = 0
+        self.assertIn("nobody is online", send(do="gunshot")[1]["error"])
+        self.assertEqual(send(do="clear")[0], 200)
+
+    def test_what_there_is_to_give(self):
+        media = f"{self.dir}/pz/server/media"
+        mod = f"{self.dir}/pz/server/steamapps/workshop/content/108600/1000001/mods/it/42/media"
+        for path, text in ((f"{media}/lua/shared/Translate/EN/ItemName.json", '{"Base.Axe": "Fire Axe", "Base.Axe_Old": "Fire Axe", "Base.Hole": "Hole", "Base.Secret": "Secret"}'),
+                           (f"{media}/lua/shared/Translate/EN/IG_UI.json", '{"IGUI_VehicleNameVan": "Big Van"}'),
+                           (f"{media}/scripts/a/items.txt", "module Base {\n item Axe\n {\n  DisplayCategory = ToolWeapon,\n }\n item Axe_Old {\n  DisplayCategory = ToolWeapon,\n }\n item Hole {\n  DisplayCategory = ZedDmg,\n }\n"
+                            " item Secret {\n  Hidden = true,\n }\n item NoName {\n }\n /* item Gone {\n } */\n}"),
+                           (f"{media}/scripts/cars.txt", "module Base {\n vehicle Van\n {\n  mass = 5,\n }\n vehicle VanSmashedLeft {\n  carModelName = Van,\n }\n vehicle Van_Red {\n  carModelName = Van,\n }\n}"),
+                           (f"{mod}/scripts/mine.txt", "module Lamps {\n item Lamp {\n  DisplayName = Good Lamp,\n  DisplayCategory = LightSource,\n }\n}")):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+        self.sign_in()
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "things"}), (200, {"items": [["Base.Axe", "Fire Axe", "Tool Weapon"]], "vehicles": [["Base.Van", "Big Van", ""]]}))
+        with open(self.ini, "a") as f:
+            f.write("\nMods=\\Lamps\n\nWorkshopItems=1000001\n")
+        self.assertIn(["Lamps.Lamp", "Good Lamp", "Light Source"], self.ask("/api/zomboid/options", {"op": "things"})[1]["items"])
+
     def test_the_files_as_text(self):
         self.sign_in()
         game, world = (self.ask("/api/zomboid/options", {"op": "text", "which": which}) for which in ("game", "world"))
@@ -4769,7 +4818,7 @@ class HelpersTest(unittest.TestCase):
         for path in ("/api/minecraft/command", "/api/minecraft/player", "/api/minecraft/restart", "/api/minecraft/start"):
             self.assertNotEqual(self.as_(helper, path, {"command": "list", "do": "kick", "name": "x"})[0], 403, path)
         for path in ("/api/minecraft/stop", "/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply",
-                     "/api/minecraft/rule", "/api/minecraft/lock", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
+                     "/api/minecraft/rule", "/api/minecraft/event", "/api/minecraft/lock", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
                      "/api/notifications", "/api/helpers"):
             status, answer = self.as_(helper, path, {"do": "list", "op": "read"})
             self.assertEqual(status, 403, path)

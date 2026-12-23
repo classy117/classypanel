@@ -1430,6 +1430,78 @@ def settled():
         return {"ok": True}
 
 
+# ---------- what there is to give ----------
+
+# Kinds of items that aren't things: wounds, bandages on a body, the holes in clothes, hair.
+NO_THINGS = {"ZedDmg", "Wound", "Bandage", "Appearance", "Hidden", "MaleBody", "Corpse"}
+found_things = {}  # the last list, and what it was made from
+
+
+def script_folders():
+    """Where the game's scripts and words are, and those of every mod that's in use."""
+    folders = [MEDIA]
+    for item in running(read_state())["items"]:
+        for path, inner, _ in os.walk(os.path.join(CONTENT, item, "mods")):
+            if "media" in inner:
+                folders.append(os.path.join(path, "media"))
+            inner[:] = [name for name in inner if name != "media"]
+    return folders
+
+
+def names_in(folder, kind):
+    """What the game calls things, in English: in a file of build 42, or the kind that mods had before."""
+    words, there = {}, os.path.join(folder, "lua", "shared", "Translate", "EN")
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.path.join(there, kind + ".json"), encoding="utf-8-sig") as f:
+            words.update({key: value for key, value in json.load(f).items() if isinstance(value, str)})
+    with contextlib.suppress(OSError):
+        with open(os.path.join(there, kind + "_EN.txt"), encoding="utf-8", errors="replace") as f:
+            words.update((key.removeprefix("ItemName_"), value) for key, value in re.findall(r'^\s*([\w.-]+)\s*=\s*"(.*)"', f.read(MAX_FILE), re.M))
+    return words
+
+
+def things():
+    """Every item and vehicle the server knows, with its name. Things with the same name and kind are in it once."""
+    folders = script_folders()
+    made_from = [(folder, os.stat(folder).st_mtime_ns) for folder in folders]
+    if found_things.get("from") == made_from:
+        return found_things["list"]
+    items, vehicles, names, cars = {}, {}, {}, {}
+    for folder in folders:
+        names.update(names_in(folder, "ItemName"))
+        cars.update(names_in(folder, "IG_UI"))
+        for path, _, files_there in os.walk(os.path.join(folder, "scripts")):
+            for name in files_there:
+                if not name.endswith(".txt"):
+                    continue
+                with open(os.path.join(path, name), encoding="utf-8", errors="replace") as f:
+                    text = re.sub(r"/\*.*?\*/", "", f.read(MAX_FILE), flags=re.S)
+                module = "Base"
+                for start in re.finditer(r"^\s*(module|item|vehicle)\s+([\w-]+)\s*(?=\{|$)", text, re.M):
+                    word, called = start.groups()
+                    if word == "module":
+                        module = called
+                        continue
+                    has = dict(re.findall(r"^\s*(\w+)\s*=\s*([^,\n]*)", re.compile(r"\s*\{?([^{}]*)").match(text, start.end())[1], re.M))
+                    if word == "item":
+                        items[f"{module}.{called}"] = (has.get("DisplayName", "").strip(), has.get("DisplayCategory", "").strip(), has.get("Hidden", "").strip().lower() == "true")
+                    elif not re.search("Smashed|Burnt", called):
+                        vehicles[f"{module}.{called}"] = has.get("carModelName", "").strip() or called
+    kinds, rides = {}, {}
+    for ident, (own, kind, hidden) in items.items():
+        name = names.get(ident) or own
+        if name and not hidden and kind not in NO_THINGS:
+            kinds.setdefault((name, kind), []).append(ident)
+    for ident, model in vehicles.items():
+        if cars.get("IGUI_VehicleName" + model):
+            rides.setdefault(cars["IGUI_VehicleName" + model], []).append(ident)
+    short = lambda ids: min(ids, key=lambda i: (len(i), i))  # noqa: E731, the plain one of a row with extras
+    found = {"items": sorted(([short(ids), name, re.sub(r"(?<=[a-z])(?=[A-Z])", " ", kind)] for (name, kind), ids in kinds.items()), key=lambda one: one[1].lower()),
+             "vehicles": sorted(([short(ids), name, ""] for name, ids in rides.items()), key=lambda one: one[1].lower())}
+    found_things.update({"from": made_from, "list": found})
+    return found
+
+
 MOD_OPS = {"mods": lambda request: mods(), "change": change_mods, "arm": lambda request: arm(), "back": lambda request: back(), "settled": lambda request: settled()}
 
 
@@ -1456,6 +1528,8 @@ def handle(request):
         return settings()
     if op == "text":
         return text_of(request.get("which"))
+    if op == "things":
+        return things()
     if op == "preset":
         return preset(request.get("name"))
     if op == "save":

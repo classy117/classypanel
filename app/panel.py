@@ -73,6 +73,7 @@ FILES = {
     "/minecraft.js": ("minecraft.js", "text/javascript; charset=utf-8"),
     "/zomboid.js": ("zomboid.js", "text/javascript; charset=utf-8"),
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
+    "/events.js": ("events.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
@@ -645,7 +646,7 @@ def abilities(server):
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and (server.get("files_socket") or server.get("options_socket")), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
             "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
             "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
-            "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
+            "events": "events" in can and server.get("rcon_port") and server.get("options_socket"), "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
     return [name for name, there in have.items() if there] if server.get("unit") else []
 
 
@@ -1633,6 +1634,8 @@ class Panel:
             return {"locked": self.locked(server)}
         if action == "player":
             return {"reply": self.player(server, body)}
+        if action == "event":
+            return self.event(server, body)
         if action == "cancel":
             with self.action_lock:
                 if ident not in self.countdowns:
@@ -1748,6 +1751,8 @@ class Panel:
             return ask_helper(server["options_socket"], {"op": "preset", "name": body.get("name")})
         if op == "text":
             return ask_helper(server["options_socket"], {"op": "text", "which": body.get("which")})
+        if op == "things":
+            return ask_helper(server["options_socket"], {"op": "things"})
         if op in ("wanted", "pictures"):
             return ask_helper(server["options_socket"], {"op": op, "pictures": body.get("pictures"), "last": body.get("last")})
         if op == "save":
@@ -3187,6 +3192,33 @@ class Panel:
                           "allow": "added {} to the whitelist", "disallow": "removed {} from the whitelist", "whitelist-on": "turned the whitelist on",
                           "whitelist-off": "turned the whitelist off"}[body["do"]].format(name))
         return reply
+
+    def event(self, server, body):
+        """Something happens in the world, because the owner says so. The game itself does it."""
+        if "events" not in abilities(server):
+            raise Problem("this server has no events", 404)
+        game, do = games.of(server), str(body.get("do"))
+        if do not in game.events:
+            raise Problem("unknown action", 404)
+        command, worked, words, most = game.events[do]
+        who, what, amount = body.get("who"), body.get("what"), body.get("amount", 1)
+        if "{who}" in command and not (isinstance(who, str) and game.name.fullmatch(who)):
+            raise Problem("pick a player first.", 400)
+        if "{what}" in command and not (isinstance(what, str) and re.fullmatch(r"[\w-]{1,60}\.[\w-]{1,100}", what)):
+            raise Problem("pick something first.", 400)
+        if "{amount}" in command and not (type(amount) is int and 1 <= amount <= most):
+            raise Problem(f"that has to be a number from 1 to {most}.", 400)
+        if do not in game.alone and self.online_players(server) == 0:
+            raise Problem("nobody is online for that.")
+        reply = self.command(server, command.format(who=who, what=what, amount=amount))
+        if not re.search(rf"\b{worked}\b", reply, re.I):
+            if re.search(r"no such user|not found", reply, re.I):
+                raise Problem(f"{who} isn't online any more.")
+            if "invalid position" in reply.lower():
+                raise Problem(f"there's no room for it where {who} is. it needs an open spot outside.")
+            raise Problem(f"zomboid said: {reply[:200]}" if reply else "zomboid didn't say if that worked.")
+        note(server, words.format(who=who, what=what, amount=amount))
+        return {"ok": True}
 
     def whitelist(self, server, on):
         """Zomboid's whitelist is a setting: "let anyone join"."""

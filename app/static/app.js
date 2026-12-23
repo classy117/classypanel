@@ -780,6 +780,7 @@ function draw(data) {
   settle();
   buttons();
   drawPace(data);
+  drawEvents();
   if (view === 'main' && Date.now() - historyAt > 300000) loadHistory();
   if (!arrived) { arrived = true; fresh(); follow(); }  // a notification may ask for a part of the page
 }
@@ -835,6 +836,7 @@ function switchTo(id) {
   showTab(id);  // right away, not once the server answers
   cursor = shown = '';
   closeAsk();
+  $('events').close();
   showProblem('');
   refresh();
 }
@@ -1437,7 +1439,8 @@ $('notesOpen').onclick = () => spin($('notesOpen'), async () => {
 });
 $('notesClose').onclick = () => $('notes').close();
 // Pressing beside a window closes it too. Not while you're typing a reason: then that press only puts the keyboard away.
-for (const box of [$('confirm'), $('notes')]) {
+wireEvents();
+for (const box of [$('confirm'), $('notes'), $('events')]) {
   let began = false;
   const beside = (event) => { const { left, right, top, bottom } = box.getBoundingClientRect(); return event.target === box && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom); };
   box.addEventListener('pointerdown', (event) => { began = beside(event) && document.activeElement !== $('why'); });
@@ -2154,7 +2157,7 @@ function openPart(name) {
   showPart(name);
 }
 for (const name of Object.keys(PARTS)) $(name + 'More').onclick = () => openPart(name);
-for (const button of document.querySelectorAll('.back')) button.onclick = leavePart;
+for (const button of document.querySelectorAll('#configPage .back')) button.onclick = leavePart;
 folded.push(() => { if (sought) seek(''); if (partShown) showPart(''); });
 
 // A way back down when you've scrolled up to read something older.

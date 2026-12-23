@@ -851,12 +851,12 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/minecraft/outside")[0], 401)
         self.sign_in()
         look = lambda: self.ask("/api/minecraft/outside")[1]  # noqa: E731
-        self.assertEqual(look(), {"weather": "clear", "hour": 12.0, "month": None, "fresh": True})
+        self.assertEqual(look(), {"weather": "clear", "hour": 12.0, "month": None, "fresh": True, "ago": 0, "day": 1200})
         before = len(self.game.commands)
         self.game.sky.update(raining=True, thundering=True, time=18500)
         self.assertEqual((look()["weather"], len(self.game.commands)), ("clear", before))  # not asked again so soon
         self.ask("/api/minecraft/event", {"do": "storm"})  # but it is after a change
-        self.assertEqual(look(), {"weather": "storm", "hour": 0.5, "month": None, "fresh": False})
+        self.assertEqual(look(), {"weather": "storm", "hour": 0.5, "month": None, "fresh": False, "ago": 0, "day": 1200})
         import games
         for old in (False, True):
             memo, self.game.old = {}, old
@@ -3184,7 +3184,7 @@ class ZomboidSettingsTest(unittest.TestCase):
     def test_what_it_is_like_outside(self):
         self.sign_in()
         look = lambda: self.ask("/api/zomboid/outside")[1]  # noqa: E731
-        self.assertEqual(look(), {"weather": None, "hour": None, "month": None, "fresh": False})
+        self.assertEqual(look(), {"weather": None, "hour": None, "month": None, "fresh": False, "ago": 0, "day": None})
         words = lambda text: struct.pack(">I", len(text)) + text.encode("utf-16-be")  # noqa: E731
         front = struct.pack(">3fi2fI2f", 0, -1, -1, 0, 0, .2, 2, 1, 1)
 
@@ -3212,7 +3212,7 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.game.commands.clear()
         save([0, 3, 4], ago=300)
         self.game.then = lambda text: text == "save" and save(falls=.5)
-        self.assertEqual(look(), {"weather": "storm", "hour": 13.5, "month": 6, "fresh": False})
+        self.assertEqual({**look(), "ago": 300}, {"weather": "storm", "hour": 13.5, "month": 6, "fresh": False, "ago": 300, "day": None})
         self.assertNotIn("save", self.game.commands)  # too soon after the change
         import games
         game, memo, helper = games.KINDS["zomboid"], {}, lambda request: {"weather": "clear", "hour": 1, "month": 1, "saved": saved}
@@ -3222,10 +3222,16 @@ class ZomboidSettingsTest(unittest.TestCase):
             memo.update(more)
             self.game.commands.clear()
             self.assertEqual((game.outside(ask, helper, memo)["fresh"], self.game.commands), (fresh, ["save"] * saves))
+        # A glance at the overview only makes it save after a change
+        for saved, memo, fresh, ago, saves in ((time.time() - 300, {}, True, 300, 0), (time.time() - 9000, {}, True, 0, 0), (time.time() - 60, {"changed": time.time() - 30}, False, 60, 1)):
+            self.game.commands.clear()
+            found = game.outside(ask, helper, memo, True)
+            self.assertEqual((found["fresh"], found["ago"], self.game.commands), (fresh, ago, ["save"] * saves))
         with open(self.lua, "a") as f:
-            f.write("SandboxVars = {\n    ClimateCycle = 4,\n}\n")
+            f.write("SandboxVars = {\n    ClimateCycle = 4,\n    DayLength = 27,\n}\n")
         self.assertEqual(self.ask("/api/zomboid/options", {"op": "outside"})[0], 404)  # that's not for the page
-        self.assertEqual(panel.ask_helper(f"{self.dir}/zomboid.sock", {"op": "outside"})["weather"], "storm")
+        told = panel.ask_helper(f"{self.dir}/zomboid.sock", {"op": "outside"})
+        self.assertEqual((told["weather"], told["day"]), ("storm", 86400))
 
     def test_what_there_is_to_give(self):
         media = f"{self.dir}/pz/server/media"

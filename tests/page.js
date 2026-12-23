@@ -141,7 +141,7 @@ let shop = null;  // its add-ons
 const broken = [];
 process.on('unhandledRejection', (error) => broken.push(error));
 const settle = () => new Promise((done) => setTimeout(done, 20));
-const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await settle(); };  // for a busy computer
+const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await settle(); };  // for a busy computer
 
 (async () => {
   for (const [, name] of text('index.html').matchAll(/<script src="\/([\w.]+)"/g)) vm.runInThisContext(text(name), { filename: name });
@@ -518,7 +518,12 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
   const does = (id) => $('eventsList').querySelector('[data-event="' + id + '"]'), did = () => asked.filter(([end]) => end === 'event').at(-1)?.[1], step = async (button) => { button.click(); await new Promise((done) => setTimeout(done, 700)); };
   assert.equal($('eventsOpen').hidden, true, 'not without its console');
   await other('zomboid'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 0, max: 20, names: [], ids: {} } }); await refresh();
-  assert.equal($('eventsOpen').hidden, false); $('eventsOpen').click();
+  // The strip on the overview: the same view, only a glance, and the way in
+  await settle(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent], [false, false, 'raining, 6:40 am']);
+  Object.assign(sky2, { ago: 300, day: 3600 }); await askOutside(); assert.equal($('overNow').textContent, 'raining, 6:40 am', 'the time stands still while nobody plays');
+  state.players = { online: 1, max: 20, names: ['BlockyBea'], ids: {} }; await refresh(); await askOutside(); assert.equal($('overNow').textContent, 'raining, 8:40 am');
+  state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); Object.assign(sky2, { ago: 0 }); await askOutside();
+  $('eventsOpen').click();
   assert.deepEqual([$('events').open, does('rain').disabled, does('horde').disabled], [true, false, true], 'the weather needs nobody');
   // The window shows what the game says
   await settle(); assert.deepEqual([sky, hour, $('eventsNow').textContent], ['rain', 6.7, 'raining, 6:40 am']);
@@ -542,7 +547,7 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
   assert.deepEqual([Boolean(giftIcon('Base.Axe')), giftIcon('Base.Nails'), SHOWS.zomboid.item.set(800, 600, { what: 'Base.Nails' }).time], [true, null, 0]);
   does('horde').click(); state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); assert.equal($('eventGo').disabled, true, 'they left');
   state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
-  state.status = 'offline'; await refresh(); assert.equal($('eventsOpen').hidden, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
+  state.status = 'offline'; await refresh(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent], [false, true, 'the server is off']); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
   // Minecraft has its own, in the same window
   await other('minecraft'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 1, max: 20, names: ['BlockyBea'], ids: {} } }); await refresh(); $('eventsOpen').click();
   assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); assert.deepEqual([did(), hour, $('eventsSaid').textContent], [{ do: 'midnight' }, 0, 'it\'s the middle of the night.']);

@@ -3229,14 +3229,14 @@ class Panel:
                 self.outsides[server["id"]] = {"memo": {**self.outsides.get(server["id"], {}).get("memo", {}), "changed": time.time()}}
         return {"ok": True}
 
-    def outside(self, server):
+    def outside(self, server, glance=False):
         """The weather and the time in the world, for the small window. Asked at most once in five seconds, however many people look."""
         if "events" not in abilities(server):
             raise Problem("this server has no events", 404)
         with self.outside_lock:
             mine = self.outsides.setdefault(server["id"], {"memo": {}})
             if time.monotonic() - mine.get("at", -9) > 5:
-                mine["found"] = games.of(server).outside(lambda commands: self.ask_console(server, commands), lambda request: ask_helper(server["options_socket"], request), mine["memo"])
+                mine["found"] = games.of(server).outside(lambda commands: self.ask_console(server, commands), lambda request: ask_helper(server["options_socket"], request), mine["memo"], glance)
                 mine["at"] = time.monotonic()
             return mine["found"]
 
@@ -3834,7 +3834,7 @@ class Handler(BaseHTTPRequestHandler):
         outside = re.fullmatch(r"/api/([a-z0-9]+)/outside", url.path)
         if outside:
             self.need_session(owner=True)
-            return self.reply(200, self.panel.outside(self.panel.server(outside[1])))
+            return self.reply(200, self.panel.outside(self.panel.server(outside[1]), "glance" in parse_qs(url.query)))
         script = re.fullmatch(r"/api/([a-z0-9]+)/copies/(windows|mac-linux)", url.path)
         if script:
             self.need_session(owner=True)

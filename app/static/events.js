@@ -4,7 +4,7 @@
 // blocks.js has those of Minecraft, and gifts.js the items that come out of the box. app.js has the rest of the page.
 //
 // Everything that moves is drawn here, with shapes of our own. While something plays there's one canvas over the whole page, for a few
-// seconds, and it's gone again after. The window has a small view of the world, which only moves while it's open.
+// seconds, and it's gone again after. The overview and the window have a small view of the world, which only moves while you can see it.
 //
 // An event: id, name, about and "said" (what the window says once it happened). With "levels", "who" or "what" it asks first. "sometimes" is another
 // look for the same event, which plays one time in so many.
@@ -48,7 +48,7 @@ const gameOf = () => (last.can?.includes('options') ? 'zomboid' : 'minecraft');
 let picked = null, things = {}, helicopters = {};  // the event that's asking: { event, who, what, level }, what there is to give on each server, and until when one is flying
 
 function drawEvents() {
-  $('eventsOpen').hidden = !eventful();
+  drawStrip();
   if (!$('events').open) return;
   if (!eventful()) return $('events').close();
   if (picked) return drawWho();
@@ -83,8 +83,9 @@ function tile(event, off) {
 // app.js calls this once, when the page is there.
 function wireEvents() {
   $('eventsOpen').onclick = openEvents;
+  if (window.IntersectionObserver) new IntersectionObserver(([one]) => { if (panes.overView) { panes.overView.near = one.isIntersecting; wake(); } }).observe($('overView'));
   $('eventsClose').onclick = () => $('events').close();
-  $('events').onclose = () => { picked = seen = null; clearTimeout(asks); };
+  $('events').onclose = () => { picked = null; delete panes.eventsView; wake(); };
   $('eventBack').onclick = () => { backToEvents(); drawEvents(); };
   $('eventFind').oninput = () => { if (picked && picked.all) drawWhat(); };
   $('eventStep').onsubmit = (submit) => {
@@ -95,14 +96,12 @@ function wireEvents() {
 function openEvents() {
   if (!eventful()) return;
   $('eventsSaid').textContent = '';
-  $('eventsList').dataset.key = sky = '';
-  hour = month = null;
-  waits = 0;
+  $('eventsList').dataset.key = '';
   backToEvents();
   $('events').showModal();
   drawEvents();
   $('events').scrollTop = 0;
-  lookOutside();
+  lookOutside('eventsView');
   sayOutside();
   askOutside();
 }
@@ -604,7 +603,8 @@ function endShow() {
 
 // The view from the window: what it's like in the world now. The panel asks the game, so it also follows when the weather changes by itself.
 // "sky" is rain, storm, snow or clear, and "hour" 0 to 24. '' and null are for when the game didn't say: then it's a quiet evening.
-let sky = '', hour = null, month = null, gazing = 0, seen = null, asks = 0, waits = 0;
+let sky = '', hour = null, month = null, asks = 0, waits = 0, askedAt = 0, skyOf = '';
+const panes = {};  // the views that are there, by canvas: the strip on the overview and the one in the window
 const mixed = (a, b, p) => a.map((x, i) => x + (b[i] - x) * p), paint = (rgb, alpha = 1) => 'rgba(' + rgb.map(Math.round) + ',' + alpha + ')';
 // How dark it is (0 to 1), how low the sun is, and where the sun or the moon is: how far along (0 to 1) and how high
 function daylight() {
@@ -656,18 +656,18 @@ const VIEWS = { zomboid: {  // a road out of town, one of them on it
   } } };
 function flakes(pen, w, h, t, all) { pen.fillStyle = 'rgba(239,242,250,.85)'; pen.beginPath(); for (const [x, y, own] of all) { const a = ((x + t * .02 * own) % 1) * w + Math.sin(t * own + y * 9) * 7, b = (y + t * .14 * own) % 1 * h; pen.moveTo(a, b); pen.arc(a, b, .8 + own * 1.1, 0, 7); } pen.fill(); }
 
-// The window. What stands still is drawn once, and again when the sky or the hour changes. Then the old view fades away.
-function lookOutside() {
-  const canvas = $('eventsView'), w = canvas.clientWidth || 500, h = canvas.clientHeight || 130, sharp = Math.min(2, window.devicePixelRatio || 1), sheet = () => Object.assign(document.createElement('canvas'), { width: w * sharp, height: h * sharp });
+// Is that view on the screen, with a server that's on? If not it doesn't move and nothing is asked.
+const inSight = (id) => !document.hidden && (id === 'eventsView' ? $('events').open : eventful() && view === 'main' && !$('events').open && panes[id]?.near !== false);
+// A view. What stands still is drawn once, and again when the sky or the hour changes. Then the old view fades away.
+function lookOutside(id) {
+  const canvas = $(id), tall = canvas.clientHeight || 112, zoom = tall / 112, w = (canvas.clientWidth || 500) / zoom, h = 112, sharp = Math.min(2, window.devicePixelRatio || 1) * zoom, sheet = () => Object.assign(document.createElement('canvas'), { width: w * sharp, height: h * sharp });
   Object.assign(canvas, { width: w * sharp, height: h * sharp });
-  const pen = canvas.getContext('2d'), scene = VIEWS[gameOf()], mine = seen = { still: sheet(), old: sheet(), faded: 1, kept: scene.set(w, h) };
+  const pen = canvas.getContext('2d'), scene = VIEWS[gameOf()], mine = { still: sheet(), old: sheet(), faded: 1, kept: scene.set(w, h), wide: canvas.clientWidth, near: panes[id]?.near };
+  let before = 0, gazing = 0;
+  panes[id] = mine;
   mine.draw = () => { const first = mine.still.getContext('2d'); first.setTransform(sharp, 0, 0, sharp, 0, 0); scene.still(first, w, h, mine.kept); };
   mine.fade = (wait) => { const last = mine.old.getContext('2d'); last.setTransform(1, 0, 0, 1, 0, 0); last.drawImage(canvas, 0, 0); mine.faded = wait ? -.7 : 0; };  // it waits a moment, so what plays comes first
-  mine.draw();
-  cancelAnimationFrame(gazing);
-  let before = 0;
-  const frame = (now) => {
-    if (!$('events').open || seen !== mine) { gazing = 0; return; }
+  const paintIt = (now) => {
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.globalAlpha = 1;
     pen.drawImage(mine.still, 0, 0);
@@ -680,33 +680,64 @@ function lookOutside() {
       pen.drawImage(mine.old, 0, 0);
     }
     before = now;
-    if (!calm.matches) gazing = requestAnimationFrame(frame);
   };
-  mine.show = () => frame(25000);  // with "reduce motion" on it only draws again when something changes
-  frame(calm.matches ? 25000 : performance.now());
+  const frame = (now) => {
+    gazing = 0;
+    if (panes[id] !== mine || !inSight(id)) return;
+    if (now - before > 30) paintIt(now);  // half of the screen's pictures is enough here, and easy on a phone's battery
+    gazing = requestAnimationFrame(frame);
+  };
+  mine.go = () => { if (!gazing && !calm.matches && inSight(id)) gazing = requestAnimationFrame(frame); };
+  mine.show = () => paintIt(25000);  // with "reduce motion" on it only draws again when something changes
+  mine.draw();
+  paintIt(calm.matches ? 25000 : performance.now());
+  mine.go();
+}
+// The strip on the overview, and the button that opens the actions. With the server off it's dark in there.
+function drawStrip() {
+  const strip = $('eventsOpen'), there = Boolean(last && EVENTS[gameOf()] && last.can?.includes('events') && owner());
+  strip.hidden = !there;
+  if (!there) { delete panes.overView; return; }
+  strip.disabled = !eventful();
+  if (skyOf !== current) { skyOf = current; sky = ''; hour = month = null; waits = askedAt = 0; delete panes.overView; }
+  sayOutside();
+  if (!panes.overView || $('overView').clientWidth && panes.overView.wide !== $('overView').clientWidth) lookOutside('overView');
+  wake();
+}
+// Moves again, and asks again if that's a while ago
+function wake() {
+  panes.overView?.go();
+  if (inSight('overView') && Date.now() - askedAt > 20000) askOutside();
 }
 // Something is different out there
 function nowOutside(weather, time, date = month) {
   if (weather === 'rain' && sky === 'snow' && gameOf() === 'minecraft') weather = 'snow';  // the rain that looked like snow stays that way
   const jump = weather !== sky || (time === null) !== (hour === null) || Math.abs(time - hour) > 1 && Math.abs(time - hour) < 23;
   if (!jump && Math.abs(time - hour) < .05) return;
-  if (jump && seen) seen.fade(waits > Date.now());
+  if (jump) for (const pane of Object.values(panes)) pane.fade(waits > Date.now());
   sky = weather; hour = time; month = date;
-  if (seen) { seen.draw(); if (calm.matches) seen.show(); }
+  for (const pane of Object.values(panes)) { pane.draw(); if (calm.matches) pane.show(); }
   sayOutside();
 }
 const CLOCK = (time) => { const all = Math.floor(time * 60 / 5) * 5 % 1440, hours = Math.floor(all / 60); return (hours % 12 || 12) + ':' + String(all % 60).padStart(2, '0') + (hours < 12 ? ' am' : ' pm'); };
-function sayOutside() { setText('eventsNow', [{ rain: 'raining', storm: 'a storm', snow: 'snowing', clear: 'clear sky' }[sky], hour !== null && CLOCK(hour)].filter(Boolean).join(', ')); }
-// Asks the game, while the window is open. After you changed something, what you did counts until the game has had time to do it.
+function sayOutside() {
+  const words = [{ rain: 'raining', storm: 'a storm', snow: 'snowing', clear: 'clear sky' }[sky], hour !== null && CLOCK(hour)].filter(Boolean).join(', ');
+  setText('eventsNow', words);
+  setText('overNow', eventful() ? words : last.status === 'offline' ? 'the server is off' : '');
+}
+// Asks the game, while you can see it. After you changed something, what you did counts until the game has had time to do it. On the overview it's
+// only a glance: that never makes the game save, so there the time since its last save is added.
 async function askOutside() {
   clearTimeout(asks);
-  const id = current;
+  const id = current, open = $('events').open;
   let soon = false;
+  askedAt = Date.now();
   if (!document.hidden) try {
-    const found = await api('/api/' + id + '/outside');
-    if (id !== current || !$('events').open) return;
+    const found = await api('/api/' + id + '/outside' + (open ? '' : '?glance=1'));
+    if (id !== current || !eventful()) return;
     soon = !found.fresh;
-    if (found.fresh || Date.now() > waits) nowOutside(found.weather || '', found.hour, found.month);
-  } catch (error) { if (error.status === 401) return eventFailed(error); }
+    const more = found.ago && found.day && last.players && last.players.online ? found.ago / found.day * 24 : 0;
+    if (found.fresh || Date.now() > waits) nowOutside(found.weather || '', (found.hour ?? null) === null ? null : (found.hour + more) % 24, found.month);
+  } catch (error) { if (error.status === 401 && open) return eventFailed(error); }
   if (id === current && $('events').open) { clearTimeout(asks); asks = setTimeout(askOutside, soon ? 3000 : 10000); }
 }

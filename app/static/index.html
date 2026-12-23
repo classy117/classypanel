@@ -157,13 +157,16 @@
     </nav>
 
     <div id="mainPage" class="page">
-    <div class="row"><h2>activity</h2><button id="eventsOpen" class="btn small" type="button" aria-haspopup="dialog" hidden>actions</button></div>
-    <dl class="stats glass">
+    <div class="row"><h2>activity</h2></div>
+    <section class="activity glass">
+    <button id="eventsOpen" class="plain outside strip" type="button" aria-haspopup="dialog" hidden><canvas id="overView" aria-hidden="true"></canvas><span id="overNow" class="now"></span><span class="more">actions<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></span></button>
+    <dl class="stats">
       <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
       <div><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd><dd id="names" class="names"></dd></div>
       <div><dt>server memory</dt><dd id="memory"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
       <div><dt>disk used</dt><dd id="disk"></dd></div>
     </dl>
+    </section>
     <div class="columns">
       <div id="place" class="place"><section id="console" class="console room">
         <div id="shade" class="shade" aria-hidden="true"><img class="light" src="/glow.png" alt=""></div>

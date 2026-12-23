@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.50.0: Room with a view (2026-12-23)
+- Added: the live view of your world is now on the overview, on top of the activity. You see the weather and the time in the game right away, for both games. It goes dark when the server is off.
+- Changed: tap that view to open the actions. The separate button is gone.
+
 ## 1.49.0: Look outside (2026-12-23)
 - Changed: the "events" button is now called "actions", for both games.
 - Added: the little window in there shows what it's really like on your server. If it rains in the game, it rains in the window, and it's the same time of day. It changes by itself too. Zomboid can be up to two minutes behind.

@@ -28,7 +28,7 @@ Before something ships:
 
 | page | what's on it, in this order |
 | --- | --- |
-| **overview** | how it's doing, who's on, the console and the chat, backups, logs. The owner makes things happen in the world with the "actions" button above it all |
+| **overview** | how it's doing, who's on, the console and the chat, backups, logs. The owner makes things happen in the world with the live view on top of the activity: it shows the weather and the time in the game, and pressing it opens the actions |
 | **players** | everyone who has played, how to join, the whitelist, bans |
 | **game** | the version and mode, mods, worlds, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
@@ -103,7 +103,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - The big effects are for fun, and only happen when you press for them, like a player's picture. They come from the game: a creeper for
   Minecraft, zombies for Zomboid.
 - What only the owner uses now and then gets no page of its own. It's a button where you'd look for it, that opens a window. The actions are one (events, in the
-  code): the same window for each game, with weather first, then trouble, then gifts. The small view in it shows the weather and the hour the game has right now. A new game brings its own list, drawings and view (Zomboid's are in `events.js`,
+  code): the same window for each game, with weather first, then trouble, then gifts. The way in is the live view on the overview. All of it is one button, and the word "actions" in its corner says so. It shows the weather and the hour the game has, only moves while you can see it, and is dark while the server is off. A new game brings its own list, drawings and view (Zomboid's are in `events.js`,
   Minecraft's in `blocks.js`, and the items of both in `gifts.js`).
 - An action plays over the whole page, most of them for about five seconds and never more than eight, in black shapes with a light behind them. You
   can still read what's under it, and a press or a scroll ends it. Only something that hits, like a shot, shakes the window, and only a little. The

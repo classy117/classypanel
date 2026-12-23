@@ -542,6 +542,23 @@ footer .words{margin:0;color:var(--dim)}
 .outside p{font-size:15px;position:absolute;left:14px;top:10px;right:14px;margin:0;color:#fff;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
 .outside p.bad{color:#ffb4b6}
 .outside p.now{top:auto;bottom:8px;font-size:14px;text-align:right}
+/* the same view across the top of the activity card. all of it is the button that opens the actions */
+.activity{overflow:hidden;margin-bottom:32px}
+.activity .stats{margin-bottom:0}
+.strip{display:block;width:100%;height:136px;margin:0;padding:0;border-radius:0;border-bottom:1px solid var(--line);text-align:left}
+.strip[hidden]{display:none}
+.strip:focus-visible{outline-offset:-4px;border-radius:20px 20px 0 0}
+.strip canvas{transition:filter .5s,transform .5s var(--out)}
+.strip .now{position:absolute;left:var(--pad);bottom:16px;color:#fff;font-size:15px;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
+.strip .more{position:absolute;right:16px;bottom:12px;display:flex;align-items:center;gap:4px;height:36px;padding:0 10px 0 16px;border:1px solid rgb(255 255 255/.22);border-radius:18px;background:rgb(14 14 14/.72);color:#fff;font-size:15px;font-weight:500;transition:background-color .12s,border-color .12s}
+.strip .more svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.strip:disabled{opacity:1;cursor:default}
+.strip:disabled canvas{filter:grayscale(1) brightness(.4)}
+.strip:disabled .more{display:none}
+.strip:disabled .now{color:var(--soft)}
+@media(hover:hover){.strip:hover:enabled .more{border-color:rgb(255 255 255/.5);background:rgb(60 60 58/.85)}.strip:hover:enabled canvas{transform:scale(1.015)}}
+.strip:active:enabled .more{background:rgb(60 60 58/.85)}
+@media(max-width:640px){.strip{height:112px}.strip .now{bottom:14px}.strip .more{right:12px;bottom:10px}}
 .tiles{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:10px;margin-top:8px}
 .tile{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;border:1px solid rgb(255 255 255/.12);border-radius:var(--in);background:rgb(255 255 255/.05);color:var(--ink);font:500 16px/1.4 Inter,system-ui,sans-serif;text-align:left;text-transform:inherit;cursor:pointer}
 .tile small{margin-top:2px;font-weight:350}

@@ -52,7 +52,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/schedule` | schedule | `{"on", "day", "hour"}`: restart every week on that day (0 is monday), or every day with null, once nobody is online. `restarts_at` in the state says what it is now. Owner only |
 | `GET /api/ID/search?q=WORDS` | console | lines of the console from the last 90 days, newest first, at most 200: `{"lines": [{"time", "level", "text"}], "more"}`. With `&in=chat` it's only the chat, and each line has its `chat` too |
 | `GET /api/ID/history` | power | memory and players over the last 24 hours |
-| `GET /api/ID/outside` | events | what it's like in the world: `weather` (rain, storm, snow, clear, or null when the game doesn't say), `hour` from 0 to 24, `month` from 0 to 11, and `fresh`, which is false while the game is still catching up |
+| `GET /api/ID/outside` | events | what it's like in the world: `weather` (rain, storm, snow, clear, or null when the game doesn't say), `hour` from 0 to 24, `month` from 0 to 11, `fresh`, which is false while the game is still catching up, `ago`, how many seconds old it is, and `day`, how many seconds a day in the game takes. With `?glance=1` a Zomboid server isn't asked to save for it |
 | `GET /api/ID/events` | power | what happened lately, newest first |
 | `POST /api/ID/command` | console | `{"command"}` |
 | `POST /api/ID/rules` | rules | the game rules of the world that's played, each true, false or a number |

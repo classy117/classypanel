@@ -1140,9 +1140,11 @@ def outside():
         with open(path, "rb") as f:
             found, saved = sky_in(f.read(4_000_000)), os.fstat(f.fileno()).st_mtime
     except (OSError, struct.error, ValueError):
-        return {"hour": None, "month": None, "weather": None, "saved": 0}
-    always = next((ENDLESS.get(item["value"]) for item in read_world(load(files()["world"]) or "") if item["key"] == "ClimateCycle"), None)
-    return {**found, "weather": always or found["weather"], "saved": saved}
+        return {"hour": None, "month": None, "weather": None, "saved": 0, "day": None}
+    world = {item["key"]: item["value"] for item in read_world(load(files()["world"]) or "")}
+    length = int(world["DayLength"]) if str(world.get("DayLength", "")).isdigit() else 0
+    minutes = {1: 15, 2: 30, 3: 60, 4: 90, 28: 1, 29: 2, 30: 5}.get(length) or (length - 3) * 60 * (5 <= length <= 27)
+    return {**found, "weather": ENDLESS.get(world.get("ClimateCycle")) or found["weather"], "saved": saved, "day": minutes * 60 or None}
 
 
 def folder_size(path):

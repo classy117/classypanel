@@ -70,6 +70,7 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/commands.js": ("commands.js", "text/javascript; charset=utf-8"),
+    "/zomboid.js": ("zomboid.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
@@ -593,7 +594,8 @@ def abilities(server):
     have = {"power": server.get("unit"), "count": server.get("players") in games.KINDS, "console": server.get("rcon_port"), "chat": "chat" in can,
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and server.get("files_socket"), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
             "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
-            "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "chat" in can}
+            "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
+            "options": server.get("options_socket")}
     return [name for name, there in have.items() if there] if server.get("unit") else []
 
 
@@ -741,6 +743,7 @@ class Panel:
         self.lists_asked = {}  # when each version's lists were last asked for
         self.updates = load_state("updates.json")
         self.locks = load_state("locks.json")
+        self.limits = {}  # how many players fit, for each run of a server that says so in its settings
         self.unapplied = load_state("unapplied.json")  # the settings that were changed while the server was running
         self.wishes = load_state("when-empty.json")  # who should restart once nobody is online
         self.empty_since = {}
@@ -1339,6 +1342,8 @@ class Panel:
             if server.get("players") in games.KINDS:
                 try:
                     out["players"] = games.of(server).players(server, lambda commands: self.ask_console(server, commands))
+                    if server.get("options_socket"):
+                        out["players"]["max"] = self.most_players(server, info) or out["players"]["max"]
                 except (OSError, ValueError, Problem):
                     out["status"] = "starting" if out["uptime"] < 300 else "not answering"
         else:
@@ -1494,6 +1499,11 @@ class Panel:
                 return self.set_times(server, body)
         if action == "schedule":
             return self.plan_restarts(server, body)
+        if action == "options":
+            if body.get("op") != "save":
+                return self.options(server, body)
+            with self.action_lock:
+                return self.options(server, body)
         if action == "copies":
             with self.action_lock:
                 return self.manage_copies(server, body)
@@ -1629,6 +1639,66 @@ class Panel:
             on = [i["file"] for i in reply["datapacks"] if i["on"] and i["file"] not in gone] + coming
             reply["behind"] = {"game": game, "files": sorted(f for f in on if packs.behind(f, game))} if game and after["mode"] != "plain" else None
         return reply
+
+    def options(self, server, body):
+        """Zomboid's settings, through zomboid.py. The server's own work right away, for as far as Zomboid can. The world's wait for a restart."""
+        if not server.get("options_socket"):
+            raise Problem("this server has no settings page", 404)
+        op, ident, game = body.get("op"), server["id"], games.of(server)
+        if op == "preset":
+            return ask_helper(server["options_socket"], {"op": "preset", "name": body.get("name")})
+        if op == "save":
+            self.need_quiet(server)
+            which, changes = body.get("which"), body.get("set")
+            before = ask_helper(server["options_socket"], {"op": "save", "which": which, "set": changes})["before"]
+            info = unit_info(server["unit"])
+            live = False
+            if before and which == "game" and info.get("ActiveState") == "active":
+                try:
+                    self.ask_console(server, [game.reload_command])
+                    live = True
+                except Problem:
+                    pass  # it's still starting, or stuck. then all of them wait for the next start
+            if before:
+                self.hold_options(ident, run_id(info), {
+                    f"{which}:{key}": (old, changes[key]) for key, old in before.items() if not live or game.needs_restart.fullmatch(key)})
+                names = sorted(before)
+                note(server, f"changed {len(names)} {'server' if which == 'game' else 'world'} setting{'s'[:len(names) > 1]}: "
+                     + ", ".join(names[:6]) + (" and more" if len(names) > 6 else ""))
+        elif op != "read":
+            raise Problem("unknown action", 404)
+        found = ask_helper(server["options_socket"], {"op": "read"})
+        for item in found["game"]:
+            item["later"] = bool(game.needs_restart.fullmatch(item["key"]))
+        return found
+
+    def hold_options(self, ident, now, changes):
+        """Remember what the game started with, for what it only reads at the next start. What's back to that isn't waiting any more."""
+        with self.lock:
+            held = self.unapplied.get(ident)
+            if not held or held["run"] != now:
+                held = {"run": now, "before": {}}
+            for key, (old, new) in changes.items():
+                if held["before"].setdefault(key, old) == new:  # None is a secret, so that one keeps waiting
+                    del held["before"][key]
+            held["changed"] = sorted(held["before"])
+            self.unapplied[ident] = held
+            save_state("unapplied.json", self.unapplied)
+
+    def most_players(self, server, info):
+        """The player limit in Zomboid's settings, as it was when it started. Asked once for each start."""
+        ident, now = server["id"], run_id(info)
+        known = self.limits.get(ident)
+        if not known or known[0] != now or known[1] is None and time.monotonic() - known[2] > 60:
+            try:
+                items = ask_helper(server["options_socket"], {"op": "read"})["game"]
+                most = next((int(item["value"]) for item in items if item["key"] == "MaxPlayers"), None)
+            except (Problem, ValueError):
+                most = None
+            known = self.limits[ident] = (now, most, time.monotonic())
+        held = self.unapplied.get(ident)
+        before = held["before"].get("game:MaxPlayers") if held and held["run"] == now else None
+        return int(before) if before else known[1]
 
     def hold_change(self, server, before, after):
         """Minecraft only reads its settings when it starts. Remember what it started with, so the page can say what's waiting."""
@@ -3379,14 +3449,16 @@ class Handler(BaseHTTPRequestHandler):
             size = -1
         url = urlsplit(self.path)
         path = url.path
-        files = re.fullmatch(r"/api/([a-z0-9]+)/(files|upload)", path)
+        files = re.fullmatch(r"/api/([a-z0-9]+)/(files|upload|options)", path)
         # Only someone who is signed in may send anything big.
         big = files and self.headers.get("X-Classypanel") == "1" and (self.panel.me(self.token(), self.door) or {}).get("role") == "owner"
-        limit = (100_000_000 if files[2] == "upload" else 4_000_000) if big else 8192
+        limit = {"upload": 100_000_000, "files": 4_000_000, "options": 200_000}[files[2]] if big else 8192
+        if files and files[2] == "options":
+            files = None  # an action like the others, only bigger
         if not 0 <= size <= limit:
             self.close_connection = True
             raise Problem("that's too big" if big else "bad request size", 413 if big else 400)
-        if big and files[2] == "upload":
+        if big and files and files[2] == "upload":
             self.need_session(owner=True)
             self.close_connection = True  # in case it's refused before the end
             query = {k: v[0] for k, v in parse_qs(url.query).items()}

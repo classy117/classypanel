@@ -40,6 +40,7 @@ import panel  # noqa: E402
 import passkey  # noqa: E402
 import push  # noqa: E402
 import qr  # noqa: E402
+import zomboid  # noqa: E402
 
 FAKE_SYSTEMCTL = """#!/bin/bash
 echo "$*" >> "$FAKE/calls"
@@ -2875,7 +2876,8 @@ def _zomboid_tests():
     def test_it_only_offers_what_it_can_do(self):
         self.sign_in()
         can = self.ask("/api/about")[1]["servers"][0]["can"]
-        self.assertEqual(set(can), {"power", "count", "console", "backups", "restore"})
+        self.assertEqual(set(can), {"power", "count", "console", "backups", "restore", "schedule"})
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "read"})[0], 404)
         self.assertEqual(self.ask("/api/zomboid/player", {"do": "op", "name": "classy117"})[0], 404)
 
     def test_quit_goes_through_the_button(self):
@@ -2896,6 +2898,163 @@ def _zomboid_tests():
 
 for _name, _test in _zomboid_tests().items():
     setattr(ZomboidTest, _name, _test)
+
+
+# In the shape Zomboid writes them, with words of our own.
+PZ_INI = """# People can fight
+PVP=true
+
+# How many fit. Min: 1 Max: 254 Default: 32
+MaxPlayers=16
+
+PublicName=knox = "town"
+
+# What to do: 1 - ban, 2 - kick, 3 - write, 4 - mute
+BadWordPolicy=3
+
+# Nobody but the panel
+RCONPassword=rcon-secret
+
+RCONPort=27015
+
+# A bot
+DiscordToken=very-secret
+"""
+PZ_LUA = """SandboxVars = {
+    VERSION = 6,
+    -- How many. Default = Normal
+    -- 1 = Insane
+    -- 4 = Normal
+    Zombies = 4,
+    -- More is more. Min: 0.00 Max: 4.00 Default: 0.60
+    FoodLootNew = 0.6,
+    -- A list
+    RemovalList = "Base.Hat",
+    StartDay = 9,
+    SomeTable = {
+        -- Min: -1 Max: 100 Default: 25
+        Thumpers = 25,
+        Loud = true,
+    },
+}
+"""
+
+
+class ZomboidSettingsTest(unittest.TestCase):
+    """The settings pages: the real panel and the real zomboid.py, with files like the game's."""
+
+    def settings(self, config):
+        ZomboidTest.settings(self, config)
+        config["servers"][0]["options_socket"] = os.path.join(self.dir, "zomboid.sock")
+
+    def setUp(self):
+        PanelTest.setUp(self)
+        base = f"{self.dir}/pz"
+        os.makedirs(f"{base}/data/Server")
+        os.makedirs(f"{base}/server/media/lua/shared/Sandbox")
+        self.ini, self.lua = f"{base}/data/Server/knox.ini", f"{base}/data/Server/knox_SandboxVars.lua"
+        for path, text in ((f"{base}/name", "knox\n"), (self.ini, PZ_INI), (self.lua, PZ_LUA),
+                           (f"{base}/server/media/lua/shared/Sandbox/Apocalypse.lua", PZ_LUA.replace("SandboxVars =", "return")),
+                           (f"{base}/server/media/lua/shared/Sandbox/Easy.lua", "return {\n    VERSION = 6,\n    FoodLootNew = 2.0,\n}\n")):
+            with open(path, "w") as f:
+                f.write(text)
+        helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/zomboid.py"], stdout=subprocess.PIPE, text=True,
+                                  env={"PZ_BASE": base, "ZOMBOID_SOCKET": f"{self.dir}/zomboid.sock"})
+        self.addCleanup(lambda: (helper.kill(), helper.communicate()))
+        self.assertEqual(helper.stdout.readline(), "ready\n")
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def save(self, which, **changes):
+        return self.ask("/api/zomboid/options", {"op": "save", "which": which, "set": {k.replace("__", "."): v for k, v in changes.items()}})
+
+    def test_it_reads_what_the_game_wrote(self):
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "read"})[0], 401)
+        self.sign_in()
+        self.assertIn("options", self.ask("/api/state")[1]["can"])
+        status, found = self.ask("/api/zomboid/options", {"op": "read"})
+        self.assertEqual(status, 200)
+        self.assertNotRegex(json.dumps(found), "(very|rcon)-secret")
+        game, world = ({item["key"]: item for item in found[which]} for which in ("game", "world"))
+        self.assertEqual(set(game), {"PVP", "MaxPlayers", "PublicName", "BadWordPolicy", "DiscordToken"})
+        self.assertEqual((game["PVP"]["kind"], game["PVP"]["about"], game["PVP"]["later"]), ("switch", "People can fight", False))
+        self.assertEqual([game["MaxPlayers"][k] for k in ("kind", "low", "high", "usual", "later", "about")], ["number", 1, 254, "32", True, "How many fit."])
+        self.assertEqual((game["DiscordToken"]["set"], game["DiscordToken"]["value"], game["BadWordPolicy"]["kind"]), (True, "", "menu"))
+        self.assertEqual(set(world), {"Zombies", "FoodLootNew", "RemovalList", "StartDay", "SomeTable.Thumpers", "SomeTable.Loud"})
+        self.assertEqual((world["Zombies"]["choices"], world["Zombies"]["usual"], world["Zombies"]["about"]), ([["1", "Insane"], ["4", "Normal"]], "4", "How many."))
+        self.assertEqual(found["presets"], ["Apocalypse", "Easy"])
+        values = self.ask("/api/zomboid/options", {"op": "preset", "name": "Easy"})[1]["values"]
+        self.assertEqual((values["FoodLootNew"], values["Zombies"]), ("2.0", "4"))  # what it leaves out is as in the first one
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "preset", "name": "../../../../../name"})[0], 404)
+        self.assertEqual(self.ask("/api/state")[1]["players"]["max"], 16)
+
+    def test_saving_changes_only_those_lines(self):
+        self.sign_in()
+        self.assertEqual(self.save("game", PVP="false", PublicName='a=b "c" \u00e9')[0], 200)
+        self.assertEqual(self.read(self.ini), PZ_INI.replace("PVP=true", "PVP=false").replace('knox = "town"', 'a=b "c" \u00e9'))
+        self.assertEqual(self.save("world", Zombies="1", FoodLootNew="2", RemovalList='Base."Axe\\', SomeTable__Thumpers="-1")[0], 200)
+        self.assertEqual(self.read(self.lua), PZ_LUA.replace("Zombies = 4", "Zombies = 1").replace("0.6,", "2.0,").replace('"Base.Hat"', '"Base.\\"Axe\\\\"').replace("Thumpers = 25", "Thumpers = -1"))
+        world = {item["key"]: item["value"] for item in self.ask("/api/zomboid/options", {"op": "read"})[1]["world"]}
+        self.assertEqual(world["RemovalList"], 'Base."Axe\\')
+        self.assertEqual(len(os.listdir(f"{self.dir}/pz/panel-files/versions/world")), 1)
+
+    def test_nothing_odd_gets_in(self):
+        self.sign_in()
+        for which, bad, status in (("game", {"MaxPlayers": "255"}, 400), ("game", {"MaxPlayers": "8.5"}, 400), ("game", {"MaxPlayers": 8}, 400), ("game", {"PVP": "maybe"}, 400),
+                                   ("game", {"PublicName": "x\nRCONPassword=y"}, 400), ("game", {"RCONPassword": "x"}, 404), ("game", {"RCONPort": "1"}, 404), ("game", {"New": "x"}, 404),
+                                   ("world", {"Zombies": "2"}, 400), ("world", {"RemovalList": "x\n}"}, 400), ("world", {"VERSION": "7"}, 404), ("world", {"FoodLootNew": "nan"}, 400),
+                                   ("rcon", {"PVP": "true"}, 400), ("game", {}, 400), ("game", ["PVP"], 400), ("game", {"PVP": "false", "MaxPlayers": "0"}, 400)):
+            self.assertEqual(self.ask("/api/zomboid/options", {"op": "save", "which": which, "set": bad})[0], status, bad)
+        self.assertEqual((self.read(self.ini), self.read(self.lua)), (PZ_INI, PZ_LUA))
+        self.assertNotIn("reloadoptions", self.game.commands)
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "format"})[0], 404)
+
+    def test_what_works_now_and_what_waits(self):
+        self.sign_in()
+        waiting = lambda: self.ask("/api/state")[1]["unapplied"]  # noqa: E731
+        self.save("game", PVP="false")
+        self.assertIn("reloadoptions", self.game.commands)
+        self.assertEqual(waiting(), [])
+        self.save("game", MaxPlayers="20")
+        self.save("world", Zombies="1")
+        self.save("game", DiscordToken="another")
+        self.assertEqual(waiting(), ["game:DiscordToken", "game:MaxPlayers", "world:Zombies"])
+        self.assertEqual(self.ask("/api/state")[1]["players"]["max"], 16)  # still what it started with
+        self.save("world", Zombies="4")
+        self.save("game", MaxPlayers="16")
+        self.assertEqual(waiting(), ["game:DiscordToken"])  # the others are back to what the game has
+        self.assertNotIn("another", self.read(f"{self.dir}/unapplied.json"))
+        self.put("active", "inactive")
+        self.game.commands.clear()
+        self.save("game", PVP="true")
+        self.assertEqual((waiting(), self.game.commands), ([], []))  # it's off, so they go in at the next start
+
+    def test_only_the_owner(self):
+        self.sign_in()
+        _, code = self.ask("/api/helpers", {"do": "add", "name": "Mod", "role": "moderator"})
+        self.cookie = ""
+        self.ask("/api/join", {"code": code["code"], "password": "a long password"})
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        for body in ({"op": "read"}, {"op": "save", "which": "game", "set": {"PVP": "false"}}):
+            self.assertEqual(self.ask("/api/zomboid/options", body)[0], 403)
+        self.assertIsNone(panel.DOOR_POSTS.fullmatch("/api/zomboid/options"))
+
+    def test_a_server_that_never_started(self):
+        os.remove(self.lua)
+        self.sign_in()
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "read"})[1]["world"], [])
+        self.assertEqual(self.save("world", Zombies="1")[0], 409)
+
+    def test_restarts_can_be_planned(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/api/zomboid/schedule", {"on": True, "day": 0, "hour": 5})[1], {"restarts_at": {"day": 0, "hour": 5}})
+
+
+for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
+    setattr(ZomboidSettingsTest, _name, getattr(PanelTest, _name))
+ZomboidSettingsTest.more_env = {}
 
 
 class DownloadTest(unittest.TestCase):

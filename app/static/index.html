@@ -324,6 +324,8 @@
       <div class="glass list">
         <section id="configBox" class="part"><h3><button id="configMore" class="folder" type="button"><span>game settings<small id="configSum">difficulty, player limit and distances.</small></span></button></h3></section>
         <section id="rulesBox" class="part" hidden><h3><button id="rulesMore" class="folder" type="button"><span>game rules<small id="rulesSum">pvp, monsters and more.</small></span></button></h3></section>
+        <section id="gameBox" class="part" hidden><h3><button id="gameMore" class="folder" type="button"><span>game settings<small id="gameSum">who can join, pvp and safehouses.</small></span></button></h3></section>
+        <section id="worldBox" class="part" hidden><h3><button id="worldMore" class="folder" type="button"><span>world settings<small id="worldSum">zombies, loot, power and water.</small></span></button></h3></section>
         <section id="backupsBox" class="part" hidden><h3><button id="backupsMore" class="folder" type="button"><span>backups and restarts<small id="backupsSum"></small></span></button></h3></section>
       </div>
       </section>
@@ -354,6 +356,36 @@
         <h2 id="rulesTitle" tabindex="-1">game rules</h2>
         <div class="row intro"><p id="rulesNote"></p></div>
         <div id="rules" class="stack" hidden></div>
+      </section>
+      <section id="gameRest" class="inside owner-only" aria-labelledby="gameTitle" hidden>
+        <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
+        <h2 id="gameTitle" tabindex="-1">game settings</h2>
+        <p id="gameEarly" class="found-note" hidden>zomboid writes its settings when it starts for the first time. start the server once, and they're all here.</p>
+      <form id="gameEditor" class="many" novalidate hidden>
+        <div class="row intro"><p>most of these work right away, also while people are playing.</p></div>
+        <div class="find"><input id="gameFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><p id="gameFound" role="status" hidden></p></div>
+        <div id="gameSettings" class="stack"></div>
+        <p id="gameProblem" class="bad" role="alert" hidden></p>
+        <div class="actions"><span id="gameNote" role="status"></span><button id="gameSave" class="btn fills" type="submit">save</button>
+          <button id="gameDiscard" class="btn danger" type="button" hidden>discard changes</button></div>
+      </form>
+      </section>
+      <section id="worldRest" class="inside owner-only" aria-labelledby="worldTitle" hidden>
+        <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
+        <h2 id="worldTitle" tabindex="-1">world settings</h2>
+        <p id="worldEarly" class="found-note" hidden>zomboid writes its settings when it starts for the first time. start the server once, and they're all here.</p>
+      <form id="worldEditor" class="many" novalidate hidden>
+        <div class="row intro"><p>these take effect after a restart. what players have already seen mostly stays as it was, such as loot and cars.</p></div>
+        <div class="find"><input id="worldFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><p id="worldFound" role="status" hidden></p></div>
+        <section id="presetBox" class="preset">
+          <h3>start from a preset</h3>
+          <div class="glass box"><label class="setting picks"><span><span>one of the game's own</span><small>it fills in this whole page, and nothing changes until you save.</small></span><span class="pop"><select id="presetPick" aria-label="Preset"></select></span></label></div>
+        </section>
+        <div id="worldSettings" class="stack"></div>
+        <p id="worldProblem" class="bad" role="alert" hidden></p>
+        <div class="actions"><span id="worldNote" role="status"></span><button id="worldSave" class="btn fills" type="submit">save</button>
+          <button id="worldDiscard" class="btn danger" type="button" hidden>discard changes</button></div>
+      </form>
       </section>
       <section id="backupsRest" class="inside owner-only" aria-labelledby="backupsTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
@@ -483,7 +515,7 @@
                 <p>to reach this panel away from home, set up tailscale. it's free, and only your own devices get in. on this computer, run:</p>
                 <code id="pairCommand" class="command"></code>
                 <div class="get"><button id="pairCommandCopy" class="btn small" type="button">copy</button><button id="pairAgain" class="btn small" type="button">check again</button></div>
-                <p class="small">it asks before it installs tailscale, and shows a link to sign in. minecraft keeps running.</p>
+                <p class="small">it asks before it installs tailscale, and shows a link to sign in. your game keeps running.</p>
               </div>
             </div>
           </div>
@@ -516,7 +548,7 @@
             <p id="releaseText"></p>
             <pre id="releaseLines" hidden></pre>
             <div class="get"><button id="releaseGo" class="btn small solid" type="button" hidden>update</button><button id="releaseCheck" class="btn small" type="button">check now</button></div>
-            <p class="small">every update is checked for a real classypanel signature first. minecraft keeps running.</p>
+            <p class="small">every update is checked for a real classypanel signature first. your game keeps running.</p>
           </div>
         </div>
       </section>
@@ -572,6 +604,7 @@
 <div id="menu" class="menu glass" role="menu" hidden></div>
 <div id="problem" class="notice glass" role="alert" hidden><span id="problemText"></span><button id="problemClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
 <div id="toast" class="notice glass quiet"><i class="dot"></i><span id="toastText" role="status"></span></div>
+<script src="/zomboid.js"></script>
 <script src="/app.js"></script>
 <link rel="prefetch" as="script" href="/names.js" id="namesFile">
 <script src="/commands.js"></script>

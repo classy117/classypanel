@@ -1,0 +1,11 @@
+[Unit]
+Description=Socket for the panel's helper for Zomboid's settings
+
+[Socket]
+ListenStream=/run/classypanel-zomboid.sock
+# Only the panel can connect.
+SocketUser=classypanel
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

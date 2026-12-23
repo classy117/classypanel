@@ -48,6 +48,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/restart` | power | the same |
 | `POST /api/ID/cancel` | power | stops that countdown |
 | `POST /api/ID/whenempty` | power, count | `{"on"}`: restart once nobody is online |
+| `POST /api/ID/options` | options | `{"op": "read"}` gives Zomboid's settings as `game` and `world`, with what each can be. `{"op": "save", "which", "set": {key: value}}` changes some, every value as text, and answers like read. `later` ones and all of the world's wait for a restart. `{"op": "preset", "name"}` gives the values of one of the game's presets. Owner only |
 | `POST /api/ID/schedule` | schedule | `{"on", "day", "hour"}`: restart every week on that day (0 is monday), or every day with null, once nobody is online. `restarts_at` in the state says what it is now. Owner only |
 | `GET /api/ID/search?q=WORDS` | console | lines of the console from the last 90 days, newest first, at most 200: `{"lines": [{"time", "level", "text"}], "more"}` |
 | `GET /api/ID/history` | power | memory and players over the last 24 hours |

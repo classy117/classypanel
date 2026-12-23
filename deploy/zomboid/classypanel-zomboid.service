@@ -1,0 +1,26 @@
+[Unit]
+Description=The panel's helper for Zomboid's settings
+Requires=classypanel-zomboid.socket
+
+[Service]
+User=zomboid
+ExecStart=/usr/bin/python3 -I /opt/classypanel/zomboid.py
+UMask=0027
+MemoryMax=200M
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+# All of it, because a restore swaps the data folder for a new one. The backups and the passwords are out of reach.
+ReadWritePaths=/opt/zomboid
+InaccessiblePaths=-/opt/zomboid/backups -/opt/zomboid/rcon.pass -/opt/zomboid/admin.pass
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX

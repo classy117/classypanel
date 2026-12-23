@@ -95,8 +95,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#logsText,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#logsText,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -533,13 +533,13 @@ footer .words{margin:0;color:var(--dim)}
 .setting{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;cursor:pointer}
 .setting>span:first-child{flex:1;min-width:0}
 .setting>span{min-width:0}
-#editor small.bad{color:#ff8a8d}
-#editor small.bad:empty{display:none}
+:is(#editor,#gameEditor,#worldEditor) small.bad{color:#ff8a8d}
+:is(#editor,#gameEditor,#worldEditor) small.bad:empty{display:none}
 .setting.changed>span>span:first-child::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
 .setting:has(:disabled){cursor:default}
 /* what's locked is greyed out, but still easy to read. the lock itself stays bright */
 .setting:has(:disabled)>span>span:first-child{color:var(--faint)}
-#editor select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
+:is(#editor,#gameEditor,#worldEditor) select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
 /* big enough for a finger, without making the row taller */
 .lock{display:inline-grid;place-items:center;width:44px;height:44px;margin:-12px 0 -12px 2px;padding:0;border:0;border-radius:12px;background:none;color:var(--dim);vertical-align:middle;cursor:pointer}
 .lock[aria-pressed=true]{color:var(--ink)}
@@ -550,10 +550,11 @@ footer .words{margin:0;color:var(--dim)}
 .lock[aria-pressed=true] path{transform:none}
 .setting.wide{flex-wrap:wrap}
 .setting.wide>span{flex:1 1 100%}
-.setting input[type=number],.setting textarea{min-height:44px;padding:9px 16px;font-size:16px}
+.setting input[type=number],.setting input[type=password],.setting textarea{min-height:44px;padding:9px 16px;font-size:16px}
 .setting input[type=number]{appearance:textfield;-moz-appearance:textfield;flex:none;width:96px;text-align:right}
 .setting input::-webkit-inner-spin-button{appearance:none}
-.setting textarea{width:100%;resize:vertical}
+.setting textarea,.setting input[type=password]{width:100%}
+.setting textarea{resize:vertical}
 .setting input[aria-invalid=true]{border-color:#ff8a8d}
 /* a slider and its number. on a phone they get a line of their own, so there's room to be exact */
 .setting.slides{flex-wrap:wrap}
@@ -588,28 +589,35 @@ footer .words{margin:0;color:var(--dim)}
 .tap input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 .switch-box:checked::after{translate:20px;background-color:#111}
 html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{background-color:rgb(150 150 146/.45);box-shadow:var(--drop)}
-#editor .actions{align-items:center}
-#editor:not(.changed) #editSave{display:none}  /* it comes with the first change */
-#editNote{flex:1 1 100%;font-size:14px;color:var(--dim)}
-#editNote:empty{display:none}
-#editor.changed #editNote{color:var(--ink)}
-@media(min-width:641px){#editor.changed #editNote{flex:1 1 200px}}
+:is(#editor,#gameEditor,#worldEditor) .actions{align-items:center}
+:is(#editor,#gameEditor,#worldEditor):not(.changed) :is(#editSave,#gameSave,#worldSave){display:none}  /* it comes with the first change */
+:is(#editNote,#gameNote,#worldNote){flex:1 1 100%;font-size:14px;color:var(--dim)}
+:is(#editNote,#gameNote,#worldNote):empty{display:none}
+:is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){color:var(--ink)}
+@media(min-width:641px){:is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){flex:1 1 200px}}
 /* on a phone the words get their own line and the buttons fill the width below, sharing a line when they fit */
 #pending>span{flex-basis:160px}  /* so both buttons fit beside the words on a tablet too */
-@media(max-width:640px){#editor.changed .actions>.btn{flex:1 1 0;min-width:max-content}#pending{padding:16px}}
+@media(max-width:640px){:is(#editor,#gameEditor,#worldEditor).changed .actions>.btn{flex:1 1 0;min-width:max-content}#pending{padding:16px}}
 @media(max-width:720px){#pending>span{flex-basis:100%}#pending>.btn{flex:1 1 0;min-width:max-content}}
-@media(max-width:360px){#pending>.btn,#editor.changed .actions>.btn{padding:0 12px}}
+@media(max-width:360px){#pending>.btn,:is(#editor,#gameEditor,#worldEditor).changed .actions>.btn{padding:0 12px}}
 /* the other way to edit is up here, so the buttons at the bottom are only about your changes */
 .intro{min-height:24px;margin-bottom:16px}
 .intro p{margin:0;font-size:14px;color:var(--dim)}
-#editor>.actions{margin-top:20px}
+:is(#editor,#gameEditor,#worldEditor)>.actions{margin-top:20px}
 .intro .words{font-size:14px}
-@media(min-width:641px){#editNote{order:1;flex:1 1 0;margin-left:8px}}
+@media(min-width:641px){:is(#editNote,#gameNote,#worldNote){order:1;flex:1 1 0;margin-left:8px}}
 /* with something to save, the buttons stay in view. the waiting changes go there too, and they come first */
-body:not(:has(#pending:not([hidden]))) #editor.changed .actions{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:4}
+body:not(:has(#pending:not([hidden]))) :is(#editor,#gameEditor,#worldEditor).changed .actions{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:4}
 /* unsaved settings look like the waiting changes on the files page */
-#editor.changed .actions{gap:12px 20px;padding:16px var(--pad);border:1px solid var(--red);border-radius:20px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
-#editor.changed #editNote{order:0;margin-left:0;font-size:inherit}  /* the words first and the buttons after, like the waiting changes */
+:is(#editor,#gameEditor,#worldEditor).changed .actions{gap:12px 20px;padding:16px var(--pad);border:1px solid var(--red);border-radius:20px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
+:is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){order:0;margin-left:0;font-size:inherit}  /* the words first and the buttons after, like the waiting changes */
+/* zomboid has hundreds of settings, so its pages start with a search box. what a section folds away is part of the same list */
+.find{margin-bottom:32px}
+.find input{display:block;width:100%;min-height:48px;padding:0 20px;font-size:16px}
+.find input::-webkit-search-cancel-button{display:none}
+.find p{margin:12px 0 0;font-size:14px;color:var(--dim)}
+.many .preset{margin-bottom:32px}
+.many .fold[aria-expanded=true]{border-bottom:1px solid var(--line)}
 .pop{position:relative;display:flex}
 .setting>.pop{flex:none;max-width:60%}
 .pop select{appearance:none;max-width:100%;min-height:44px;padding:0 36px 0 16px;background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);font-size:15px;cursor:pointer}
@@ -686,7 +694,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#logsText,#chatText,#editText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#logsText,.find input,#chatText,#editText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass

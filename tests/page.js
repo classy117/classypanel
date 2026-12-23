@@ -110,13 +110,17 @@ let refuse = null, away = 0;
 const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: [],
   players: { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }, memory: { used: 1e9, limit: 5e9 }, disk: { used: 1e9, total: 9e9 }, log: { reset: true, cursor: 'c', lines: [{ time: Date.now(), level: 'INFO', text: 'hello' }] }, chat: [], problems: [], files: true, console: true,
   locked: [], unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
+const amount = (key, value, low, high) => ({ key, value, kind: 'number', low, high, usual: value, whole: Number.isInteger(high) && !String(value).includes('.'), about: '' });
+const options = { presets: ['Apocalypse'], game: [amount('MaxPlayers', '8', 1, 254), { key: 'PVP', value: 'true', kind: 'switch', about: 'players can fight', later: false }],
+  world: [{ key: 'Zombies', value: '4', kind: 'menu', choices: [['1', 'Insane'], ['4', 'Normal']], usual: '4', about: '' }, amount('ZombieConfig.PopulationMultiplier', '0.65', 0, 4), { key: 'SomeMod.Loud', value: 'true', kind: 'switch', about: 'very' }] };
 const person = (name, more) => ({ id: '', name, listed: false, op: false, banned: false, reason: '', seen: 1, ...more });
 window.fetch = async (where, { body } = {}) => {
   const request = body && JSON.parse(body), end = String(where).split('?')[0].split('/').pop();
   if (end === 'state' && away) { away--; throw new Error('no connection'); }
   asked.push([end, request]);
   if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
-  const answer = { search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper' }, { time: 1, level: 'WARN', text: 'a creeper' }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  if (end === 'options' && request.op === 'save') for (const [key, value] of Object.entries(request.set)) options[request.which].find((one) => one.key === key).value = value;
+  const answer = { options, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper' }, { time: 1, level: 'WARN', text: 'a creeper' }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
@@ -380,6 +384,31 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   on('A', 'B'); const [one] = $('names').children;
   assert.deepEqual(on('A', 'C'), ['A', 'C']); assert.equal($('names').children[0], one); assert.deepEqual(on(), []);
   ticked($('inviteCopy')); assert.equal($('inviteCopy').textContent, 'copy', 'a tick changes no words');
+
+  // Zomboid's settings: every one has a name, in a section, and no name is in there twice.
+  for (const which of ['game', 'world']) {
+    const keys = ZOMBOID[which].trim().split('\n').filter((line) => !/^(==|--)/.test(line)).map((line) => { assert.equal(line.split(' | ').length, 3, line); return line.split(' | ')[0]; });
+    assert.equal(new Set(keys).size, keys.length); assert.ok(keys.length > 100);
+  }
+  Object.assign(state, { id: 'zomboid', name: 'knoxtown', files: false, chat: undefined, can: ['options', 'schedule'], unapplied: ['world:Zombies', 'world:ZombieConfig.PopulationMultiplier'] }); delete state.chat;
+  openPage('main'); await refresh(); openPage('config'); await settle();
+  assert.deepEqual(document.querySelectorAll('#views button').filter((b) => !b.hidden).map((b) => b.dataset.view), ['main', 'config']);
+  assert.deepEqual([$('configBox').hidden, $('gameBox').hidden, $('worldBox').hidden], [true, false, false]);
+  assert.match($('waitsText').textContent, /: how many zombies changed/, 'the number that goes with a menu isn\'t mentioned');
+  const row = (which, name) => $(which + 'Settings').querySelectorAll('.setting').find((one) => one.children[0].children[0].textContent === name), field = (which, name, tag) => row(which, name).querySelectorAll(tag)[0];
+  assert.equal(row('world', 'loud').closest('.box').parentNode.children[0].textContent, 'from some mod', 'what a mod adds gets a section of its own');
+  assert.equal(field('world', 'how many zombies', 'select').value, '4');
+  field('world', 'how many zombies', 'select').value = '1'; field('world', 'how many zombies', 'select').fire('input');
+  assert.equal(field('world', 'how many', 'input').value, '2.5', 'the menu fills in its number');
+  assert.ok(dirty()); assert.match($('worldNote').textContent, /2 changes/); assert.equal($('worldEditor').classList.contains('changed'), true);
+  $('worldFind').value = 'cars'; $('worldFind').oninput(); assert.equal(row('world', 'how many zombies').hidden, true); $('worldFind').value = ''; $('worldFind').oninput(); assert.equal(row('world', 'how many zombies').hidden, false);
+  field('game', 'player limit', 'input').value = '300'; field('game', 'player limit', 'input').fire('input'); assert.equal($('gameSave').disabled, true, 'too many');
+  field('game', 'player limit', 'input').value = '8'; field('game', 'player limit', 'input').fire('input'); assert.equal($('gameSave').disabled, true, 'back to what it was');
+  $('worldEditor').requestSubmit(); await new Promise((done) => setTimeout(done, 750));
+  assert.deepEqual(asked.filter(([end, r]) => end === 'options' && r.op === 'save').map(([, r]) => r.set), [{ Zombies: '1', 'ZombieConfig.PopulationMultiplier': '2.5' }]);
+  assert.equal(dirty(), false); assert.match($('worldNote').textContent, /restart the server/);
+  Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: [], unapplied: [] }); closeEditor(); openPage('main'); await refresh();
+  assert.equal(document.querySelectorAll('#views button').filter((b) => b.hidden).length, 0);
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

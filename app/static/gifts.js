@@ -1,5 +1,5 @@
 'use strict';
-// What comes out of the box when the owner gives someone one of the items the events window starts with: each has a drawing of its own, and something
+// What comes out of the box when the owner gives someone one of the items the actions window starts with: each has a drawing of its own, and something
 // it does. Every other item only shows its name. events.js and blocks.js have the box, and call gift().
 //
 // A drawing gets the pen, with the item's middle at 0,0 and 100 for its height, and t: the seconds since it came out. It's calm until 1, so a small
@@ -18,216 +18,329 @@ function tilted(pen, x, y, angle, draw, wide = 1, tall = wide) { pen.save(); pen
 
 const CELL = 6.25;
 // Rows of letters, each a color. "each" can change a square, or leave it out by giving nothing.
-function art(pen, rows, colors, each) {
+function art(pen, rows, colors, each, cell = CELL) {
   const wide = Math.max(...rows.map((row) => row.length));
-  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { let color = colors[row[x]]; if (color && each) color = each(x, y, color); if (color) { pen.fillStyle = color; pen.fillRect((x - wide / 2) * CELL, (y - rows.length / 2) * CELL, CELL + .7, CELL + .7); } } });
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { let color = colors[row[x]]; if (color && each) color = each(x, y, color); if (color) { pen.fillStyle = color; pen.fillRect((x - wide / 2) * cell, (y - rows.length / 2) * cell, cell + .7, cell + .7); } } });
 }
 function shine(pen, x, y, size, strong) { if (strong <= 0) return; pen.fillStyle = 'rgba(255,255,255,' + strong + ')'; for (const [w, h] of [[1, .24], [.24, 1], [.5, .5]]) pen.fillRect(x - size * w / 2, y - size * h / 2, size * w, size * h); }
 const blink = (t, late, every = 1.6) => { const p = ((t - late) % every + every) % every; return t > late && p < .5 ? Math.sin(p / .5 * Math.PI) : 0; };
-const INGOT = ['....oooooooo', '...owlllllmo', '..owllllllmo', '.owllllllmmo', 'owwwwwwwmmdo', 'ommmmmmmddo.', 'ommmmmmddo..', 'oooooooo....'];
-const ingot = (pen, colors, t, gleam) => art(pen, INGOT, colors, (x, y, color) => (gleam && Math.abs(x + y - gleam * 26 + 4) < 1.6 && color !== colors.o ? '#fff' : color));
+// Something that lies on the ground there turns around, and it's as thick as one square.
+function spun(pen, angle, draw) {
+  const wide = Math.cos(angle), deep = Math.sin(angle) * CELL;
+  for (let i = 0; i < 5; i++) { pen.save(); pen.translate((i / 4 - .5) * deep, 0); pen.scale(Math.abs(wide) < .03 ? .03 : wide, 1); draw(); pen.restore(); }
+}
+// A block, seen from a corner. Each side is a grid of its own: paint(a, b) gives the color of a square, a to the right and b down.
+function cube(pen, size, paint, n = 8) {
+  const w = size * .87, h = size * .5;
+  for (const [side, dark, ax, ay, bx, by, x, y] of [['top', 0, w / n, h / n, -w / n, h / n, 0, -h * 2], ['left', .22, w / n, h / n, 0, size / n, -w, -h], ['right', .42, w / n, -h / n, 0, size / n, 0, 0]]) {
+    pen.save(); pen.transform(ax, ay, bx, by, x, y);
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const color = paint(a, b, side); if (color) { pen.fillStyle = color; pen.fillRect(a, b, 1.1, 1.1); } }
+    if (dark) { pen.fillStyle = 'rgba(0,0,0,' + dark + ')'; pen.fillRect(0, 0, n, n); }
+    pen.restore();
+  }
+}
+// Eating it, the way you do there: it goes up and down in front of you, with crumbs, and then it's gone. What it gave you is counted under it.
+function eaten(pen, t, draw, crumbs, count) {
+  const gone = 2.3, p = during(t, 1, 1.15) * (t < gone), left = 1 - ease(during(t, gone, gone + .12));
+  if (left > 0) tilted(pen, 0, Math.sin(t * 24) * 4 * p, -.08 * p, draw, left);
+  for (let i = 0; i < 6; i++) bitsOff(pen, (odd(i) - .5) * 24, 14, t - 1.1 - i * .2, 7, crumbs, { seed: i, time: .55, size: 7, wide: 90, up: 40, fall: 260 });
+  if (t > gone) for (let i = 0; i < 5; i++) { const at = t - gone - .1 - i * .1, big = at < 0 ? 0 : 1 + .35 * Math.sin(Math.min(1, at / .22) * Math.PI); if (big) tilted(pen, (i - 2) * 33, 0, 0, count, big); }
+}
+const HEART = ['.oo.oo.', 'oyyoyyo', 'oywyyyo', 'oyyyygo', '.oyygo.', '..ogo..', '...o...'];
+const DRUMSTICK = ['..ooo..', '.obabo.', 'obabbbo', 'obbbbdo', '.obbdo.', '..oowo.', '....owo', '.....o.'];
+const INGOT = ['.........oooo..', '......ooollllo.', '...ooollllllllo', '.oolllllllllwmo', 'owlllllllwwwmdo', 'omwwllwwwmmmddo', 'ommmwwmmmmmddo.', 'ommmwmmmmddoo..', '.ommwmmddoo....', '..omwmdoo......', '...oooo........'];
+const ingot = (pen, colors, gleam) => art(pen, INGOT, colors, (x, y, color) => (gleam && Math.abs(x + y - gleam * 30 + 3) < 1.6 && color !== colors.o ? '#fff' : color));
+const STONES = (a, b) => ['#6f7074', '#7c7d81', '#67686c', '#84858a'][Math.floor(odd(a * 7 + b * 3) * 4)];
 
 const BLOCK_GIFTS = {
   diamond(pen, t) {
-    const spin = t > 1 && t < 2.2 ? Math.cos(during(t, 1, 2.2) * Math.PI * 4) : 1;
-    tilted(pen, 0, 0, 0, () => art(pen, ['...oooooooo...', '..owwbbbbcco..', '.owwbbbbbccdo.', 'owwbbbbbbcccdo', 'oooowwwwwwoooo', '.obbwbbbbcddo.', '..obbwbbcddo..', '...obbwcddo...', '....obwddo....', '.....obdo.....', '......oo......'], { o: '#0f4a52', w: '#e2fffb', b: '#7ff0e6', c: '#46cfc8', d: '#259a9b' }), spin || .02, 1);
-    for (const [x, y, late] of [[-26, -24, .4], [30, -4, 1], [-6, 26, 1.6], [22, -30, 2.2]]) shine(pen, x, y, 26, blink(t, late, 2.4));
+    spun(pen, t < 1 ? 0 : (t - 1) * 2.4 * ease(during(t, 1, 1.5)), () => art(pen, ['....oooo....', '...owbbco...', '..owwbbcco..', '.owwbbbbcdo.', '.owbbwwbcdo.', 'owwbwbbcccdo', 'owbwbbbccddo', 'owbbbbbccddo', 'obbccccdddeo', '.obcccdddeo.', '.ocdccddweo.', '..oddddbeo..', '...oooooo...'], { o: '#12606a', w: '#ffffff', b: '#9cf7ea', c: '#45e2d0', d: '#22b9ae', e: '#16898b' }));
+    for (const [x, y, late] of [[-22, -20, .5], [24, 6, 1.3], [-4, 28, 2.1], [16, -32, 2.9]]) shine(pen, x, y, 20, blink(t, late, 2.6) * .9);
   },
   golden_apple(pen, t) {
-    const beat = 1 + Math.max(0, Math.sin((t - 1) * 5)) * .07 * (t > 1);
-    if (t > .6) for (let i = 0; i < 8; i++) tilted(pen, 0, 0, i * Math.PI / 4 + t * .5, () => { pen.fillStyle = 'rgba(255,214,90,' + .3 * during(t, .6, 1.4) + ')'; pen.fillRect(44, -4, 26, 8); pen.fillRect(76, -2.5, 12, 5); });
-    tilted(pen, 0, 0, 0, () => art(pen, ['.......s...', '......s.ll.', '..ooo.sooo.', '.oyywosyygo', 'oywwyyyyyggo', 'oywyyyyyyggo', 'oyyyyyyyyggo', 'oyyyyyyygggo', 'oyyyyyygggdo', '.oyyyygggdo.', '..oyygoggo..', '...oo..oo...'], { o: '#7a4a08', y: '#ffd23e', w: '#fff6c4', g: '#f0a81e', d: '#c67c10', s: '#6b4522', l: '#6fae3a' }), beat);
-    for (let i = 0; i < 9; i++) { const p = (t * .6 + odd(i)) % 1; if (t > .8) square(pen, (odd(i + 20) - .5) * 90, 40 - p * 110, 5 * (1 - p), 'rgba(255,236,150,' + (1 - p) + ')'); }
+    eaten(pen, t, () => art(pen, ['........s....', '.......ts....', '..ooo..s.oo..', '.oywwoosoyyo.', 'oywwyyyyyyygo', 'oywyyyyyyyggo', 'oyyyyyyyyyggo', 'oyyyyyyyygggo', 'oyyyygyyygggo', 'oyyyyyygyggdo', '.oyyyyyygggo.', '.ogyyyggggdo.', '..ogggoogdo..', '...ooo..oo...'], { o: '#8a4a08', y: '#f7da3e', w: '#fffcd6', g: '#dfa31a', d: '#b06f0c', s: '#6b3410', t: '#a05a20' }),
+      ['#f7da3e', '#dfa31a', '#fffcd6'], () => art(pen, HEART, { o: '#3a2604', y: '#f2c62e', w: '#fff7cf', g: '#c78f12' }, null, 3.9));
   },
-  ender_pearl(pen, t) {  // gone, and somewhere else
-    const jumps = [1.1, 2, 2.9], places = [[0, 0], [-62, -14], [58, 10], [0, 0]], n = jumps.filter((at) => t > at).length, before = jumps[n] === undefined ? 1 : 1 - during(t, jumps[n] - .16, jumps[n]), after = n ? during(t, jumps[n - 1], jumps[n - 1] + .18) : 1, [x, y] = places[n];
-    tilted(pen, x, y, 0, () => { for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) { const far = Math.hypot(a - 5.5, b - 5.5); if (far > 6) continue; const lit = Math.hypot(a - 3.6, b - 3.4); pen.fillStyle = far > 5.1 ? '#062e2c' : lit < 1.3 ? '#d6fff2' : lit < 2.8 ? '#4fd0ae' : Math.hypot(a - 5.5, b - 5.5) < 2.2 ? '#0a3b3c' : lit < 5.4 ? '#1d8f7c' : '#12625c'; pen.fillRect((a - 6) * CELL, (b - 6) * CELL, CELL + .7, CELL + .7); } }, Math.max(.01, Math.min(before, after)));
-    jumps.forEach((at, i) => { for (const place of [places[i], places[i + 1]]) bitsOff(pen, ...place, t - at, 16, ['#c77dff', '#8a3ee0', '#5b1fa8'], { wide: 70, up: 60, fall: 20, size: 7, seed: i, time: .8 }); });
+  ender_pearl(pen, t) {  // you throw it, and you're where it lands
+    const pearl = () => { for (let a = 0; a < 13; a++) for (let b = 0; b < 13; b++) { const x = a - 6, y = b - 6, far = Math.hypot(x, y); if (far > 6.4) continue; const lit = Math.hypot(x + 2.6, y + 2.6), low = Math.hypot(x - 2.8, y - 2.8); pen.fillStyle = far > 5.5 ? '#0a3631' : far < 2.7 && x + y > -3 ? '#04211e' : lit < 1.2 ? '#a6fff0' : lit < 2.3 ? '#3fc9b2' : low < 1.2 ? '#6fe8d2' : low < 2.2 ? '#2a9584' : (a + b) % 3 ? '#12695d' : '#0e574d'; pen.fillRect((a - 6.5) * 6, (b - 6.5) * 6, 6.4, 6.4); } };
+    const throws = 1.35, lands = 2.15, p = during(t, throws, lands), hold = ease(during(t, .8, 1.15)), floor = 48, from = [-52, 14], to = [70, floor - 6];
+    if (hold) { pen.fillStyle = 'rgba(217,120,42,' + .7 * hold + ')'; pen.fillRect(-94, floor, 188, 2); }
+    if (hold && t < lands) blocky(pen, { kind: 'person', x: -70, y: floor, tall: 52 * hold, step: t > throws ? 1.2 : 1.57, way: 1, color: '#33251a' });
+    if (t > lands) blocky(pen, { kind: 'person', x: 70, y: floor, tall: 52, step: 1.57 + Math.max(0, .5 - (t - lands)) * 2, way: 1, color: '#33251a' });
+    if (p < 1) { const x = p ? from[0] + (to[0] - from[0]) * p : from[0] * hold, y = p ? from[1] + (to[1] - from[1]) * p - Math.sin(p * Math.PI) * 74 : from[1] * hold; tilted(pen, x, y, 0, pearl, 1 - .78 * hold); }
+    [[-70, lands], [70, lands]].forEach(([x, at], i) => { for (let n = 0; n < 22; n++) { const since = (t - at) / (.6 + odd(n) * .6); if (since > 0 && since < 1) square(pen, x + (odd(n + i * 40) - .5) * 44, floor - odd(n + 9 + i * 40) * 58 - since * 12, 5 * (1 - since), ['#c77dff', '#8a3ee0', '#6b2bc4'][n % 3]); } });
   },
   cooked_beef(pen, t) {
-    const bites = [1.2, 1.8, 2.4].filter((at) => t > at).length;
-    art(pen, ['......oooo..', '....oobbbbo.', '..oobbfbbbbo', '.obbbffbbbbo', 'obbffbbbbrdo', 'obbbbbbrrdo.', 'obbfbbrrddo.', 'owbbbrrddo..', 'oowbbrddo...', '.oowwddo....', '...oooo.....'], { o: '#3a1a0c', b: '#a65a2e', f: '#d08a50', r: '#8a4423', d: '#6a3018', w: '#e8c9a0' }, (x, y, color) => (x > 12 - bites * 3 + (y % 3 ? 0 : 1) ? null : color));
-    [1.2, 1.8, 2.4].forEach((at, i) => bitsOff(pen, 30 - i * 19, 0, t - at, 9, ['#a65a2e', '#d08a50', '#6a3018'], { seed: i, time: .7, size: 6 }));
-    if (t > .1 && t < 1.4) for (let i = 0; i < 3; i++) { const p = (t * .8 + i / 3) % 1; square(pen, -18 + i * 16 + Math.sin(t * 4 + i) * 3, -36 - p * 26, 6, 'rgba(239,238,234,' + .5 * (1 - p) + ')'); }
+    eaten(pen, t, () => art(pen, ['........oooo..', '.......offabo.', '......ofabcbeo', '.....ofbabbceo', '...oofabcbabeo', '..ofabbabbcbeo', '.ofbabcbbabceo', 'ofabbbabcbceo.', 'ofbcbabbabeeo.', 'oabbabcbceeo..', '.oabbcbceeo...', '..oeeeeeoo....', '...ooooo......'], { o: '#2a120c', f: '#d49a72', a: '#ad6b4b', b: '#8c4b34', c: '#6c3626', e: '#44211a' }),
+      ['#8c4b34', '#ad6b4b', '#44211a'], () => art(pen, DRUMSTICK, { o: '#2b1608', b: '#b5713a', a: '#dda066', d: '#8a4f24', w: '#f2ead8' }, null, 3.7));
+    if (t > .1 && t < 1) for (let i = 0; i < 3; i++) { const p = (t * .8 + i / 3) % 1; square(pen, -14 + i * 15 + Math.sin(t * 4 + i) * 3, -40 - p * 22, 5, 'rgba(239,238,234,' + .35 * (1 - p) + ')'); }
   },
-  iron_ingot(pen, t) {  // one more, and one more
-    const colors = { o: '#3d3f45', w: '#ffffff', l: '#e2e4e8', m: '#b9bcc4', d: '#878b95' }, down = (at) => (1 - during(t, at - .3, at) ** 2) * -90;
-    const lower = 22 * ease(during(t, .7, 1.1));
-    tilted(pen, -20 * lower / 22, lower, 0, () => ingot(pen, colors, t, during(t, .2, .9) % 1), .86);
-    if (t > .9) tilted(pen, 22, 22 + down(1.2), 0, () => ingot(pen, colors, t), .86);
-    if (t > 1.4) tilted(pen, 1, -16 + down(1.7), 0, () => ingot(pen, colors, t, during(t, 2.1, 2.9) % 1), .86);
-    for (const [at, x, y] of [[1.2, 22, 44], [1.7, 1, 6]]) bitsOff(pen, x, y, t - at, 8, ['#fff', '#ffd98a'], { up: 40, seed: at, time: .4, size: 4 });
-    shine(pen, -22, -26, 24, blink(t, 2.8, 9));
-  },
-  torch(pen, t) {
-    const on = t < .02 ? 1 : ease(during(t, .7, .9)), low = Math.sin(t * 17) * .08 + Math.sin(t * 29) * .05;
-    if (on && t) glow(pen, 0, -26, 120 * (1 + low) * on, '255,160,60,' + .55 * on);
-    for (const [x, y, w, h, color] of [[-7, -16, 14, 66, '#3a2412'], [-5, -14, 5, 62, '#a8743c'], [0, -14, 5, 62, '#7a4e26'], [-7, -26, 14, 11, '#241a14']]) { pen.fillStyle = color; pen.fillRect(x, y, w, h); }
-    for (const [wide, tall, color] of [[20, 26, '#f0641e'], [14, 19, '#ffab3a'], [7, 11, '#fff3c0']]) { const h = tall * on * (1 + low * 2); pen.fillStyle = color; pen.fillRect(-wide / 2, -24 - h, wide, h); pen.fillRect(-wide / 4 + Math.sin(t * 13) * 2, -24 - h * 1.35, wide / 2, h * .4); }
-    if (on && t > .9) for (let i = 0; i < 8; i++) { const p = (t * .9 + odd(i)) % 1; square(pen, (odd(i + 9) - .5) * 26 + Math.sin(t * 5 + i) * 5, -46 - p * 60, 5 * (1 - p), 'rgba(255,' + Math.round(200 - p * 120) + ',80,' + (1 - p) + ')'); }
-  },
-  elytra(pen, t) {
-    const flap = t < .9 ? 0 : Math.sin((t - .9) * 7) * (1 - during(t, 2.4, 2.8)), glide = ease(during(t, 2.4, 3)), wing = ['ooo.....', 'obbooo..', 'obbbbboo', 'obabbbbo', 'obaabbbo', '.obaabbo', '.obbabdo', '..obbbdo', '..obbdo.', '...obdo.', '...oddo.', '....oo..'];
-    tilted(pen, Math.sin(t * 1.8) * 16 * glide, -during(t, .9, 2.4) * 10, Math.sin(t * 1.8) * .3 * glide, () => {
-      for (const side of [-1, 1]) tilted(pen, side * 2, 0, side * (-.12 - glide * .5) + side * flap * .3, () => { pen.translate(4 * CELL, 0); art(pen, wing, { o: '#2f3040', a: '#c9cce6', b: '#8d90b4', d: '#62658a' }); }, side * (.85 + flap * .25 + glide * .2), 1);
-      pen.fillStyle = '#2f3040'; pen.fillRect(-4, -36, 8, 10);
-    });
-    if (t > 1) for (let i = 0; i < 6; i++) { const p = (t * 1.3 + odd(i)) % 1; pen.fillStyle = 'rgba(220,226,255,' + .5 * Math.sin(p * Math.PI) + ')'; pen.fillRect((odd(i + 3) - .5) * 150, -60 + p * 130, 2.5, 22); }
-  },
-  totem_of_undying(pen, t) {  // back from the dead
-    const since = t - 1.1, big = 1 + (since > 0 ? .4 * Math.exp(-since * 1.6) * Math.min(1, since * 8) : 0);
-    if (since > 0) { glow(pen, 0, 0, 130, '190,255,110,' + .5 * Math.max(0, 1 - since * .5)); for (let i = 0; i < 46; i++) { const p = Math.min(1, since / (1.2 + odd(i))), a = odd(i + 5) * 6.28, far = (1 - (1 - p) ** 3) * (60 + odd(i + 8) * 70); if (p < 1) square(pen, Math.cos(a) * far, Math.sin(a) * far + p * p * 40, 7 * (1 - p * .5), ['rgba(120,230,90,', 'rgba(255,232,110,', 'rgba(60,170,80,'][i % 3] + (1 - p) + ')'); } }
-    tilted(pen, 0, 0, since > 0 && since < .6 ? Math.sin(since * 26) * .12 : 0, () => art(pen, ['...oooooo...', '..owyyyygo..', '..oyyyyygo..', '..oeeyeego..', '..oyyyyygo..', 'ooooyggoooo.', 'oywyyyyyyggo', 'oogyyrryggoo', '..oyyrrygo..', '..oyyyyggo..', '...oyyggo...', '...oyggdo...', '....oooo....'], { o: '#6b4708', y: '#f8d04a', w: '#fff4bc', g: '#dc9f28', d: '#b57a18', e: since > 0 ? '#eaffc2' : '#3f9b46', r: '#3f9b46' }), big);
-  },
-  netherite_ingot(pen, t) {  // heavy
-    const up = ease(during(t, .8, 1.15)) * 34, drop = during(t, 1.3, 1.45), y = 10 - up * (1 - drop * drop), since = t - 1.45, hit = since > 0 && since < .3 ? Math.sin(since / .3 * Math.PI) : 0, colors = { o: '#141013', w: '#9b8a8c', l: '#5c5054', m: '#453a3e', d: '#2c2427' };
-    if (since > 0) { for (const late of [0, .14]) { const p = (since - late) / .7; if (p > 0 && p < 1) { pen.fillStyle = 'rgba(255,170,90,' + .7 * (1 - p) + ')'; for (const side of [-1, 1]) pen.fillRect(side * (40 + p * 80) - 8, 34, 16, 5); } } glow(pen, 0, 24, 90, '255,100,30,' + .5 * Math.min(1, since * 4)); }
-    tilted(pen, 0, y + hit * 4, 0, () => ingot(pen, colors, t, during(t, 2.3, 3.1) % 1), 1.05 + hit * .1, 1.05 - hit * .16);
-    if (since > 0) for (let i = 0; i < 14; i++) { const p = (since * .7 + odd(i)) % 1; square(pen, (odd(i + 4) - .5) * 100, 38 - p * 90, 7 * (1 - p), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + Math.min(1, since * 2) * (1 - p) + ')'); }
-  },
-  experience_bottle(pen, t) {  // it breaks, and you catch what was in it
-    const since = t - 1.5, wobble = t > .8 && since < 0 ? Math.sin(t * 30) * .1 * during(t, .8, 1.5) : 0;
-    if (since < 0) {
-      if (t) glow(pen, 0, 10, 70, '170,255,90,.35');
-      tilted(pen, 0, 0, wobble, () => art(pen, ['....oooo....', '....occo....', '...oooooo...', '....owgo....', '...owggdo...', '..owyyyydo..', '.owyyxyyydo.', '.oyyxxxyydo.', '.oyyyxyyydo.', '.oyyyyyyddo.', '..oyyyyddo..', '...oooooo...'], { o: '#2b3a40', c: '#a8743c', w: '#eaffff', g: '#9fc4cc', d: '#6b8f3a', y: '#b6e84a', x: '#f3ffb4' }));
+  iron_ingot(pen, t) {  // nine of them make a block
+    const colors = { o: '#55565b', w: '#ffffff', l: '#d9dadd', m: '#a5a7ad', d: '#74767c' }, grid = ease(during(t, .9, 1.15)), made = 2.35, slot = 31;
+    if (t < made) {
+      if (grid) { pen.globalAlpha = grid; for (let i = 0; i < 9; i++) { const x = (i % 3 - 1) * slot, y = (Math.floor(i / 3) - 1) * slot; square(pen, x, y, slot - 2, '#4a4541'); square(pen, x + 1, y + 1, slot - 5, '#2a2725'); } pen.globalAlpha = 1; }
+      tilted(pen, 0, 0, 0, () => ingot(pen, colors, during(t, .2, .9) % 1), 1 - .73 * grid);
+      [0, 1, 2, 5, 8, 7, 6, 3].forEach((i, n) => { const p = during(t, 1.2 + n * .11, 1.32 + n * .11); if (p) tilted(pen, (i % 3 - 1) * slot, (Math.floor(i / 3) - 1) * slot - (1 - p) * 8, 0, () => ingot(pen, colors), .27 * p); });
       return;
     }
-    bitsOff(pen, 0, 0, since, 18, ['#eaffff', '#9fc4cc', '#b6e84a'], { wide: 90, up: 80, size: 8, time: .9 });
-    for (let i = 0; i < 16; i++) { const a = odd(i) * 6.28 + since * (1.4 + odd(i + 2)), far = 20 + 46 * ease(since / .7) * (.5 + odd(i + 6) * .8), size = 8 + odd(i + 9) * 7, bright = .6 + .4 * Math.sin(t * 9 + i); square(pen, Math.cos(a) * far, Math.sin(a) * far * .8, size, 'rgba(110,200,40,' + bright + ')'); square(pen, Math.cos(a) * far, Math.sin(a) * far * .8, size * .5, 'rgba(240,255,140,' + bright + ')'); }
+    const since = t - made;
+    tilted(pen, 0, 0, 0, () => cube(pen, 54, (a, b, side) => (a === 0 || b === 0 ? '#f4f4f5' : a === 7 || b === 7 ? '#b9bac0' : side !== 'top' && b % 2 ? '#cfd0d4' : '#dedfe2')), 1 + .16 * Math.sin(Math.min(1, since / .25) * Math.PI));
+    for (const [x, y, late] of [[-30, -34, 0], [34, -14, .15], [-14, 30, .3]]) shine(pen, x, y, 18, blink(since, late, 9));
+  },
+  torch(pen, t) {  // you put it down, and it isn't dark any more
+    const put = during(t, .75, 1), down = 13 * ease(put), low = Math.sin(t * 17) * .5 + Math.sin(t * 29) * .5;
+    if (put) for (let i = 4; i > 0; i--) square(pen, 0, -20, i * 44 + low * 2, 'rgba(255,176,84,' + .055 * put + ')');
+    if (put) { pen.globalAlpha = put; tilted(pen, 0, 47, 0, () => cube(pen, 30, STONES)); pen.globalAlpha = 1; }
+    tilted(pen, 0, down, 0, () => {
+      const c = 8; for (let y = 0; y < 8; y++) for (const [x, colors] of [[-c, ['#a98a58', '#94733f', '#9d7d4a']], [0, ['#6d5426', '#57421c', '#624b22']]]) { pen.fillStyle = colors[(y + (x ? 0 : 1)) % 3]; pen.fillRect(x, -16 + y * c, c + .3, c + .3); }
+      for (const [x, y, color] of [[-c, -32, '#ffd83d'], [0, -32, '#ff9a1f'], [-c, -24, '#fff3a0'], [0, -24, '#ffffff']]) { pen.fillStyle = color; pen.fillRect(x, y, c + .3, c + .3); }
+      if (t) { square(pen, 0, -37 - low, 9, 'rgba(255,140,30,.95)'); square(pen, 0, -42 - low * 1.6, 5, 'rgba(255,196,70,.9)'); }
+    }, 1 - .28 * ease(put));
+    if (t > 1) for (let i = 0; i < 5; i++) { const p = (t * .5 + odd(i)) % 1; square(pen, (odd(i + 9) - .5) * 12, -26 - p * 34, 4.5 * (1 - p * .5), 'rgba(120,116,112,' + .5 * (1 - p) + ')'); }
+  },
+  elytra(pen, t) {  // folded on your back, then open, and a rocket to keep going
+    const open = ease(during(t, .9, 1.35)), boost = ease(during(t, 2.2, 2.6)) * (1 - ease(during(t, 3.2, 3.9))), sway = Math.sin((t - 1.3) * 2.2) * open, beat = Math.sin(t * 9) * .035 * open;
+    const wing = ['oooooo...', 'oaddddoo.', 'oeaddddoo', '.oedaddco', '.oeddadco', '.oedaddco', '.oddcadco', '.odaddcco', '..odcddco', '..oadcdco', '..oddccbo', '..odccbco', '...occbbo', '...ocbcbo', '...obcbwo', '....obbwo', '....obwo.', '.....ooo.'], c = 5.1;
+    if (open) for (let i = 0; i < 7; i++) { const p = (t * (1.1 + boost) + odd(i)) % 1; pen.fillStyle = 'rgba(220,226,255,' + .32 * Math.sin(p * Math.PI) * open + ')'; pen.fillRect((odd(i + 3) - .5) * 190, -62 + p * 130, 2, 16 + boost * 18); }
+    if (boost > .02) for (let i = 0; i < 16; i++) { const p = (t * 1.6 + odd(i)) % 1; square(pen, (odd(i + 6) - .5) * 26 * p + sway * 10, 22 + p * 62, 6 * (1 - p), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) * boost + ')'); }
+    tilted(pen, sway * 12, -8 - boost * 16 + open * 10, sway * .13, () => {
+      // Each wing only turns outwards from the middle of the back, so they never get into each other
+      for (const side of [-1, 1]) tilted(pen, side * 2.6, -40, 0, () => { pen.rotate(-(.26 + open * (.72 - boost * .34) + beat)); wing.forEach((row, y) => { for (let x = 0; x < 9; x++) if (row[x] !== '.') { pen.fillStyle = { o: '#333c4d', e: '#454f62', a: '#6d7990', d: '#586478', c: '#7c899f', b: '#9aa7bb', w: '#c3cddc' }[row[x]]; pen.fillRect(x * c, y * c, c + .7, c + .7); } }); }, side, 1);
+      if (open) tilted(pen, 0, -34, 0, () => { for (const [w, h, y, color] of [[18, 30, -6, '#33251a'], [14, 14, -22, '#3d2c1f'], [12, 28, 24, '#281d15']]) { pen.fillStyle = '#d9782a'; pen.fillRect(-w / 2 - 1, y - 1, w, h); pen.fillStyle = color; pen.fillRect(-w / 2, y, w, h); } }, open);
+    }, 1 - open * .12);
+  },
+  totem_of_undying(pen, t) {  // back from the dead
+    const since = t - 1.1, big = 1 + (since > 0 ? .34 * Math.exp(-since * 1.5) * Math.min(1, since * 6) : 0);
+    if (since > 0) { glow(pen, 0, 0, 90, '190,255,110,' + .28 * Math.max(0, 1 - since * .6)); for (let i = 0; i < 40; i++) { const p = Math.min(1, since / (1.2 + odd(i))), a = odd(i + 5) * 6.28, far = (1 - (1 - p) ** 3) * (56 + odd(i + 8) * 50); if (p < 1) square(pen, Math.cos(a) * far, Math.sin(a) * far + p * p * 40, 6 * (1 - p * .5), ['rgba(120,230,90,', 'rgba(255,232,110,', 'rgba(60,170,80,'][i % 3] + (1 - p) + ')'); } }
+    spun(pen, since > 0 && since < 1.4 ? ease(since / 1.4) * Math.PI * 2 : 0, () => tilted(pen, 0, 0, 0, () => art(pen, ['...oooooooo...', '..oyyyyyyyyo..', '..oywwyyyygo..', '..oyyynnyygo..', '..oweyyyywego.', '..oEeynnyEego.', '..ogyynnyyggo.', 'ooooogggggoooo', 'oyygyyyyyygygo', 'ogyyywyygggggo', '.oooyyyyggooo.', '...ogggggdo...', '...oygygddo...', '...ogggddo....', '....ooooo.....'], { o: '#84420f', y: '#efd98a', w: '#fffbe6', g: '#d0a355', d: '#a8742f', n: '#bf8238', e: '#40e27d', E: '#0ea84a' }), big));
+  },
+  netherite_ingot(pen, t) {  // the one that doesn't burn: it floats on lava
+    const colors = { o: '#1c1417', w: '#8a8387', l: '#5d565a', m: '#3e373b', d: '#292226' }, pool = ease(during(t, .8, 1.2)), hits = 1.5, since = t - hits, fall = ease(during(t, .8, 1.15)) * -26 + 26 * during(t, 1.15, hits) ** 2 + (since > 0 ? 20 * Math.exp(-since * 2) * Math.sin(since * 5) + Math.sin(since * 2.6) * 2.4 + 17 * ease(since / .4) : 0), level = 30;
+    if (pool) glow(pen, 0, level + 8, 100 * pool, '255,96,24,' + .2 * pool);
+    tilted(pen, 0, fall, since > 0 ? Math.sin(since * 2.1) * .05 : 0, () => ingot(pen, colors, during(t, .2, .8) % 1), .95);
+    if (!pool) return;
+    for (let i = 0; i < 24; i++) { const x = (i - 11.5) * 7.4, wave = Math.round(Math.sin(i * .8 + t * 2) * 1.2 + Math.sin(i * 1.7 - t * 1.3)) * 2, hot = Math.sin(i * 1.3 + t * 1.5) + Math.sin(i * .5 - t), high = (24 - wave) * pool; if (Math.abs(x) > 90 * pool) continue; pen.fillStyle = '#ffb03a'; pen.fillRect(x - 3.7, level + wave, 7.8, 4); pen.fillStyle = hot > .6 ? '#ff8a1e' : hot > -.5 ? '#e8620f' : '#c9480a'; pen.fillRect(x - 3.7, level + wave + 4, 7.8, high); }
+    if (since > 0) { bitsOff(pen, 0, level, since, 14, ['#ffb03a', '#ff8a1e'], { wide: 70, up: 110, fall: 260, size: 6, time: .8 }); for (let i = 0; i < 5; i++) { const p = (t * .6 + odd(i)) % 1; square(pen, (odd(i + 4) - .5) * 130, level - p * 34, 4 * (1 - p), 'rgba(255,176,58,' + (1 - p) + ')'); } }
+  },
+  experience_bottle(pen, t) {  // you throw it, and what was in it is yours
+    const up = 1, hits = 1.75, since = t - hits, p = during(t, up, hits), floor = 40, bar = ease(during(t, .9, 1.2));
+    if (bar) { const got = during(since, .75, 1.6) * .8 + .1; pen.globalAlpha = bar; pen.fillStyle = '#0c1206'; pen.fillRect(-72, floor + 4, 144, 11); for (let i = 0; i < 18; i++) { pen.fillStyle = i / 18 < got ? '#7fe02c' : '#2a3a1a'; pen.fillRect(-70 + i * 7.8, floor + 6, 6.8, 7); } pen.globalAlpha = 1; }
+    if (since < 0) return tilted(pen, 0, -Math.sin(p * Math.PI) * 26 + p * p * 12, p * 5, () => art(pen, ['....oooo....', '...okkkKo...', '...okkKKo...', '....ohgo....', '....oggo....', '...ohggGo...', '..ohgggggo..', '.ohggxxgGgo.', '.oggxwxxGGo.', '.ogxwwxxGGo.', '.oggxxxgGGo.', '.oGgggGGGgo.', '..oGGGGGho..', '...oooooo...'], { o: '#dcea6e', k: '#7a5514', K: '#46300a', h: '#f8ffd8', g: '#9fe04e', G: '#4f9a3a', x: '#cbff80', w: '#ffffff' }), 1 - bar * .3);
+    bitsOff(pen, 0, 12, since, 16, ['#e9f7b0', '#dcea6e', '#9fe04e'], { wide: 80, up: 70, size: 6, fall: 240, time: .7 });
+    for (let i = 0; i < 14; i++) { const out = ease(since / .5), home = ease(during(since, .6 + i * .06, .95 + i * .06)), a = odd(i) * 6.28, x = Math.cos(a) * 58 * out * (.4 + odd(i + 6) * .8), y = 10 + Math.sin(a) * 30 * out * (.4 + odd(i + 2)) - 14 * out, size = 7 + odd(i + 9) * 5, tone = .5 + .5 * Math.sin(t * 7 + i); if (home < 1) { const px = x + (-70 + 14 * i * .55 - x) * home, py = y + (floor + 9 - y) * home; square(pen, px, py, size, 'rgb(' + Math.round(90 + 90 * tone) + ',210,40)'); square(pen, px, py, size * .5, '#f2ff9a'); } }
   },
   diamond_pickaxe(pen, t) {
-    const hits = [1.2, 1.75, 2.3], n = hits.filter((at) => t > at).length, next = hits.find((at) => t < at), swing = t < .8 ? 0 : next === undefined ? -.3 * (1 - during(t, 2.3, 2.8)) : (t > next - .14 ? -.7 + 1.6 * during(t, next - .14, next) : .9 - 1.6 * ease(during(t, next - .45, next - .14))) * during(t, .8, 1);
-    const stone = ease(during(t, .5, .8));
-    if (stone && n < 3) tilted(pen, 56, 34, 0, () => { for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) { const gem = [[1, 1], [2, 1], [5, 2], [4, 3], [1, 4], [2, 5], [5, 5]].some(([c, d]) => c === a && d === b); pen.fillStyle = odd(a * 7 + b) < n * .2 ? '#1b1b1d' : gem ? '#7ff0e6' : odd(a + b * 9) > .5 ? '#77787c' : '#66676b'; pen.fillRect((a - 3.5) * CELL, (b - 3.5) * CELL, CELL + .7, CELL + .7); } }, stone);
-    if (n === 3) { bitsOff(pen, 56, 34, t - 2.3, 20, ['#77787c', '#66676b', '#7ff0e6'], { wide: 80, size: 9, time: .9 }); tilted(pen, 56, 30 + Math.sin(t * 4) * 4, 0, () => BLOCK_GIFTS.diamond(pen, 0), .34 * ease(during(t, 2.3, 2.6))); }
-    hits.slice(0, 2).forEach((at, i) => bitsOff(pen, 40, 20, t - at, 10, ['#77787c', '#a0a1a5'], { seed: i, time: .5, size: 6 }));
-    tilted(pen, -16, 26, swing, () => { pen.translate(16, -26); art(pen, ['....ooooo...', '...owbbbcoo.', '....ooobbcso', '.......osbdo', '......ohsobo', '.....ohmo.oco', '....ohmo..odo', '...ohmo...odo', '..ohmo.....o', '.ohmo.......', 'ohmo........', 'ooo.........'], { o: '#123c42', w: '#e2fffb', b: '#7ff0e6', c: '#46cfc8', d: '#259a9b', s: '#8a5a2c', h: '#a8743c', m: '#6b4522' }); });
+    const hits = [1.35, 1.8, 2.25, 2.7], n = hits.filter((at) => t > at).length, next = hits.find((at) => t < at), ready = ease(during(t, .7, 1)), done = hits.at(-1);
+    let swing = 0;
+    if (next !== undefined) { const up = next - .38, hit = next - .1; swing = (t > hit ? -.75 + .9 * during(t, hit, next) ** 2 : (next === hits[0] ? 0 : .15) - (next === hits[0] ? .75 : .9) * ease(during(t, up, hit))) * ready; } else swing = .15 * (1 - ease(during(t, done, done + .4)));
+    const ore = (a, b) => ([[2, 1], [5, 2], [1, 4], [4, 5], [6, 6], [3, 3]].some(([c, d]) => c === a && d === b) ? '#5ff0e2' : [[1, 1], [3, 1], [6, 2], [2, 4], [5, 5], [4, 3]].some(([c, d]) => c === a && d === b) ? '#24b8ad' : STONES(a, b));
+    if (ready && n < 4) tilted(pen, 57, 27, 0, () => { const c = 6.2; for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { pen.fillStyle = ore(a, b); pen.fillRect((a - 4) * c, (b - 4) * c, c + .4, c + .4); } if (n) { pen.fillStyle = 'rgba(10,10,12,.8)'; for (let i = 0; i < n * 9; i++) { const arm = i % 5, far = Math.floor(i / 5) + 1, a = arm * 1.26 + .5 + (odd(i) - .5) * .8; pen.fillRect(Math.round(Math.cos(a) * far * .8) * c - c / 2, Math.round(Math.sin(a) * far * .8) * c - c / 2, c * .8, c * .8); } } }, ready);
+    hits.slice(0, 3).forEach((at, i) => bitsOff(pen, 34, 20, t - at, 8, ['#7c7d81', '#a0a1a5'], { seed: i, time: .45, size: 5 }));
+    if (n === 4) { bitsOff(pen, 57, 27, t - done, 18, ['#7c7d81', '#67686c', '#5ff0e2'], { wide: 70, size: 8, time: .7 }); tilted(pen, 57, 26 + Math.sin(t * 4) * 3, 0, () => spun(pen, (t - done) * 2.4, () => BLOCK_GIFTS.diamond(pen, 0)), .42 * ease(during(t, done, done + .25))); }
+    tilted(pen, -38 - 8 * ready, 34 - 2 * ready, swing, () => { pen.translate(38, -34); art(pen, ['...oooooo.....', '..owbbbbcoss..', '...oooobccso..', '......osbbco..', '.....oshobbco.', '....osho.ocbo.', '...osho..obco.', '..osho...obco.', '.osho....obco.', 'osho.....ocdo.', 'oso.......oo..', 'oo............'], { o: '#0c3f38', w: '#d9fff8', b: '#5ff0e2', c: '#2cc4b2', d: '#1c8d82', s: '#6a4a18', h: '#9b7430' }); });
   },
-  cake(pen, t) {
-    const eaten = [1.2, 1.75, 2.3].filter((at) => t > at).length, right = 48 - eaten * 20, wide = right + 48;
-    const layer = (y, h, color, x = -48, w = wide) => { pen.fillStyle = color; pen.fillRect(x, y, w, h); };
-    layer(-22, 58, '#4a2a14'); layer(-19, 52, '#c07a3e', -45, wide - 6); layer(5, 6, '#a4322c', -45, wide - 6); layer(-19, 15, '#fff6ea', -45, wide - 6);
-    for (let i = 0; i < 8; i++) if (-45 + i * 12 + 7 < right) layer(-5, 5 + (i % 3) * 4, '#fff6ea', -45 + i * 12, 7);
-    if (eaten) { layer(-19, 52, '#e0a566', right - 5, 4); layer(5, 6, '#d8463c', right - 5, 4); }
-    [-36, -16, 4, 24].forEach((x, i) => { if (x + 14 < right) { layer(-32 - (i % 2) * 2, 13, '#8f1d1d', x, 13); layer(-30 - (i % 2) * 2, 9, '#e0382f', x + 2, 9); layer(-30 - (i % 2) * 2, 3, '#ffb0a4', x + 3, 3); } });
-    [1.2, 1.75, 2.3].forEach((at, i) => bitsOff(pen, 38 - i * 20, 0, t - at, 12, ['#c07a3e', '#fff6ea', '#e0382f'], { seed: i, time: .7, size: 6 }));
+  cake(pen, t) {  // a slice for everyone
+    const bites = [1.2, 1.65, 2.1, 2.55, 3], n = bites.filter((at) => t > at).length, c = 6.7, from = n * 2, put = (x, y, color, w = 1, h = 1) => { pen.fillStyle = color; pen.fillRect((x - 7) * c, (y - 6.5) * c, w * c + .7, h * c + .7); };
+    const red = { '2,1': '#e23b36', '3,1': '#ff7d68', '6,2': '#ff7d68', '7,2': '#d2252f', '6,3': '#e23b36', '7,3': '#d2252f', '8,2': '#b01f2c', '10,1': '#d2252f', '11,3': '#e23b36', '12,3': '#b01f2c', '3,4': '#d2252f', '9,4': '#ff7d68' };
+    for (let x = from; x < 14; x++) {
+      for (let y = x === 0 || x === 13 ? 1 : 0; y < 5; y++) put(x, y, red[x + ',' + y] || (y === 0 || x === 13 || x === 0 ? '#eadfc8' : (x * 3 + y * 5) % 11 === 0 ? '#fbf0d8' : '#ffffff'));
+      const drip = [2, 1, 2, 3, 2, 1, 2, 2, 3, 1, 2, 1, 3, 2][x];
+      for (let y = 0; y < 8; y++) put(x, 5 + y, y < drip ? (y === drip - 1 ? '#efe2c8' : '#fffaf0') : y === 7 ? '#7c3a1c' : x === 13 ? '#9c4d22' : odd(x * 5 + y) > .7 ? '#a9531f' : '#c4662a');
+    }
+    if (n) for (let y = 0; y < 8; y++) put(from, 5 + y, y === 0 ? '#efe2c8' : y === 3 ? '#8f2a20' : y % 2 ? '#5c2717' : '#6e3420');  // what's inside
+    bites.forEach((at, i) => bitsOff(pen, (i * 2 + 1 - 7) * c, 4, t - at, 11, ['#c4662a', '#ffffff', '#e23b36'], { seed: i, time: .6, size: 6 }));
   },
 };
 
 // ---------- Zomboid: solid shapes with the fire behind them ----------
 
-const STEEL = '#a9b0b5', IRON = '#5d6468', WOOD = '#8f5e2f', COAL = '#24201d', BLOOD = '#a83226';
-function solid(pen, color, points, rim = '#ffb066') {
-  for (const [paint, off] of [[rim, -1.6], [color, 0]]) { pen.fillStyle = paint; pen.beginPath(); points.forEach(([x, y], i) => pen[i ? 'lineTo' : 'moveTo'](x + off, y + off)); pen.closePath(); pen.fill(); }
+const STEEL = '#a9b0b5', IRON = '#5d6468', WOOD = '#9a6a3a', COAL = '#24201d', BLOOD = '#b3352a', BRASS = '#d9a441', LINEN = '#e8e4da';
+const paths = {};
+const form = (words) => (paths[words] ||= new Path2D(words));
+// A shape, written as an SVG path, with light on its left and top. Without "rim" there's none.
+function solid(pen, color, words, rim = '#ffb066') {
+  if (rim) { pen.save(); pen.translate(-1.5, -1.5); pen.fillStyle = rim; pen.fill(form(words)); pen.restore(); }
+  pen.fillStyle = color; pen.fill(form(words));
 }
-const slab = (pen, color, x, y, w, h, rim) => solid(pen, color, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], rim);
+const flat = (pen, color, words) => solid(pen, color, words, '');
+function lines(pen, color, wide, words) { pen.strokeStyle = color; pen.lineWidth = wide; pen.lineCap = pen.lineJoin = 'round'; pen.stroke(form(words)); }
+const slab = (pen, color, x, y, w, h, rim = '#ffb066') => { if (rim) { pen.fillStyle = rim; pen.fillRect(x - 1.5, y - 1.5, w, h); } pen.fillStyle = color; pen.fillRect(x, y, w, h); };
 // Up slowly, down fast: how far a swing is, from 0 (at rest) over -1 (behind you) to 1 (where it lands)
-const swung = (t, at) => (t < at - .55 || t > at + .6 ? 0 : t < at - .12 ? -ease(during(t, at - .55, at - .12)) : t < at ? -1 + 2 * during(t, at - .12, at) ** 2 : 1 - ease(during(t, at + .15, at + .6)));
-function muzzle(pen, x, y, since, size) { if (since < 0 || since > .13) return; const s = size * (1 - since * 4); glow(pen, x, y, s * 2.4, '255,190,90,.7'); pen.fillStyle = '#ffe9b0'; pen.beginPath(); for (let i = 0; i < 12; i++) { const r = i % 2 ? s * .35 : s * (i % 4 ? .7 : 1.1), a = i * Math.PI / 6; pen[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); } pen.fill(); }
-// Something that jumps out of a box: up, over, and gone
-function popped(pen, count, t, from, draw, every = .16) { for (let i = 0; i < count; i++) { const since = t - from - i * every; if (since > 0 && since < 1.3) { const side = (i % 2 ? 1 : -1) * (14 + odd(i) * 40); tilted(pen, (odd(i + 3) - .5) * 40 + side * since, -14 - (150 + odd(i + 7) * 40) * since + 170 * since * since, since * (4 + odd(i + 5) * 5) * Math.sign(side), draw); } } }
-function round9(pen) { slab(pen, '#d9a441', -4, -4, 8, 15); pen.fillStyle = '#b8653a'; pen.beginPath(); pen.moveTo(-4, -4); pen.quadraticCurveTo(-3.6, -13, 0, -13); pen.quadraticCurveTo(3.6, -13, 4, -4); pen.fill(); }
-function shell(pen) { slab(pen, '#b8332a', -5, -14, 10, 20); slab(pen, '#d9a441', -5.6, 6, 11.2, 8); }
-function carton(pen, t, color, label, word) {
-  const open = ease(during(t, .9, 1.15));
-  slab(pen, COAL, -34, -10, 68, 8); slab(pen, color, -36, -4, 72, 40); pen.fillStyle = label; pen.fillRect(-36, 8, 72, 16);
-  pen.fillStyle = '#fff'; pen.font = '700 12px "Inter Tight",sans-serif'; pen.textAlign = 'center'; pen.fillText(word, 0, 20.5);
-  tilted(pen, -36, -4, -open * 2.1, () => slab(pen, color, 0, -12, 72, 12));
-}
+const swung = (t, at) => (t < at - .5 || t > at + .5 ? 0 : t < at - .12 ? -ease(during(t, at - .5, at - .12)) : t < at ? -1 + 2 * during(t, at - .12, at) ** 2 : 1 - ease(during(t, at + .1, at + .5)));
+function muzzle(pen, x, y, since, size) { if (since < 0 || since > .1) return; const s = size * (1 - since * 5); glow(pen, x, y, s * 2, '255,190,90,.45'); pen.fillStyle = '#ffe9b0'; pen.beginPath(); for (let i = 0; i < 12; i++) { const r = i % 2 ? s * .35 : s * (i % 4 ? .7 : 1.1), a = i * Math.PI / 6; pen[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); } pen.fill(); }
+// Something that goes from one place to another in a bow. Nothing while it isn't on its way.
+function hop(pen, t, at, time, [ax, ay], [bx, by], high, turn, draw) { const p = during(t, at, at + time); if (p > 0 && p < 1) tilted(pen, ax + (bx - ax) * p, ay + (by - ay) * p - Math.sin(p * Math.PI) * high, turn * p, draw); }
+function round9(pen) { flat(pen, '#c08a2e', 'M-4 -3H4V11H-4z'); flat(pen, '#e8bb5c', 'M-4 -3H-.6V11H-4z'); flat(pen, '#8d5a1c', 'M-4.6 9H4.6V12H-4.6z'); flat(pen, '#c4744a', 'M-3.8 -3C-3.8 -9 -2 -12 0 -12C2 -12 3.8 -9 3.8 -3z'); flat(pen, '#e59a70', 'M-3 -3C-3 -8 -1.6 -10.6 -.4 -11.4C-1 -8 -1 -6 -1 -3z'); }
+function shell(pen) { flat(pen, '#c23a2c', 'M-6 -14Q-6 -16 -4 -16H4Q6 -16 6 -14V6H-6z'); flat(pen, '#e2695a', 'M-4 -15H-1.4V6H-4z'); flat(pen, '#c08a2e', 'M-6.6 4H6.6V13H-6.6z'); flat(pen, '#ecc264', 'M-4 4H-1.4V13H-4z'); flat(pen, '#8d5a1c', 'M-7.4 12H7.4V15H-7.4z'); }
+
 const TOWN_GIFTS = {
-  'Base.Axe'(pen, t) {  // and there's a log for it
-    const hit = 1.55, s = swung(t, hit), log = ease(during(t, .5, .85)), split = ease(during(t, hit, hit + .35));
-    if (log) for (const side of [-1, 1]) tilted(pen, 46 + side * split * 20, 50, side * split * .7, () => { slab(pen, '#6f4824', side < 0 ? -14 : 0, -34 * log, 14, 34 * log); pen.fillStyle = '#d8a868'; pen.fillRect(side < 0 ? -14 : 0, -34 * log, 14, 5); if (split) pen.fillRect(side < 0 ? -3 : 0, -34, 3, 34); });
-    bitsOff(pen, 46, 18, t - hit, 14, ['#d8a868', '#8f5e2f'], { size: 5, time: .7 });
-    tilted(pen, -22, 44, .1 + s * (s < 0 ? .75 : .62), () => { slab(pen, WOOD, -4, -88, 8, 92); solid(pen, BLOOD, [[-9, -90], [10, -92], [16, -88], [16, -70], [10, -68], [-9, -70]]); solid(pen, STEEL, [[16, -90], [34, -98], [38, -80], [34, -60], [16, -69]]); pen.fillStyle = '#eef2f4'; pen.fillRect(34, -92, 2.4, 26); });
+  'Base.Axe'(pen, t) {  // there goes a tree
+    const hits = [1.35, 2, 2.65], n = hits.filter((at) => t > at).length, s = hits.reduce((sum, at) => sum + swung(t, at), 0), tree = ease(during(t, .6, .95)), falls = ease(during(t, 2.75, 3.5)) ** 2, ready = ease(during(t, .5, .9));
+    if (tree) {
+      pen.globalAlpha = tree * (1 - during(t, 3.6, 4));
+      slab(pen, '#5c3d20', 26, 12, 24, 38, falls ? undefined : ''); flat(pen, '#ffb066', 'M24.5 12H26V48H24.5z'); if (falls) flat(pen, '#c99a5c', 'M27 12H49L46 15H30z');
+      tilted(pen, 50, 8, falls * 1.25, () => { slab(pen, '#5c3d20', -24, -64, 24, 69); flat(pen, '#4a3018', 'M-18 -64H-15V4H-18zM-8 -64H-6V-20H-8z'); });
+      if (n) flat(pen, '#dcb078', ['', 'M26 4L34 9L26 13z', 'M26 1L42 9L26 14z', 'M26 1L42 9L26 14z'][n]);
+      pen.globalAlpha = 1;
+    }
+    hits.forEach((at, i) => bitsOff(pen, 28, 8, t - at, 10, ['#dcb078', '#8f5e2f'], { size: 5, time: .6, seed: i, wide: 70 }));
+    tilted(pen, -8 - 30 * ready, 48, .2 + s * (s < 0 ? .7 : .52), () => {
+      solid(pen, WOOD, 'M-4 0L-6 -10L-3.6 -36L-4 -92H4L3.6 -36L2.4 -12L5 -1z'); flat(pen, '#7c5129', 'M1 -88H4L3.6 -36L2.4 -12L5 -1L1 -.6z');
+      solid(pen, BLOOD, 'M-6 -91L5 -92Q17 -92 27 -98Q32 -82 27 -63Q19 -74 5 -76L-6 -76L-22 -79L-23 -83z'); flat(pen, '#8d271e', 'M-6 -80L5 -80Q19 -78 27 -63Q19 -74 5 -76L-6 -76L-22 -79z');
+      flat(pen, '#cfd6da', 'M22 -95.6L27 -98Q32 -82 27 -63L22 -69Q26 -82 22 -95.6z'); flat(pen, STEEL, 'M-15 -86.6L-23 -83L-22 -79L-15 -77.4z');
+    });
   },
-  'Base.Sledgehammer'(pen, t) {
-    const hit = 1.6, s = swung(t, hit), since = t - hit;
-    if (since > 0) { const far = Math.min(1, since / .12), fade = 1 - ease(during(since, 1, 1.7)); pen.strokeStyle = 'rgba(255,190,120,' + fade + ')'; pen.lineWidth = 2.4; pen.beginPath(); for (let i = 0; i < 7; i++) { const a = Math.PI + i * Math.PI / 6; let x = 52, y = 46; pen.moveTo(x, y); for (let n = 0; n < 3; n++) { x += Math.cos(a) * 15 * far + (odd(i * 3 + n) - .5) * 12; y += -Math.sin(a) * -7 * far * (n ? .4 : .1) + 2; pen.lineTo(x, y); } } pen.stroke(); }
-    if (since > 0 && since < .5) { pen.strokeStyle = 'rgba(255,220,170,' + (1 - since * 2) + ')'; pen.lineWidth = 3; pen.beginPath(); pen.ellipse(52, 46, 20 + since * 150, 5 + since * 30, 0, 0, 7); pen.stroke(); }
-    bitsOff(pen, 52, 44, since, 18, ['#8a8580', '#5a5550', '#ffb066'], { wide: 100, up: 130, size: 7, time: .9 });
-    tilted(pen, -30, 44, .15 + s * (s < 0 ? .7 : 1.05), () => { slab(pen, WOOD, -4, -84, 8, 88); slab(pen, IRON, -24, -102, 48, 24); pen.fillStyle = '#8d9599'; pen.fillRect(-24, -102, 48, 5); pen.fillStyle = '#3f4548'; pen.fillRect(-24, -102, 6, 24); pen.fillRect(18, -102, 6, 24); });
+  'Base.Sledgehammer'(pen, t) {  // the only way through a wall
+    const hits = [1.5, 2.3], n = hits.filter((at) => t > at).length, s = hits.reduce((sum, at) => sum + swung(t, at), 0), wall = ease(during(t, .6, .95)), ready = ease(during(t, .5, .9)), last = t - hits[1];
+    if (wall) for (let row = 0; row < 7; row++) for (let i = 0; i < 3; i++) {
+      const odd2 = row % 2, x = 34 + i * 20 - (odd2 ? 10 : 0), left = Math.max(34, x), wide = Math.min(74, x + 18) - left, hole = Math.hypot(left + wide / 2 - 38, row * 13 - 44 + 6 - 2) < 34;
+      if (wide <= 0) continue;
+      const gone = n > 1 && hole, y = -44 + row * 13, fly = gone ? last : 0, off = odd(row * 5 + i) - .3;
+      pen.globalAlpha = wall * (gone ? Math.max(0, 1 - fly * 1.3) : 1);
+      if (pen.globalAlpha > 0) tilted(pen, left + wide / 2 + fly * (40 + off * 90) + (n && hole ? 1.6 : 0), y + 6 + fly * fly * 150 - fly * 40 * off, fly * off * 5, () => { pen.fillStyle = odd(row * 3 + i) > .5 ? '#94462f' : '#83392a'; pen.fillRect(-wide / 2, -5.5, wide, 11); pen.fillStyle = 'rgba(255,190,140,.22)'; pen.fillRect(-wide / 2, -5.5, wide, 1.6); });
+      pen.globalAlpha = 1;
+    }
+    if (n === 1) { lines(pen, 'rgba(20,12,8,.9)', 2, 'M35 -2L44 -10L42 -20M36 0L48 4L56 0M36 2L42 14L52 18'); }
+    hits.forEach((at, i) => bitsOff(pen, 36, 0, t - at, 12 + i * 8, ['#94462f', '#c9b8a4', '#6b6058'], { wide: 80, up: 90, size: 5 + i * 2, time: .7, seed: i }));
+    tilted(pen, -4 - 40 * ready, 49, .12 + s * (s < 0 ? .7 : .66), () => {
+      solid(pen, WOOD, 'M-3 0V-84H3V0z'); flat(pen, '#7c5129', 'M.8 0V-84H3V0z'); solid(pen, COAL, 'M-4 1V-22L-3 -25H3L4 -22V1z');
+      solid(pen, '#6d757a', 'M-18 -98L-15 -100H15L18 -98V-84L15 -82H-15L-18 -84z'); flat(pen, '#99a2a7', 'M-15 -100H15L18 -98H-18z'); flat(pen, '#474e52', 'M-18 -98H-13V-84H-18zM13 -98H18V-84H13z');
+    });
   },
-  'Base.Katana'(pen, t) {
-    const cuts = [1.3, 2.1], blade = () => { solid(pen, '#dfe5e8', [[-2.6, 14], [-3.4, -40], [1, -72], [4, -40], [3, 14]], '#fff'); pen.fillStyle = '#8f989d'; pen.fillRect(.6, -52, 1.6, 66); slab(pen, '#d9a441', -9, 13, 18, 4); slab(pen, COAL, -3.4, 17, 7, 34); pen.fillStyle = BLOOD; for (let i = 0; i < 4; i++) pen.fillRect(-3.4, 20 + i * 8, 7, 3); };
-    let angle = .5;
-    cuts.forEach((at, i) => { const way = i ? -1 : 1, p = during(t, at - .12, at); if (t > at - .5) angle = way * (1.5 - 3 * p * p) * ease(during(t, at - .5, at - .15)) + angle * (1 - ease(during(t, at - .5, at - .15))); });
-    angle += (.5 - angle) * ease(during(t, 2.5, 3));
-    cuts.forEach((at, i) => { const since = t - at + .06, fade = 1 - since / .5; if (since < 0 || fade < 0) return; pen.save(); pen.rotate(-Math.PI / 2); pen.scale(1, i ? -1 : 1); pen.fillStyle = 'rgba(255,240,214,' + fade * .85 + ')'; pen.beginPath(); pen.arc(0, 0, 80, -1.5, 1.5); pen.arc(-16, 0, 74, 1.35, -1.35, true); pen.fill(); pen.restore(); });
-    tilted(pen, 0, 0, angle, blade, 1.02);
+  'Base.Katana'(pen, t) {  // one of them came too close
+    const cut = 1.85, ready = ease(during(t, .7, 1.1)), raise = ease(during(t, 1.15, 1.65)), p = during(t, cut - .1, cut + .08), back = ease(during(t, 2.5, 3.1)), angle = .45 - raise * .95 + p * 2.5 - back * 1.55, since = t - cut, sinks = ease(during(t, 2.75, 3.3));
+    const pivot = [-34 * ready * (1 - back), 36 + 2 * ready];
+    if (t > .8 && sinks < 1) {  // cut in two, and the top half slides off
+      const one = { x: 64 + 40 * (1 - ease(during(t, .8, 1.5))), y: 50, tall: 92, step: 2 + Math.min(t, cut) * 3, way: -1, lean: .15, reach: .3, hair: 1 };
+      const half = (up) => { pen.save(); pen.beginPath(); pen.moveTo(-10, 22); pen.lineTo(120, 2); pen.lineTo(120, up ? -90 : 80); pen.lineTo(-10, up ? -90 : 80); pen.clip(); lit(pen, one); pen.restore(); }, fall = Math.max(0, since - .12);
+      pen.save(); pen.beginPath(); pen.rect(-10, -80, 160, 131); pen.clip(); pen.translate(0, sinks * 60); pen.globalAlpha = during(t, .8, .95);
+      if (since < 0) lit(pen, one); else { half(false); tilted(pen, fall * 20 + 50, fall * fall * 130, Math.min(1.5, fall * fall * 2.6), () => { pen.translate(-50, 0); half(true); }); }
+      pen.restore();
+    }
+    if (since > -.1 && since < .3) { const fade = 1 - during(since, 0, .3), from = -.5 - Math.PI / 2, to = from + p * 2.5; pen.fillStyle = 'rgba(255,240,214,' + fade * .3 + ')'; pen.beginPath(); pen.arc(...pivot, 92, from, to); pen.arc(pivot[0], pivot[1], 68, to, from + (to - from) * .2, true); pen.fill(); }
+    tilted(pen, ...pivot, angle, () => {
+      solid(pen, '#dfe5e8', 'M-3 -12C-3 -44 -5 -72 -13 -98C-3 -86 3.6 -52 3.4 -12z', '#fff'); flat(pen, '#9aa4a9', 'M-.4 -12C-.2 -46 -3 -72 -11 -94C-3 -84 3.6 -52 3.4 -12z'); flat(pen, '#f4f7f8', 'M1.8 -12C1.8 -46 -1 -72 -11 -94C-3 -84 3.6 -52 3.4 -12z');
+      solid(pen, '#8a6a30', 'M-9 -13H9V-9H-9z'); solid(pen, '#1d1917', 'M-3.6 -9H3.8V24H-3.6z'); for (let i = 0; i < 5; i++) flat(pen, '#c9bfae', 'M.1 ' + (-6 + i * 6) + 'l2.4 2.4l-2.4 2.4l-2.4 -2.4z'); flat(pen, '#8a6a30', 'M-4 22H4.2V25H-4z');
+    });
   },
   'Base.Pistol'(pen, t) {
-    const shots = [1.2, 1.8, 2.4], last = shots.filter((at) => t > at).at(-1), since = last ? t - last : 9, kick = since < .3 ? Math.exp(-since * 12) : 0;
-    tilted(pen, -10 - kick * 9, 0, -kick * .32, () => {
-      slab(pen, '#33302d', -26, -4, 60, 11); solid(pen, '#2a2725', [[-28, 2], [-6, 2], [-13, 42], [-36, 42]]); pen.fillStyle = '#4a4541'; for (let i = 0; i < 4; i++) pen.fillRect(-27 - i * 2.2, 12 + i * 7, 14, 2.4);
-      pen.strokeStyle = '#2a2725'; pen.lineWidth = 3.4; pen.beginPath(); pen.arc(3, 9, 8, 0, Math.PI); pen.stroke(); pen.fillStyle = '#2a2725'; pen.fillRect(1, 6, 2.6, 7);
-      slab(pen, '#57524d', -30 - kick * 14, -20, 72, 15); pen.fillStyle = '#3a3632'; for (let i = 0; i < 4; i++) pen.fillRect(-26 + i * 4 - kick * 14, -18, 2, 11); pen.fillStyle = '#1b1816'; pen.fillRect(2 - kick * 14, -18, 15, 5); pen.fillRect(36 - kick * 14, -24, 4, 4);
-      muzzle(pen, 52, -13, since, 24);
+    const shots = [1.2, 1.9, 2.6], last = shots.filter((at) => t > at).at(-1), since = last ? t - last : 9, kick = since < .3 ? Math.exp(-since * 12) : 0;
+    tilted(pen, -6 - kick * 7, -2, -kick * .26, () => {
+      solid(pen, '#2b2826', 'M-36 -10H34V-3H8Q8 14 -4 14L-10 14L-14 38Q-15 42 -19 42H-38Q-42 42 -41 38L-34 8Q-38 0 -40 -4z');  // the frame and the grip
+      flat(pen, '#110f0e', 'M-6 -2H4Q4 9 -4 10L-9 10z'); lines(pen, '#2b2826', 3, 'M0 -2Q1 4 -2 7');  // the trigger
+      flat(pen, '#3d3835', 'M-31 9L-14 9L-19 37H-37z'); for (let i = 0; i < 5; i++) flat(pen, '#2b2826', 'M' + (-31.6 - i * .9) + ' ' + (13 + i * 5) + 'h17l-.4 1.8h-17z');
+      slab(pen, '#8b8d8f', 0, -20, 45, 6, ''); flat(pen, '#b9bcbe', 'M0 -20H45V-18.4H0z');  // the barrel, which you see through the top
+      tilted(pen, -kick * 13, 0, 0, () => { solid(pen, '#4a4542', 'M-38 -23Q-38 -25 -36 -25H-2L1 -19H22L26 -25H38L41 -22V-10H-38z'); flat(pen, '#5e5854', 'M-36 -25H-2L-1 -23H-37z'); for (let i = 0; i < 5; i++) flat(pen, '#2b2826', 'M' + (-34 + i * 3.4) + ' -22h1.6v10h-1.6z'); flat(pen, '#2b2826', 'M34 -28H38V-25H34zM-35 -28H-29V-25H-35z'); });
+      flat(pen, '#2b2826', kick > .3 ? 'M-42 -14L-50 -12L-49 -8L-40 -8z' : 'M-41 -20L-46 -22L-46 -17L-40 -10z');  // the hammer
+      muzzle(pen, 54, -17, since, 17);
     });
-    shots.forEach((at, i) => { const s = t - at; if (s > 0 && s < .9) tilted(pen, 2 - s * 70 - i * 4, -20 - 110 * s + 210 * s * s, s * 16, () => slab(pen, '#d9a441', -5, -2.4, 10, 4.8)); });
+    shots.forEach((at, i) => { const s = t - at; if (s > 0 && s < .8) tilted(pen, -4 - s * 62 - i * 4, -26 - 100 * s + 220 * s * s, s * 14, () => { flat(pen, BRASS, 'M-5 -2.6H5V2.6H-5z'); flat(pen, '#8d5a1c', 'M-6 -2.6H-4V2.6H-6z'); }); });
   },
-  'Base.Bullets9mmBox'(pen, t) { popped(pen, 9, t, 1.15, () => round9(pen)); if (t < 1.2) for (let i = 0; i < 5; i++) tilted(pen, -24 + i * 12, -8, 0, () => round9(pen), t > 1 ? 1 : 0.01); carton(pen, t, '#4c5b3c', BLOOD, '9 MM'); },
-  'Base.ShotgunShellsBox'(pen, t) { popped(pen, 7, t, 1.15, () => shell(pen), .2); carton(pen, t, '#8a2f24', COAL, '12 GAUGE'); },
+  'Base.Bullets9mmBox'(pen, t) {  // out of the box, into a magazine
+    const over = ease(during(t, .6, .95)), first = 1.1, count = 8, out = (i) => t > first + i * .24, into = Array.from({ length: count }, (_, i) => i).filter((i) => t > first + i * .24 + .34).length;
+    if (over) tilted(pen, 64, 4, .12, () => { pen.globalAlpha = over; for (let i = 0; i < into; i++) tilted(pen, 0, -22 + (into - 1 - i) * 7.6, -Math.PI / 2, () => round9(pen), .8); lines(pen, '#6d757a', 3, 'M-13 -31V40M13 -31V40'); solid(pen, '#3d4246', 'M-14.5 38H14.5V46H-14.5z'); flat(pen, 'rgba(120,130,136,.24)', 'M-12 -24H12V38H-12z'); pen.globalAlpha = 1; });
+    tilted(pen, -22 * over, 4, 0, () => {
+      for (let row = 0; row < 2; row++) for (let i = 0; i < 8; i++) if (row || i >= count || !out(i)) tilted(pen, -36 + i * 9.6 + (row ? 4 : 0), -8 + row * 8, 0, () => round9(pen), 1.05);
+      solid(pen, '#c9b48a', 'M-46 6H46V36H-46z'); flat(pen, '#a8936a', 'M-46 31H46V36H-46z'); flat(pen, '#2f4a68', 'M-46 12H46V27H-46z');
+      pen.fillStyle = '#fff'; pen.font = '800 13px "Inter Tight",sans-serif'; pen.textAlign = 'center'; pen.fillText('9 MM', 0, 24.4);
+    }, .92);
+    for (let i = 0; i < count; i++) hop(pen, t, first + i * .24, .34, [-22 * over + (-36 + i * 9.6) * .92, -4], [62, -28], 34, -Math.PI / 2 + .12, () => round9(pen));
+  },
   'Base.Shotgun'(pen, t) {
-    const shots = [1.5, 2.6], last = shots.filter((at) => t > at).at(-1), since = last ? t - last : 9, kick = since < .5 ? Math.exp(-since * 8) : 0, pump = [1, 2.1].reduce((sum, at) => sum + Math.sin(during(t, at, at + .34) * Math.PI), 0);
-    tilted(pen, -kick * 15, 0, -.12 - kick * .2, () => {
-      solid(pen, WOOD, [[-74, -4], [-40, -8], [-20, -7], [-20, 5], [-38, 6], [-70, 19], [-77, 17]]); slab(pen, '#3d3936', -22, -10, 32, 16); slab(pen, '#57524d', 8, -9, 66, 5.4); slab(pen, '#3d3936', 8, -2, 54, 5);
-      slab(pen, '#a56c36', 22 - pump * 17, -5, 26, 11); pen.fillStyle = '#6f4824'; for (let i = 0; i < 4; i++) pen.fillRect(26 - pump * 17 + i * 5.4, -4, 2, 9);
-      pen.strokeStyle = '#3d3936'; pen.lineWidth = 3; pen.beginPath(); pen.arc(-10, 7, 7, 0, Math.PI); pen.stroke();
-      muzzle(pen, 86, -6, since, 38);
+    const shots = [1.55, 2.75], last = shots.filter((at) => t > at).at(-1), since = last ? t - last : 9, kick = since < .5 ? Math.exp(-since * 9) : 0, pump = [1, 2.1, 3.2].reduce((sum, at) => sum + Math.sin(during(t, at, at + .36) * Math.PI), 0);
+    tilted(pen, -kick * 12, 0, -.14 - kick * .14, () => {
+      solid(pen, '#8a5630', 'M-88 -1L-46 -7Q-38 -7 -30 -9H-22V5H-32Q-37 7 -40 12Q-43 14 -47 9L-52 8L-84 21Q-88 22 -88 18z'); flat(pen, '#6b4022', 'M-88 12L-50 3L-32 1H-22V5H-32Q-37 7 -40 12Q-43 14 -47 9L-52 8L-84 21Q-88 22 -88 18z'); flat(pen, COAL, 'M-91 -1H-87V20H-91z');
+      lines(pen, '#3d3936', 2.6, 'M-26 6Q-25 14 -17 14Q-9 14 -9 6'); lines(pen, '#3d3936', 2.4, 'M-19 6L-17 11');
+      slab(pen, '#3a3633', 6, -1, 64, 5); solid(pen, '#57524d', 'M6 -9H88V-3.6H6z'); flat(pen, '#7a746e', 'M6 -9H88V-7.6H6z'); flat(pen, '#3a3633', 'M84 -11.4H86.4V-9H84z');
+      solid(pen, '#45403c', 'M-26 -10H8V6H-26z'); flat(pen, '#5e5854', 'M-26 -10H8V-7.6H-26z'); flat(pen, pump > .25 ? '#0c0b0a' : '#6d6761', 'M-14 -6H2V-1H-14z');
+      tilted(pen, -pump * 15, 0, 0, () => { solid(pen, '#8a5630', 'M26 -5Q26 -6 28 -6H56Q58 -6 58 -5V6Q58 7 56 7H28Q26 7 26 6z'); for (let i = 0; i < 7; i++) flat(pen, '#5c361c', 'M' + (29 + i * 4) + ' -4h1.7v9.6h-1.7z'); });
+      muzzle(pen, 101, -6, since, 26);
+    }, .98);
+    { const s = t - 2.28; if (s > 0 && s < .9) tilted(pen, -8 - s * 44, -10 - 120 * s + 230 * s * s, s * 9, () => shell(pen), .7); }
+  },
+  'Base.ShotgunShellsBox'(pen, t) {  // and all in a row
+    const over = ease(during(t, .6, .95)), first = 1.1, count = 5;
+    tilted(pen, -30 * over, 2, 0, () => {
+      solid(pen, '#a8936a', 'M-28 -34L-33 -47H33L28 -34z');  // the flap at the back
+      for (let i = 0; i < 4; i++) if (i || t < first + (count - 1) * .3) tilted(pen, -19.5 + i * 13, -33 + (i % 2) * 2, 0, () => shell(pen), .92);
+      solid(pen, '#8f2d22', 'M-28 -34H28V46H-28z'); flat(pen, '#74231a', 'M18 -34H28V46H18z'); flat(pen, LINEN, 'M-28 -18H28V26H-28z'); flat(pen, '#cfc9bb', 'M18 -18H28V26H18z');
+      tilted(pen, -9, 3, .5, () => shell(pen), 1.05); tilted(pen, 9, 4, .5, () => shell(pen), 1.05);
+      pen.fillStyle = '#fff'; pen.font = '800 12px "Inter Tight",sans-serif'; pen.textAlign = 'center'; pen.fillText('12 GA', -3, 40);
     });
-    if (last) bitsOff(pen, 80, -14, since, 12, ['#ffe9b0', '#ffb066'], { wide: 110, up: 30, fall: 60, size: 3, time: .45, seed: last });
-    { const s = t - 2.24; if (s > 0 && s < 1) tilted(pen, -6 - s * 40, -12 - 130 * s + 200 * s * s, s * 11, () => shell(pen), .8); }
+    for (let i = 0; i < count; i++) { const at = first + i * .3, x = 18 + i * 17; hop(pen, t, at, .4, [-30, -36], [x, 33], 62, Math.PI * 2, () => shell(pen)); const down = t - at - .4; if (down >= 0) tilted(pen, x, 33 - Math.max(0, Math.sin(Math.min(1, down / .18) * Math.PI)) * 4, 0, () => shell(pen)); }
   },
   'Base.Bag_ALICEpack'(pen, t) {  // everything goes in
-    const fits = [1.1, 1.5, 1.9, 2.3], gulp = fits.reduce((sum, at) => sum + Math.sin(during(t, at, at + .26) * Math.PI), 0), flap = ease(during(t, .7, .95)) * (1 - ease(during(t, 2.6, 2.8)));
-    fits.forEach((at, i) => { const p = during(t, at - .6, at); if (p > 0 && p < 1) tilted(pen, (i % 2 ? 80 : -80) * (1 - p), -40 - Math.sin(p * Math.PI * .9) * 50 + p * 10, p * 7, () => [() => slab(pen, STEEL, -7, -9, 14, 18), () => slab(pen, BLOOD, -9, -7, 18, 14), () => slab(pen, '#d9a441', -5, -10, 10, 20), () => slab(pen, '#e8e4da', -8, -8, 16, 16)][i]()); });
-    tilted(pen, 0, 46, 0, () => {
-      slab(pen, COAL, -40, -66, 8, 56); slab(pen, COAL, 32, -66, 8, 56);
-      solid(pen, '#4f5a38', [[-32, 0], [-36, -30], [-32, -74], [-24, -82], [24, -82], [32, -74], [36, -30], [32, 0]]);
-      for (const x of [-34, 12]) { slab(pen, '#434d30', x, -30, 22, 24); pen.fillStyle = '#5f6b45'; pen.fillRect(x, -30, 22, 8); } slab(pen, '#434d30', -9, -32, 18, 27); pen.fillStyle = '#5f6b45'; pen.fillRect(-9, -32, 18, 9);
-      tilted(pen, 0, -82, 0, () => { solid(pen, '#5f6b45', [[-30, 0], [30, 0], [34, 36], [-34, 36]]); for (const x of [-18, 14]) { pen.fillStyle = COAL; pen.fillRect(x, 4, 4, 38); pen.fillStyle = '#d9a441'; pen.fillRect(x - 1.5, 30, 7, 6); } }, 1, 1 - flap * 1.5);
-    }, 1 + gulp * .09, 1 - gulp * .1);
+    const fits = [1.25, 1.65, 2.05, 2.45], gulp = fits.reduce((sum, at) => sum + Math.sin(during(t, at, at + .24) * Math.PI), 0), open = ease(during(t, .75, 1)) * (1 - ease(during(t, 2.8, 3.05)));
+    const things = [() => { flat(pen, '#3f6b63', 'M-8 -10H8V10H-8z'); flat(pen, STEEL, 'M-8.6 -11H8.6V-8H-8.6zM-8.6 8H8.6V11H-8.6z'); }, () => { flat(pen, WOOD, 'M-2 -10H2V14H-2z'); flat(pen, IRON, 'M-9 -14H8V-7H-9z'); }, () => { flat(pen, '#5f8fb5', 'M-5 -8Q-5 -10 -3 -11V-15H3V-11Q5 -10 5 -8V13H-5z'); flat(pen, LINEN, 'M-5 -3H5V5H-5z'); }, () => { flat(pen, LINEN, 'M-9 -7H9V7H-9z'); flat(pen, BLOOD, 'M-1.6 -5H1.6V5H-1.6zM-5 -1.6H5V1.6H-5z'); }];
+    tilted(pen, 0, 48, 0, () => {
+      lines(pen, '#2f3722', 7, 'M-30 -72Q-50 -52 -42 -14M30 -72Q50 -52 42 -14');  // what goes over your shoulders
+      if (open) { solid(pen, '#39422a', 'M-29 -78Q0 -88 29 -78L31 -66H-31z'); flat(pen, '#151910', 'M-26 -76Q0 -83 26 -76L27 -68H-27z'); if (open > .5) tilted(pen, 0, -78, 0, () => solid(pen, '#56633d', 'M-30 0Q0 -10 30 0L27 -22Q0 -30 -27 -22z'), 1, open); }
+      fits.forEach((at, i) => hop(pen, t, at - .5, .5, [i % 2 ? 78 : -78, -52], [0, -62], 46, i % 2 ? -4 : 4, things[i]));
+      solid(pen, '#4d5936', 'M-31 -70Q0 -78 31 -70L37 -36Q43 -28 42 -12L40 0Q0 5 -40 0L-42 -12Q-43 -28 -37 -36z'); flat(pen, '#424d2e', 'M-37 -36Q0 -30 37 -36L38 -31Q0 -25 -38 -31z');
+      if (open < .5) { solid(pen, '#56633d', 'M-31 -72Q0 -90 31 -72L35 -42Q0 -33 -35 -42z'); flat(pen, '#64724a', 'M-28 -71Q0 -86 28 -71L28 -67Q0 -80 -28 -67z'); }
+      for (const [x, w] of [[-40, 25], [-12.5, 25], [15, 25]]) { solid(pen, '#46522f', 'M' + x + ' -26h' + w + 'l-1 24q-' + (w / 2 - 1) + ' 3 -' + (w - 2) + ' 0z'); flat(pen, '#5b6840', 'M' + (x - .6) + ' -28h' + (w + 1.2) + 'l-1 11q-' + w / 2 + ' 4 -' + (w - .8) + ' 0z'); }
+      for (const x of [-16, 13]) { slab(pen, '#2f3722', x, open < .5 ? -62 : -40, 3.6, open < .5 ? 33 : 11, ''); slab(pen, '#8d9599', x - 1.6, -36, 6.8, 5, ''); }
+    }, 1 + gulp * .05, 1 - gulp * .06);
   },
-  'Base.FirstAidKit'(pen, t) {
-    const beats = [1.2, 1.8, 2.4, 3], beat = beats.reduce((sum, at) => sum + Math.sin(during(t, at, at + .24) * Math.PI), 0);
-    if (t > .8) {  // it's still there
-      const upto = during(t, .8, 3.2) * 200 - 100, wave = (x) => { const p = ((x + 100) % 50) / 50; return p < .3 ? 0 : p < .36 ? -8 : p < .42 ? 34 : p < .5 ? -44 : p < .56 ? 16 : 0; };
-      pen.strokeStyle = 'rgba(255,110,90,' + (1 - during(t, 3.2, 3.8)) + ')'; pen.lineWidth = 3; pen.lineJoin = 'round'; pen.beginPath(); for (let x = -100; x <= upto; x += 2) pen[x > -100 ? 'lineTo' : 'moveTo'](x, wave(x)); pen.stroke();
-    }
-    tilted(pen, 0, 4, 0, () => { pen.strokeStyle = '#d8d4ca'; pen.lineWidth = 5; pen.strokeRect(-13, -40, 26, 14); slab(pen, '#b3352a', -44, -30, 88, 62); pen.fillStyle = '#8d271e'; pen.fillRect(-44, 14, 88, 3); pen.fillStyle = '#d8d4ca'; pen.fillRect(-28, 11, 9, 9); pen.fillRect(19, 11, 9, 9); tilted(pen, 0, -4, 0, () => { pen.fillStyle = '#fff'; pen.fillRect(-5, -16, 10, 32); pen.fillRect(-16, -5, 32, 10); }, 1 + beat * .28); }, 1 + beat * .04);
+  'Base.FirstAidKit'(pen, t) {  // much better
+    const open = ease(during(t, .8, 1.1)) * (1 - ease(during(t, 3.1, 3.4))), bar = ease(during(t, 1, 1.3)), health = .22 + .78 * [1.6, 2.1, 2.6].reduce((sum, at) => sum + ease(during(t, at, at + .3)) / 3, 0);
+    const things = [() => { flat(pen, LINEN, 'M-10 -9H10V9H-10z'); lines(pen, '#b9b3a4', 1.6, 'M-5 -9V9M0 -9V9M5 -9V9'); flat(pen, '#cfc9bb', 'M10 -9H13V14H10z'); }, () => { flat(pen, '#d98a3a', 'M-7 -8H7V12H-7z'); flat(pen, '#fff', 'M-8 -14H8V-7H-8z'); flat(pen, LINEN, 'M-7 -3H7V6H-7z'); }, () => tilted(pen, 0, 0, .5, () => { flat(pen, '#d9a27a', 'M-14 -5Q-18 0 -14 5H14Q18 0 14 -5z'); flat(pen, '#f0cfb2', 'M-5 -5H5V5H-5z'); })];
+    tilted(pen, 0, -4 * bar, 0, () => {
+      if (open) { tilted(pen, 0, -12, 0, () => { solid(pen, '#d5d1c6', 'M-42 0V-14Q-42 -26 -30 -26H30Q42 -26 42 -14V0z'); flat(pen, '#b9b4a6', 'M-37 0V-12Q-37 -21 -28 -21H28Q37 -21 37 -12V0z'); }, 1, -.2 + open * 1.2); }
+      things.forEach((draw, i) => { const up = ease(during(t, 1.1 + i * .1, 1.5 + i * .1)), use = ease(during(t, 1.6 + i * .5, 1.9 + i * .5)); if (up && use < 1) { pen.globalAlpha = 1 - use; tilted(pen, (i - 1) * 21, -10 - up * 18 - use * 26, 0, draw); pen.globalAlpha = 1; } });
+      if (open < .5) { lines(pen, '#8d887c', 5, 'M-14 -40V-48Q-14 -51 -11 -51H11Q14 -51 14 -48V-40'); solid(pen, '#efece4', 'M-42 -12V-26Q-42 -38 -30 -38H30Q42 -38 42 -26V-12z'); flat(pen, '#fff', 'M-39 -26Q-39 -35 -30 -35H30Q34 -35 36 -33H-28Q-36 -33 -36 -24V-14H-39z'); }
+      solid(pen, '#efece4', 'M-42 -12H42V28Q42 34 36 34H-36Q-42 34 -42 28z'); flat(pen, '#cfcabd', 'M-42 26H42V28Q42 34 36 34H-36Q-42 34 -42 28z'); flat(pen, '#b9b4a6', 'M-42 -13H42V-10.5H-42z'); flat(pen, '#8d887c', 'M-25 -16H-15V-6H-25zM15 -16H25V-6H15z');
+      flat(pen, '#c8352b', open < .5 ? 'M-5.5 -26H5.5V-7.5H24V3.5H5.5V22H-5.5V3.5H-24V-7.5H-5.5z' : 'M-4 -5H4V6H15V14H4V25H-4V14H-15V6H-4z');
+    });
+    if (bar) { pen.globalAlpha = bar; pen.fillStyle = 'rgba(0,0,0,.6)'; pen.fillRect(-44, 39, 88, 10); pen.fillStyle = 'rgb(' + Math.round(214 - health * 120) + ',' + Math.round(50 + health * 130) + ',52)'; pen.fillRect(-42, 41, 84 * health, 6); pen.globalAlpha = 1; }
   },
-  'Base.TinnedBeans'(pen, t) {
-    const open = ease(during(t, .9, 1.2));
-    popped(pen, 14, t, 1.15, () => { pen.fillStyle = '#c4562a'; pen.beginPath(); pen.ellipse(0, 0, 7, 4.6, 0, 0, 7); pen.fill(); pen.fillStyle = '#f0a070'; pen.fillRect(-3, -2.6, 3, 1.6); }, .12);
-    pen.fillStyle = '#7a2c14'; pen.beginPath(); pen.ellipse(0, -30, 28, 7, 0, 0, 7); pen.fill();
-    solid(pen, STEEL, [[-30, -30], [-26, -26], [0, -23], [26, -26], [30, -30], [30, 40], [15, 45], [-15, 45], [-30, 40]]);
-    solid(pen, '#c23f2c', [[-30, -16], [0, -10], [30, -16], [30, 30], [0, 36], [-30, 30]], '#c23f2c'); pen.fillStyle = '#f3dcae'; pen.beginPath(); pen.ellipse(0, 11, 19, 13, 0, 0, 7); pen.fill();
-    pen.fillStyle = '#a34422'; for (const [x, y, a] of [[-7, 9, .4], [5, 7, -.5], [0, 15, .1]]) { pen.beginPath(); pen.ellipse(x, y, 6, 4, a, 0, 7); pen.fill(); }
-    tilted(pen, -29, -31, -open * 1.9, () => { pen.fillStyle = '#ffb066'; pen.beginPath(); pen.ellipse(29, -1, 30, 7.4, 0, 0, 7); pen.fill(); pen.fillStyle = '#c5ccd0'; pen.beginPath(); pen.ellipse(29, 0, 29, 7, 0, 0, 7); pen.fill(); pen.strokeStyle = '#7d858a'; pen.lineWidth = 2; pen.beginPath(); pen.ellipse(29, 0, 21, 4.6, 0, 0, 7); pen.stroke(); });
-  },
-  'Base.PetrolCan'(pen, t) {
-    const tip = ease(during(t, .8, 1.2)) * (1 - ease(during(t, 2.9, 3.3))), glug = tip > .9 ? Math.sin(t * 15) * .03 : 0, pool = ease(during(t, 1.3, 3));
-    if (pool) { pen.fillStyle = 'rgba(214,150,60,.55)'; pen.beginPath(); pen.ellipse(66, 50, 32 * pool, 6 * pool, 0, 0, 7); pen.fill(); }
-    if (t > 1.1 && t < 3.1) for (let i = 0; i < 7; i++) { const p = (t * 1.8 + i / 7) % 1; pen.fillStyle = '#e8a94a'; pen.beginPath(); pen.ellipse(60 + p * 6, -14 + p * p * 62, 2.8, 5.4, 0, 0, 7); pen.fill(); }
-    tilted(pen, -8, 10, tip * .8 + glug, () => {
-      solid(pen, '#b3352a', [[-32, -20], [-22, -32], [16, -32], [32, -16], [32, 40], [-32, 40]]); pen.strokeStyle = '#7d221a'; pen.lineWidth = 4; pen.beginPath(); pen.moveTo(-20, -8); pen.lineTo(20, 28); pen.moveTo(20, -8); pen.lineTo(-20, 28); pen.stroke();
-      pen.strokeStyle = '#b3352a'; pen.lineWidth = 6; pen.beginPath(); pen.moveTo(-20, -32); pen.lineTo(-16, -43); pen.lineTo(8, -43); pen.lineTo(12, -32); pen.stroke();
-      solid(pen, '#d9a441', [[18, -28], [26, -20], [54, -44], [49, -50]]);
+  'Base.TinnedBeans'(pen, t) {  // dinner, cold
+    const open = ease(during(t, .8, 1.15)), dips = [1.7, 2.45, 3.2], ate = dips.filter((at) => t > at + .2).length, bean = (x, y, a, s = 1) => tilted(pen, x, y, a, () => { flat(pen, '#a8481f', 'M-7 0Q-7 -5 -1 -4.6Q7 -5 7 0Q7 5 2 4Q0 2.6 -2 4Q-7 5 -7 0z'); flat(pen, '#d57a48', 'M-5 -1Q-4 -3.6 0 -3.4Q-2 -2 -5 -1z'); }, s);
+    const near = dips.find((at) => t < at + .42), p = near === undefined ? 0 : t < near ? ease(during(t, near - .32, near)) : 1 - ease(during(t, near, near + .4)), full = near !== undefined && t > near;
+    tilted(pen, 0, 4, 0, () => {
+      flat(pen, '#7d868b', 'M-29 -34Q0 -46 29 -34Q29 -24 0 -23Q-29 -24 -29 -34z');
+      if (open) { pen.fillStyle = '#7a2c14'; pen.beginPath(); pen.ellipse(0, -33, 26, 6.6, 0, 0, 7); pen.fill(); for (const [x, y, a] of [[-14, -33, .2], [-2, -35, -.4], [11, -33, .5], [4, -30, .1], [-7, -30, -.2]].slice(ate)) bean(x, y, a, .9); }
+      pen.globalAlpha = Math.min(1, p * 5);
+      if (open > .9 && p) tilted(pen, 14 + 34 * (1 - p), -40 - 34 * (1 - p), .5, () => { flat(pen, '#c5ccd0', 'M-2 4H2L2.6 -46H-2.6z'); pen.fillStyle = '#dfe5e8'; pen.beginPath(); pen.ellipse(0, 10, 7.4, 10, 0, 0, 7); pen.fill(); if (full) { bean(0, 7, .3, .85); bean(1, 13, -.4, .75); } });
+      pen.globalAlpha = 1;
+      // The front of the can goes over the spoon
+      solid(pen, STEEL, 'M-30 -33Q0 -21 30 -33V38Q0 52 -30 38z'); flat(pen, '#d5dbde', 'M-30 -33Q0 -21 30 -33V-29Q0 -17 -30 -29z'); flat(pen, '#7d868b', 'M-30 34Q0 48 30 34V38Q0 52 -30 38z');
+      flat(pen, '#2f6f68', 'M-30 -24Q0 -12 30 -24V30Q0 43 -30 30z'); flat(pen, '#3d877f', 'M-30 -24Q-22 -20 -16 -18.6V36.4Q-24 34 -30 30z'); flat(pen, '#24564f', 'M20 -20L30 -24V30Q26 33 20 34.4z');
+      flat(pen, LINEN, 'M-24 6Q0 14 24 6V24Q0 32 -24 24z'); bean(-11, 18, .3); bean(1, 21, -.2); bean(12, 17, .5);
+      pen.fillStyle = '#fff'; pen.font = '800 15px "Inter Tight",sans-serif'; pen.textAlign = 'center'; pen.fillText('BEANS', 0, 3);
+      if (open < 1) { pen.save(); pen.translate(0, -34); pen.scale(1, 1 - open * .8); pen.translate(0, -open * 30); pen.fillStyle = '#c5ccd0'; pen.globalAlpha = 1 - during(open, .6, 1); pen.beginPath(); pen.ellipse(0, 0, 30, 7.6, 0, 0, 7); pen.fill(); pen.strokeStyle = '#8d9599'; pen.lineWidth = 1.8; pen.beginPath(); pen.ellipse(0, 0, 23, 5.2, 0, 0, 7); pen.moveTo(8, 0); pen.ellipse(3, 0, 5, 2, 0, 0, 7); pen.stroke(); pen.restore(); }
     });
   },
-  'Base.Generator'(pen, t) {
-    const on = t > 1.5, pulls = [.9, 1.2, 1.5], pull = pulls.reduce((sum, at) => sum + Math.sin(during(t, at - .1, at + .12) * Math.PI), 0), shake = on ? [Math.sin(t * 70) * 1.4, Math.cos(t * 83) * 1.1] : [pull * 2, 0], lamp = on ? Math.min(1, (t - 1.5) * 3) * (t < 1.9 && Math.sin(t * 40) < 0 ? .6 : 1) : 0;
-    if (on) for (let i = 0; i < 5; i++) { const p = ((t - 1.5) * .8 + i / 5) % 1; if (t - 1.5 > p / .8) puff(pen, -52 - p * 34, -6 - p * 46, 9 + p * 18, '150,142,134,' + .45 * (1 - p)); }
-    pen.strokeStyle = COAL; pen.lineWidth = 3; pen.beginPath(); pen.moveTo(34, 16); pen.bezierCurveTo(74, 30, 78, -10, 66, -34); pen.stroke();  // and there's light
-    if (lamp) glow(pen, 66, -46, 74, '255,214,130,' + .75 * lamp);
-    pen.fillStyle = lamp ? '#fff0c4' : '#6b655c'; pen.beginPath(); pen.arc(66, -47, 10, 0, 7); pen.fill(); slab(pen, IRON, 61, -39, 10, 7);
-    tilted(pen, ...shake, 0, () => {
-      slab(pen, BLOOD, -42, -32, 78, 24); pen.fillStyle = '#d8d4ca'; pen.fillRect(-8, -26, 24, 6); slab(pen, IRON, -40, -8, 40, 40); pen.fillStyle = '#3f4548'; for (let i = 0; i < 5; i++) pen.fillRect(-36, -3 + i * 7, 26, 3); slab(pen, '#3d3936', 0, -8, 36, 40);
-      pen.fillStyle = on ? '#8fe36b' : '#6b2a22'; pen.fillRect(6, 0, 7, 7); pen.fillStyle = '#d8d4ca'; pen.fillRect(18, 2, 11, 11); pen.fillRect(18, 17, 11, 9);
-      pen.strokeStyle = COAL; pen.lineWidth = 5; pen.strokeRect(-46, -36, 86, 72); slab(pen, COAL, -56, -6, 14, 8);
-      if (pull) { pen.strokeStyle = '#d8d4ca'; pen.lineWidth = 2; pen.beginPath(); pen.moveTo(-22, 12); pen.lineTo(-22 - pull * 40, 12 - pull * 20); pen.stroke(); slab(pen, COAL, -27 - pull * 40, 7 - pull * 20, 6, 11); }
-    });
+  'Base.PetrolCan'(pen, t) {  // from empty to full
+    const tip = ease(during(t, .8, 1.25)) * (1 - ease(during(t, 3, 3.4))), glug = tip > .95 ? Math.sin(t * 14) * .02 : 0, full = during(t, 1.4, 3), over = ease(during(t, .7, 1.1)), size = 1 - .2 * over;
+    if (over) tilted(pen, 62, 32, 0, () => {
+      pen.fillStyle = '#14110f'; pen.strokeStyle = '#8d9599'; pen.lineWidth = 2.6; pen.beginPath(); pen.arc(0, 8, 24, Math.PI, 0); pen.closePath(); pen.fill(); pen.stroke();
+      for (let i = 0; i < 5; i++) { const a = Math.PI * (1.12 + i * .19); pen.strokeStyle = i ? '#d8d4ca' : '#e2503f'; pen.lineWidth = 2; pen.beginPath(); pen.moveTo(Math.cos(a) * 17, 8 + Math.sin(a) * 17); pen.lineTo(Math.cos(a) * 21, 8 + Math.sin(a) * 21); pen.stroke(); }
+      const a = Math.PI * (1.12 + .76 * full); pen.strokeStyle = '#ff8a2a'; pen.lineWidth = 2.6; pen.lineCap = 'round'; pen.beginPath(); pen.moveTo(0, 6); pen.lineTo(Math.cos(a) * 15, 6 + Math.sin(a) * 15); pen.stroke();
+      pen.fillStyle = '#d8d4ca'; pen.font = '700 8px "Inter Tight",sans-serif'; pen.textAlign = 'center'; pen.fillText('E', -12, 5); pen.fillText('F', 12, 5);
+    }, over);
+    if (t > 1.3 && t < 3.05) { pen.strokeStyle = '#e8b04e'; pen.lineWidth = 3.4; pen.lineCap = 'round'; pen.beginPath(); pen.moveTo(41, 4); pen.quadraticCurveTo(57, 3, 59, 15); pen.stroke(); for (let i = 0; i < 3; i++) { const p = (t * 2.4 + i / 3) % 1; pen.fillStyle = '#ffd98a'; pen.fillRect(58, 8 + p * 7, 2, 3); } }
+    tilted(pen, -5 - 21 * over, 2, tip * .62 + glug, () => {
+      lines(pen, '#7d221a', 7, 'M27 -20H38Q43 -20 43 -15V20Q43 27 36 27H27');
+      solid(pen, '#c23a2c', 'M-36 -20Q-36 -33 -22 -33H16Q30 -33 30 -20V30Q30 44 16 44H-22Q-36 44 -36 30z'); flat(pen, '#a12c21', 'M10 -33H16Q30 -33 30 -20V30Q30 44 16 44H10Q18 40 18 30V-20Q18 -30 10 -33z'); flat(pen, '#dd6151', 'M-31 -18Q-31 -28 -22 -28H-14Q-25 -26 -25 -16V28H-31z');
+      for (const y of [-8, 24]) flat(pen, '#8d271e', 'M-34 ' + y + 'H28V' + (y + 2.6) + 'H-34z');
+      pen.fillStyle = '#f3dcae'; pen.font = '800 13px "Inter Tight",sans-serif'; pen.textAlign = 'center'; pen.fillText('GAS', -4, 14);
+      solid(pen, COAL, 'M24 -34L36 -26L31 -18L20 -26z'); lines(pen, '#b98a26', 8, 'M34 -30L57 -47L66 -44'); lines(pen, '#e3b13c', 5.4, 'M34 -30L57 -47L66 -44');
+    }, size);
+  },
+  'Base.Generator'(pen, t) {  // the lights are back
+    const pulls = [.95, 1.35, 1.75], on = t > 1.85, pull = pulls.reduce((sum, at) => sum + Math.sin(during(t, at - .12, at + .16) * Math.PI), 0), shake = on ? [Math.sin(t * 60) * .9, Math.cos(t * 71) * .7] : [pull * -1.4, 0], lamp = on ? Math.min(1, (t - 1.85) * 3) * (t < 2.2 && Math.sin(t * 24) < 0 ? .6 : 1) : 0, over = ease(during(t, .6, .9)), size = 1 - .12 * over;
+    if (over) { pen.globalAlpha = over; lines(pen, '#3a3430', 3, 'M22 26C54 44 72 30 70 -14'); if (lamp) glow(pen, 70, -32, 60, '255,214,130,' + .5 * lamp); flat(pen, lamp ? '#ffe9b0' : '#6b655c', 'M70 -46Q82 -46 82 -34Q82 -28 76 -23V-19H64V-23Q58 -28 58 -34Q58 -46 70 -46z'); flat(pen, IRON, 'M64 -20H76V-12H64z'); pen.globalAlpha = 1; }
+    if (on) for (let i = 0; i < 4; i++) { const p = ((t - 1.85) * .7 + i / 4) % 1; if (t - 1.85 > p / .7) puff(pen, -66 - p * 20, 8 - p * 44, 7 + p * 14, '150,142,134,' + .3 * (1 - p)); }
+    if (pull > .02) { lines(pen, '#d8d4ca', 2, 'M0 0'); pen.beginPath(); pen.moveTo(-26, 16); pen.lineTo(-40 - pull * 30, 20 + pull * 14); pen.stroke(); slab(pen, '#8d9599', -46 - pull * 30, 15 + pull * 14, 7, 11); }
+    tilted(pen, shake[0] - 14 * over, shake[1] + 3, 0, () => {
+      lines(pen, '#2f2b28', 6, 'M-46 40V-36Q-46 -42 -40 -42H-36M46 40V-36Q46 -42 40 -42H36'); lines(pen, '#6d675f', 2, 'M-47.5 38V-36Q-47.5 -43.5 -40 -43.5M44.5 38V-34');
+      solid(pen, '#3d3936', 'M-40 -4H40V34H-40z');  // the engine, with its fins and its cap for the cord
+      flat(pen, '#6d757a', 'M-38 0H-4V32H-38z'); for (let i = 0; i < 5; i++) flat(pen, '#474e52', 'M-36 ' + (3 + i * 6) + 'H-6v2.6H-36z'); pen.fillStyle = '#24201d'; pen.beginPath(); pen.arc(-21, 16, 9.4, 0, 7); pen.fill(); pen.fillStyle = '#8d9599'; pen.beginPath(); pen.arc(-21, 16, 4, 0, 7); pen.fill();
+      flat(pen, '#1c1917', 'M2 0H38V32H2z'); for (const x of [7, 22]) { flat(pen, LINEN, 'M' + x + ' 5h11v11h-11z'); flat(pen, '#24201d', 'M' + (x + 3) + ' 8h1.6v4h-1.6zM' + (x + 6.6) + ' 8h1.6v4h-1.6z'); } flat(pen, on ? '#8fe36b' : '#7a2a20', 'M8 21H14V27H8z'); flat(pen, BRASS, 'M20 22H33V26H20z');
+      solid(pen, BLOOD, 'M-42 -28Q-42 -36 -34 -36H34Q42 -36 42 -28V-8Q42 -4 38 -4H-38Q-42 -4 -42 -8z'); flat(pen, '#8d271e', 'M-42 -11H42V-8Q42 -4 38 -4H-38Q-42 -4 -42 -8z'); flat(pen, '#d8645a', 'M-38 -30Q-37 -33 -33 -33H20V-30.4z'); solid(pen, COAL, 'M14 -42H28V-36H14z');
+      lines(pen, '#2f2b28', 6, 'M-46 41H46M-46 -18V20M46 -18V20');
+    }, size);
   },
 };
 

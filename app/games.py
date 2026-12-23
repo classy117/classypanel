@@ -12,6 +12,7 @@ import random
 import re
 import socket
 import struct
+import time
 
 
 class Game:
@@ -57,6 +58,12 @@ class Game:
     def happen(self, ask, do, who, what, amount):
         """Do one of the events, and give what the game said. ask(commands) goes to its console."""
         return ask([self.events[do][0].format(who=who, what=what, amount=amount)])[0]
+
+    def outside(self, ask, helper, memo):
+        """What it's like in the world now: "weather" (rain, storm, snow or clear), "hour" (0 to 24) and "month" (0 to 11), or None for what the game
+        doesn't say. helper(request) asks the game's helper. "fresh" is if it's from after the owner's last change, which was at memo["changed"].
+        The rest of memo is for the game to remember things in, for each server."""
+        return {"weather": None, "hour": None, "month": None, "fresh": True}
 
     def arrived(self, reply):
         """Did everyone get that message? Its answer says so."""
@@ -170,6 +177,19 @@ class Minecraft(Game):
             return ask([shape.format(who=who, x=x, z=z, rocket=rocket()) for x, z in ((4, 0), (-4, 2), (0, 5), (2, -5), (-3, -4))])[-1]
         return ask([shape.format(who=who, what=what, amount=amount)])[0]
 
+    def outside(self, ask, helper, memo):
+        def check():
+            return [reply.lower() for reply in ask([f'execute if predicate {{{memo.setdefault("key", "type")}:"minecraft:weather_check",{what}:true}}' for what in ("raining", "thundering")] + ["time query day"])]
+        rain, thunder, now = check()
+        if "test " not in rain:
+            memo["key"] = "condition" if memo["key"] == "type" else "type"  # older versions have the other one
+            rain, thunder, now = check()
+        if not re.search(r"\d+ tick|time is \d+", now):
+            now = ask(["time query daytime"])[0].lower()
+        ticks = re.search(r"(?:at|is) (\d+)", now)
+        return {"weather": None if "test " not in rain else "storm" if "passed" in thunder else "rain" if "passed" in rain else "clear",
+                "hour": (int(ticks[1]) / 1000 + 6) % 24 if ticks else None, "month": None, "fresh": time.time() - memo.get("changed", 0) > 8}  # rain takes a few seconds to begin
+
     def tell_command(self, text, who=None):
         """A chat message from [Server], in classypanel orange."""
         return f"tellraw {who or '@a'} " + json.dumps([{"text": "[Server]", "color": "#FF8A2A"}, {"text": " " + text, "color": "white"}],
@@ -213,6 +233,17 @@ class Zomboid(Game):
     def ident(name):
         """The page knows a player by 32 letters, for every game. Zomboid only has names, so it's made of that."""
         return hashlib.sha256(name.lower().encode()).hexdigest()[:32]
+
+    def outside(self, ask, helper, memo):
+        # Its console doesn't say. It writes the weather and the time in its save, every ten minutes. For someone who's looking that's too long ago, so
+        # it's asked to save: once in two minutes, or right after a change.
+        found = helper({"op": "outside"})
+        now, saved, changed, asked = time.time(), found.pop("saved"), memo.get("changed", 0), memo.get("asked", 0)
+        old = saved < max(now - 120, changed + 1)
+        if old and now > changed + 1 and now - asked > (120 if asked > changed + 1 else 5):
+            memo["asked"] = now
+            ask(["save"])
+        return {**found, "fresh": not old}
 
     def tell_command(self, text, who=None):
         """A message across the top of everyone's screen. It can't go to one player, so then it says nothing."""

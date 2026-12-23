@@ -1,5 +1,5 @@
 'use strict';
-// The events window: the owner makes something happen in the world, like rain or a horde. It opens from the overview, and only for a game that
+// The actions window: the owner makes something happen in the world, like rain or a horde. In the code those are events. It opens from the overview, and only for a game that
 // has a list in EVENTS. The panel sends it to the game (see "events" in games.py). This has the window, and the list and the drawings of Zomboid;
 // blocks.js has those of Minecraft, and gifts.js the items that come out of the box. app.js has the rest of the page.
 //
@@ -11,9 +11,9 @@
 const EVENTS = {
   zomboid: [
     { name: 'weather', about: 'rain stays until you clear the sky. a storm lasts about a day in the game.', wide: 3, list: [
-      { id: 'rain', name: 'rain', said: 'it\'s raining over knox country.', levels: [['a drizzle', 20], ['rain', 55], ['pouring', 100]], ask: 'how hard?' },
-      { id: 'storm', name: 'storm', said: 'a storm is rolling in.' },
-      { id: 'clear', name: 'clear sky', said: 'the sun is coming through.' }] },
+      { id: 'rain', sky: true, name: 'rain', said: 'it\'s raining over knox country.', levels: [['a drizzle', 20], ['rain', 55], ['pouring', 100]], ask: 'how hard?' },
+      { id: 'storm', sky: true, name: 'storm', said: 'a storm is rolling in.' },
+      { id: 'clear', sky: true, name: 'clear sky', said: 'the sun is coming through.' }] },
     { name: 'trouble', about: '', people: true, wide: 2, list: [
       { id: 'helicopter', name: 'helicopter', about: 'all zombies hear it.', said: 'you can hear it in the distance.' },
       { id: 'gunshot', name: 'gunshot', about: 'zombies come and look.', said: 'someone fired a shot. they all heard it.' },
@@ -84,7 +84,7 @@ function tile(event, off) {
 function wireEvents() {
   $('eventsOpen').onclick = openEvents;
   $('eventsClose').onclick = () => $('events').close();
-  $('events').onclose = () => { picked = null; };
+  $('events').onclose = () => { picked = seen = null; clearTimeout(asks); };
   $('eventBack').onclick = () => { backToEvents(); drawEvents(); };
   $('eventFind').oninput = () => { if (picked && picked.all) drawWhat(); };
   $('eventStep').onsubmit = (submit) => {
@@ -95,12 +95,16 @@ function wireEvents() {
 function openEvents() {
   if (!eventful()) return;
   $('eventsSaid').textContent = '';
-  $('eventsList').dataset.key = sky = hour = '';
+  $('eventsList').dataset.key = sky = '';
+  hour = month = null;
+  waits = 0;
   backToEvents();
   $('events').showModal();
   drawEvents();
   $('events').scrollTop = 0;
   lookOutside();
+  sayOutside();
+  askOutside();
 }
 function backToEvents() {
   picked = null;
@@ -224,8 +228,12 @@ function happen(button, event, { who, what, amount }) {
       if (event.id === 'helicopter') helicopters[id] = Date.now() + 600000;
       if (event.id === 'leave') delete helicopters[id];
       const now = event.sometimes && Math.random() < 1 / event.sometimes.in ? { ...event, ...event.sometimes } : event;
-      if (['rain', 'storm', 'clear'].includes(event.id)) sky = now.id;
-      if (event.hour) { hour = event.id; lookOutside(); }
+      if (event.sky || event.hour !== undefined) {
+        waits = Date.now() + 20000;
+        if (event.sky && now.id !== 'snow' && sky === 'snow') sky = 'rain';  // this time it's just rain
+        nowOutside(event.sky ? now.id : sky, event.hour ?? hour);
+        clearTimeout(asks); asks = setTimeout(askOutside, 6000);
+      }
       saying(now.said.replace('{who}', who || ''));
       if (picked) backToEvents();
       drawEvents();
@@ -251,6 +259,9 @@ function dusk(pen, w, h, tall, strong = 1) {
   pen.fillRect(0, h - tall, w, tall);
 }
 function shade(pen, w, h, strong) { pen.fillStyle = 'rgba(' + NIGHT + ',' + strong + ')'; pen.fillRect(0, 0, w, h); }
+// The page gets a bit darker behind what plays, but you can still read it. A flash lights it up, and is never really bright.
+const dim = (pen, w, h, strong) => shade(pen, w, h, strong * .55);
+function flare(pen, w, h, color, strong) { pen.fillStyle = 'rgba(' + color + ',' + strong * .14 + ')'; pen.fillRect(0, 0, w, h); }
 
 // Someone who isn't in a hurry any more. x is between the feet, y the ground, tall how high they are, step where they are in their walk,
 // lean how far they hang forward, and reach how far they hold out their arms.
@@ -335,7 +346,7 @@ function strike(pen, lines, strong) {
   pen.lineCap = pen.lineJoin = 'round';
   pen.globalCompositeOperation = 'lighter';
   lines.forEach((line, i) => {
-    for (const [wide, color] of [[22, 'rgba(120,150,255,.10)'], [9, 'rgba(150,180,255,.24)'], [2.8, 'rgba(255,255,255,1)']]) {
+    for (const [wide, color] of [[16, 'rgba(120,150,255,.08)'], [7, 'rgba(150,180,255,.18)'], [2.2, 'rgba(255,255,255,.9)']]) {
       pen.globalAlpha = strong * (i ? .55 : 1);
       pen.lineWidth = i ? wide * .5 : wide;
       pen.strokeStyle = color;
@@ -418,15 +429,15 @@ function title(pen, name, w, y, rise) {
 
 // What plays for each event: how long, what it needs to remember, and how a moment looks. "bang" is when the window shakes.
 const SHOWS = { zomboid: {
-  rain: { time: 5, set: (w, h, { amount }) => ({ all: drops(Math.min(420, w * h / 2600) * (.25 + amount / 100)), hard: amount / 100 }),
-    draw(pen, w, h, t, { all, hard }) { shade(pen, w, h, .2 + hard * .22); rain(pen, w, h, t, all, hard); } },
-  storm: { time: 6.4, bang: [1, 3.1, 4.9], set: (w, h) => ({ all: drops(Math.min(520, w * h / 2100)), bolts: [[.24, .16], [.78, .86], [.5, .58]].map(([a, b]) => bolt(w * a, -20, w * b, h * some(.6, .86), Math.min(1, w / 900))) }),
+  rain: { time: 4.2, set: (w, h, { amount }) => ({ all: drops(Math.min(270, w * h / 4000) * (.25 + amount / 100)), hard: amount / 100 }),
+    draw(pen, w, h, t, { all, hard }) { dim(pen, w, h, .2 + hard * .22); rain(pen, w, h, t, all, hard); } },
+  storm: { time: 5, bang: [1, 3.1], set: (w, h) => ({ all: drops(Math.min(330, w * h / 3300)), bolts: [[.14, .08], [.86, .93]].map(([a, b]) => bolt(w * a, -20, w * b, h * some(.6, .86), Math.min(1, w / 900))) }),
     draw(pen, w, h, t, { all, bolts }) {
-      shade(pen, w, h, .5);
-      this.bang.forEach((at, i) => { const strong = flash(t - at); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .3 + ')'; pen.fillRect(0, 0, w, h); strike(pen, bolts[i], strong); } });
+      dim(pen, w, h, .5);
+      this.bang.forEach((at, i) => { const strong = flash(t - at); if (strong) { flare(pen, w, h, '176,196,255', strong); strike(pen, bolts[i], strong); } });
       rain(pen, w, h, t, all, 1, .34);
     } },
-  clear: { time: 5, set: (w) => ({ birds: many(9, (i) => [i * .5 + some(0, .3), some(-26, 26) - Math.abs(i - 4) * 9, some(6, 10), some(9, 12)]) }),
+  clear: { time: 4.4, set: (w) => ({ birds: many(9, (i) => [i * .5 + some(0, .3), some(-26, 26) - Math.abs(i - 4) * 9, some(6, 10), some(9, 12)]) }),
     draw(pen, w, h, t, { birds }) {
       const up = ease(t / 1.8), x = w * .74, y = h * (.42 - .28 * up), warm = up * (.9 + .1 * Math.sin(t * 1.6));
       // Only a faint warm light, so you can still read what's under it
@@ -438,14 +449,14 @@ const SHOWS = { zomboid: {
       for (const [late, high, size, flap] of birds) bird(pen, -90 + (t - .7) * w * .3 - late * 30, h * .34 + high - t * 16, size, t * flap + late * 5);
       pen.stroke();
     } },
-  helicopter: { time: 7.4, set: (w, h) => ({ crowd: strollers(Math.round(6 + w / 150), w, Math.min(150, h * .17)), dust: many(46, () => [some(-1, 1), some(0, 1), some(.5, 1.4)]) }),
+  helicopter: { time: 6.2, set: (w, h) => ({ crowd: strollers(Math.round(6 + w / 150), w, Math.min(120, h * .14)), dust: many(46, () => [some(-1, 1), some(0, 1), some(.5, 1.4)]) }),
     draw(pen, w, h, t, { crowd, dust }, { back }) {
-      const way = back ? -1 : 1, size = Math.min(1.15, Math.max(.62, w / 1100)), along = -.2 + 1.45 * (t / 7.4), x = way > 0 ? along * w : w - along * w, y = h * .2 + Math.sin(t * 1.7) * 10;
+      const way = back ? -1 : 1, size = Math.min(1.15, Math.max(.62, w / 1100)), along = -.2 + 1.45 * (t / 6.2), x = way > 0 ? along * w : w - along * w, y = h * .2 + Math.sin(t * 1.7) * 10;
       const aim = x + Math.sin(t * 1.35) * w * .13 + way * 40, wide = Math.min(210, w * .24), from = [x + way * 26 * size, y + 30 * size];
-      shade(pen, w, h, .5); dusk(pen, w, h, h * .16, .5);
+      dim(pen, w, h, .5); dusk(pen, w, h, h * .16, .5);
       const cone = () => { pen.beginPath(); pen.moveTo(from[0] - 7, from[1]); pen.lineTo(from[0] + 7, from[1]); pen.lineTo(aim + wide, h - 4); pen.lineTo(aim - wide, h - 4); pen.closePath(); };
       const beam = pen.createLinearGradient(0, from[1], 0, h);
-      beam.addColorStop(0, 'rgba(255,244,214,.62)'); beam.addColorStop(1, 'rgba(255,236,196,.2)');
+      beam.addColorStop(0, 'rgba(255,244,214,.36)'); beam.addColorStop(1, 'rgba(255,236,196,.12)');
       pen.save(); pen.globalCompositeOperation = 'lighter'; pen.fillStyle = beam; cone(); pen.fill(); pen.fillStyle = 'rgba(255,238,200,.3)'; pen.beginPath(); pen.ellipse(aim, h - 5, wide, 13, 0, 0, 7); pen.fill(); pen.restore();
       // They all walk to where the light is. In it you can see them.
       const each = (draw) => { for (const one of crowd) { const at = one.at * w, to = Math.sign(aim - at) || 1; draw({ ...one, x: at + to * Math.min(Math.abs(aim - at) * .5, t * 17 * one.pace), y: h - 2 - (1 - one.deep) * 16, step: one.from + t * 4 * one.pace, way: to }); } };
@@ -456,15 +467,15 @@ const SHOWS = { zomboid: {
       pen.globalAlpha = 1;
       helicopter(pen, x, y, size, t, way);
     } },
-  gunshot: { time: 5, bang: [.5], set(w, h) {
+  gunshot: { time: 4.4, bang: [.5], shake: true, set(w, h) {
       const x = w * some(.24, .4), y = h * some(.3, .42), out = many(13, (i) => { const a = i / 13 * 6.28 + some(-.2, .2); let far = 9; return many(6, (n) => { far += n ? some(14, 46) : 0; return [x + Math.cos(a + some(-.09, .09)) * far, y + Math.sin(a + some(-.09, .09)) * far]; }); });
-      return { x, y, out, birds: many(14, () => [some(.1, .95), some(-1, 1), some(.6, 1.2), some(14, 20)]), crowd: strollers(Math.round(5 + w / 190), w, Math.min(170, h * .2)) }; },
+      return { x, y, out, birds: many(14, () => [some(.1, .95), some(-1, 1), some(.6, 1.2), some(14, 20)]), crowd: strollers(Math.round(5 + w / 190), w, Math.min(120, h * .15)) }; },
     draw(pen, w, h, t, { x, y, out, birds, crowd }) {
       const since = t - .5, hit = flash(since);
-      shade(pen, w, h, .42); dusk(pen, w, h, h * .2, .7);
+      dim(pen, w, h, .42); dusk(pen, w, h, h * .2, .7);
       if (since < 0) return;
-      if (hit) { pen.fillStyle = 'rgba(255,226,170,' + hit * .42 + ')'; pen.fillRect(0, 0, w, h); }
-      if (since < .22) glow(pen, x, y, 210, '255,206,120,' + (1 - since / .22) * .95);
+      if (hit) { flare(pen, w, h, '255,226,170', hit); }
+      if (since < .22) glow(pen, x, y, 130, '255,206,120,' + (1 - since / .22) * .6);
       for (const late of [0, .16, .32]) { const p = (since - late) / 1.5; if (p > 0 && p < 1) { pen.strokeStyle = 'rgba(255,214,150,' + (1 - p) * .4 + ')'; pen.lineWidth = 2; pen.beginPath(); pen.arc(x, y, p * Math.max(w, h) * .7, 0, 7); pen.stroke(); } }
       // a hole in the glass
       pen.save(); pen.globalAlpha = 1 - ease((since - 3) / 1.2); pen.lineCap = pen.lineJoin = 'round';
@@ -483,30 +494,30 @@ const SHOWS = { zomboid: {
       // and then they stand up, one by one, to see what that was
       for (const one of crowd) { const up = ease((since - .8 - one.from * .16) / .8); if (up) lit(pen, { ...one, x: one.at * w, y: h + one.tall * (1 - up) * 1.05 + 6 - one.deep * 4, step: one.from + since * 1.2, way: x > one.at * w ? 1 : -1, reach: one.reach * .4 }); }
     } },
-  lightning: { time: 3.8, bang: [.45], set(w, h) { const to = w * some(.4, .6); return { to, lines: bolt(to + w * some(-.2, .2), -20, to, h - 14, Math.min(1.1, w / 800)), bits: many(42, () => [some(-1, 1), some(.5, 1), some(1.6, 3)]) }; },
+  lightning: { time: 3.2, bang: [.45], shake: true, set(w, h) { const to = w * some(.4, .6); return { to, lines: bolt(to + w * some(-.2, .2), -20, to, h - 14, Math.min(1.1, w / 800)), bits: many(42, () => [some(-1, 1), some(.5, 1), some(1.6, 3)]) }; },
     draw(pen, w, h, t, { to, lines, bits }) {
       const since = t - .45, strong = flash(since);
-      shade(pen, w, h, .46);
+      dim(pen, w, h, .46);
       if (since < 0) return;
-      if (strong) { pen.fillStyle = 'rgba(190,206,255,' + strong * .42 + ')'; pen.fillRect(0, 0, w, h); strike(pen, lines, strong); }
-      glow(pen, to, h - 12, 240 * (1 - since * .12), '255,150,60,' + Math.max(0, .75 - since * .25));
+      if (strong) { flare(pen, w, h, '190,206,255', strong); strike(pen, lines, strong); }
+      glow(pen, to, h - 12, 240 * (1 - since * .12), '255,150,60,' + Math.max(0, .5 - since * .2));
       for (let i = 0; i < 5; i++) puff(pen, to + Math.sin(i * 2.1 + since) * 26, h - 20 - since * (34 + i * 13), 34 + since * 22, '120,112,106,' + Math.max(0, .26 - since * .075));
       for (const [side, high, size] of bits) { const y = high * 420 * since - 330 * since * since; if (y > 0) { pen.fillStyle = 'rgba(255,' + Math.round(210 - since * 60) + ',120,' + Math.max(0, 1 - since * .55) + ')'; pen.fillRect(to + side * 210 * since, h - 14 - y, size, size); } }
     } },
-  horde: { time: 8, set: (w, h, { amount }) => ({ crowd: strollers(Math.round(Math.min(46, 9 + amount * .22) * Math.min(1, .45 + w / 1500)), w, Math.min(230, h * .27)), way: Math.random() < .5 ? 1 : -1 }),
+  horde: { time: 6.4, set: (w, h, { amount }) => ({ crowd: strollers(Math.round(Math.min(34, 7 + amount * .16) * Math.min(1, .45 + w / 1500)), w, Math.min(165, h * .19)), way: Math.random() < .5 ? 1 : -1 }),
     draw(pen, w, h, t, { crowd, way }) {
-      shade(pen, w, h, .5); dusk(pen, w, h, h * .4);
+      dim(pen, w, h, .5); dusk(pen, w, h, h * .28, .8);
       for (const one of crowd) {
         // From far to near: the ones in front are bigger, darker and lower
-        const size = one.tall * (.62 + one.deep * .5), along = -.35 + one.at * .75 + t * .115 * one.pace * (.75 + one.deep * .4), x = (way > 0 ? along : 1 - along) * w;
+        const size = one.tall * (.62 + one.deep * .5), along = -.35 + one.at * .75 + t * .14 * one.pace * (.75 + one.deep * .4), x = (way > 0 ? along : 1 - along) * w;
         if (x > -size && x < w + size) lit(pen, { ...one, tall: size, x, y: h + 6 - (1 - one.deep) * h * .075, step: one.from + t * 4.4 * one.pace, way });
       }
-      for (let i = 0; i < 6; i++) puff(pen, (i / 5 + Math.sin(t * .3 + i) * .06) * w, h, w * .2 + 60, '60,38,22,.34');  // dust
+      for (let i = 0; i < 6; i++) puff(pen, (i / 5 + Math.sin(t * .3 + i) * .06) * w, h, w * .16 + 40, '60,38,22,.24');  // dust
     } },
-  item: { time: 5.6, set: (w, h, { name, what }) => ({ name, what, time: GIFTS.zomboid[what] ? 7.8 : 0, bits: many(26, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]) }),
+  item: { time: 4.8, set: (w, h, { name, what }) => ({ name, what, time: GIFTS.zomboid[what] ? 6.5 : 0, bits: many(26, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]) }),
     draw(pen, w, h, t, { name, what, bits, time }) {
-      const land = 1.9, p = Math.min(1, t / land), size = Math.min(120, w * .24), x = w / 2 + Math.sin(t * 2.2) * 46 * (1 - p), ground = h - 26, y = -190 + (ground + 190) * (1 - (1 - p) ** 1.5), sway = Math.sin(t * 2.2) * .13 * (1 - p), since = t - land;
-      shade(pen, w, h, .34); dusk(pen, w, h, h * .24, .8);
+      const land = 1.5, p = Math.min(1, t / land), size = Math.min(120, w * .24), x = w / 2 + Math.sin(t * 2.2) * 46 * (1 - p), ground = h - 26, y = -190 + (ground + 190) * (1 - (1 - p) ** 1.5), sway = Math.sin(t * 2.2) * .13 * (1 - p), since = t - land;
+      dim(pen, w, h, .34); dusk(pen, w, h, h * .24, .8);
       const drop = 1 - ease(since / .9);
       pen.save(); pen.translate(x, y - size * .9); pen.rotate(sway);
       if (drop > 0) {  // the parachute, which falls over once it's down
@@ -533,11 +544,11 @@ const SHOWS = { zomboid: {
       gift(pen, what, x, y - size * 2, size * 1.35, later);
       title(pen, name, w, y - size * (1.1 + ease(later / .7) * (time ? 1.95 : .75)), ease(later / .7));
     } },
-  vehicle: { time: 5.8, set: (w, h, { name }) => ({ name }),
+  vehicle: { time: 5, set: (w, h, { name }) => ({ name }),
     draw(pen, w, h, t, { name }) {
       const size = Math.min(1.7, Math.max(1, w / 760)), stop = 1.7, p = Math.min(1, t / stop), x = -230 * size + (w / 2 + 230 * size) * (1 - (1 - p) ** 2.4), ground = h - 12, since = t - stop;
       const dip = p < 1 ? .035 * p : .035 * Math.exp(-since * 5) * Math.cos(since * 13), blink = since > .9 && since < 1.05 || since > 1.25 && since < 1.4;
-      shade(pen, w, h, .42); dusk(pen, w, h, h * .24, .9);
+      dim(pen, w, h, .42); dusk(pen, w, h, h * .24, .9);
       for (let i = 0; i < 6; i++) { const age = t - .35 - i * .22; if (age > 0 && age < 1.5) puff(pen, -230 * size + (w / 2 + 230 * size) * (1 - (1 - Math.min(1, (t - age) / stop)) ** 2.4) - 70 * size, ground - 10 - age * 24, 24 + age * 46, '176,150,128,' + .3 * (1 - age / 1.5)); }
       pen.fillStyle = 'rgba(0,0,0,.6)'; pen.beginPath(); pen.ellipse(x, ground + 1, 104 * size, 6, 0, 0, 7); pen.fill();
       car(pen, x, ground, size, t, dip, since > 2.4 ? 0 : blink ? .25 : 1);
@@ -550,8 +561,9 @@ const SHOWS = { zomboid: {
 } };
 SHOWS.zomboid.leave = SHOWS.zomboid.helicopter;
 
-// One canvas over everything, also over the window. It can't be pressed, and it goes away by itself.
-let playing = 0;
+// One canvas over everything, also over the window. It can't be pressed, and it goes away by itself, or at once when you press or scroll anything.
+let playing = 0, leaving = 0;
+for (const does of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(does, () => { if (playing) leaving ||= performance.now(); }, { passive: true, capture: true });
 function play(name, more) {
   const show = SHOWS[gameOf()][name], stage = $('eventsStage'), pen = stage.getContext('2d');
   cancelAnimationFrame(playing);
@@ -560,20 +572,23 @@ function play(name, more) {
   const w = innerWidth, h = innerHeight, sharp = Math.min(1.5, window.devicePixelRatio || 1);  // sharper isn't seen while it moves, and this is easy on phones
   stage.width = w * sharp;
   stage.height = h * sharp;
+  leaving = 0;
   const kept = show.set(w, h, more), time = kept.time || show.time, bangs = [...(show.bang || [])], options = { ...more, back: name === 'leave' };
   let began = 0;
   const frame = (now) => {
     began ||= now;
     const t = (now - began) / 1000;
-    if (t >= time) return endShow();
+    if (t >= time || leaving && now - leaving > 250) return endShow();
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     pen.clearRect(0, 0, w, h);
-    stage.style.opacity = Math.min(1, t / .3, (time - t) / .7);
+    stage.style.opacity = Math.max(0, Math.min(1, t / .3, (time - t) / .7, leaving ? 1 - (now - leaving) / 250 : 1));
     show.draw(pen, w, h, t, kept, options);
     if (bangs.length && t >= bangs[0]) {
       bangs.shift();
-      buzz([40, 30, 70]);
-      moves($('events'), [0, -7, 6, -5, 3, -2, 0].map((x, i) => ({ transform: 'translate(' + x + 'px,' + (i % 2 ? 3 : -2) * (i && i < 6) + 'px)' })), 420, null, 'linear');
+      if (show.shake) {
+        buzz([20, 30, 30]);
+        moves($('events'), [0, -3, 2.5, -1.5, 0].map((x) => ({ transform: 'translate(' + x + 'px)' })), 260, null, 'linear');
+      }
     }
     playing = requestAnimationFrame(frame);
   };
@@ -587,54 +602,111 @@ function endShow() {
   stage.width = stage.height = 1;  // gives its memory back
 }
 
-// The view from the window. "set" draws what stands still, once, and "draw" what moves over it, with the weather and the time you made.
-let sky = '', hour = '', gazing = 0;
+// The view from the window: what it's like in the world now. The panel asks the game, so it also follows when the weather changes by itself.
+// "sky" is rain, storm, snow or clear, and "hour" 0 to 24. '' and null are for when the game didn't say: then it's a quiet evening.
+let sky = '', hour = null, month = null, gazing = 0, seen = null, asks = 0, waits = 0;
+const mixed = (a, b, p) => a.map((x, i) => x + (b[i] - x) * p), paint = (rgb, alpha = 1) => 'rgba(' + rgb.map(Math.round) + ',' + alpha + ')';
+// How dark it is (0 to 1), how low the sun is, and where the sun or the moon is: how far along (0 to 1) and how high
+function daylight() {
+  if (hour === null) return { night: 0, low: 1, sun: { along: .72, high: .12 }, moon: null };
+  const half = month === null ? 6.5 : 6.1 + 1.3 * Math.cos((month - 5.7) / 6 * Math.PI), noon = month === null ? 12 : 13, up = noon - half, down = noon + half;  // the days are longer in summer
+  const day = ease((hour - up + 1) / 2) * ease((down + 1 - hour) / 2), p = (hour - up) / (half * 2), q = ((hour - down + 24) % 24) / (24 - half * 2), place = (along) => ({ along: .1 + along * .8, high: Math.sin(along * Math.PI) });
+  return { night: 1 - day, low: Math.min(1, Math.max(4 * day * (1 - day), 1 - Math.abs(hour - up) / 1.6, 1 - Math.abs(hour - down) / 1.6)), sun: p > -.06 && p < 1.06 ? place(p) : null, moon: q > 0 && q < 1 ? place(q) : null };
+}
+// The sky itself, from top to bottom: by night, by day, and when the sun is low. Behind rain there's less color in it.
+const AIRS = { night: [[5, 6, 11], [14, 18, 33], [27, 34, 58], [34, 42, 70]], day: [[38, 66, 92], [70, 106, 130], [134, 158, 166], [196, 186, 160]], low: [[14, 11, 13], [58, 31, 22], [164, 80, 28], [255, 138, 42]] };
+function air(pen, w, h, { night, low }) {
+  const light = pen.createLinearGradient(0, 0, 0, h), wet = { rain: .6, storm: .75, snow: .5 }[sky] || 0;
+  [0, .45, .78, .92].forEach((at, i) => { const color = mixed(mixed(AIRS.day[i], AIRS.night[i], night), AIRS.low[i], low * (night > .5 ? .8 : 1)), gray = color[0] * .3 + color[1] * .5 + color[2] * .2; light.addColorStop(at, paint(mixed(color, [gray * .62, gray * .66, gray * .76], wet))); });
+  pen.fillStyle = light; pen.fillRect(0, 0, w, h);
+}
+// The color of the edges, and of the land that's far away
+const edges = ({ night, low }) => ({ rim: paint(mixed(mixed([176, 150, 112], [85, 98, 140], night), [201, 105, 32], low)), far: paint(mixed(mixed([62, 74, 72], [16, 19, 31], night), [74, 38, 18], low)) });
 const VIEWS = { zomboid: {  // a road out of town, one of them on it
-  set(town, w, h) {
-    const ground = h - 16;
-    const air = town.createLinearGradient(0, 0, 0, h);
-    for (const [at, color] of [[0, '#0e0b0a'], [.45, '#3a1f12'], [.78, '#a4501c'], [.88, '#ff8a2a'], [1, '#1a100a']]) air.addColorStop(at, color);
-    town.fillStyle = air; town.fillRect(0, 0, w, h);
-    glow(town, w * .72, ground - 6, 90, '255,196,120,.75');
-    town.fillStyle = '#4a2612'; town.beginPath(); town.moveTo(0, h);  // the woods, far away
+  set: () => ({ all: drops(90), stars: many(40, () => [Math.random(), Math.random() * .7, some(.6, 1.4)]) }),
+  still(town, w, h, { stars: all }) {
+    const ground = h - 16, light = daylight(), { night, low, sun: day, moon: late } = light, { far } = edges(light), dry = !sky || sky === 'clear';
+    air(town, w, h, light);
+    if (dry && night > .3) for (const [x, y, size] of all) { town.fillStyle = 'rgba(239,238,234,' + night * .7 + ')'; town.fillRect(x * w, y * ground, size, size); }
+    if (day && dry) { const x = w * day.along, y = ground - 4 - day.high * h * .62; glow(town, x, y, 60 + low * 40, (low > .4 ? '255,196,120,' : '255,236,190,') + (.4 + low * .3)); town.fillStyle = low > .4 ? '#ffd9a0' : '#fff3d6'; town.beginPath(); town.arc(x, y, 9, 0, 7); town.fill(); }
+    if (late && dry && night > .4) { const x = w * late.along, y = ground - 4 - late.high * h * .62; glow(town, x, y, 46, '170,190,255,.3'); town.fillStyle = '#e4e8f2'; town.beginPath(); town.arc(x, y, 8, 0, 7); town.fill(); town.fillStyle = 'rgba(150,162,196,.6)'; for (const [a, b, r] of [[-2.6, -2, 2], [2.4, 1.4, 2.6], [-1.4, 3.4, 1.4]]) { town.beginPath(); town.arc(x + a, y + b, r, 0, 7); town.fill(); } }
+    if (!dry) for (let i = 0; i < 9; i++) puff(town, (i + .5) / 9 * w, 6 + (i * 37 % 11), w * .13 + 24, sky === 'snow' ? '120,126,140,.4' : '36,40,52,.6');
+    town.fillStyle = far; town.beginPath(); town.moveTo(0, h);  // the woods, far away
     for (let x = 0; x <= w; x += 5) town.lineTo(x, ground - 13 - Math.abs(Math.sin(x * .7) * 5 + Math.sin(x * .13) * 7) - (x % 10 ? 4 : 0));
     town.lineTo(w, h); town.fill();
-    town.fillStyle = '#120c08';
+    const dark = night > .5 ? '#07080c' : '#120c08';
+    town.fillStyle = dark;
     const house = (x, wide, tall, roof) => { town.fillRect(x, ground - tall, wide, tall + 2); town.beginPath(); town.moveTo(x - 5, ground - tall); town.lineTo(x + wide / 2, ground - tall - roof); town.lineTo(x + wide + 5, ground - tall); town.fill(); };
     house(w * .05, 52, 26, 19); house(w * .05 + 62, 30, 19, 0); house(w * .3, 42, 23, 16); house(w * .87, 48, 27, 20);
     town.fillRect(w * .05 + 38, ground - 46, 7, 14);
     town.fillRect(w * .55, ground - 58, 26, 20); town.beginPath(); town.moveTo(w * .55 - 3, ground - 58); town.lineTo(w * .55 + 13, ground - 68); town.lineTo(w * .55 + 29, ground - 58); town.fill();  // the water tower
     for (const leg of [2, 12, 22]) town.fillRect(w * .55 + leg, ground - 40, 2.4, 40);
-    town.fillStyle = '#ffc070'; town.fillRect(w * .3 + 9, ground - 16, 7, 8);  // someone's still home
-    town.strokeStyle = '#120c08'; town.lineWidth = 1;
-    for (let x = w * .02, step = w / 4.2; x < w + step; x += step) { town.fillStyle = '#120c08'; town.fillRect(x, ground - 62, 2.6, 64); town.fillRect(x - 9, ground - 58, 21, 2.2); town.beginPath(); for (const side of [-8, 10]) { town.moveTo(x + side, ground - 58); town.quadraticCurveTo(x + step / 2 + side, ground - 43, x + step + side, ground - 58); } town.stroke(); }
-    town.fillStyle = '#0b0807'; town.fillRect(0, ground, w, 20);
-    town.fillStyle = 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
-    return { ground, all: drops(90) };
+    if (night > .3 || low > .5 || !dry) { town.fillStyle = '#ffc070'; town.fillRect(w * .3 + 9, ground - 16, 7, 8); }  // someone's still home
+    town.strokeStyle = dark; town.lineWidth = 1;
+    for (let x = w * .02, step = w / 4.2; x < w + step; x += step) { town.fillStyle = dark; town.fillRect(x, ground - 62, 2.6, 64); town.fillRect(x - 9, ground - 58, 21, 2.2); town.beginPath(); for (const side of [-8, 10]) { town.moveTo(x + side, ground - 58); town.quadraticCurveTo(x + step / 2 + side, ground - 43, x + step + side, ground - 58); } town.stroke(); }
+    town.fillStyle = sky === 'snow' ? '#c9cfdb' : '#0b0807'; town.fillRect(0, ground, w, 20);
+    town.fillStyle = sky === 'snow' ? 'rgba(90,98,116,.35)' : 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
   },
-  draw(pen, w, h, t, { ground, all }) {
-    const way = Math.floor(t / 60) % 2 ? -1 : 1, along = (t % 60) / 60;
-    if (sky && sky !== 'clear') { shade(pen, w, h, .44); if (sky === 'storm') { const strong = flash(t % 5.3); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .35 + ')'; pen.fillRect(0, 0, w, h); } } }
-    if (sky === 'clear') glow(pen, w * .72, h * .3, 120, '255,220,150,.5');
+  draw(pen, w, h, t, { all }) {
+    const ground = h - 16, way = Math.floor(t / 60) % 2 ? -1 : 1, along = (t % 60) / 60;
+    if (sky === 'storm') { const strong = flash(t % 7.3); if (strong) flare(pen, w, h, '176,196,255', strong); }
     walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: (way > 0 ? along : 1 - along) * (w + 60) - 30, y: ground + 6, step: t * 3, way });
-    if (sky && sky !== 'clear') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
+    if (sky === 'rain' || sky === 'storm') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
+    if (sky === 'snow') flakes(pen, w, h, t, all);
   } } };
+function flakes(pen, w, h, t, all) { pen.fillStyle = 'rgba(239,242,250,.85)'; pen.beginPath(); for (const [x, y, own] of all) { const a = ((x + t * .02 * own) % 1) * w + Math.sin(t * own + y * 9) * 7, b = (y + t * .14 * own) % 1 * h; pen.moveTo(a, b); pen.arc(a, b, .8 + own * 1.1, 0, 7); } pen.fill(); }
+
+// The window. What stands still is drawn once, and again when the sky or the hour changes. Then the old view fades away.
 function lookOutside() {
-  const view = $('eventsView'), pen = view.getContext('2d'), w = view.clientWidth || 500, h = view.clientHeight || 130, sharp = Math.min(2, window.devicePixelRatio || 1), still = document.createElement('canvas'), scene = VIEWS[gameOf()];
-  view.width = still.width = w * sharp;
-  view.height = still.height = h * sharp;
-  const first = still.getContext('2d');
-  first.scale(sharp, sharp);
-  const kept = scene.set(first, w, h);
+  const canvas = $('eventsView'), w = canvas.clientWidth || 500, h = canvas.clientHeight || 130, sharp = Math.min(2, window.devicePixelRatio || 1), sheet = () => Object.assign(document.createElement('canvas'), { width: w * sharp, height: h * sharp });
+  Object.assign(canvas, { width: w * sharp, height: h * sharp });
+  const pen = canvas.getContext('2d'), scene = VIEWS[gameOf()], mine = seen = { still: sheet(), old: sheet(), faded: 1, kept: scene.set(w, h) };
+  mine.draw = () => { const first = mine.still.getContext('2d'); first.setTransform(sharp, 0, 0, sharp, 0, 0); scene.still(first, w, h, mine.kept); };
+  mine.fade = (wait) => { const last = mine.old.getContext('2d'); last.setTransform(1, 0, 0, 1, 0, 0); last.drawImage(canvas, 0, 0); mine.faded = wait ? -.7 : 0; };  // it waits a moment, so what plays comes first
+  mine.draw();
   cancelAnimationFrame(gazing);
+  let before = 0;
   const frame = (now) => {
-    if (!$('events').open) { gazing = 0; return; }
+    if (!$('events').open || seen !== mine) { gazing = 0; return; }
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.globalAlpha = 1;
-    pen.drawImage(still, 0, 0);
+    pen.drawImage(mine.still, 0, 0);
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
-    scene.draw(pen, w, h, now / 1000, kept);
+    scene.draw(pen, w, h, now / 1000, mine.kept);
+    if (mine.faded < 1) {
+      mine.faded = calm.matches ? 1 : mine.faded + Math.min(.05, (now - before) / 1000);
+      pen.setTransform(1, 0, 0, 1, 0, 0);
+      pen.globalAlpha = 1 - ease(mine.faded);
+      pen.drawImage(mine.old, 0, 0);
+    }
+    before = now;
     if (!calm.matches) gazing = requestAnimationFrame(frame);
   };
+  mine.show = () => frame(25000);  // with "reduce motion" on it only draws again when something changes
   frame(calm.matches ? 25000 : performance.now());
+}
+// Something is different out there
+function nowOutside(weather, time, date = month) {
+  if (weather === 'rain' && sky === 'snow' && gameOf() === 'minecraft') weather = 'snow';  // the rain that looked like snow stays that way
+  const jump = weather !== sky || (time === null) !== (hour === null) || Math.abs(time - hour) > 1 && Math.abs(time - hour) < 23;
+  if (!jump && Math.abs(time - hour) < .05) return;
+  if (jump && seen) seen.fade(waits > Date.now());
+  sky = weather; hour = time; month = date;
+  if (seen) { seen.draw(); if (calm.matches) seen.show(); }
+  sayOutside();
+}
+const CLOCK = (time) => { const all = Math.floor(time * 60 / 5) * 5 % 1440, hours = Math.floor(all / 60); return (hours % 12 || 12) + ':' + String(all % 60).padStart(2, '0') + (hours < 12 ? ' am' : ' pm'); };
+function sayOutside() { setText('eventsNow', [{ rain: 'raining', storm: 'a storm', snow: 'snowing', clear: 'clear sky' }[sky], hour !== null && CLOCK(hour)].filter(Boolean).join(', ')); }
+// Asks the game, while the window is open. After you changed something, what you did counts until the game has had time to do it.
+async function askOutside() {
+  clearTimeout(asks);
+  const id = current;
+  let soon = false;
+  if (!document.hidden) try {
+    const found = await api('/api/' + id + '/outside');
+    if (id !== current || !$('events').open) return;
+    soon = !found.fresh;
+    if (found.fresh || Date.now() > waits) nowOutside(found.weather || '', found.hour, found.month);
+  } catch (error) { if (error.status === 401) return eventFailed(error); }
+  if (id === current && $('events').open) { clearTimeout(asks); asks = setTimeout(askOutside, soon ? 3000 : 10000); }
 }

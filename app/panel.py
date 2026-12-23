@@ -838,6 +838,8 @@ class Panel:
         self.history = load_state("history.json")  # for each server, a [time, memory, players] for every five minutes of the last day
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
+        self.outsides = {}  # for each server, what it was like in its world just now, and what its game wants to remember about that
+        self.outside_lock = threading.Lock()
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
         self.timings = load_state("timings.json")  # how long each step took last time
         for server in self.servers.values():
@@ -3222,7 +3224,21 @@ class Panel:
                 raise Problem("there are no monsters on peaceful. change the difficulty in the settings first.")
             raise Problem(f"{game.kind} said: {reply[:200]}" if reply else f"{game.kind} didn't say if that worked.")
         note(server, words.format(who=who, what=what, amount=amount))
+        if do in game.alone:  # the weather or the time
+            with self.outside_lock:
+                self.outsides[server["id"]] = {"memo": {**self.outsides.get(server["id"], {}).get("memo", {}), "changed": time.time()}}
         return {"ok": True}
+
+    def outside(self, server):
+        """The weather and the time in the world, for the small window. Asked at most once in five seconds, however many people look."""
+        if "events" not in abilities(server):
+            raise Problem("this server has no events", 404)
+        with self.outside_lock:
+            mine = self.outsides.setdefault(server["id"], {"memo": {}})
+            if time.monotonic() - mine.get("at", -9) > 5:
+                mine["found"] = games.of(server).outside(lambda commands: self.ask_console(server, commands), lambda request: ask_helper(server["options_socket"], request), mine["memo"])
+                mine["at"] = time.monotonic()
+            return mine["found"]
 
     def whitelist(self, server, on):
         """Zomboid's whitelist is a setting: "let anyone join"."""
@@ -3815,6 +3831,10 @@ class Handler(BaseHTTPRequestHandler):
             if me["role"] != "owner":
                 found = [{**event, "text": hide_addresses(event["text"])} for event in found]
             return self.reply(200, {"events": found})
+        outside = re.fullmatch(r"/api/([a-z0-9]+)/outside", url.path)
+        if outside:
+            self.need_session(owner=True)
+            return self.reply(200, self.panel.outside(self.panel.server(outside[1])))
         script = re.fullmatch(r"/api/([a-z0-9]+)/copies/(windows|mac-linux)", url.path)
         if script:
             self.need_session(owner=True)

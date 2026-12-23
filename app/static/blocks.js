@@ -3,13 +3,13 @@
 // Everything here is made of squares, in shapes of our own: black, with a light behind them.
 EVENTS.minecraft = [
   { name: 'weather', about: 'after a while it changes by itself again.', wide: 3, list: [
-    { id: 'rain', name: 'rain', said: 'it\'s raining on everyone\'s roof.', sometimes: { in: 4, id: 'snow', said: 'it\'s raining. where it\'s cold, that\'s snow.' } },
-    { id: 'storm', name: 'storm', said: 'a thunderstorm is rolling in.' },
-    { id: 'clear', name: 'clear sky', said: 'the clouds are gone.' }] },
+    { id: 'rain', sky: true, name: 'rain', said: 'it\'s raining on everyone\'s roof.', sometimes: { in: 4, id: 'snow', said: 'it\'s raining. where it\'s cold, that\'s snow.' } },
+    { id: 'storm', sky: true, name: 'storm', said: 'a thunderstorm is rolling in.' },
+    { id: 'clear', sky: true, name: 'clear sky', said: 'the clouds are gone.' }] },
   { name: 'time of day', about: '', wide: 3, list: [
-    { id: 'sunrise', name: 'sunrise', said: 'good morning, everyone.', hour: true },
-    { id: 'sunset', name: 'sunset', said: 'the sun is going down. time for bed.', hour: true },
-    { id: 'midnight', name: 'midnight', said: 'it\'s the middle of the night.', hour: true }] },
+    { id: 'sunrise', name: 'sunrise', said: 'good morning, everyone.', hour: 5.5 },
+    { id: 'sunset', name: 'sunset', said: 'the sun is going down. time for bed.', hour: 18.5 },
+    { id: 'midnight', name: 'midnight', said: 'it\'s the middle of the night.', hour: 0 }] },
   { name: 'trouble', about: '', people: true, wide: 2, list: [
     { id: 'hiss', name: 'creeper', about: 'only the sound.', said: '{who} heard that.', who: true, go: 'scare them' },
     { id: 'dark', name: 'darkness', about: 'for 15 seconds.', said: '{who} can\'t see a thing.', who: true, go: 'turn off the lights' },
@@ -203,7 +203,7 @@ const troop = (count) => many(count, () => ({ at: some(0, 1), deep: some(0, 1), 
 function firework(pen, { x, y, color, kind, bits }, since, reach) {
   if (since < 0 || since > 2.1) return;
   const out = 1 - Math.exp(-since * 3.4), fade = 1 - ease((since - .7) / 1.4);
-  if (since < .5) glow(pen, x, y, reach * 1.5, color[0] + ',' + .4 * (1 - since / .5));
+  if (since < .5) glow(pen, x, y, reach * 1.5, color[0] + ',' + .2 * (1 - since / .5));
   bits.forEach(([a, b, own], i) => {
     const far = kind === 'ball' ? own : 1, px = x + a * far * reach * out, py = y + b * far * reach * out + since * since * reach * .16, blink = since > .8 && Math.sin(since * 16 + i * 2.3) < 0 ? .25 : 1;
     for (const [late, size] of [[0, 6], [.05, 4], [.1, 2.6]]) { const back = 1 - Math.exp(-Math.max(0, since - late) * 3.4); square(pen, late ? x + a * far * reach * back : px, late ? y + b * far * reach * back + (since - late) ** 2 * reach * .16 : py, size, 'rgba(' + color[i % 3 ? 0 : 1] + ',' + fade * blink * (late ? .5 : 1) + ')'); }
@@ -250,44 +250,44 @@ function golem(pen, x, y, u, t, slide, wave, all) {
 }
 
 SHOWS.minecraft = {
-  rain: { time: 5, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), all: drops(Math.min(420, w * h / 2600)), sky: cloudy(Math.round(4 + w / 300)) }),
+  rain: { time: 4.2, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), all: drops(Math.min(270, w * h / 4000)), sky: cloudy(Math.round(4 + w / 300)) }),
     draw(pen, w, h, t, { u, ground, all, sky }) {
-      shade(pen, w, h, .44); dusk(pen, w, h, h * .22, .5);
-      clouds(pen, w, h, u, sky, 'rgba(70,74,86,.82)', (one) => one.at * w * 1.1 - w * .1 + t * 14 * one.pace);
+      dim(pen, w, h, .44); dusk(pen, w, h, h * .22, .5);
+      clouds(pen, w, h, u, sky, 'rgba(70,74,86,.42)', (one) => one.at * w * 1.1 - w * .1 + t * 14 * one.pace);
       sticks(pen, w, h, t, all, .5); ground.draw(pen, h); splashes(pen, w, h, t, all, ground.top);
     } },
-  snow: { time: 8, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 220), Math.min(w * .5, 330)), bits: smoky(36), all: drops(Math.min(420, w * h / 2600)), sky: cloudy(Math.round(4 + w / 300)) }),
+  snow: { time: 8, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 220), Math.min(w * .5, 330)), bits: smoky(36), all: drops(Math.min(270, w * h / 4000)), sky: cloudy(Math.round(4 + w / 300)) }),
     draw(pen, w, h, t, { u, ground, all, sky, bits }) {
       const deep = ease((t - .8) / 4.6) * u * .75, big = Math.min(5.4, h * .0062), wide = Math.min(250, w / 2 - big * 15), p = Math.max(0, Math.min(1, (t - 4.3) / 2.7)), at = Math.sin(p * Math.PI * 1.5) * wide, floor = h - ground.top(w / 2) - deep * .4;
-      shade(pen, w, h, .5); dusk(pen, w, h, h * .22, .45);
-      clouds(pen, w, h, u, sky, 'rgba(104,108,122,.8)', (one) => one.at * w * 1.1 - w * .1 + t * 9 * one.pace);
+      dim(pen, w, h, .5); dusk(pen, w, h, h * .22, .45);
+      clouds(pen, w, h, u, sky, 'rgba(104,108,122,.4)', (one) => one.at * w * 1.1 - w * .1 + t * 9 * one.pace);
       ground.draw(pen, h); ground.white(pen, h, deep);
       // It goes to the right, all the way to the left, and leaves snow wherever it has been. And then it waves.
       if (p) { const left = w / 2 + (p > 1 / 3 ? Math.min(0, at) : 0) - big * 7, right = w / 2 + (p > 1 / 3 ? wide : at) + big * 7; pen.fillStyle = '#fff'; for (let x = left, i = 0; x < right; x += big * 2, i++) pen.fillRect(x, floor - big * (i % 3 ? 1.2 : 1.9), Math.min(big * 2 + .5, right - x), big * 2.4); }
       golem(pen, w / 2 + at, floor, big, t, p > 0 && p < 1 ? Math.cos(p * Math.PI * 1.5) : 0, t > 7 ? .5 + .35 * Math.sin((t - 7) * 14) : 0, bits);
       snow(pen, w, h, t, all);
     } },
-  storm: { time: 6.4, bang: [1, 3.1, 4.9], set(w, h) { const u = blockSize(w), ground = terrain(w, u, 4, Math.round(w / 260)); return { u, ground, all: drops(Math.min(520, w * h / 2100)), sky: cloudy(Math.round(5 + w / 220)), bolts: [.2, .8, .52].map((at) => steps(w * at, h - u * some(4, 9), u)) }; },
+  storm: { time: 5, bang: [1, 3.1], set(w, h) { const u = blockSize(w), ground = terrain(w, u, 4, Math.round(w / 260)); return { u, ground, all: drops(Math.min(330, w * h / 3300)), sky: cloudy(Math.round(5 + w / 220)), bolts: [.12, .9].map((at) => steps(w * at, h - u * some(4, 9), u)) }; },
     draw(pen, w, h, t, { u, ground, all, sky, bolts }) {
-      shade(pen, w, h, .56); dusk(pen, w, h, h * .2, .35);
-      this.bang.forEach((at, i) => { const strong = flash(t - at); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .28 + ')'; pen.fillRect(0, 0, w, h); zap(pen, bolts[i], strong); } });
-      clouds(pen, w, h, u, sky, 'rgba(38,40,50,.94)', (one) => one.at * w * 1.1 - w * .1 + t * 24 * one.pace);
+      dim(pen, w, h, .56); dusk(pen, w, h, h * .2, .35);
+      this.bang.forEach((at, i) => { const strong = flash(t - at); if (strong) { flare(pen, w, h, '176,196,255', strong); zap(pen, bolts[i], strong); } });
+      clouds(pen, w, h, u, sky, 'rgba(46,49,62,.55)', (one) => one.at * w * 1.1 - w * .1 + t * 24 * one.pace);
       sticks(pen, w, h, t, all, 1); ground.draw(pen, h, '#7d8db8'); splashes(pen, w, h, t, all, ground.top);
     } },
-  clear: { time: 5, set: (w) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), sky: cloudy(Math.round(5 + w / 220)) }),
+  clear: { time: 4.4, set: (w) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), sky: cloudy(Math.round(5 + w / 220)) }),
     draw(pen, w, h, t, { u, ground, sky }) {
       const up = ease((t - .3) / 1.6), x = w * .7, y = h * .24, size = u * 3.8;
-      shade(pen, w, h, .4 * (1 - up));
+      dim(pen, w, h, .4 * (1 - up));
       // The light is square as well, and gets weaker in steps
       for (let i = 5; i > 0; i--) square(pen, x, y, size * (1 + i * (1.1 + .06 * Math.sin(t * 1.8 + i))), 'rgba(255,190,100,' + .026 * up + ')');
       sun(pen, x, y, size, up, .14);
-      clouds(pen, w, h, u, sky, 'rgba(150,140,136,' + (.85 - .3 * up) + ')', (one) => { const from = one.at * w * 1.1 - w * .1, away = ease((t - .2) / 2.6) * w * 1.15 * one.pace; return from < x - u * 6 ? from - away : from + away; });
+      clouds(pen, w, h, u, sky, 'rgba(150,140,136,' + (.45 - .15 * up) + ')', (one) => { const from = one.at * w * 1.1 - w * .1, away = ease((t - .2) / 2.6) * w * 1.15 * one.pace; return from < x - u * 6 ? from - away : from + away; });
       ground.draw(pen, h, '#ffb45e');
     } },
-  sunrise: { time: 6.6, set: (w, h) => ({ u: blockSize(w), far: terrain(w, blockSize(w), 9), ground: terrain(w, blockSize(w), 4, Math.round(w / 300)), all: starry(70), late: many(3, (i) => ({ at: .16 + i * .26 + some(-.05, .05), from: some(0, 6), way: i % 2 ? 1 : -1, fire: embers(16), smoke: smoky(18) })) }),
+  sunrise: { time: 5.8, set: (w, h) => ({ u: blockSize(w), far: terrain(w, blockSize(w), 9), ground: terrain(w, blockSize(w), 4, Math.round(w / 300)), all: starry(70), late: many(3, (i) => ({ at: .16 + i * .26 + some(-.05, .05), from: some(0, 6), way: i % 2 ? 1 : -1, fire: embers(16), smoke: smoky(18) })) }),
     draw(pen, w, h, t, { u, far, ground, all, late }) {
       const up = ease(t / 4.4), x = w * .3, y = h - u * 3 - up * h * .42;
-      shade(pen, w, h, .74 - .4 * up); stars(pen, w, h, t, all, 1 - ease(t / 2.2)); dusk(pen, w, h, h * (.35 + .5 * up), .4 + up * .9);
+      dim(pen, w, h, .74 - .4 * up); stars(pen, w, h, t, all, 1 - ease(t / 2.2)); dusk(pen, w, h, h * (.35 + .5 * up), .4 + up * .9);
       sun(pen, x, y, u * 5, .5 + .5 * up); far.draw(pen, h, '#e98a3a', '#3a1c0c');
       ground.draw(pen, h, '#ffb45e');
       // Not everyone likes the morning.
@@ -297,70 +297,70 @@ SHOWS.minecraft = {
         smoke(pen, px, feet - tall * .45, tall * .6, hot - 1.9, one.smoke, 1.3);
       }
     } },
-  sunset: { time: 6.2, set: (w, h) => ({ u: blockSize(w), far: terrain(w, blockSize(w), 9), ground: terrain(w, blockSize(w), 3.4, Math.round(w / 340)), all: starry(70), homes: many(Math.max(2, Math.round(w / 330)), (i, n = Math.max(2, Math.round(w / 330))) => ({ x: (i + some(.2, .6)) / n * w, late: some(2.4, 4) })) }),
+  sunset: { time: 5.4, set: (w, h) => ({ u: blockSize(w), far: terrain(w, blockSize(w), 9), ground: terrain(w, blockSize(w), 3.4, Math.round(w / 340)), all: starry(70), homes: many(Math.max(2, Math.round(w / 330)), (i, n = Math.max(2, Math.round(w / 330))) => ({ x: (i + some(.2, .6)) / n * w, late: some(2.4, 4) })) }),
     draw(pen, w, h, t, { u, far, ground, all, homes }) {
       const down = ease(t / 4.2), x = w * .7, y = h * .5 + down * h * .5;
-      shade(pen, w, h, .34 + .4 * down); dusk(pen, w, h, h * (.85 - .45 * down), 1.3 - .7 * down); stars(pen, w, h, t, all, ease((t - 2.4) / 1.8));
+      dim(pen, w, h, .34 + .4 * down); dusk(pen, w, h, h * (.85 - .45 * down), 1.3 - .7 * down); stars(pen, w, h, t, all, ease((t - 2.4) / 1.8));
       sun(pen, x, y, u * 5, 1 - .25 * down); far.draw(pen, h, '#e98a3a', '#3a1c0c');
       for (const one of homes) cabin(pen, one.x, h - ground.top(one.x + u * 3) + u, u, ease((t - one.late) / .25), '#e98a3a');
       ground.draw(pen, h, '#c96920');
     } },
-  midnight: { time: 6.4, set: (w, h) => ({ u: blockSize(w), far: terrain(w, blockSize(w), 9), ground: terrain(w, blockSize(w), 4, Math.round(w / 150)), all: starry(130), eyes: many(Math.round(5 + w / 200), (i) => ({ x: some(.03, .97) * w, y: some(1.5, 5), late: 1.4 + i * .3, color: ['255,77,61', '239,238,234', '255,178,92'][i % 3], own: some(3, 5) })) }),
+  midnight: { time: 5.2, set: (w, h) => ({ u: blockSize(w), far: terrain(w, blockSize(w), 9), ground: terrain(w, blockSize(w), 4, Math.round(w / 150)), all: starry(130), eyes: many(Math.round(5 + w / 200), (i) => ({ x: some(.03, .97) * w, y: some(1.5, 5), late: 1.4 + i * .3, color: ['255,77,61', '239,238,234', '255,178,92'][i % 3], own: some(3, 5) })) }),
     draw(pen, w, h, t, { u, far, ground, all, eyes }) {
       const up = ease(t / 3);
-      shade(pen, w, h, .45 + .35 * up); stars(pen, w, h, t, all, up); moon(pen, w * (.36 + .18 * up), h * (.72 - .5 * up), u * 4.6, up);
+      dim(pen, w, h, .45 + .35 * up); stars(pen, w, h, t, all, up); moon(pen, w * (.36 + .18 * up), h * (.72 - .5 * up), u * 4.6, up);
       far.draw(pen, h, '#55628c', '#12151f'); ground.draw(pen, h, '#7d8db8');
       for (const { x, y, late, color, own } of eyes) {
         const open = ease((t - late) / .3) * ((t + own) % own < .16 ? 0 : 1), at = h - y * u * .7;
         if (open) for (const side of [-1, 1]) { glow(pen, x + side * u * .45, at, u * 1.2, color + ',.35'); square(pen, x + side * u * .45, at, u * .42, 'rgba(' + color + ',' + open + ')'); }
       }
     } },
-  lightning: { time: 4, bang: [.45], set(w, h) { const u = blockSize(w), ground = terrain(w, u, 3, Math.round(w / 300)), line = steps(w * some(.42, .58), h - u * 2, u); return { u, ground, line, bits: many(44, () => [some(-1, 1), some(.45, 1), some(4, 9)]), fire: embers(40), smoke: smoky(20) }; },
+  lightning: { time: 3.4, bang: [.45], shake: true, set(w, h) { const u = blockSize(w), ground = terrain(w, u, 3, Math.round(w / 300)), line = steps(w * some(.42, .58), h - u * 2, u); return { u, ground, line, bits: many(44, () => [some(-1, 1), some(.45, 1), some(4, 9)]), fire: embers(40), smoke: smoky(20) }; },
     draw(pen, w, h, t, { u, ground, line, bits, fire: flames, smoke: gray }) {
       const since = t - .45, strong = flash(since), feet = h - ground.top(line.end);
-      shade(pen, w, h, .5); dusk(pen, w, h, h * .18, .4);
-      if (strong) { pen.fillStyle = 'rgba(190,206,255,' + strong * .4 + ')'; pen.fillRect(0, 0, w, h); zap(pen, line, strong); }
-      if (since > 0) { glow(pen, line.end, feet, 230, '255,140,50,' + .6 * Math.min(1, since * 4)); blaze(pen, line.end, feet + 4, u * 8, u * 8, t, flames, ease(since * 3)); smoke(pen, line.end, feet - u * 4, u * 9, since, gray, 2.6); }
+      dim(pen, w, h, .5); dusk(pen, w, h, h * .18, .4);
+      if (strong) { flare(pen, w, h, '190,206,255', strong); zap(pen, line, strong); }
+      if (since > 0) { glow(pen, line.end, feet, 230, '255,140,50,' + .36 * Math.min(1, since * 4)); blaze(pen, line.end, feet + 4, u * 8, u * 8, t, flames, ease(since * 3)); smoke(pen, line.end, feet - u * 4, u * 9, since, gray, 2.6); }
       ground.draw(pen, h, strong > .2 ? '#cfdcff' : '#d9782a');
       if (since > 0) for (const [side, high, size] of bits) { const y = high * 420 * since - 330 * since * since; if (y > 0) square(pen, line.end + side * 220 * since, feet - y, size * Math.max(0, 1 - since * .4), 'rgba(' + EMBER[since < .5 ? 0 : 1] + ',' + Math.max(0, 1 - since * .55) + ')'); }
     } },
-  hiss: { time: 5.6, bang: [3.6], set: (w) => ({ ground: terrain(w, blockSize(w), 3, Math.round(w / 300)), way: Math.random() < .5 ? 1 : -1, smoke: smoky(70) }),
+  hiss: { time: 5.2, bang: [3.6], shake: true, set: (w) => ({ ground: terrain(w, blockSize(w), 3, Math.round(w / 300)), way: Math.random() < .5 ? 1 : -1, smoke: smoky(70) }),
     draw(pen, w, h, t, { ground, way, smoke: gray }) {
-      const tall = Math.min(300, h * .36), stop = 2, p = Math.min(1, t / stop), x = w / 2 - way * (1 - p) * (w / 2 + tall * .4), feet = h - ground.top(w / 2) + 3, angry = t - 2.1, swell = ease(angry / 1.5), hiss = angry > 0 ? Math.sin(angry * 6.28 * 1.6) : 0;
-      shade(pen, w, h, .5); dusk(pen, w, h, h * .3, .9); ground.draw(pen, h);
+      const tall = Math.min(210, h * .26), stop = 2, p = Math.min(1, t / stop), x = w / 2 - way * (1 - p) * (w / 2 + tall * .4), feet = h - ground.top(w / 2) + 3, angry = t - 2.1, swell = ease(angry / 1.5), hiss = angry > 0 ? Math.sin(angry * 6.28 * 1.6) : 0;
+      dim(pen, w, h, .5); dusk(pen, w, h, h * .3, .9); ground.draw(pen, h);
       if (t < 3.6) {
         const one = { kind: 'creeper', x: x + (angry > 0 ? Math.sin(t * 70) * 2.4 * swell : 0), y: feet, tall: tall * (32 / 26), step: p < 1 ? t * 9 : 0, way, size: 1 + swell * .16 };
         const pale = Math.max(0, hiss) * (.35 + swell * .55), color = 'rgb(' + [10, 9, 8].map((dark) => Math.round(dark + (236 - dark) * pale)) + ')';
         blocky(pen, { ...one, color, eye: pale > .4 ? DARK : EYES.creeper });
         if (angry > 0) title(pen, 't' + 's'.repeat(Math.min(9, 1 + Math.floor(angry * 7))) + '…', w, feet - tall * 1.32, ease(angry * 4));
       }
-      if (t > 3.6 && t < 4) glow(pen, w / 2, feet - tall * .5, tall * 1.6, '255,220,170,' + (4 - t) * 1.6);
+      if (t > 3.6 && t < 4) glow(pen, w / 2, feet - tall * .5, tall * 1.3, '255,220,170,' + (4 - t) * .9);
       smoke(pen, w / 2, feet - tall * .5, tall * 1.1, t - 3.6, gray, 1.8);
     } },
-  dark: { time: 6.4, set: (w, h) => ({ eyes: many(5, (i) => { const a = i * 1.257 + some(-.3, .3); return { x: .5 + Math.cos(a) * .4, y: .5 + Math.sin(a) * .38, late: 1.8 + i * .5 }; }) }),
+  dark: { time: 5, set: (w, h) => ({ eyes: many(5, (i) => { const a = i * 1.257 + some(-.3, .3); return { x: .5 + Math.cos(a) * .4, y: .5 + Math.sin(a) * .38, late: 1.3 + i * .35 }; }) }),
     draw(pen, w, h, t, { eyes }) {
       // It comes closer in squares, and moves with a heart that beats twice.
-      const cell = Math.max(24, Math.max(w, h) / 34), beat = Math.max(0, Math.sin(t * 5.6)) ** 6 + .6 * Math.max(0, Math.sin(t * 5.6 - .9)) ** 6, near = 1.25 - ease(t / 1.7) * .98 + ease((t - 5) / 1.2) * .98 + beat * .045, long = Math.min(w, h) * .5 + Math.max(w, h) * .2;
+      const cell = Math.max(24, Math.max(w, h) / 34), beat = Math.max(0, Math.sin(t * 5.6)) ** 6 + .6 * Math.max(0, Math.sin(t * 5.6 - .9)) ** 6, near = 1.25 - ease(t / 1.7) * .98 + ease((t - 3.7) / 1.1) * .98 + beat * .045, long = Math.min(w, h) * .5 + Math.max(w, h) * .2;
       for (let x = 0; x < w; x += cell) for (let y = 0; y < h; y += cell) {
         const far = Math.hypot(x + cell / 2 - w / 2, y + cell / 2 - h / 2) / long, deep = Math.min(5, Math.ceil((far - near) * 14));
-        if (deep > 0) { pen.fillStyle = 'rgba(4,5,9,' + [0, .3, .55, .76, .9, .97][deep] + ')'; pen.fillRect(x, y, cell + .5, cell + .5); }
+        if (deep > 0) { pen.fillStyle = 'rgba(4,5,9,' + [0, .18, .34, .5, .64, .74][deep] + ')'; pen.fillRect(x, y, cell + .5, cell + .5); }
       }
-      for (const one of eyes) { const open = ease((t - one.late) / .2) * (1 - ease((t - 4.7) / .3)) * ((t - one.late) % 1.9 > 1.75 ? 0 : 1); if (open > 0) for (const side of [-1, 1]) { const x = one.x * w + side * cell * .32, y = one.y * h; glow(pen, x, y, cell * .8, '255,77,61,' + .4 * open); square(pen, x, y, cell * .26, 'rgba(255,110,80,' + open + ')'); } }
+      for (const one of eyes) { const open = ease((t - one.late) / .2) * (1 - ease((t - 3.4) / .3)) * ((t - one.late) % 1.9 > 1.75 ? 0 : 1); if (open > 0) for (const side of [-1, 1]) { const x = one.x * w + side * cell * .32, y = one.y * h; glow(pen, x, y, cell * .8, '255,77,61,' + .4 * open); square(pen, x, y, cell * .26, 'rgba(255,110,80,' + open + ')'); } }
     } },
-  monsters: { time: 8, set: (w, h, { amount, what }) => ({ ground: terrain(w, blockSize(w), 2), crowd: troop(Math.max(3, Math.round((3 + amount) * Math.min(1, .45 + w / 1500)))), way: Math.random() < .5 ? 1 : -1, kind: boxes(what, 0) ? what : 'zombie' }),
+  monsters: { time: 6.4, set: (w, h, { amount, what }) => ({ ground: terrain(w, blockSize(w), 2), crowd: troop(Math.max(3, Math.round((3 + amount * .8) * Math.min(1, .45 + w / 1500)))), way: Math.random() < .5 ? 1 : -1, kind: boxes(what, 0) ? what : 'zombie' }),
     draw(pen, w, h, t, { ground, crowd, way, kind }) {
-      const big = Math.min(220, h * .26) * ({ spider: 1.25, creeper: 1.1, slime: .95 }[kind] || 1);
-      shade(pen, w, h, .5); dusk(pen, w, h, h * .4);
+      const big = Math.min(160, h * .19) * ({ spider: 1.25, creeper: 1.1, slime: .95 }[kind] || 1);
+      dim(pen, w, h, .5); dusk(pen, w, h, h * .28, .8);
       for (const one of crowd) {
-        const tall = big * (.6 + one.deep * .5), along = -.35 + one.at * .75 + t * .115 * one.pace * (.75 + one.deep * .4), x = (way > 0 ? along : 1 - along) * w;
+        const tall = big * (.6 + one.deep * .5), along = -.35 + one.at * .75 + t * .14 * one.pace * (.75 + one.deep * .4), x = (way > 0 ? along : 1 - along) * w;
         if (x > -tall && x < w + tall) blocky(pen, { kind, tall, x, y: h - 4 - (1 - one.deep) * h * .075, step: one.from + t * 5 * one.pace, way });
       }
       ground.draw(pen, h, '#8a4719');
     } },
-  item: { time: 5.4, set: (w, h, { name, what }) => ({ name, what, time: GIFTS.minecraft[what] ? 7.4 : 0, orbs: many(30, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]), ground: terrain(w, blockSize(w), 2) }),
+  item: { time: 4.8, set: (w, h, { name, what }) => ({ name, what, time: GIFTS.minecraft[what] ? 6.2 : 0, orbs: many(30, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]), ground: terrain(w, blockSize(w), 2) }),
     draw(pen, w, h, t, { name, what, orbs, ground, time }) {
       const size = Math.min(150, w * .32), u = size / 14, x = w / 2, rise = ease(t / .7), bounce = t < 1.1 ? Math.sin(Math.min(1, t / 1.1) * Math.PI) * size * .22 : 0, y = h - blockSize(w) * 1.4 + size * 1.2 * (1 - rise) - bounce, open = ease((t - 1.5) / .45), since = t - 1.7;
-      shade(pen, w, h, .4); dusk(pen, w, h, h * .26, .8);
+      dim(pen, w, h, .4); dusk(pen, w, h, h * .26, .8);
       if (open) { pen.save(); pen.globalCompositeOperation = 'lighter'; for (let i = 0; i < 5; i++) { pen.fillStyle = 'rgba(255,206,130,' + (.34 - i * .062) * open + ')'; const wide = size * (.8 + i * .26); pen.fillRect(x - wide / 2, y - size * (.62 + (i + 1) * .5 * open), wide, size * .5 * open + .5); } pen.restore(); glow(pen, x, y - size * .6, size * 1.6, '255,170,80,' + .4 * open); }
       const plank = (a, b, wide, tall, color) => { pen.fillStyle = color; pen.fillRect(x + a * u, y + b * u, wide * u, tall * u); };
       plank(-7, -9, 14, 9, '#20110a'); plank(-6.2, -8.2, 12.4, 7.4, '#8a5626'); plank(-6.2, -5.7, 12.4, .5, '#5c3716'); plank(-6.2, -3.2, 12.4, .5, '#5c3716');
@@ -372,12 +372,12 @@ SHOWS.minecraft = {
       gift(pen, what, x, y - size * 1.72, size * .86, since);
       title(pen, name, w, y - size * (1.35 + ease(since / .7) * (time ? 1.05 : .5)), ease(since / .7));
     } },
-  fireworks: { time: 7.6, set(w, h) {
-      const colors = ['255,138,42', '239,238,234', '90,176,255', '255,86,110', '126,231,135', '255,216,77'], count = w < 600 ? 5 : 7, kinds = ['ball', 'star', 'ball', 'heart', 'ball', 'star', 'ball'];
-      return { u: blockSize(w), reach: Math.min(190, Math.max(110, w * .13)), ground: terrain(w, blockSize(w), 3, Math.round(w / 400)), crowd: many(Math.round(3 + w / 420), (i) => ({ at: some(.08, .92), from: i })),
+  fireworks: { time: 6, set(w, h) {
+      const colors = ['255,138,42', '239,238,234', '90,176,255', '255,86,110', '126,231,135', '255,216,77'], count = w < 600 ? 4 : 5, kinds = ['ball', 'star', 'ball', 'heart', 'ball', 'star', 'ball'];
+      return { u: blockSize(w), reach: Math.min(150, Math.max(90, w * .1)), ground: terrain(w, blockSize(w), 3, Math.round(w / 400)), crowd: many(Math.round(3 + w / 420), (i) => ({ at: some(.08, .92), from: i })),
         all: many(count, (i) => ({ x: w * (((i * .37 + .22) % 1) * .72 + .14), y: h * some(.17, .4), at: 1 + i * .72, color: [colors[i % 6], colors[(i + 1) % 6]], kind: kinds[i], bits: SPARKS[kinds[i]]() })) }; },
     draw(pen, w, h, t, { u, reach, ground, crowd, all }) {
-      shade(pen, w, h, .6); dusk(pen, w, h, h * .16, .4);
+      dim(pen, w, h, .6); dusk(pen, w, h, h * .16, .4);
       pen.save(); pen.globalCompositeOperation = 'lighter';
       let light = 0;
       for (const one of all) {
@@ -395,33 +395,33 @@ SHOWS.minecraft = {
 
 // The view from the window: a hill with a house on it, and someone with a torch on the way home.
 VIEWS.minecraft = {
-  set(town, w, h) {
-    const u = 7, night = hour === 'midnight', low = hour === 'sunset', ground = h - u * 2, at = [w * .74, night ? h * .26 : low ? ground - u * 1.6 : hour === 'sunrise' ? ground - u * 4 : ground - u * 5], rim = night ? '#55628c' : '#c96920';
-    const air = town.createLinearGradient(0, 0, 0, h);
-    for (const [stop, color] of night ? [[0, '#05060b'], [.7, '#121729'], [1, '#1d2540']] : low ? [[0, '#0b0910'], [.45, '#33182a'], [.8, '#a4501c'], [1, '#ff8a2a']] : hour === 'sunrise' ? [[0, '#1c1a2a'], [.45, '#6b3a2c'], [.8, '#e98a3a'], [1, '#ffc070']] : [[0, '#0e0b0a'], [.45, '#3a1f12'], [.78, '#a4501c'], [.9, '#ff8a2a'], [1, '#1a100a']]) air.addColorStop(stop, color);
-    town.fillStyle = air; town.fillRect(0, 0, w, h);
-    if (night || low) stars(town, w, h * .8, 1, starry(night ? 46 : 14), .9);
-    if (night) moon(town, ...at, 22); else sun(town, ...at, 24);
-    if (sky !== 'rain' && sky !== 'storm') clouds(town, w, h, u * .7, cloudy(4), night ? 'rgba(150,164,206,.14)' : 'rgba(255,206,160,.2)', (one) => one.at * w);
-    terrain(w, u, 5.4).draw(town, h, night ? '#232b45' : '#e98a3a', night ? '#10131f' : '#4a2612');
+  set: (w) => ({ all: drops(100), stars: starry(46), clouds: cloudy(4), hill: terrain(w, 7, 5.4) }),
+  still(town, w, h, { stars: all, clouds: few, hill }) {
+    const u = 7, ground = h - u * 2, light = daylight(), { night, low, sun: day, moon: late } = light, { rim, far } = edges(light), dry = !sky || sky === 'clear', at = (one) => [w * one.along, ground - u * 1.4 - one.high * h * .56];
+    air(town, w, h, light);
+    if (dry && night > .3) stars(town, w, h * .8, 1, all, night * .9);
+    if (day && dry) sun(town, ...at(day), 20 + low * 4, 1, .2 + low * .3);
+    if (late && dry && night > .4) moon(town, ...at(late), 20);
+    if (dry) clouds(town, w, h, u * .7, few, night > .5 ? 'rgba(150,164,206,.14)' : low > .5 ? 'rgba(255,206,160,.2)' : 'rgba(255,255,255,.42)', (one) => one.at * w);
+    else clouds(town, w, h * .5, u, [...few, ...few.map((one) => ({ ...one, at: (one.at + .13) % 1, high: one.high + .1 }))], sky === 'snow' ? 'rgba(150,156,170,.4)' : 'rgba(34,38,50,.6)', (one) => one.at * w - 20);
+    hill.draw(town, h, paint(mixed(mixed([128, 134, 116], [35, 43, 69], night), [233, 138, 58], low)), far);
+    const dark = night > .5 ? '#0a0b10' : '#120c08';
     town.fillStyle = rim; town.fillRect(0, ground - 1.6, w, 4);
-    cabin(town, w * .12, ground, u, 1, rim, '#120c08');
-    for (const [x, tall] of [[.04, 3], [.36, 4], [.42, 3], [.9, 4], [.97, 3]]) for (const [off, color] of [[-1.4, rim], [0, '#120c08']]) {
+    cabin(town, w * .12, ground, u, night > .3 || low > .5 || !dry ? 1 : 0, rim, dark);
+    for (const [x, tall] of [[.04, 3], [.36, 4], [.42, 3], [.9, 4], [.97, 3]]) for (const [off, color] of [[-1.4, rim], [0, dark]]) {
       const left = Math.round(w * x / u) * u;
       town.fillStyle = color; town.fillRect(left + 1, ground - tall * u + off, u - 2, tall * u);
       for (const [wide, row] of [[5, 0], [5, 1], [3, 2], [1, 3]]) town.fillRect(left - (wide - 1) / 2 * u, ground - (tall + row) * u + off, wide * u, u + .5);
     }
     town.fillStyle = '#0b0807'; town.fillRect(0, ground, w, h);
-    return { ground, at, all: drops(100) };
+    if (sky === 'snow') { town.fillStyle = '#e4e8f2'; town.fillRect(0, ground - 1.5, w, 3.5); for (const [x, tall] of [[.04, 3], [.36, 4], [.42, 3], [.9, 4], [.97, 3]]) for (const [wide, row] of [[5, 1], [3, 2], [1, 3]]) town.fillRect(Math.round(w * x / u) * u - (wide - 1) / 2 * u, ground - (tall + row) * u - 1, wide * u, 2.4); }
   },
-  draw(pen, w, h, t, { ground, at, all }) {
-    const way = Math.floor(t / 45) % 2 ? -1 : 1, x = (way > 0 ? t % 45 / 45 : 1 - t % 45 / 45) * (w + 60) - 30, wet = sky === 'rain' || sky === 'storm', cold = sky === 'snow';
-    if (cold) { shade(pen, w, h, .2); pen.fillStyle = '#e4e8f2'; pen.fillRect(0, ground - 1.5, w, 3.5); }
-    if (wet) { shade(pen, w, h, .42); if (sky === 'storm') { const strong = flash(t % 5.3); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .35 + ')'; pen.fillRect(0, 0, w, h); } } }
-    if (sky === 'clear') glow(pen, ...at, 110, hour === 'midnight' ? '170,190,255,.34' : '255,220,150,.5');
-    blocky(pen, { kind: 'person', x, y: ground + 1, tall: 27, step: t * 5, way, rim: hour === 'midnight' ? '#7d8db8' : '#d9782a' });
+  draw(pen, w, h, t, { all }) {
+    const ground = h - 14, way = Math.floor(t / 45) % 2 ? -1 : 1, x = (way > 0 ? t % 45 / 45 : 1 - t % 45 / 45) * (w + 60) - 30, light = daylight(), dark = light.night > .3 || light.low > .5;
+    if (sky === 'storm') { const strong = flash(t % 7.3); if (strong) flare(pen, w, h, '176,196,255', strong); }
+    blocky(pen, { kind: 'person', x, y: ground + 1, tall: 27, step: t * 5, way, rim: light.night > .5 ? '#7d8db8' : '#d9782a' });
     const hand = [x + way * 9.6, ground - 17];
-    square(pen, hand[0], hand[1] + 1, 2, '#6f431c'); square(pen, hand[0], hand[1] - 2.4, 3.4, '#ffd98a'); glow(pen, ...hand, 30 + Math.sin(t * 9) * 2, '255,170,80,.5');
-    if (cold) snow(pen, w, h, t, all, .6);
-    if (wet) { sticks(pen, w, h, t, all, .4, .6); splashes(pen, w, h, t, all, () => h - ground, .5); }
+    square(pen, hand[0], hand[1] + 1, 2, '#6f431c'); square(pen, hand[0], hand[1] - 2.4, 3.4, '#ffd98a'); if (dark) glow(pen, ...hand, 30 + Math.sin(t * 9) * 2, '255,170,80,.5');
+    if (sky === 'snow') snow(pen, w, h, t, all, .6);
+    if (sky === 'rain' || sky === 'storm') { sticks(pen, w, h, t, all, .4, .6); splashes(pen, w, h, t, all, () => h - ground, .5); }
   } };

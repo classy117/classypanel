@@ -537,10 +537,11 @@ footer .words{margin:0;color:var(--dim)}
 #events h4{margin:20px 0 8px;font:500 15px/1.5 Inter,system-ui,sans-serif}
 #events small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
 #events section{margin-top:16px}
-.outside{position:relative;height:112px;overflow:hidden;border-radius:var(--in);background:#0e0b0a}
+.outside{position:relative;height:112px;overflow:hidden;margin-top:12px;border-radius:var(--in);background:#0e0b0a}
 .outside canvas{display:block;width:100%;height:100%}
 .outside p{font-size:15px;position:absolute;left:14px;top:10px;right:14px;margin:0;color:#fff;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
 .outside p.bad{color:#ffb4b6}
+.outside p.now{top:auto;bottom:8px;font-size:14px;text-align:right}
 .tiles{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:10px;margin-top:8px}
 .tile{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;border:1px solid rgb(255 255 255/.12);border-radius:var(--in);background:rgb(255 255 255/.05);color:var(--ink);font:500 16px/1.4 Inter,system-ui,sans-serif;text-align:left;text-transform:inherit;cursor:pointer}
 .tile small{margin-top:2px;font-weight:350}

@@ -1,5 +1,11 @@
 # Patch notes
 
+## 1.49.0: Look outside (2026-12-23)
+- Changed: the "events" button is now called "actions", for both games.
+- Added: the little window in there shows what it's really like on your server. If it rains in the game, it rains in the window, and it's the same time of day. It changes by itself too. Zomboid can be up to two minutes behind.
+- Improved: all 24 items are drawn again and look a lot more like the ones in the game, with new animations. The beef is beef now, and the elytra's wings stay out of each other's way.
+- Improved: the animations are shorter and softer, and stay out of your way. Tap or scroll and they're gone.
+
 ## 1.48.0: Look what's in the box (2026-12-23)
 - Added: giving someone one of the items the events window starts with shows that item, and what it does. For both games. The list has small pictures of them too.
 - Improved: "clear sky" is calmer. The rays are gone, and what's under it stays readable.

@@ -1045,6 +1045,106 @@ def save_folder():
     return os.path.join(BASE, "data", "Saves", "Multiplayer", server_name())
 
 
+class Bytes:
+    """Reads a file of the game from front to back."""
+    def __init__(self, data):
+        self.data, self.at = data, 0
+
+    def take(self, shape):
+        found = struct.unpack_from(">" + shape, self.data, self.at)
+        self.at += struct.calcsize(">" + shape)
+        return found[0] if len(found) == 1 else found
+
+    def flag(self):
+        value = self.take("B")
+        if value > 1:
+            raise ValueError("not yes or no")
+        return bool(value)
+
+    def words(self):
+        self.take(f"{self.take('I')}H")
+
+    def table(self, deep=0):
+        if deep > 20:
+            raise ValueError("too deep")
+        for _ in range(self.take("I")):
+            for _ in "kv":
+                kind = self.take("B")
+                if kind > 3:
+                    raise ValueError("unknown kind")
+                (self.words, lambda: self.take("d"), lambda: self.table(deep + 1), self.flag)[kind]()
+
+    def front(self):
+        self.take("3fi2f")
+        self.take(f"{self.take('I')}f")
+
+
+# What falls from the sky in each stage of the game's weather. It starts calm and ends clearing up.
+STAGES = {0: "clear", 1: "rain", 2: "rain", 3: "storm", 4: "clear", 5: "rain", 6: "rain", 7: "snow", 8: "storm", 9: "clear", 10: "rain", 11: "storm"}
+ENDLESS = {"3": "rain", "4": "storm", "5": "snow", "6": "snow"}  # with "the weather" set to one of these, that's how it always is
+
+
+def sky_in(data):
+    """The time and the weather in the bytes of map_t.bin. The game saves them there every ten minutes, and when it's asked to save."""
+    here = Bytes(data)
+    if here.take("4s") != b"GMTM":
+        raise ValueError("not the game's clock")
+    now = here.take("ifiiff")[5]
+    here.take("i")
+    month = here.take("i")
+    if not (0 <= now < 24.1 and 0 <= month < 12):
+        raise ValueError("no such time")
+    found = {"hour": round(now % 24, 3), "month": month, "weather": None}
+    with contextlib.suppress(struct.error, ValueError, IndexError, KeyError):  # another version of the game may keep its weather in another way
+        here.take("iffi")
+        if here.flag():
+            here.table()
+        here.words(), here.words()
+        here.take("3i")
+        if here.take("B") != 1:
+            raise ValueError("no weather")
+        here.take("4d")
+        here.front()
+        white = here.take("f")
+        here.take("f"), here.flag(), here.flag(), here.take("f")
+        now, weather = here.take("B"), "clear"
+        if here.flag():
+            at = here.take("i")
+            here.take("2f"), here.flag(), here.flag(), here.flag()
+            here.front()
+            stages = []
+            for _ in range(here.take("I")):
+                stages.append(here.take("i"))
+                here.take("d"), here.take("d3f2i"), here.flag()
+                if here.flag():
+                    here.words()
+                here.take("f")
+            here.take("8f")
+            # It's at the start of one: what comes next is already on its way
+            stage = stages[at + 1] if stages[at] == 0 and at + 1 < len(stages) else stages[at]
+            weather = STAGES[stage]
+        for _ in range(here.take("B")):
+            if here.flag():
+                here.take("4i4f3df")
+        falls = [(here.flag(), here.take("f")) for _ in range(4)][3]  # what an admin said, about how much falls
+        if falls[0] and weather != "storm":
+            weather = "rain" if falls[1] > 0 else "clear"
+        found["weather"] = "snow" if weather == "rain" and white > 0 else weather
+    return found
+
+
+def outside():
+    """What it's like in the world, and how many seconds ago that was."""
+    path = os.path.join(save_folder(), "map_t.bin")
+    try:
+        with open(path, "rb") as f:
+            found, saved = sky_in(f.read(4_000_000)), os.fstat(f.fileno()).st_mtime
+    except (OSError, struct.error, ValueError):
+        return {"hour": None, "month": None, "weather": None, "saved": 0}
+    always = next((ENDLESS.get(item["value"]) for item in read_world(load(files()["world"]) or "") if item["key"] == "ClimateCycle"), None)
+    return {**found, "weather": always or found["weather"], "saved": saved}
+
+
 def folder_size(path):
     """How big a folder is, counted again after a minute."""
     known = sizes.get(path)
@@ -1530,6 +1630,8 @@ def handle(request):
         return text_of(request.get("which"))
     if op == "things":
         return things()
+    if op == "outside":
+        return outside()
     if op == "preset":
         return preset(request.get("name"))
     if op == "save":

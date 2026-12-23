@@ -157,7 +157,7 @@
     </nav>
 
     <div id="mainPage" class="page">
-    <div class="row"><h2>activity</h2><button id="eventsOpen" class="btn small" type="button" aria-haspopup="dialog" hidden>events</button></div>
+    <div class="row"><h2>activity</h2><button id="eventsOpen" class="btn small" type="button" aria-haspopup="dialog" hidden>actions</button></div>
     <dl class="stats glass">
       <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
       <div><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd><dd id="names" class="names"></dd></div>
@@ -642,11 +642,12 @@
   <div id="notesList"></div>
 </dialog>
 <dialog id="events" class="glass" aria-labelledby="eventsTitle">
-  <div class="row"><h2 id="eventsTitle">events</h2><button id="eventsClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-  <div class="outside"><canvas id="eventsView" aria-hidden="true"></canvas><p id="eventsSaid" role="status"></p></div>
+  <div class="row"><h2 id="eventsTitle">actions</h2><button id="eventsClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <small>things you can make happen in the world, right now.</small>
+  <div class="outside"><canvas id="eventsView" aria-hidden="true"></canvas><p id="eventsSaid" role="status"></p><p id="eventsNow" class="now"></p></div>
   <div id="eventsList"></div>
   <form id="eventStep" hidden>
-    <button id="eventBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>all events</button>
+    <button id="eventBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>all actions</button>
     <h3 id="eventName" tabindex="-1"></h3>
     <small id="eventAbout"></small>
     <div id="eventWhatBox"><input id="eventFind" type="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div id="eventWhat" class="picks-of"></div></div>

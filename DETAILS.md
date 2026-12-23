@@ -399,12 +399,14 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   folder once, on the players page. What characters look like and wear (about 25 MB) goes to `/opt/zomboid/panel-files/pictures`,
   and what's drawn to `faces` next to it. Clothes from mods aren't drawn. If the save can't be read as far as the clothes, for
   example after an update of the game, players show up in a plain shirt.
-- Events, for both games: the button above the overview's activity makes something happen in the world. In Zomboid that's rain, a storm, a helicopter,
+- Actions, for both games (events, in the code): the button above the overview's activity makes something happen in the world. In Zomboid that's rain, a storm, a helicopter,
   a gunshot, lightning, a horde, an item or a vehicle. In Minecraft it's the weather, the time of day, the sound of a creeper, darkness, lightning (which
   can start a fire), monsters, an item or fireworks. Monsters only come where there's room, and not on peaceful. Only the owner sees it, and only while the server is on. The panel sends the game's own console commands
   (`startrain`, `createhorde`, `weather rain`, `summon` and so on, in `games.py`), checks what the game answers and writes it in the logs. Zomboid's
   items and vehicles come from the game's own files on the server, and those of its mods. What moves on the page is drawn by `events.js`,
   `blocks.js` and `gifts.js`, for a few seconds. One in four times Minecraft's rain is drawn as snow; in the world it depends on where you are.
+  The small view in the window shows the weather and the time the game has. Minecraft tells the panel right away. Zomboid only writes it in its save, so
+  while you look, the panel asks it to save when that's older than two minutes, and the view can be that far behind. If neither says, it's a quiet evening.
 - Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
   world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`

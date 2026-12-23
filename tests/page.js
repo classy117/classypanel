@@ -80,6 +80,7 @@ window.cancelAnimationFrame ||= clearTimeout;
 window.getComputedStyle ||= () => ({ paddingLeft: '10px', paddingRight: '24px', translate: 'none', scale: 'none' });
 const store = () => { const all = {}; return { getItem: (k) => all[k] ?? null, setItem: (k, v) => { all[k] = String(v); }, removeItem: (k) => delete all[k] }; };
 for (const [name, value] of Object.entries({ localStorage: store(), sessionStorage: store(), navigator: { userAgent: 'test', ...(phone === 'android' && { vibrate: (pattern) => buzzes.push(pattern) }) } })) Object.defineProperty(window, name, { value, configurable: true });
+globalThis.Path2D = class {};
 document.createElement = (tag) => new Node(tag);
 document.createElementNS = (_, tag) => new Node(tag);
 document.documentElement = new Node('html');
@@ -129,11 +130,12 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'rule') rules[request.rule] = request.value;
   if (end === 'options' && request.op === 'things') return { ok: true, status: 200, json: async () => ({ items: [['Base.Axe', 'Firefighter Axe', 'Tool Weapon'], ['Base.Katana', 'Katana', 'Weapon'], ['Base.Pickaxe', 'Pickaxe', 'Tool']], vehicles: [['Base.CarNormal', 'Chevalier Nyala', '']] }) };
   if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
-  const answer = { options, event: {}, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  const answer = { options, event: {}, outside: sky2, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, updates: shop, files: shop ? shop : request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
 };
+let sky2 = { weather: 'rain', hour: 6.7, month: 7, fresh: true };  // what it's like in the world
 let crew = null;  // zomboid's players
 let shop = null;  // its add-ons
 const broken = [];
@@ -518,8 +520,16 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
   await other('zomboid'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 0, max: 20, names: [], ids: {} } }); await refresh();
   assert.equal($('eventsOpen').hidden, false); $('eventsOpen').click();
   assert.deepEqual([$('events').open, does('rain').disabled, does('horde').disabled], [true, false, true], 'the weather needs nobody');
+  // The window shows what the game says
+  await settle(); assert.deepEqual([sky, hour, $('eventsNow').textContent], ['rain', 6.7, 'raining, 6:40 am']);
+  sky2 = { weather: null, hour: 23.99, month: 7, fresh: true }; await askOutside(); assert.deepEqual([sky, $('eventsNow').textContent], ['', '11:55 pm'], 'it leaves out what it doesn\'t know');
+  sky2 = { weather: 'clear', hour: null, month: null, fresh: true }; await askOutside(); assert.equal($('eventsNow').textContent, 'clear sky');
   does('rain').click(); assert.equal($('eventGo').hidden, true); await step($('eventLevels').children[2]);
   assert.deepEqual([did(), $('eventsSaid').textContent, $('eventStep').hidden], [{ do: 'rain', amount: 100 }, 'it\'s raining over knox country.', true]);
+  sky2 = { weather: 'clear', hour: 12, month: 7, fresh: false }; await askOutside(); assert.equal(sky, 'rain', 'what you did counts until the game had time for it');
+  sky2.fresh = true; await askOutside(); assert.deepEqual([sky, hour], ['clear', 12]);
+  // It draws every kind of weather at every hour
+  for (const scene of Object.values(VIEWS)) for (sky of ['', 'clear', 'rain', 'storm', 'snow']) for (hour of [null, 0, 5.5, 12, 18.5]) { const pen = document.createElement('canvas').getContext('2d'), kept = scene.set(500, 112); scene.still(pen, 500, 112, kept); scene.draw(pen, 500, 112, 9, kept); }
   state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; await refresh();
   await step(does('helicopter')); assert.deepEqual([did(), does('helicopter'), Boolean(does('leave'))], [{ do: 'helicopter' }, null, true], 'and then it can be sent away');
   does('horde').click(); assert.equal($('eventGo').disabled, true, 'who?'); $('eventWho').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() }); assert.deepEqual(did(), { do: 'horde', who: 'MossyMo', amount: 25 });
@@ -535,7 +545,7 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
   state.status = 'offline'; await refresh(); assert.equal($('eventsOpen').hidden, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
   // Minecraft has its own, in the same window
   await other('minecraft'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 1, max: 20, names: ['BlockyBea'], ids: {} } }); await refresh(); $('eventsOpen').click();
-  assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); assert.deepEqual([did(), hour, $('eventsSaid').textContent], [{ do: 'midnight' }, 'midnight', 'it\'s the middle of the night.']);
+  assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); assert.deepEqual([did(), hour, $('eventsSaid').textContent], [{ do: 'midnight' }, 0, 'it\'s the middle of the night.']);
   // Now and then the rain looks like snow here. The game gets the same command.
   const luck = Math.random; Math.random = () => .1; does('rain').click(); await new Promise((done) => setTimeout(done, 700)); assert.deepEqual([did(), sky], [{ do: 'rain' }, 'snow']);
   Math.random = () => .3; await step(does('rain')); assert.deepEqual([sky, $('eventsSaid').textContent], ['rain', 'it\'s raining on everyone\'s roof.']); Math.random = luck;

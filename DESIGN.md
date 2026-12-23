@@ -1,0 +1,112 @@
+# how it looks and works
+
+The design guide of classypanel. Read it before you add a page, a button or a game. It's short on purpose: when something isn't in here,
+do what the panel already does somewhere else.
+
+## the measure: simple and intuitive
+
+Running a server is complicated. Using the panel shouldn't be. Look at every page as two people:
+
+- **Someone who runs servers already.** Everything is where they'd expect it, nothing is missing, and it takes fewer steps than they're
+  used to. They should think: wow, this is easy.
+- **Someone who has never done this.** They can tell what they're looking at, nothing overwhelms them, and nothing breaks because
+  they pressed it to see what it does.
+
+When the two pull in different directions: show the everyday things, and put the rest one step away. Never leave it out.
+
+Before something ships:
+
+1. Can you say in a few words what this page is for? Does its title say that?
+2. Is there a word on it a new owner wouldn't know? Use another one, or explain it in the line under it.
+3. Is anything on it twice, or only there because it was easy to add? Take it out.
+4. Does the other game have this as well? Then it has the same place, the same name and the same look there.
+5. Look at it on a computer and on a phone, with the server on and off, with nothing in it yet, and as a moderator and a viewer.
+
+## the same for every game
+
+**Every game's pages are the same pages.** A game brings its own content, and never its own layout.
+
+| page | what's on it, in this order |
+| --- | --- |
+| **overview** | how it's doing, who's on, the console and the chat, backups, logs |
+| **players** | everyone who has played, how to join, the whitelist, bans |
+| **game** | the version and mode, mods, worlds, and whatever else belongs to the game itself |
+| **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
+
+- Names in the menu are one word.
+- **Something you add or swap** (a version, a mod, a world) is on the game page. **Something you set** (a number, a switch, a choice) is in the
+  settings. Something you do to a person is on the players page.
+- The panel's own settings (access, notifications, devices, updates) are one and the same on every game's tab.
+- The panel opens on the overview of the game you used last, with everything folded.
+
+### settings
+
+- One list of sections on the left, one section on the right. On a phone, each is a page of its own. Never deeper than that.
+- "the basics" comes first: about ten settings that most people change. They're in their own section as well.
+- Sections that several games have keep their name and order: joining, players, *what the game is about* (creatures, zombies), world, loot, chat,
+  operators or admins, safety, under the hood.
+- In a section, what most people change is at the top. What few people need folds behind "show 5 more".
+- Every setting the game has is there. What has no name yet, or is from a mod, is in "other".
+- A name makes sense without its neighbors, because the search shows it on its own: "id of the resource pack", not "its id".
+- The line under it says what it does, or what off or 0 means. It only says what's normal if the control doesn't show that.
+- "settings changed" floats above the list in orange. It's a look at the settings, not a section of them.
+- "edit as text" is a small link at the bottom, for who's used to the files.
+- Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. A switch that works
+  right away, like the whitelist on the players page, doesn't use the bar.
+
+## words
+
+- Everything is lowercase, like someone talking. Names of people, worlds and mods stay as they were typed.
+- Whole short sentences with a period for explanations. No period for titles, names and buttons.
+- Buttons say what happens: "back up now", "add mods", "make world". Not "ok" or "submit". The word is the same everywhere: it's always
+  "remove", "check for updates", "whitelist".
+- Use the game's own word where players know it: worlds in Minecraft and maps in Zomboid, operators and admins.
+- What went wrong comes with what to do next.
+- An empty list says "none yet." or "nothing yet."
+- If a button needs a paragraph next to it, the button is wrong.
+
+## colors
+
+Black, off-white `#efeeea` and tangerine `#ff8a2a`. The variables are at the top of `style.css`: use those.
+
+| color | means | for example |
+| --- | --- | --- |
+| off-white, filled | the one thing this page or window wants from you | save, start, make world |
+| glass | everything else you can press | restart, copy, add mods |
+| orange | yours: changed, or waiting for you | changed settings, a restart that's needed |
+| red | it can't be undone, throws something away, or is broken | delete, discard, a crash |
+| green | it's running | the dot next to "online" |
+
+At most one filled button in a card, a bar or a window. Color never says something alone: there are always words with it.
+
+## type, space and shape
+
+- Four sizes of title: the server's name, a section (`h2`), a group in a section (`h3`), a row. Inter Tight for those, Inter for text, JetBrains Mono for
+  the console, commands and files.
+- A title sits above its card, with its main button on the same line at the right.
+- A card (`glass`) holds rows. A row has its name, a gray line under it, and one control at the right. More than one thing to do goes in the `···` menu.
+- Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
+- What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
+- Icons only where there's no room for words, or next to a word in the phone's menu: filled, simple and one color. Every icon has a label
+  for screen readers.
+
+## motion
+
+- Quick and small, between 0.12 and 0.3 seconds. It shows where something came from, and never makes you wait.
+- The big effects are for fun, and only happen when you press for them, like a player's picture. They come from the game: a creeper for
+  Minecraft, zombies for Zomboid.
+- They use `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.
+
+## a new game
+
+The layout, the search, the save bar, the windows and the wording are there. A new game fills in:
+
+1. **Its settings**, in a file like `minecraft.js` or `zomboid.js`: the sections, the settings with their names and lines, how the game normally comes, and
+   the basics. `settings.js` draws them.
+2. **Its files and commands**, in a program like `app/zomboid.py`: reading and writing the settings, worlds, players. It checks everything itself.
+3. **Its words**: worlds or maps, operators or admins, what you type to join.
+4. **Its pictures and effects**: the player's portrait and full body, the reactions. The game's art is never in this repository. It comes from the
+   game on the server, or from where the game's makers put it.
+5. **What it can do**: the panel hides what a game can't, and never shows a dead button.
+
+Then put it next to the games that are there, page by page. If you can tell from the layout which game it is, something went wrong.

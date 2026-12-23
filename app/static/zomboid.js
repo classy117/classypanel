@@ -1,5 +1,5 @@
 'use strict';
-// Zomboid's settings: the server's own, and the world's. app.js has the rest of the page, and calls what's in here.
+// Zomboid's settings: the server's own, and the world's. settings.js draws them, the same way as Minecraft's.
 //
 // What a setting can be, and what the game says about it, comes from this server's own files (see zomboid.py). Here is only what each
 // one is called on the page, which ones belong together, and which come first: the ones most people change are at the top of a
@@ -8,7 +8,7 @@
 const ZOMBOID = {
   game: `
 == who can join
-Open | let anyone join | off: only people on the whitelist get in.
+Open | only let in who's on the whitelist | the players page has this too.
 MaxPlayers | player limit | admins don't count. above 32, the map can load badly.
 Password | password to join | empty: none. people on the whitelist need it as well.
 PauseEmpty | pause when nobody is on | the time in the game stands still until someone is back.
@@ -104,7 +104,7 @@ ItemNumbersLimitPerContainer | most things in one container | 0 is no limit. sma
 TrashDeleteAll | "delete all" on trash cans | -
 --
 BloodSplatLifespanDays | clean up blood | after this many days. 0 never does.
-RemovePlayerCorpsesOnCorpseRemoval | clean up dead players too | along with the zombies, see the world settings.
+RemovePlayerCorpsesOnCorpseRemoval | clean up dead players too | along with the zombies, see "cleaning up".
 == cars
 SpeedLimit | top speed | lower is easier on the server.
 CarEngineAttractionModifier | how far zombies hear engines | lower helps against lag.
@@ -480,101 +480,27 @@ const PRESETS = {
   SixMonthsLater: 'six months later, overgrown and without power',
 };
 const plainly = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[._]/g, ' ').toLowerCase();  // a name for what has none here
-const same = (a, b) => a === b || (a !== '' && b !== '' && Number(a) === Number(b));
+// The sections on the page: an id, a name, what's in it, and its groups. Those are the sections of the two lists above, "game:" for the
+// server's own and "world:" for the world's.
+const ZOMBOID_SECTIONS = [
+  ['joining', 'joining', 'who gets in, and the server list.', ['', 'game:who can join']],
+  ['players', 'players', 'survivors, sleep and dying.', ['survivors', 'world:survivors'], ['sleeping and dying', 'game:sleeping and dying'], ['names and the map', 'game:names and the map']],
+  ['skills', 'skills', 'how fast everyone learns.', ['', 'world:experience and skills']],
+  ['creatures', 'zombies', 'how many, how fast, and animals.', ['zombies', 'world:zombies'], ['their numbers, exactly', 'world:zombie numbers, exactly'], ['animals', 'world:animals']],
+  ['world', 'world', 'time, weather, power and farming.', ['time', 'world:time'], ['power and water', 'world:power and water'], ['weather and nature', 'world:weather and nature'], ['food and farming', 'world:food and farming'], ['houses and events', 'world:houses and events'], ['the map', 'world:the map']],
+  ['loot', 'loot', 'how much, and if it comes back.', ['how much', 'world:loot'], ['over time', 'world:more or less loot over time'], ['guns', 'world:guns']],
+  ['pvp', 'pvp and safehouses', 'fights, safehouses and factions.', ['pvp', 'game:pvp'], ['safehouses', 'game:safehouses'], ['factions and war', 'game:factions and war']],
+  ['cars', 'cars', 'how many, their state and top speed.', ['cars', 'world:cars'], ['driving and towing', 'game:cars']],
+  ['building', 'building', 'fire, sledgehammers and cleaning up.', ['building and fire', 'game:building, fire and things'], ['cleaning up', 'world:cleaning up and building']],
+  ['chat', 'chat', 'chat, voice and discord.', ['chat and voice', 'game:chat and voice'], ['discord and slack', 'game:discord and slack']],
+  ['admins', 'admins', 'logs and radios.', ['', 'game:admins and logs']],
+  ['safety', 'safety', 'what happens to cheaters.', ['', 'game:against cheating']],
+  ['advanced', 'under the hood', 'you can leave these alone.', ['saving', 'game:saving'], ['', 'game:under the hood']],
+];
+// What most people change, from all of the sections.
+const ZOMBOID_BASICS = ['world:Zombies', 'world:ZombieLore.Speed', 'game:MaxPlayers', 'game:PVP', 'world:MultiplierConfig.Global', 'world:DayLength', 'game:SleepAllowed', 'world:ZombieRespawn', 'world:HoursForLootRespawn', 'world:StarterKit'];
 const zomboidNames = {};  // "game:MaxPlayers" is "player limit", for what waits for a restart
 for (const [which, text] of Object.entries(ZOMBOID)) for (const line of text.split('\n')) if (line.includes(' | ')) { const [key, name] = line.split(' | '); zomboidNames[which + ':' + key] = name; }
-
-// Each page: the settings as the server has them, what you changed since, and the rows that show them.
-const optionPages = { game: null, world: null };
-let optionsFor = '';  // the server and the settings the rows were made for
-const optionsDirty = () => Object.values(optionPages).some((page) => page && (page.edits.size > 0 || page.wrong.size > 0));
-
-async function loadOptions() {
-  const id = current;
-  try {
-    const data = await api('/api/' + id + '/options', { op: 'read' });
-    if (id === current && !optionsDirty()) showOptions(data);
-  } catch (error) { failed(error); }
-}
-
-function closeOptions() {
-  optionsFor = '';
-  for (const which of Object.keys(optionPages)) { optionPages[which] = null; $(which + 'Editor').hidden = true; $(which + 'Settings').replaceChildren(); }
-}
-
-function showOptions(data) {
-  const made = current + ' ' + ['game', 'world'].map((which) => data[which].map((item) => item.key + item.kind).join()).join(' ');
-  const fresh = made !== optionsFor;
-  const early = !data.world.length;  // it writes them all at its first start
-  for (const which of ['game', 'world']) {
-    $(which + 'Early').hidden = !early;
-    $(which + 'Editor').hidden = early;
-  }
-  if (early) { closeOptions(); for (const which of ['game', 'world']) setText(which + 'Sum', 'start the server once first.'); return; }
-  for (const which of ['game', 'world']) {
-    if (fresh) optionPages[which] = buildOptions(which, data[which]);
-    const page = optionPages[which];
-    for (const item of data[which]) page.items.set(item.key, item);
-    for (const [key, row] of page.rows) row.show(optionNow(page, key));
-    optionState(which);
-  }
-  if (fresh) {
-    const pick = $('presetPick');
-    pick.replaceChildren(new Option('choose one', ''), ...data.presets.sort((a, b) => Object.keys(PRESETS).indexOf(a) - Object.keys(PRESETS).indexOf(b)).map((name) => new Option(PRESETS[name] || plainly(name), name)));
-    $('presetBox').hidden = !data.presets.length;
-    optionsFor = made;
-    if (last) drawLocks(last);
-    for (const which of ['game', 'world']) sift(which);
-    feel();
-  }
-}
-
-const optionNow = (page, key) => (page.edits.has(key) ? page.edits.get(key) : page.items.get(key).value);
-
-function buildOptions(which, list) {
-  const page = { which, items: new Map(list.map((item) => [item.key, item])), edits: new Map(), wrong: new Set(), rows: new Map(), cards: [] };
-  const box = $(which + 'Settings');
-  box.replaceChildren();
-  let card = null;
-  const section = (name) => {
-    const main = groupCard(box, name), rest = make('div'), more = make('button', 'plain fold');
-    more.type = 'button';
-    rest.hidden = true;
-    rest.id = which + 'Rest' + page.cards.length;
-    more.setAttribute('aria-expanded', 'false');
-    more.setAttribute('aria-controls', rest.id);
-    folds(more, rest);
-    card = { main, rest, more, part: main.parentNode, name, into: main, rows: [] };
-    page.cards.push(card);
-  };
-  const add = (key, name, about) => {
-    const row = optionRow(page, page.items.get(key), name, about);
-    page.rows.set(key, row);
-    card.rows.push(row);
-    card.into.append(row.row);
-  };
-  for (const line of ZOMBOID[which].trim().split('\n')) {
-    if (line.startsWith('== ')) section(line.slice(3));
-    else if (line === '--') card.into = card.rest;
-    else { const [key, name, about] = line.split(' | '); if (page.items.has(key)) add(key, name, about); }
-  }
-  // What this page has no name for: a mod's, by its table in the file, and whatever a newer Zomboid adds.
-  const others = {};
-  for (const key of page.items.keys()) if (!page.rows.has(key) && !(which === 'world' && ZOMBOID_OLD.includes(key)) && page.items.get(key).kind !== 'odd') (others[key.includes('.') ? key.split('.')[0] : ''] ||= []).push(key);
-  for (const [table, keys] of Object.entries(others)) {
-    section(table ? 'from ' + plainly(table) : 'other');
-    keys.forEach((key, i) => { if (i === 8) card.into = card.rest; add(key, plainly(key.split('.').pop())); });
-  }
-  for (const one of page.cards) {
-    const hidden = one.rest.children.length;
-    one.part.hidden = !one.rows.length;
-    if (!hidden) continue;
-    one.more.dataset.words = one.more.textContent = 'show ' + hidden + ' more';
-    one.main.append(one.more, one.rest);
-  }
-  $(which + 'Find').value = '';
-  return page;
-}
 
 // What the game says, but not all of it: the first sentences, as far as they fit.
 function shortly(text) {
@@ -583,135 +509,126 @@ function shortly(text) {
   return said.trim().toLowerCase();
 }
 
-function optionRow(page, item, name, about) {
-  const { key, kind } = item, whole = item.whole, row = make('label', 'setting'), words = make('span'), problem = make('small', 'bad');
-  const control = make(kind === 'menu' ? 'select' : kind === 'text' ? 'textarea' : 'input'), notes = [];
-  problem.setAttribute('role', 'alert');
-  const bounds = kind === 'number' && (item.high >= 1e9 ? item.low + ' or more' : 'from ' + item.low + ' to ' + item.high);
-  if (about && about !== '-') notes.push(about);
-  else if (!about && item.about) notes.push(shortly(item.about));
-  if (kind === 'number') notes.push(bounds + ', normally ' + Number(item.usual) + '.');
-  const usual = kind === 'menu' && item.usual && (item.choices.find(([value]) => value === item.usual) || [])[1];
-  if (usual && !/^normal$/i.test(usual)) notes.push('normally ' + usual.toLowerCase() + '.');
-  if (item.later) notes.push('after a restart.');
-  words.append(make('span', '', name));
-  if (notes.length) words.append(make('small', '', notes.join(' ')));
-  words.append(problem);
-  if (kind === 'menu') control.append(...item.choices.map(([value, label]) => new Option(label.toLowerCase(), value)));
-  else if (kind === 'number') { control.type = 'number'; control.min = item.low; control.max = item.high; control.step = whole ? 1 : 'any'; control.inputMode = item.low < 0 ? 'text' : whole ? 'numeric' : 'decimal'; control.onwheel = () => control.blur(); }
-  else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); }
-  else if (kind === 'secret') { control.type = 'password'; control.autocomplete = 'off'; row.classList.add('wide'); }
-  else { control.rows = item.value.length > 60 || ['ServerWelcomeMessage', 'PublicDescription'].includes(key) ? 2 : 1; control.maxLength = 2000; row.classList.add('wide'); }
-  control.spellcheck = false;
-  const fine = (value) => kind !== 'number' || ((whole ? /^-?\d{1,10}$/ : /^-?\d{1,10}(\.\d{1,6})?$/).test(value) && Number(value) >= item.low && Number(value) <= item.high);
-  const show = (value) => {
-    problem.textContent = '';
-    control.removeAttribute('aria-invalid');
-    if (kind === 'switch') control.checked = value === 'true';
-    else if (kind === 'secret') { control.value = value; control.placeholder = page.items.get(key).set ? 'there is one. type another to replace it' : 'none yet'; }
-    else {
-      if (kind === 'menu' && !item.choices.some(([one]) => one === value) && ![...control.options].some((one) => one.value === value)) control.append(new Option(value, value));
-      if (control.value !== value) control.value = value;
+// Both files, as the page's items. What this page has no name for is a mod's, by its table in the file, or something a newer Zomboid adds.
+function showZomboid(data) {
+  const early = !data.world.length, all = [];  // it writes them all at its first start
+  for (const which of ['game', 'world']) for (const one of early ? [] : data[which]) if (one.kind !== 'odd' && !(which === 'world' && ZOMBOID_OLD.includes(one.key))) all.push({ ...one, id: which + ':' + one.key, which, name: plainly(one.key.split('.').pop()), about: '', says: one.about, later: which === 'world' || one.later, flip: one.key === 'Open' });
+  const made = all.map((item) => item.id + item.kind).join(), fresh = !book || book.of !== current || book.made !== made;
+  if (fresh) {
+    const byId = new Map(all.map((item) => [item.id, item])), lists = {}, others = {};
+    for (const which of ['game', 'world']) {
+      let group = null, into = null;
+      for (const line of ZOMBOID[which].trim().split('\n')) {
+        if (line.startsWith('== ')) { group = lists[which + ':' + line.slice(3)] = { top: [], rest: [] }; into = group.top; } else if (line === '--') into = group.rest;
+        else { const [key, name, about] = line.split(' | '), item = byId.get(which + ':' + key); if (item) { Object.assign(item, { name, about: about === '-' ? '' : about, known: true }); into.push(item.id); } }
+      }
     }
-  };
-  control.oninput = () => {
-    const value = kind === 'switch' ? String(control.checked) : kind === 'text' ? control.value.replace(/\s*\n\s*/g, key === 'ServerWelcomeMessage' ? ' <LINE> ' : ' ') : control.value.trim();
-    const good = fine(value);
-    problem.textContent = good ? '' : 'use a ' + (whole ? 'whole ' : '') + 'number ' + (item.high >= 1e9 ? 'of ' : '') + bounds + '.';
-    control.setAttribute('aria-invalid', String(!good));
-    page.wrong[good ? 'delete' : 'add'](key);
-    if (good) {
-      setOption(page, key, value);
-      for (const [other, one] of linkedTo(key, value)) if (page.rows.has(other)) { page.wrong.delete(other); setOption(page, other, one); page.rows.get(other).show(one); }
-    }
-    optionState(page.which);
-  };
-  if (kind === 'menu') { const both = make('span', 'pop'); both.append(control); row.append(words, both); } else row.append(words, control);
-  if (LOCKS.includes(key)) addLock(key, name, row, words, control);
-  return { row, show, say: (name + ' ' + notes.join(' ') + ' ' + key + ' ' + (item.choices || []).map(([, label]) => label).join(' ')).toLowerCase() };
-}
-
-function setOption(page, key, value) {
-  const item = page.items.get(key);
-  if (item && (item.kind === 'number' ? same(value, item.value) : value === item.value)) page.edits.delete(key); else if (item) page.edits.set(key, value);
-}
-
-function optionState(which) {
-  const page = optionPages[which], changed = page.edits.size > 0 || page.wrong.size > 0, shown = new Set([...page.edits.keys(), ...page.wrong]);
-  for (const [key, { row }] of page.rows) row.classList.toggle('changed', shown.has(key));
-  const n = shown.size;
-  $(which + 'Save').disabled = !changed || page.wrong.size > 0;
-  $(which + 'Discard').hidden = !changed;
-  $(which + 'Editor').classList.toggle('changed', changed || Boolean(page.settling));
-  if (changed || !page.settling) $(which + 'Note').textContent = changed ? 'waiting: ' + (n > 1 ? n + ' changes' : '1 change') + ' not saved yet' : '';
-  const word = (key) => { const item = page.items.get(key); return ((item && item.choices && item.choices.find(([value]) => value === optionNow(page, key))) || [])[1]; };
-  const now = (key) => page.items.has(key) && optionNow(page, key);
-  const sum = which === 'game' ? ['up to ' + now('MaxPlayers') + ' players', now('Open') === 'true' ? 'anyone can join' : 'whitelist only', 'pvp ' + (now('PVP') === 'true' ? 'on' : 'off')]
-    : [word('Zombies') && (word('Zombies') === 'None' ? 'no' : word('Zombies') + ' amount of') + ' zombies', word('ZombieLore.Speed') && word('ZombieLore.Speed').replace('Random', 'random speed'), word('DayLength') && 'days of ' + word('DayLength').replace(', ', ' ')].filter(Boolean);
-  setText(which + 'Sum', changed ? 'you have changes that aren\'t saved yet.' : sum.join(', ').toLowerCase() + '.');
-  $(which + 'Sum').classList.toggle('wait', changed);
+    for (const item of all) if (!item.known) { item.about = shortly(item.says || ''); (others[item.key.includes('.') ? item.key.split('.')[0] : ''] ||= []).push(item.id); }
+    const sections = Object.fromEntries(ZOMBOID_SECTIONS.map(([id, , , ...groups]) => [id, groups.map(([name, list]) => ({ name, ...lists[list] }))]));
+    sections.others = Object.entries(others).map(([table, ids]) => ({ name: table ? 'from ' + plainly(table) : 'other', top: ids.slice(0, 8), rest: ids.slice(8) }));
+    newBook(all, sections, ZOMBOID_BASICS);
+    book.made = made;
+    book.early = early;
+    book.presets = [...data.presets].sort((a, b) => Object.keys(PRESETS).indexOf(a) - Object.keys(PRESETS).indexOf(b));
+    $('presetPick').replaceChildren(new Option('choose one', ''), ...book.presets.map((name) => new Option(PRESETS[name] || plainly(name), name)));
+  } else for (const item of all) Object.assign(book.items.get(item.id), { value: item.value, set: item.set, later: item.later });
+  showSettings(fresh);
 }
 
 async function usePreset(name) {
-  const held = LOCKS.filter((key) => optionPages.world.rows.has(key) && last.locked.includes(key)).map((key) => zomboidNames['world:' + key]);
+  const page = book, held = LOCKS.filter((key) => page.items.has('world:' + key) && last.locked.includes(key)).map((key) => page.items.get('world:' + key).name);
   if (held.length) return showProblem('first unlock ' + held.join(' and ') + '. a preset changes those too.');
-  const page = optionPages.world, label = (PRESETS[name] || plainly(name)).split(',')[0];
+  const label = (PRESETS[name] || plainly(name)).split(',')[0];
   try {
     const { values } = await api('/api/' + current + '/options', { op: 'preset', name });
-    if (page !== optionPages.world) return;
+    if (page !== book) return;
+    const item = (key) => page.items.get('world:' + key);
     // A preset can have a menu that differs from the number it stands for. The menu is what its maker meant.
-    for (const key of Object.keys(ZOMBOID_LINKS)) for (const [other, one] of linkedTo(key, values[key])) if (page.items.has(other) && same(values[other] || '', page.items.get(other).usual)) values[other] = one;
+    for (const key of Object.keys(ZOMBOID_LINKS)) for (const [other, one] of linkedTo(key, values[key])) if (item(other) && same(values[other] || '', item(other).usual)) values[other] = one;
     page.wrong.clear();
-    for (const [key, value] of Object.entries(values)) if (page.items.has(key) && page.items.get(key).kind !== 'odd') setOption(page, key, value);
-    for (const [key, row] of page.rows) row.show(optionNow(page, key));
-    optionState('world');
+    for (const [key, value] of Object.entries(values)) if (item(key)) putEdit('world:' + key, value);
+    showSettings(false);
     toast(page.edits.size ? label + ' is filled in, not saved yet' : 'that\'s how it is already');
   } catch (error) { failed(error); }
 }
 
-async function saveOptions(which) {
-  const page = optionPages[which], id = current, held = document.activeElement === $(which + 'Save'), sent = Object.fromEntries(page.edits);
-  let done = false;
-  await spin($(which + 'Save'), async () => {
-    try {
-      const data = await api('/api/' + id + '/options', { op: 'save', which, set: sent });
-      toast('saved');
-      done = page.settling = true;
-      if (optionPages[which] !== page) return;  // closed meanwhile
-      for (const [key, value] of Object.entries(sent)) if (page.edits.get(key) === value) page.edits.delete(key);  // not what was typed since
-      if ([...page.items].some(([key, item]) => !data[which].some((one) => one.key === key && one.kind === item.kind))) { optionsFor = ''; }
-      const off = last.status === 'offline' || last.status === 'crashed', waits = which === 'world' || Object.keys(sent).some((key) => page.items.get(key).later);
-      showOptions(data);
-      optionProblem(which, '');
-      if (optionPages[which] && !optionsDirty()) $(which + 'Note').textContent = off ? 'saved, for the next start.' : waits ? 'saved. restart the server when it suits you to use it.' : 'saved, and in use right away.';
-      refresh();
-    } catch (error) { if (error.status === 401) showLogin(); else optionProblem(which, error.message); }
-  }, 'saving…');
-  if (!done) return;
-  ticked($(which + 'Save'));
-  setTimeout(() => {
-    page.settling = false;
-    if (optionPages[which] !== page) return;
-    $(which + 'Editor').classList.toggle('changed', page.edits.size > 0 || page.wrong.size > 0);
-    if (held && document.activeElement === document.body) $(which + 'Title').focus({ preventScroll: true });
-  }, 1300);
-}
-function optionProblem(which, text) { $(which + 'Problem').textContent = text; $(which + 'Problem').hidden = !text; }
-
-// app.js calls this once, when the page is there.
-function startOptions() {
+// One file after the other. What went in stays in, also when the second one doesn't.
+async function saveZomboid(page) {
   for (const which of ['game', 'world']) {
-    $(which + 'Editor').onsubmit = (event) => { event.preventDefault(); if (!$(which + 'Save').disabled) saveOptions(which); };
-    $(which + 'Discard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', () => {
-      const page = optionPages[which];
-      page.edits.clear();
-      page.wrong.clear();
-      for (const [key, row] of page.rows) row.show(optionNow(page, key));
-      optionProblem(which, '');
-      optionState(which);
-      loadOptions();
-    }, true);
-    $(which + 'Editor').addEventListener('keydown', (event) => { if (event.key === 's' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $(which + 'Editor').requestSubmit(); } });
+    const sent = [...page.edits].filter(([id]) => page.items.get(id).which === which);
+    if (!sent.length) continue;
+    const typed = $('editText').value, data = await api('/api/' + page.of + '/options', { op: 'save', which, set: Object.fromEntries(sent.map(([id, value]) => [page.items.get(id).key, value])) });
+    for (const [id, value] of sent) if (page.edits.get(id) === value) page.edits.delete(id);  // not what was typed since
+    if (page !== book) return;
+    for (const one of data[which]) { const item = page.items.get(which + ':' + one.key); if (item) Object.assign(item, { value: one.value, set: one.set }); }
+    if (page.raw === which && !page.wrong.has('the text')) {
+      const { text } = await api('/api/' + page.of + '/options', { op: 'text', which });
+      if (page !== book || page.raw !== which) return;
+      page.text = text;
+      if ($('editText').value === typed) keepPlace(writeText(which, text)); else typedText();
+    }
   }
-  $('presetPick').onchange = () => { const name = $('presetPick').value; $('presetPick').value = ''; if (name) usePreset(name); };
+}
+
+// ---------- the same as text ----------
+
+// A whole file, read line by line. Only the values count: what's different from the file goes with the next save, like a change made with
+// a control. So the game's own notes and the order of the lines stay how they were.
+function readText(which, text) {
+  const found = new Map(), tables = [], bad = (i, why) => { throw new Error('line ' + (i + 1) + ' ' + why); };
+  text.split('\n').forEach((whole, i) => {
+    const line = which === 'world' ? whole.trim() : whole;
+    if (!line.trim() || line.startsWith(which === 'world' ? '--' : '#')) return;
+    let key, value;
+    if (which === 'game') {
+      const one = /^(\w+)=(.*)$/.exec(line);
+      if (!one) bad(i, 'isn\'t a setting. they look like PVP=true.');
+      [, key, value] = one;
+    } else {
+      const table = /^(\w+) = \{$/.exec(line), one = /^(\w+) = (?:"((?:[^"\\]|\\.)*)"|(true|false|-?[\d.]+(?:E-?\d+)?)),?$/.exec(line);
+      if (table) return void tables.push(table[1]);
+      if (/^\},?$/.test(line)) return void (tables.length ? tables.pop() : bad(i, 'closes something that isn\'t open.'));
+      if (!one || !tables.length) bad(i, 'isn\'t a setting. they look like Zombies = 4, with the comma.');
+      if (!line.endsWith(',')) bad(i, 'needs a comma at the end.');
+      key = [...tables.slice(1), one[1]].join('.');
+      value = one[3] === undefined ? one[2].replace(/\\(.)/g, '$1') : one[3];
+    }
+    if (found.has(key)) bad(i, 'has ' + key + ' for the second time.');
+    found.set(key, { value, line: i });
+  });
+  if (tables.length) throw new Error('there\'s a } missing at the end.');
+  return found;
+}
+
+// Your changes, put in the file's text.
+function writeText(which, text) {
+  const lines = text.split('\n');
+  for (const [key, { line }] of readText(which, text)) {
+    const id = which + ':' + key;
+    if (!book.edits.has(id)) continue;
+    const { kind, whole } = book.items.get(id), value = book.edits.get(id);
+    lines[line] = which === 'game' ? key + '=' + value : /^\s*\w+ = /.exec(lines[line])[0] + (kind === 'text' ? '"' + value.replace(/(["\\])/g, '\\$1') + '"' : kind === 'number' && !whole && !value.includes('.') ? value + '.0' : value) + ',';
+  }
+  return lines.join('\n');
+}
+
+// Take what the text says over as changes, or say which line can't be right.
+function takeText(which, text) {
+  const was = readText(which, book.text), now = readText(which, text), gone = [...was.keys()].find((key) => !now.has(key)), strange = [...now.keys()].find((key) => !was.has(key)), changed = new Map();
+  if (strange) throw new Error('line ' + (now.get(strange).line + 1) + ': there\'s no setting called ' + strange + ' in this file.');
+  if (gone) throw new Error(gone + ' is missing. change what it says instead of taking the line out.');
+  for (const [key, { value, line }] of now) {
+    if (value === was.get(key).value) continue;
+    const item = book.items.get(which + ':' + key), why = item ? unfit(item, value) : 'it can\'t be changed.';
+    if (why) throw new Error('line ' + (line + 1) + ', ' + key + ': ' + why);
+    changed.set(which + ':' + key, value);
+  }
+  for (const key of was.keys()) if (book.items.has(which + ':' + key)) book.edits.delete(which + ':' + key);
+  for (const [id, value] of changed) putEdit(id, value);
+}
+function unfit(item, value) {
+  if (item.kind === 'number') return fitsNumber(item, value) ? '' : numberRule(item);
+  if (item.kind === 'switch') return /^(true|false)$/.test(value) ? '' : 'use true or false.';
+  if (item.kind === 'menu') return item.choices.some(([one]) => one === value) ? '' : 'use one of the numbers above it.';
+  return value.length > 2000 ? 'that\'s too long.' : '';
 }

@@ -706,9 +706,7 @@ function draw(data) {
   setText('host', data.host);
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
   drawLocks(data);
-  $('configBox').hidden = $('rulesBox').hidden = !data.can?.includes('rules');  // only minecraft has these
-  $('command').placeholder = 'type a command, like ' + (data.can?.includes('options') ? 'players' : 'list');
-  $('gameBox').hidden = $('worldBox').hidden = !data.can?.includes('options');  // and only zomboid these
+  $('command').placeholder = 'try ' + (data.can?.includes('options') ? 'players' : 'list');
   ready();
   $('login').hidden = true;
   $('panel').hidden = false;
@@ -765,7 +763,7 @@ function draw(data) {
     if (button.hidden !== gone) button.hidden = gone;
   }
   drawJob(data.job);
-  if (partShown === 'rules' && wasOffline !== !online) loadRules();
+  if (view === 'config' && owner()) { if (wasOffline !== !online) loadRules(); drawState(); }
   if (wasOffline !== !online) { wasOffline = !online; if (hasMods(data) && owner()) loadExtras(); }  // queued changes may have been applied
   if (data.log.reset) { $('log').replaceChildren(); $('chat').replaceChildren(); logDay = chatDay = ''; talking = null; }
   cursor = data.log.cursor || '';
@@ -819,7 +817,7 @@ function pick(id) { leaveEditor(() => switchTo(id)); }
 
 function switchTo(id) {
   missed = 0;
-  closeEditor();
+  closeSettings();
   search(false);
   searchLogs(false);
   address('main', 'replace');
@@ -954,7 +952,7 @@ function drawBuilding(building) {
 }
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {
-  modded: ['fabric, so mods from the add-ons page work. you can switch to vanilla and back later.', 'leave it empty for the newest release.'],
+  modded: ['fabric, so mods from the game page work. you can switch to vanilla and back later.', 'leave it empty for the newest release.'],
   paper: ['runs plugins, and runs faster. it stays a paper server: it can\'t switch to fabric later.', 'leave it empty for the newest one paper has a stable build for.'],
   datapacks: ['minecraft as it comes, with datapacks. you can turn on fabric for mods later.', 'leave it empty for the newest release.'],
 };
@@ -1379,7 +1377,7 @@ function drawWaits(now) {
   const all = last.unapplied || [], changed = all.filter((key) => !Object.keys(ZOMBOID_LINKS).some((menu) => all.includes('world:' + menu) && 'world:' + menu !== key && Object.keys(ZOMBOID_LINKS[menu]).includes(key.slice(6)))), empty = last.when_empty, left = empty && empty.since && empty.wait - (last.now - empty.since) / 1000;
   $('waits').hidden = !(changed.length || empty) || now !== null;
   if ($('waits').hidden) return;
-  const names = [...SETTINGS.flatMap(([, ...list]) => list).filter(([key]) => changed.includes(key)).map(([, name]) => name), ...changed.filter((key) => zomboidNames[key]).map((key) => zomboidNames[key])];
+  const names = [...MINECRAFT.flatMap(([, , , ...groups]) => groups.flatMap(([, ...list]) => list)).filter(([key]) => changed.includes(key)).map(([, name]) => name), ...changed.filter((key) => zomboidNames[key]).map((key) => zomboidNames[key])];
   if (names.length < changed.length) names.push(names.length ? 'more' : changed.length === 1 ? 'a setting' : changed.length + ' settings');
   const said = names.length > 4 ? changed.length + ' settings' : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   setText('waitsText', changed.length ? 'restart pending: ' + said + ' changed.' : 'restart pending.');
@@ -1608,7 +1606,7 @@ function fresh() {
   address('main', 'replace');
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (arrived) localStorage.setItem('away', JSON.stringify({ at: Date.now(), page: NAMES[view] && NAMES[view] + (view === 'config' && part ? '-' + PARTS[part] : person ? '-' + encodeURIComponent(person) : ''), server: current })); return; }
+  if (document.hidden) { if (arrived) localStorage.setItem('away', JSON.stringify({ at: Date.now(), page: NAMES[view] && NAMES[view] + (view === 'config' && part ? '-' + spotOf(part) : person ? '-' + encodeURIComponent(person) : ''), server: current })); return; }
   localStorage.removeItem('away');
   if ($('login').hidden) refresh();
 });
@@ -1641,14 +1639,7 @@ function link(text, label, action, more = '') {
 
 function failed(error) { if (error.status === 401) showLogin(); else showProblem(error.message); }
 
-function dirty() { return optionsDirty() || (opened !== null && ($('editText').value !== opened.shown || wrong.size > 0)); }
-
-function closeEditor() {
-  opened = null;
-  $('editor').hidden = true;
-  for (const which of Object.keys(sifted)) { $(which + 'Find').value = ''; sift(which); }
-  closeOptions();
-}
+function dirty() { return settingsDirty(); }
 
 function leaveEditor(then) {
   if (!dirty()) return then();
@@ -1920,7 +1911,7 @@ document.addEventListener('change', (event) => {
 const NAMES = { main: '', players: 'players', mods: 'files', config: 'settings' };
 const SPOTS = { console: 'feeds', backups: 'backups' };  // parts of the overview that a notification can open
 function address(name, how, inside) {
-  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (name === 'config' ? PARTS[inside] : encodeURIComponent(inside)) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
+  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (name === 'config' ? spotOf(inside) : encodeURIComponent(inside)) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
 }
 function openPage(name) {
   if (name === view && name === 'config' && part && !wide.matches) return leavePart();  // and out of what's open in it
@@ -1933,7 +1924,7 @@ function readable(name) { try { name = decodeURIComponent(name); } catch (error)
 function follow() {
   const where = location.hash.slice(1), spot = SPOTS[where], first = where.split('-')[0], inside = where.slice(first.length + 1), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
   if (name !== view) showView(name);
-  if (name === 'config') showPart(Object.keys(PARTS).find((key) => PARTS[key] === inside) || '');
+  if (name === 'config') showPart(partAt(inside));
   if (name === 'players') showPerson(readable(inside));
   if (!spot) return;
   if (where === 'console') showFeed('log');
@@ -1971,6 +1962,7 @@ function showView(name) {
   }
   bar.place();
   hold();
+  if (sought) seek('');
   if (partShown || name === 'config') showPart('');
   if (person) showPerson('');
   toTop(name);
@@ -1981,7 +1973,7 @@ function showView(name) {
     loadTwoStep();
     loadAlerts();
     if (!owner()) return;  // a helper's settings page has only what's their own
-    if (!dirty()) { if (last && last.can?.includes('options')) loadOptions(); else if (last && last.files) openSettings(); }
+    loadSettings();
     loadHelpers();
     loadDoor();
     if (last && last.can?.includes('copies')) loadCopies();
@@ -2092,39 +2084,55 @@ $('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'
 
 // The settings page is a list. With room for it, what you pick opens next to the list, and something is always open. On a phone each
 // line opens a page of its own. Never deeper than that. The names are for the address.
-const PARTS = { config: 'game', rules: 'rules', game: 'server', world: 'world', backups: 'backups', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
-const SOME = ['config', 'rules', 'game', 'world'];  // what not every server has
+const PARTS = { backups: 'backups', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
+const spotOf = (name) => PARTS[name] || name, partAt = (spot) => Object.keys(PARTS).find((key) => PARTS[key] === spot) || (isSection(spot) ? spot : '');  // the game's own sections have their id there
 const wide = matchMedia('(min-width: 900px)');  // style.css has the same number
 let part = '', partShown = '', partPushed = false;  // the one you picked, the one you see, and whether the browser's back button leads out of it
 localStorage.removeItem('parts');  // where they were kept before 1.25.10
+// What's in view: a search goes over what was open, and what was open is back when the search is empty.
+function placeParts() {
+  const over = seeking() && wide.matches, section = isSection(partShown);
+  $('configHome').hidden = Boolean(partShown) && !wide.matches;
+  $('setSearch').hidden = !over;
+  $('setRest').hidden = over || !section;
+  $('setBody').hidden = $('setIntro').hidden = partShown === 'text';
+  $('setText').hidden = partShown !== 'text';
+  for (const key of Object.keys(PARTS)) $(key + 'Rest').hidden = over || key !== partShown;
+  for (const button of document.querySelectorAll('#configHome .folder')) button.setAttribute('aria-current', String(!over && (button.dataset.part || button.id.replace(/More$/, '')) === partShown));
+  $('rawLine').hidden = partShown === 'text' || (Boolean(partShown) && !wide.matches);
+}
 function showPart(name) {
-  const mine = (key) => (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(SOME.includes(key) && $(key + 'Box').hidden);
+  const mine = (key) => (isSection(key) ? owner() : key in PARTS && (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(key === 'backups' && $('backupsBox').hidden));
   if (name && !mine(name)) name = '';
   const was = partShown;
   part = name;
-  partShown = name || (wide.matches && view === 'config' && Object.keys(PARTS).find(mine)) || '';
-  $('configHome').hidden = Boolean(partShown) && !wide.matches;
-  for (const key of Object.keys(PARTS)) { $(key + 'Rest').hidden = key !== partShown; $(key + 'More').setAttribute('aria-current', String(key === partShown)); }
+  partShown = name || (wide.matches && view === 'config' && ['basics', ...Object.keys(PARTS)].find(mine)) || '';
   if (!name) partPushed = false;
+  if (was !== partShown && sought) seek('');
+  placeParts();
+  if (games() && owner()) drawState();
   if (was === partShown) return;
   closeMenu();
   toTop('config');
-  if (!wide.matches) $(partShown ? partShown + 'Title' : was + 'More').focus({ preventScroll: true });  // next to each other, you stay in the list
-  if (partShown === 'rules') loadRules();
+  if (partShown === 'text') { setText('setTitle', 'edit as text'); openText(); } else if (isSection(partShown)) drawSection(partShown);
+  const back = $(was + 'More') || $('setList').querySelector('[data-part="' + was + '"]') || $('editRaw');
+  if (!wide.matches) (partShown ? $(isSection(partShown) ? 'setTitle' : partShown + 'Title') : back).focus({ preventScroll: true });  // next to each other, you stay in the list
   if (partShown === 'pair' && owner()) loadPair();
 }
-wide.addEventListener('change', () => { if (view === 'config') showPart(part); });
+wide.addEventListener('change', () => { if (view === 'config') { showPart(part); drawSearch(); } });
 function leavePart() {
   const pushed = partPushed;
   showPart('');
   if (pushed) history.back(); else address('config', 'replace');
 }
-for (const name of Object.keys(PARTS)) $(name + 'More').onclick = () => {
+function openPart(name) {
+  if (sought) seek('');
   if (wide.matches) address('config', 'replace', name); else partPushed = address('config', 'push', name);  // the list is still there, so there's nothing to go back to
   showPart(name);
-};
+}
+for (const name of Object.keys(PARTS)) $(name + 'More').onclick = () => openPart(name);
 for (const button of document.querySelectorAll('.back')) button.onclick = leavePart;
-folded.push(() => { if (partShown) showPart(''); });
+folded.push(() => { if (sought) seek(''); if (partShown) showPart(''); });
 
 // A way back down when you've scrolled up to read something older.
 for (const name of ['log', 'chat', 'logs']) {
@@ -2461,20 +2469,76 @@ function showPerson(name) {
 }
 const lasting = (s) => { const m = Math.round(s / 60), h = Math.floor(m / 60); return m < 1 ? 'under a minute' : h < 1 ? m + ' min' : h < 100 && m % 60 ? h + ' h ' + m % 60 + ' min' : h.toLocaleString() + ' h'; };
 let personAsked = '';
-// All of them, from head to toe, in what they're wearing.
+// All of them, from head to toe, in what they're wearing. Zomboid's are drawn on the server. For Minecraft there's a skin, and that gets
+// folded around them here.
 function drawWhole(id) {
   if ($('personWhole').dataset.id === id) return;
-  const picture = make('img', 'whole');
-  picture.alt = '';
-  picture.onload = () => {
+  const put = (picture) => {
     if (!person || personOf(person).id !== id) return;
     $('personWhole').dataset.id = id;
     $('personWhole').replaceChildren(picture);
     $('personWhole').hidden = false;
     moves(picture, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 320);
+  };
+  if (last.files) {
+    face('', id);  // it asks for the skin, if nothing did yet
+    faces.get(id).then((skin) => put(body(skin))).catch(() => {});
+    return;
+  }
+  const picture = make('img', 'whole');
+  picture.alt = '';
+  picture.onload = () => {
+    put(picture);
     new Image().src = picture.src + '&turned=1';  // so it's there in time
   };
   picture.src = '/api/' + current + '/skin?player=' + id + '&whole=1';
+}
+// The parts of a player, the farthest away first: how big, where, and where the skin has them, with the layer on top after that.
+const BODY = [
+  { size: [4, 12, 4], at: [0, 20], skin: [16, 48], over: [0, 48], old: [0, 16] },  // their left leg
+  { size: [4, 12, 4], at: [4, 8], skin: [32, 48], over: [48, 48], old: [40, 16], arm: true },
+  { size: [4, 12, 4], at: [-4, 20], skin: [0, 16], over: [0, 32] },
+  { size: [8, 12, 4], at: [-4, 8], skin: [16, 16], over: [16, 32] },
+  { size: [4, 12, 4], at: [-8, 8], skin: [40, 16], over: [40, 32], arm: true },
+  { size: [8, 8, 8], at: [-4, 0], skin: [0, 0], over: [32, 0], hat: true }];
+// A player, a little from the side and a little from above, like in the inventory. Each side of a part is a piece of the skin, slanted.
+function body(skin) {
+  const canvas = make('canvas', 'whole'), pen = canvas.getContext('2d'), unit = skin.width / 64, tall = skin.height === skin.width, big = 24;
+  const [sin, cos, down, flat] = [Math.sin(.5), Math.cos(.5), Math.sin(.2), Math.cos(.2)];
+  canvas.width = 21 * big;
+  canvas.height = 37 * big;
+  const spot = (x, y, z) => [(x * cos + z * sin + 10.5) * big, (y * flat + (z * cos - x * sin) * down + 2.6) * big];
+  // The light comes from above, so a side is darker than the front.
+  const shades = [0, .1, .34].map((dark) => {
+    const one = make('canvas'), ink = one.getContext('2d', { willReadFrequently: true });
+    [one.width, one.height] = [skin.width, skin.height];
+    ink.drawImage(skin, 0, 0);
+    ink.globalCompositeOperation = 'source-atop';
+    ink.fillStyle = 'rgb(0 0 0/' + dark + ')';
+    ink.fillRect(0, 0, one.width, one.height);
+    return one;
+  });
+  let slim = false;  // arms can be 3 wide, and then this column of the skin is empty
+  try { slim = tall && !shades[0].getContext('2d').getImageData(54 * unit, 20 * unit, unit, 12 * unit).data.some((value, i) => i % 4 === 3 && value); } catch { /* then they're the usual arms */ }
+  pen.imageSmoothingEnabled = false;
+  const side = (shade, u, v, w, h, from, right, below, mirrored) => {
+    const [ox, oy] = spot(...from), [rx, ry] = spot(...right), [bx, by] = spot(...below);
+    pen.setTransform((rx - ox) / w, (ry - oy) / w, (bx - ox) / h, (by - oy) / h, ox, oy);
+    if (mirrored) pen.transform(-1, 0, 0, 1, w, 0);
+    pen.drawImage(shades[shade], u * unit, v * unit, w * unit, h * unit, 0, 0, w + .04, h + .04);  // a hair over the edge, so nothing shines through
+  };
+  const box = ([w, h, d], [x, y], [u, v], more, mirrored) => {
+    const [x0, x1, y0, y1, z0, z1] = [x - more, x + w + more, y - more, y + h + more, -d / 2 - more, d / 2 + more];
+    side(0, u + d, v, w, d, [x0, y0, z0], [x1, y0, z0], [x0, y0, z1], mirrored);  // the top
+    side(2, mirrored ? u + d + w : u, v + d, d, h, [x0, y0, z0], [x0, y0, z1], [x0, y1, z0], mirrored);  // their right side
+    side(1, u + d, v + d, w, h, [x0, y0, z1], [x1, y0, z1], [x0, y1, z1], mirrored);  // the front
+  };
+  for (const { size: [w, h, d], at: [x, y], skin: from, over, old, arm, hat } of BODY) {
+    const thin = arm && slim ? 1 : 0, size = [w - thin, h, d], at = [x < 0 ? x + thin : x, y];
+    box(size, at, tall || !old ? from : old, 0, !tall && Boolean(old));
+    if (tall) box(size, at, over, hat ? .5 : .25, false);
+  }
+  return canvas;
 }
 async function drawPerson() {
   const p = personOf(person), here = Boolean(last.players && last.players.names.includes(p.name)), name = person, id = current;
@@ -2490,7 +2554,7 @@ async function drawPerson() {
   personAsked = p.id;
   try {
     $('personKillsBox').hidden = last.files;
-    if (!last.files) drawWhole(p.id);
+    drawWhole(p.id);
     setText('personFarWhat', last.files ? 'distance travelled' : 'character survived');
     const found = await api('/api/' + id + '/person?player=' + p.id + '&name=' + encodeURIComponent(p.name));
     if (person !== name || id !== current) return;
@@ -2593,17 +2657,26 @@ const poke = (home) => () => {
 $('personFace').onclick = poke($('personFace'));
 $('personWhole').onclick = poke($('personWhole'));
 
+// Where to go in the game. Minecraft takes the port behind the address, and Zomboid asks for it on its own.
+function drawJoin(join) {
+  $('joinBox').hidden = !join;
+  if (!join) return;
+  setText('joinAddress', join.address ? join.address + (last.files && join.port !== 25565 ? ':' + join.port : '') : 'this computer\'s address');
+  setText('joinWhere', 'address, for everyone on your home network');
+  $('joinCopy').hidden = !join.address;
+  $('joinPortRow').hidden = Boolean(last.files);
+  setText('joinPort', String(join.port));
+  setText('joinNote', last.files ? 'in minecraft, open multiplayer, choose add server and type this address.' :
+    'in zomboid, choose join and add a server with these two. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
+}
+$('joinCopy').onclick = () => copyText('joinAddress', $('joinCopy'));
+$('joinPortCopy').onclick = () => copyText('joinPort', $('joinPortCopy'));
+
 function drawPeople(data) {
   roster = { ...data, id: current };
   if (person) drawPerson();
-  $('allowNote').hidden = Boolean(last.files);
-  $('joinNote').hidden = !data.join;
-  if (data.join) {
-    const at = data.join.address ? 'the address ' + data.join.address : 'the address of this computer';
-    setText('joinNote', last.files ? 'to join, add a server in minecraft with ' + at + (data.join.port === 25565 ? '' : ':' + data.join.port) + ' (at home).' :
-      'to join, add a server in zomboid with ' + at + (data.join.address ? ' (at home)' : '') + ' and port ' + data.join.port + '. type your username and password there. ' +
-      (data.join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
-  }
+  $('allowNote').hidden = Boolean(last.files) || document.body.dataset.role === 'viewer';
+  drawJoin(data.join);
   const looks = data.pictures || { faces: true, clothes: true };
   $('lookBox').hidden = looks.faces && looks.clothes;
   setText('lookTitle', looks.faces ? 'clothes' : 'faces and clothes');
@@ -2746,7 +2819,7 @@ function drawJob(data) {
   const step = job ? job.step : null;
   const text = {
     download: 'the server isn\'t touched by this.',
-    ready: 'everything is downloaded. look it over under "add-ons", then restart when it suits you.',
+    ready: 'everything is downloaded. look it over under "game", then restart when it suits you.',
     backup: 'the server stays online during the backup.' + (job && job.alone ? '' : ' if anything goes wrong, it stops before touching your server.'),
     test: job && job.paused ? 'the server is off during the test, because there isn\'t enough memory for both.' : 'this is only a copy. the real server is still online and untouched.',
     warning: 'players see a countdown ' + (last.files ? 'in chat.' : 'on their screen.'),
@@ -3036,14 +3109,15 @@ function drawExtras(data) {
   const steam = Boolean(data.items);  // zomboid's mods come from the steam workshop
   for (const box of ['workshopBox', 'mapsBox']) $(box).hidden = !steam;
   $('datapacksBox').hidden = steam;
+  drawWorlds(data, steam);
   if (steam) return drawWorkshop(data);
   $('linkBox').hidden = true;
   for (const kind of ADDONS) data[kind] = data[kind] || [];  // plugins came with 1.28
   extras = data;
-  const waits = data.pending.length;
+  const waits = data.pending.length, going = data.pending.find((c) => c.kind === 'worlds'), files = waits - (going ? 1 : 0);
   const paper = isPaper(data), newBuild = paper && data.next && data.next.version === data.setup.version;
   const parts = [data.next && (newBuild ? 'paper build ' + data.next.launcher.replace(/^.*-|\.jar$/g, '') : 'minecraft ' + data.next.version + ', ' + MODES[data.next.mode]),
-    waits && count(waits, 'file change')].filter(Boolean);
+    files && count(files, 'file change'), going && (going.do === 'new' ? 'a new world, ' : 'the world ') + going.file].filter(Boolean);
   const unlisted = (data.next && data.next.mode !== 'datapacks' && data.next.mode !== 'plain' && data.next.unlisted) || [];
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' +
     (data.problems.length ? ' solve the ' + (data.problems.length === 1 ? 'problem' : 'problems') + ' above first.' : unlisted.length ? ' not marked for minecraft ' + data.next.version + ' yet: ' + unlisted.join(', ') + '. the test start shows if it works anyway.' : '') +
@@ -3072,7 +3146,7 @@ function drawExtras(data) {
   $('modsCount').hidden = !changes;
   $('modsCount').textContent = changes;
   $('modsCount').setAttribute('aria-label', changes + ' waiting');
-  drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files stay here until you empty it.');
+  drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files and worlds stay here until you empty it.');
   const words = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off' };
   $('modsBox').hidden = paper;
   $('pluginsBox').hidden = !paper;
@@ -3142,6 +3216,54 @@ function listRows(kind, rows, quiet) {
   more.textContent = rest.hidden ? more.dataset.words : 'show fewer';
 }
 
+// ---------- worlds ----------
+
+// The worlds of a Minecraft server, and the maps of a Zomboid one: the one that's played, the ones that wait, and a new one. Another one
+// goes in at a restart, like the other changes, so there's always a backup first.
+function drawWorlds(data, steam) {
+  const list = data.worlds || [], word = steam ? 'map' : 'world';
+  $('worldsBox').hidden = !data.worlds;
+  setText('worldsTitle', word + 's');
+  setText('worldNew', 'new ' + word);
+  setText('worldMake', 'make ' + word);
+  $('worldName').placeholder = 'name of the ' + word;
+  $('worldName').setAttribute('aria-label', $('worldName').placeholder);
+  $('worldPacksLine').hidden = steam || !data.datapacks.length;
+  setText('worldAbout', steam ? 'everyone starts over on it with a new character. it uses your world settings as they are now, and the whitelist stays. the map you have is kept, and you can go back to it any time.' :
+    'everyone starts over in it with nothing. the kind of world and the rest is under "for a new world" in the settings. the world you have is kept, and you can go back to it any time.');
+  const going = data.pending.find((c) => (steam ? c.do === 'world' : c.kind === 'worlds')), to = going && (steam ? going.name : going.file);
+  const fresh = to && !list.some((one) => !one.now && one.name === to) ? [{ name: to, fresh: true }] : [];
+  $('worlds').replaceChildren(...[...list, ...fresh].map((one) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons'), waits = !one.now && one.name === to;
+    text.append(make('div', 'title name', one.name));
+    if (one.hardcore) text.lastChild.append(make('i', 'made', 'hardcore'));
+    if (waits) text.append(make('small', 'wait', one.fresh ? 'will be made at the restart' : 'will be played after the restart'));
+    else text.append(make('small', '', [one.now ? 'in use now' : one.played && 'last played ' + day(one.played), one.size > 0 && mb(one.size), !one.now && one.version && 'minecraft ' + one.version].filter(Boolean).join(', ')));
+    if (one.without && one.without.length) text.append(make('small', 'warn', 'it had mods that are off now: ' + one.without.slice(0, 5).join(', ') + (one.without.length > 5 ? ' and more' : '') + '. what came from those is gone if you play on it without them.'));
+    if (waits) buttons.append(link('cancel', 'Cancel going to ' + one.name, (button) => change(steam ? { op: 'cancel', id: 'world' } : { op: 'cancel', kind: 'worlds', file: one.name }, button), ' danger'));
+    else if (!one.now) {
+      const more = dots('Change ' + one.name, () => [
+        link('play on this one', 'Play on ' + one.name, () => change(steam ? { op: 'change', do: 'world-use', id: one.id } : { op: 'world', do: 'use', name: one.name }, more)),
+        link('remove', 'Remove ' + one.name, () => change(steam ? { op: 'change', do: 'world-remove', id: one.id } : { op: 'world', do: 'remove', name: one.name }, more))]);
+      buttons.append(more);
+    }
+    row.append(text, buttons);
+    return row;
+  }));
+}
+function showWorldForm(on) {
+  $('worldForm').hidden = !on;
+  $('worldNew').setAttribute('aria-expanded', String(on));
+  if (!on) $('worldName').value = $('worldSeed').value = '';
+}
+$('worldNew').onclick = () => { showWorldForm($('worldForm').hidden); if (!$('worldForm').hidden) $('worldName').focus(); };
+$('worldForm').onsubmit = async (event) => {
+  event.preventDefault();
+  const name = $('worldName').value.trim(), seed = $('worldSeed').value.trim();
+  if (await change(extras.items ? { op: 'change', do: 'world-new', name, seed } : { op: 'world', do: 'new', name, seed, packs: $('worldPacks').checked }, $('worldMake'), 'getting it ready…')) showWorldForm(false);
+};
+folded.push(() => showWorldForm(false));
+
 // ---------- zomboid's mods and maps ----------
 
 function workshopPicture(item) {
@@ -3192,7 +3314,7 @@ function drawWorkshop(data) {
     row.append(buttons);
     return row;
   }));
-  const parts = [data.next && 'a new version of zomboid', data.pending.length && count(data.pending.length, 'change')].filter(Boolean);
+  const going = data.pending.find((one) => one.do === 'world'), others = data.pending.length - (going ? 1 : 0), parts = [data.next && 'a new version of zomboid', others && count(others, 'change'), going && (data.worlds.some((one) => one.id && one.name === going.name) ? 'the map ' : 'a new map, ') + going.name].filter(Boolean);
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' + (many ? ' solve the ' + (many === 1 ? 'problem' : 'problems') + ' above first.' : updates.length ? ' the ' + (updates.length === 1 ? 'update' : 'updates') + ' above will come along, because zomboid always starts with the newest version.' : '');
   setText('pendingRestart', !here ? 'back up and restart' : here === 1 ? 'apply update and restart' : 'apply updates and restart');
   hold();
@@ -3239,13 +3361,13 @@ function drawWorkshop(data) {
     if (!item.wait && !item.update) quiet.add(row);
     return row;
   }), quiet);
-  drawTrash(data.trash, { count: data.trash.length, size: data.trash.reduce((sum, item) => sum + item.size, 0) }, 'mod', (item) => item.name, 'removed mods and maps stay here until you empty it.');
+  drawTrash(data.trash, { count: data.trash.length, size: data.trash.reduce((sum, item) => sum + item.size, 0) }, data.trash.some((item) => item.kind) ? 'thing' : 'mod', (item) => item.name, 'removed mods and maps stay here until you empty it.');
   // The first map is on top: where two want the same place, that one is there.
   const order = data.maps.map((map) => map.id), move = (at, to, button) => { const now = [...order]; now.splice(to, 0, ...now.splice(at, 1)); return alter(button, { do: 'maps', order: now }); };
   $('maps').replaceChildren(...data.maps.map((map, at) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const plain = map.name === map.id && map.mod;  // whoever made it didn't give it a name
-    text.append(make('div', 'title name', plain ? map.mod : map.name), make('small', '', plain || !map.mod || map.mod === map.name ? 'a map from the workshop' : 'from ' + map.mod));
+    text.append(make('div', 'title name', plain ? map.mod : map.name), make('small', '', plain || !map.mod || map.mod === map.name ? 'from the workshop' : 'from ' + map.mod));
     if (map.over.length) text.append(make('small', 'warn', 'shares a part of the map with ' + map.over.join(' and ') + '. there, this one is used.'));
     if (data.maps.length > 1) {
       const up = link('\u2191', 'Move ' + map.name + ' up', (button) => move(at, at - 1, button)), down = link('\u2193', 'Move ' + map.name + ' down', (button) => move(at, at + 1, button));
@@ -3360,7 +3482,7 @@ for (const name of ['dragenter', 'dragover']) window.addEventListener(name, (eve
   const here = takes(), now = here && canAdd();
   event.dataTransfer.dropEffect = now ? 'copy' : 'none';
   setText('dropTitle', now ? 'drop to add' : 'not right now');
-  setText('dropText', now ? '.jar files go to mods, and .zip files to datapacks. they wait on the add-ons page until you restart.' : 'something else is still running. try again when it\'s done.');
+  setText('dropText', now ? '.jar files go to mods, and .zip files to datapacks. they wait on the game page until you restart.' : 'something else is still running. try again when it\'s done.');
   $('drop').hidden = !here;
   clearTimeout(dragged);
   dragged = setTimeout(dropOver, 1500);  // it keeps telling where it is, so when that stops, it's gone
@@ -3384,266 +3506,7 @@ window.addEventListener('drop', (event) => {
   addFiles(groups, problems);
 });
 
-// ---------- the server settings ----------
-
-// The settings worth changing, with what Minecraft uses when one is missing. The text box holds the whole file, and the controls
-// read from it and write to it. So everything else in the file stays as it is, and "edit as text" always shows the same thing.
-// A list is a menu, two numbers are the lowest and highest, with 'slide' for a slider, and true or false is a switch.
-const SETTINGS = [
-  ['game',
-    ['difficulty', 'difficulty', '', ['peaceful', 'easy', 'normal', 'hard'], 'easy'],
-    ['gamemode', 'game mode', '', ['survival', 'creative', 'adventure', 'spectator'], 'survival']],
-  ['players',
-    ['max-players', 'player limit', '', [1, 1000], '20'],
-    ['motd', 'message in the server list', '', 'text', 'A Minecraft Server']],
-  ['performance',
-    ['view-distance', 'render distance', 'in chunks, from 3 to 32. lower is easier on the server.', [3, 32, 'slide'], '10'],
-    ['simulation-distance', 'simulation distance', 'in chunks, from 3 to 32. mobs, crops and redstone stand still beyond that.', [3, 32, 'slide'], '10']],
-  ['less used',
-    ['spawn-protection', 'protected area around spawn', 'in blocks. only operators can build there. 0 turns it off.', [0, 1000], '16'],
-    ['hide-online-players', 'hide who\'s online', 'the server list then only shows how many people are on.', 'switch', 'false'],
-    ['pause-when-empty-seconds', 'pause when nobody is on', 'after this many seconds. 0 never pauses.', [0, 86400], '60'],
-    ['broadcast-rcon-to-ops', 'show operators what the panel does', 'in grey in the game\'s chat, like "[Rcon: Saved the game]".', 'switch', 'true']]];
-const LOCKS = ['difficulty', 'gamemode', 'Zombies', 'ZombieLore.Speed'], locks = {};  // the settings with a lock next to them. the panel keeps who's locked, so every device shows the same
-let locking = false;
-const wrong = new Set(), controls = [];  // the numbers that can't be right, and every control on the page
-
-const lineOf = (key) => new RegExp('^[ \\t]*' + key + '[ \\t]*[=:][ \\t]*(.*)$', 'gm');
-function getSetting(text, key, usual) {
-  const found = [...text.matchAll(lineOf(key))].pop();
-  return !found ? usual : found[1].replace(/\\(u[0-9a-fA-F]{4}|.)/g, (all, c) => (c.length > 1 ? String.fromCharCode(parseInt(c.slice(1), 16)) : { n: '\n', t: '\t', r: '\r', f: '\f' }[c] || c));
-}
-function putSetting(text, key, value) {
-  const line = key + '=' + value.replace(/[\\=:#!]/g, '\\$&').replace(/\n/g, '\\n').replace(/^ /, '\\ ');
-  const found = [...text.matchAll(lineOf(key))].pop();
-  return found ? text.slice(0, found.index) + line + text.slice(found.index + found[0].length) : text.replace(/\n*$/, '\n') + line + '\n';
-}
-
-// A lock keeps a menu from being changed by accident. It's the panel's own, the game doesn't know about it.
-function addLock(key, name, row, words, control) {
-  const button = make('button', 'lock'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const part = (what, values) => { const one = document.createElementNS(svg.namespaceURI, what); for (const [k, v] of Object.entries(values)) one.setAttribute(k, v); svg.append(one); };
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  part('path', { d: 'M8 11V7.5a4 4 0 0 1 8 0V11' });
-  part('rect', { x: 5, y: 11, width: 14, height: 10, rx: 2.5 });
-  button.type = 'button';
-  button.setAttribute('aria-label', 'lock ' + name);
-  button.append(svg);
-  // The row is the menu's label, and the button in it isn't part of the menu's name.
-  row.htmlFor = control.id = 'set-' + key;
-  control.setAttribute('aria-label', name);
-  words.children[0].after(button);
-  const show = (on) => {
-    button.setAttribute('aria-pressed', String(on));
-    button.title = on ? 'locked. press to unlock' : 'press to lock';
-    control.disabled = on;
-  };
-  locks[key] = show;
-  button.onpointerdown = () => button.classList.add('moves');  // only a press moves it, not opening the page
-  button.onclick = async () => {
-    button.classList.add('moves');  // also with the keyboard
-    if (locking) return;
-    const on = button.getAttribute('aria-pressed') !== 'true';
-    locking = true;
-    buzz(on ? [8, 45, 16] : [16, 45, 8]);  // a small click and a firm one, like a latch, and the other way around when it opens
-    show(on);
-    try { await api('/api/' + current + '/lock', { key, on }); } catch (error) { show(!on); failed(error); }
-    await refresh();
-    locking = false;
-  };
-}
-function drawLocks(data) {
-  if (!locking && data.locked) for (const key of data.files ? LOCKS.slice(0, 2) : LOCKS.slice(2)) if (locks[key]) locks[key](data.locked.includes(key));
-}
-
-// A card with its group's name above it. The first few go on the left and the rest on the right, so both sides end at about the same height.
-function groupCard(box, name) {
-  const card = make('div', 'glass box'), part = make('section');
-  part.append(make('h3', '', name), card);
-  box.append(part);
-  return card;
-}
-
-// The search box on top of a page of settings. It goes through both what's in view and what's folded away, and each word has to be
-// somewhere in a row. A game has two of these pages, so it also says what the other one has.
-const PAIRS = { config: 'rules', rules: 'config', game: 'world', world: 'game' }, pageName = (which) => $(which + 'Title').textContent;
-const sifted = { config: [], rules: [] };  // the cards of minecraft's pages: { part, name, rows }. zomboid.js keeps its own
-const cardsOf = (which) => sifted[which] || (optionPages[which] ? optionPages[which].cards : []);
-const wantedOn = (which) => $(which + 'Find').value.toLowerCase().split(/\s+/).filter(Boolean);
-const fits = (card, one, wanted) => !one.gone && wanted.every((word) => one.say.includes(word) || card.name.includes(word));
-function sift(which) {
-  const wanted = wantedOn(which), other = PAIRS[which], any = wanted.length > 0;
-  let n = 0;
-  for (const card of cardsOf(which)) {
-    let here = 0;
-    for (const one of card.rows) { one.row.hidden = !fits(card, one, wanted); if (!one.row.hidden) here++; }
-    n += here;
-    card.part.hidden = !here;
-    if (!card.more) continue;
-    card.more.hidden = any;
-    card.rest.hidden = !any && card.more.getAttribute('aria-expanded') !== 'true';
-  }
-  if (which === 'world') $('presetBox').hidden = any || $('presetPick').options.length < 2;
-  const there = any && !$(other + 'Box').hidden ? cardsOf(other).reduce((sum, card) => sum + card.rows.filter((one) => fits(card, one, wanted)).length, 0) : 0;
-  // Minecraft's file has more in it than this page shows.
-  const line = which === 'config' && any && !n && !there && $('editText').value.split('\n').map((text) => text.split('=')[0].trim()).find((key) => /^[a-z]/.test(key) && wanted.every((word) => (key + ' ' + key.replace(/[-.]/g, '')).includes(word)));
-  setText(which + 'Found', !any ? '' : n ? n + (n === 1 ? ' setting' : ' settings') : there ? 'nothing on this page.' : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
-  $(which + 'Found').hidden = !any;
-  $(which + 'Else').hidden = !there;
-  setText(which + 'Else', there ? there + (n ? ' more' : '') + ' in ' + pageName(other) : '');
-}
-for (const [which, other] of Object.entries(PAIRS)) {
-  const box = $(which + 'Find');
-  box.oninput = () => sift(which);
-  box.onkeydown = (event) => {
-    if (event.key === 'Enter') event.preventDefault();  // that would save
-    if (event.key === 'Escape' && box.value) { event.stopPropagation(); box.value = ''; sift(which); }
-  };
-  $(which + 'Else').onclick = () => {
-    if (other === 'config' && !$('editText').hidden) $('editRaw').onclick();
-    $(other + 'Find').value = box.value;
-    box.value = '';
-    sift(which);
-    sift(other);
-    address('config', 'replace', other);
-    showPart(other);
-    if (wide.matches) $(other + 'Find').focus({ preventScroll: true });
-  };
-}
-for (const [group, ...list] of SETTINGS) {
-  const card = groupCard($('settings'), group), rows = [];
-  sifted.config.push({ part: card.parentNode, name: group, rows });
-  for (const [key, name, about, kind, usual] of list) {
-    const row = make('label', 'setting'), words = make('span'), range = typeof kind[0] === 'number', slide = kind[2] === 'slide', menu = Array.isArray(kind) && !range;
-    const control = make(menu ? 'select' : kind === 'text' ? 'textarea' : 'input'), problem = make('small', 'bad');
-    problem.setAttribute('role', 'alert');
-    words.append(make('span', '', name));
-    if (about) words.append(make('small', '', about));
-    words.append(problem);
-    if (menu) control.append(...kind.map((value) => new Option(value, value)));
-    else if (range) { control.type = slide ? 'range' : 'number'; [control.min, control.max] = kind; control.inputMode = 'numeric'; }
-    else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); }
-    else { control.rows = 2; row.classList.add('wide'); }
-    const number = slide && make('output', 'number');
-    const slid = (value) => {  // the number next to the slider, and how far the track is filled
-      number.textContent = value;
-      control.style.setProperty('--at', (control.value - kind[0]) / (kind[1] - kind[0]));
-    };
-    control.oninput = () => {
-      if (slide) slid(control.value);
-      const value = kind === 'switch' ? String(control.checked) : control.value;
-      const fine = !range || (/^\d{1,7}$/.test(value) && Number(value) >= kind[0] && Number(value) <= kind[1]);
-      problem.textContent = fine ? '' : 'use a whole number from ' + kind[0] + ' to ' + kind[1] + '.';
-      control.setAttribute('aria-invalid', String(!fine));
-      wrong[fine ? 'delete' : 'add'](key);
-      if (fine) $('editText').value = putSetting($('editText').value, key, range ? String(Number(value)) : value);
-      editState();
-    };
-    if (slide) {
-      // The knob only looks held once you really move it. A finger that scrolls the page over the slider is a pointer that gets
-      // cancelled right away, and phones count it as :active, so that isn't used for the look.
-      // Some phones also move the knob to where the finger landed. When that finger turns out to scroll, the value goes back.
-      let soon = 0, touched = null;
-      const hold = (on) => { clearTimeout(soon); control.classList.toggle('held', on); };
-      control.addEventListener('pointerdown', (event) => {
-        if (event.pointerType === 'mouse') return hold(true);
-        touched = { value: control.value, sure: false };
-        clearTimeout(soon);
-        soon = setTimeout(() => { if (touched) touched.sure = true; hold(true); }, 150);
-      });
-      control.addEventListener('input', () => { if (!touched || touched.sure) hold(true); });
-      control.addEventListener('pointercancel', () => {
-        const was = touched;
-        touched = null;
-        hold(false);
-        if (was && control.value !== was.value) { control.value = was.value; control.oninput(); }
-      });
-      for (const name of ['pointerup', 'lostpointercapture', 'blur', 'change']) control.addEventListener(name, () => { if (name !== 'lostpointercapture') touched = null; hold(false); });
-      const both = make('span', 'slide');
-      number.setAttribute('aria-hidden', 'true');  // a slider says its own number
-      control.setAttribute('aria-label', name);
-      both.append(control, number);
-      row.classList.add('slides');
-      row.append(words, both);
-    } else if (menu) {
-      const both = make('span', 'pop');  // draws the arrows
-      both.append(control);
-      row.append(words, both);
-    } else row.append(words, control);
-    if (range && !slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
-    if (LOCKS.includes(key)) addLock(key, name, row, words, control);
-    card.append(row);
-    rows.push({ row, say: [name, about, key, menu ? kind.join(' ') : ''].join(' ').toLowerCase() });
-    controls.push({ key, row, usual, show: (value) => {
-      problem.textContent = '';
-      control.removeAttribute('aria-invalid');
-      if (kind === 'switch') { control.checked = value.toLowerCase() === 'true'; return; }
-      if (menu && ![...control.options].some((option) => option.value === value)) control.append(new Option(value, value));  // whatever it says now stays a choice
-      if (control.value !== value) control.value = value;
-      if (slide) slid(value);
-    } });
-  }
-}
-
-// The game rules. The game keeps these in the world and changes them right away, so there's nothing to save.
-const RULES = [
-  ['players',
-    ['keep_inventory', 'keep inventory', 'players keep their items and experience when they die.'],
-    ['natural_health_regeneration', 'natural regeneration', 'players heal by themselves when they aren\'t hungry.'],
-    ['pvp', 'pvp', 'players can hurt each other.'],
-    ['fall_damage', 'fall damage', ''],
-    ['immediate_respawn', 'immediate respawn', 'skips the screen that says you died.'],
-    ['locator_bar', 'locator bar', 'shows which way other players are.'],
-    ['show_death_messages', 'death messages', 'in the chat.'],
-    ['show_advancement_messages', 'advancement messages', 'in the chat.']],
-  ['creatures',
-    ['spawn_monsters', 'monsters', 'they appear at night and in the dark.'],
-    ['mob_griefing', 'mob griefing', 'creepers break blocks and endermen take them. villagers also need this to farm.'],
-    ['spawn_phantoms', 'phantoms', 'they attack players who haven\'t slept for three days.'],
-    ['spawn_patrols', 'pillager patrols', ''],
-    ['raids', 'raids', ''],
-    ['spawn_wardens', 'wardens', ''],
-    ['spawn_wandering_traders', 'wandering traders', '']],
-  ['world',
-    ['advance_time', 'day and night cycle', 'off keeps the time of day as it is.'],
-    ['advance_weather', 'weather cycle', 'off keeps the weather as it is.'],
-    ['tnt_explodes', 'tnt explodes', '']]];
-const ruleRows = {};
-let ruleTurn = Promise.resolve(), ruleCount = 0;  // one change at a time, so quick presses arrive in order
-for (const [group, ...list] of RULES) {
-  const card = groupCard($('rules'), group), rows = [];
-  sifted.rules.push({ part: card.parentNode, name: group, rows });
-  for (const [rule, name, about] of list) {
-    const row = make('label', 'setting'), words = make('span'), control = make('input', 'switch-box');
-    control.type = 'checkbox';
-    control.setAttribute('role', 'switch');
-    words.append(make('span', '', name));
-    if (about) words.append(make('small', '', about));
-    control.oninput = () => {
-      const on = control.checked, id = current;
-      ruleCount++;
-      ruleTurn = ruleTurn.then(() => api('/api/' + id + '/rule', { rule, on })).catch((error) => { failed(error); return loadRules(); });
-    };
-    row.append(words, control);
-    card.append(row);
-    rows.push(ruleRows[rule] = { row, control, say: [name, about, rule, rule.replace(/_/g, '')].join(' ').toLowerCase() });
-  }
-}
-async function loadRules() {
-  const id = current, ready = Boolean(last && last.console && last.status === 'online');
-  $('rulesNote').textContent = ready ? 'these work right away, also while people are playing.' : 'start the server to see and change these.';
-  $('rules').hidden = $('rulesSeek').hidden = !ready;
-  if (!ready) return;
-  const before = ruleCount;
-  try {
-    const { rules } = await api('/api/' + id + '/rules', {});
-    if (id === current && before === ruleCount) {
-      for (const [rule, one] of Object.entries(ruleRows)) { one.gone = !(rule in rules); one.control.checked = rules[rule] === true; }
-      sift('rules');
-    }
-  } catch (error) { $('rules').hidden = $('rulesSeek').hidden = true; $('rulesNote').textContent = 'the game didn\'t say what its rules are. open this page again to try again.'; }
-}
+// ---------- notifications ----------
 
 // Notifications. Each device asks its maker for an address, and the panel keeps that. See push.py.
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -3745,53 +3608,11 @@ $('alertsOn').onchange = async () => {
   }
 };
 
-// Set every control to what the text says.
-function fillSettings() {
-  wrong.clear();
-  for (const { key, usual, show } of controls) show(getSetting($('editText').value, key, usual));
-}
-
-$('editRaw').onclick = () => {
-  const raw = $('editText').hidden;
-  $('editText').hidden = !raw;
-  $('settings').hidden = $('configSeek').hidden = raw;
-  $('editRaw').textContent = raw ? 'back to the controls' : 'edit as text';
-  fillSettings();
-  editState();
-};
-
-function editProblem(text) { $('editProblem').textContent = text || ''; $('editProblem').hidden = !text; }
-
-// After a save, "sent" is what was saved. The cursor stays where it was, and so does anything typed since.
-function showFile(data, sent) {
-  const box = $('editText'), now = box.value, at = [box.selectionStart, box.selectionEnd], down = box.scrollTop, across = box.scrollLeft;
-  box.value = data.text;
-  opened = { path: data.path, mark: data.mark, shown: box.value };  // the box may change line endings
-  if (sent !== undefined) {
-    if (now !== sent) box.value = now;
-    if (document.activeElement === box) box.setSelectionRange(...at);
-    box.scrollTop = down;
-    box.scrollLeft = across;
-  }
-  if (sent === undefined || !wrong.size) fillSettings();
-  editProblem('');
-  $('editor').hidden = false;
-  editState();
-}
-
-async function openSettings() {
-  const id = current;
-  try {
-    const data = await files({ op: 'read', path: 'server.properties' });
-    if (id === current && !dirty()) showFile(data);  // unless you already started typing
-  } catch (error) { failed(error); }
-}
-
 $('addMods').onclick = () => choose('mods');
 $('addDatapacks').onclick = () => choose('datapacks');
 $('addPlugins').onclick = () => choose('plugins');
 $('trashEmpty').onclick = () => {
-  const n = extras.items ? extras.trash.length : extras.trash_all.count, what = extras.items ? 'mod' : 'file';
+  const n = extras.items ? extras.trash.length : extras.trash_all.count, list = extras.items ? extras.trash : [], what = extras.items && !list.some((item) => item.kind) ? 'mod' : extras.items ? 'thing' : 'file';
   ask('empty the trash? this deletes ' + (n === 1 ? 'the ' + what : 'all ' + n + ' ' + what + 's') + ' in it for good.' + (extras.undo ? ' after that, the last changes can\'t be undone any more.' : ''), 'empty trash', async () => { if (await change({ op: 'empty' }, $('trashEmpty'), 'emptying…')) toast('trash emptied'); }, true);
 };
 $('undo').onclick = () => change({ op: 'undo' }, $('undo'));
@@ -3802,75 +3623,5 @@ function applyChanges() {
   // short, and asked in the words of the button: the progress bars show the backup and the test as they happen
   ask($('pendingRestart').textContent.trim() + '?' + (extras.setup && extras.next && extras.next.version !== extras.setup.version ? ' the backup it makes first is kept, because a world can\'t go back to an older minecraft version.' : '') + (players && names ? ' ' + names.replace(/, ([^,]*)$/, ' and $1') + (players === 1 ? ' is' : ' are') + ' online and will get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + ' first.' : who() + counted()), 'yes', () => spin($('pendingRestart'), () => act('apply', { players }), 'getting started…'));
 }
-$('editDiscard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', () => {
-  $('editText').value = opened.shown;
-  fillSettings();
-  editProblem('');
-  editState();
-  openSettings();  // the server may have written to the file since
-  setTimeout(keepOn);
-}, true);
-// The button that was pressed is gone, so a keyboard goes on from the top of these settings.
-function keepOn() { if (document.activeElement === document.body) $('configTitle').focus({ preventScroll: true }); }
-let settling = false;  // just saved: the bar stays where it is until its tick has been seen
-function editState() {
-  const text = $('editText').value, changed = dirty(), now = (name) => getSetting(text, name, controls.find(({ key }) => key === name).usual);
-  let n = 0;
-  for (const { key, row, usual } of controls) {
-    const differs = wrong.has(key) || getSetting(text, key, usual) !== getSetting(opened.shown, key, usual);
-    row.classList.toggle('changed', differs);
-    if (differs) n++;
-  }
-  $('editSave').disabled = !changed || wrong.size > 0;
-  $('editDiscard').hidden = !changed;
-  $('editor').classList.toggle('changed', changed || settling);
-  setText('configSum', changed ? 'you have changes that aren\'t saved yet.' : [now('difficulty'), now('gamemode'), 'up to ' + now('max-players') + ' players'].join(', ') + '.');
-  $('configSum').classList.toggle('wait', changed);
-  $('editNote').textContent = changed ? 'waiting: ' + (n > 1 ? n + ' changes' : n ? '1 change' : 'changes') + ' not saved yet' : '';  // in the words of the waiting changes on the files page
-}
-$('editText').oninput = editState;
-$('editText').onkeydown = (event) => {
-  if (event.key !== 's' || !(event.ctrlKey || event.metaKey)) return;
-  event.preventDefault();
-  if (dirty()) $('editor').requestSubmit();
-};
-// Minecraft writes this file again each time it starts. So if it changed since it was opened, put the same changes in the new one.
-async function saveFile(file, text) {
-  const write = (what, mark) => files({ op: 'write', path: file.path, text: what, mark });
-  try { return await write(text, file.mark); } catch (error) {
-    const redo = (onto) => controls.reduce((all, { key, usual }) => {
-      const wanted = getSetting(text, key, usual);
-      return wanted === getSetting(file.shown, key, usual) ? all : putSetting(all, key, wanted);
-    }, onto);
-    if (error.status !== 409 || redo(file.shown) !== text) throw error;  // something else was edited too, as text
-    const fresh = await files({ op: 'read', path: file.path });
-    if (fresh.mark === file.mark) throw error;  // it was something else
-    return write(redo(fresh.text), fresh.mark);
-  }
-}
-$('editor').onsubmit = async (event) => {
-  event.preventDefault();
-  if ($('editSave').disabled) return;
-  const held = document.activeElement === $('editSave');
-  let saved = false;
-  await spin($('editSave'), async () => {
-    const file = opened, sent = $('editText').value;
-    try {
-      const data = await saveFile(file, sent);
-      toast('saved');
-      saved = settling = true;
-      if (opened !== file) return;  // closed meanwhile
-      showFile(data, sent);
-      if (!dirty()) $('editNote').textContent = 'saved. restart the server when it suits you to use it.';
-    } catch (error) { if (error.status === 401) showLogin(); else editProblem(error.message); }
-  }, 'saving…');
-  if (!saved) return;
-  ticked($('editSave'));
-  setTimeout(() => {
-    settling = false;
-    if (opened) $('editor').classList.toggle('changed', dirty());
-    if (held && !dirty()) keepOn();
-  }, 1300);
-};
-startOptions();
+startSettings();
 window.addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });

@@ -621,12 +621,15 @@ class PanelTest(unittest.TestCase):
     def test_game_rules(self):
         self.assertEqual(self.ask("/api/minecraft/rules", {})[0], 401)
         self.sign_in()
-        self.assertEqual(self.ask("/api/minecraft/rules", {}), (200, {"rules": {"keep_inventory": False, "pvp": True}}))
+        self.assertEqual(self.ask("/api/minecraft/rules", {}), (200, {"rules": {"keep_inventory": False, "pvp": True, "random_tick_speed": 3}}))
         for on in (True, True, False):  # also when it's already like that
             self.assertEqual(self.ask("/api/minecraft/rule", {"rule": "keep_inventory", "on": on})[0], 200)
             self.assertEqual(self.ask("/api/minecraft/rules", {})[1]["rules"]["keep_inventory"], on)
+        self.assertEqual(self.ask("/api/minecraft/rule", {"rule": "random_tick_speed", "value": 20})[0], 200)
+        self.assertEqual(self.ask("/api/minecraft/rules", {})[1]["rules"]["random_tick_speed"], 20)
         count = len(self.game.commands)
-        for bad in ({"rule": "random_tick_speed", "on": True}, {"rule": "pvp\nstop", "on": True}, {"rule": "pvp", "on": "true"}, {"rule": ["pvp"], "on": True}, {}):
+        for bad in ({"rule": "random_tick_speed", "on": True}, {"rule": "random_tick_speed", "value": -1}, {"rule": "random_tick_speed", "value": 10001}, {"rule": "random_tick_speed", "value": "3"},
+                    {"rule": "random_tick_speed", "value": 1.5}, {"rule": "pvp", "value": 1}, {"rule": "nonsense", "value": True}, {"rule": "pvp\nstop", "on": True}, {"rule": "pvp", "on": "true"}, {"rule": ["pvp"], "on": True}, {}):
             self.assertEqual(self.ask("/api/minecraft/rule", bad)[0], 400, bad)
         self.assertEqual(len(self.game.commands), count)
         self.assertEqual(self.ask("/api/minecraft/rule", {"rule": "raids", "on": True})[0], 409)  # this version doesn't have it
@@ -1114,9 +1117,17 @@ class PanelTest(unittest.TestCase):
                 self.assertEqual(self.ask(path.replace("ID", "minecraft").replace("&cursor=CURSOR", ""))[0], 200, path)
 
     def test_scripts_can_start(self):
-        for name in ("app.js", "sw.js", "suggest.js", "logo.js"):
-            with open(os.path.join(ROOT, "app/static", name)) as f:
-                self.assertEqual(named_twice(f.read()), [], name)
+        with open(os.path.join(ROOT, "app/static/index.html")) as f:
+            loaded = re.findall(r'<script src="/([\w.]+)"', f.read())
+        self.assertLess(loaded.index("settings.js"), loaded.index("app.js"))
+        for names in (["sw.js"], ["suggest.js", "logo.js"], loaded):  # these share their names on the page
+            text = ""
+            for name in names:
+                if name in ("commands.js", "names.js"):
+                    continue  # lists.py makes those
+                with open(os.path.join(ROOT, "app/static", name)) as f:
+                    text += f.read() + "\n"
+            self.assertEqual(named_twice(text), [], names)
         self.assertEqual(named_twice("const a = 1;\nfunction b() { let a = /[{]/; }\nlet c, { d, e: b } = f(1, 2), a;"), ["b", "a"])
         self.assertEqual(named_twice("x((a, b) => { const c = 1; let b; }); function d(e) { if (e) { let e; } const e = 2; }"), ["b", "e"])
 
@@ -1132,8 +1143,10 @@ class PanelTest(unittest.TestCase):
             self.assertEqual(self.ask(path)[0], 200)
         with open(os.path.join(ROOT, "app/static/index.html")) as f:
             ids = set(re.findall(r'id="(\w+)"', f.read()))
-        with open(os.path.join(ROOT, "app/static/app.js")) as f:
-            used = set(re.findall(r"\$\('(\w+)'\)", f.read()))
+        used = set()
+        for name in ("app.js", "settings.js", "zomboid.js"):
+            with open(os.path.join(ROOT, "app/static", name)) as f:
+                used |= set(re.findall(r"\$\('(\w+)'\)", f.read()))
         self.assertEqual(used - ids, set())
 
 
@@ -1273,6 +1286,44 @@ class FilesTest(PanelTest):
         self.game.then = lambda text: self.file("server.properties", "level-name=myworld\nmotd=hi\nrcon.password=SECRET\nenable-rcon=true\nwhite-list=true\n") if text == "whitelist on" else None
         self.assertEqual(self.ask("/api/minecraft/command", {"command": "/whitelist on"})[0], 200)
         self.assertEqual(self.file("server.properties"), "level-name=myworld\nmotd=new\nwhite-list=true\nrcon.password=SECRET\nenable-rcon=true\n")
+
+    def test_another_world(self):
+        names = lambda: [(w["name"], w["now"]) for w in self.do("extras")[1]["worlds"]]  # noqa: E731
+        waits = lambda: [(c["do"], c["kind"], c["file"]) for c in self.do("extras")[1]["pending"]]  # noqa: E731
+        os.makedirs(f"{self.base}/server/myworld/datapacks")
+        self.file("myworld/datapacks/graves.zip", "x")
+        self.assertEqual(names(), [("myworld", True)])
+        for bad in ("", "../x", "a/b", ".hidden", "x" * 41, "mods", "myworld", "MyWorld", None):
+            self.assertIn(self.do("world", do="new", name=bad)[0], (400, 409), bad)
+        self.assertEqual(self.do("world", do="new", name="Sky Islands", seed="a=b")[0], 200)
+        self.assertEqual(waits(), [("new", "worlds", "Sky Islands")])
+        self.start()  # a restart that wasn't asked for here changes nothing
+        self.assertIn("level-name=myworld\n", self.file("server.properties"))
+        self.apply()
+        said = self.file("server.properties")
+        self.assertIn("level-name=Sky Islands\n", said)
+        self.assertIn("level-seed=a\\=b\n", said)
+        self.assertIn("rcon.password=SECRET\n", said)
+        self.assertEqual(self.file("Sky Islands/datapacks/graves.zip"), "x")
+        self.file("Sky Islands/level.dat", "x")
+        self.assertEqual((names(), waits()), ([("Sky Islands", True), ("myworld", False)], []))
+        # Undo goes back, and the new one stays
+        self.do("undo")
+        self.assertEqual(waits(), [("use", "worlds", "myworld")])
+        self.apply()
+        self.assertEqual(names(), [("myworld", True), ("Sky Islands", False)])
+        # The trash, and out of it again
+        self.assertEqual(self.do("world", do="remove", name="myworld")[0], 409)
+        self.do("world", do="use", name="Sky Islands")
+        self.assertEqual(self.do("world", do="remove", name="Sky Islands")[0], 409)
+        self.do("cancel", kind="worlds", file="Sky Islands")
+        self.assertEqual(waits(), [])
+        self.assertEqual(self.do("world", do="remove", name="Sky Islands")[0], 200)
+        thrown = [one for one in self.do("extras")[1]["trash"] if one["kind"] == "worlds"]
+        self.assertEqual((names(), [one["file"] for one in thrown]), ([("myworld", True)], ["Sky Islands"]))
+        self.assertEqual(self.do("restore", kind="worlds", id=thrown[0]["id"])[0], 200)
+        self.assertEqual(names(), [("myworld", True), ("Sky Islands", False)])
+        self.assertEqual(self.do("world", do="use", name="nothing")[0], 404)
 
     def test_console_password_stays_hidden(self):
         _, opened = self.do("read", path="server.properties")
@@ -3028,6 +3079,22 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/zomboid/options", {"op": "preset", "name": "../../../../../name"})[0], 404)
         self.assertEqual(self.ask("/api/state")[1]["players"]["max"], 16)
 
+    def test_how_the_game_comes(self):
+        self.sign_in()
+        found = self.ask("/api/zomboid/options", {"op": "read"})[1]
+        usual = {which + ":" + item["key"]: item.get("usual") for which in ("game", "world") for item in found[which]}
+        self.assertEqual((usual["game:PVP"], usual["game:BadWordPolicy"], usual["game:DiscordToken"], usual["game:PublicName"]), ("true", "3", "", 'knox = "town"'))  # a name of its own is no change
+        self.assertEqual((usual["world:Zombies"], usual["world:RemovalList"]), ("4", "Base.Hat"))  # what no comment says is as in the first preset
+
+    def test_the_files_as_text(self):
+        self.sign_in()
+        game, world = (self.ask("/api/zomboid/options", {"op": "text", "which": which}) for which in ("game", "world"))
+        self.assertEqual((game[0], world), (200, (200, {"text": PZ_LUA})))
+        self.assertIn("# People can fight\nPVP=true\n", game[1]["text"])
+        for hidden in ("secret", "RCON", "DiscordToken", "Nobody but the panel", "A bot"):
+            self.assertNotIn(hidden, game[1]["text"])
+        self.assertEqual(self.ask("/api/zomboid/options", {"op": "text", "which": "../name"})[0], 400)
+
     def test_saving_changes_only_those_lines(self):
         self.sign_in()
         self.assertEqual(self.save("game", PVP="false", PublicName='a=b "c" \u00e9')[0], 200)
@@ -3462,6 +3529,45 @@ case "$*" in *"stop minecraft.service"*) echo inactive > "$FAKE/active";; *"star
         self.assertEqual(self.waits(), {("off", "Oak Town"), ("off", "Tools")})
         self.do(op="clear")
         self.assertEqual(self.waits(), set())
+
+    def test_another_map(self):
+        names = lambda: [(one["name"], one["now"]) for one in self.page()["worlds"]]  # noqa: E731
+        save = "data/Saves/Multiplayer/knox"
+        with open(self.ini, "a") as f:
+            f.write("ResetID=5\nSeed=old\n")
+        with open(f"{self.base}/data/Server/knox_SandboxVars.lua", "w") as f:
+            f.write(PZ_LUA)
+        self.assertEqual(names(), [("knox", True)])
+        for bad in ({"name": ""}, {"name": "x" * 41}, {"name": "a", "seed": "x;y"}, {"name": "a", "seed": "x\ny"}):
+            self.assertEqual(self.do(do="world-new", id="", **bad)[0], 400, bad)
+        self.assertEqual(self.do(do="world-new", id="", name="Second Town", seed="abc")[0], 200)
+        self.assertEqual((self.waits(), self.read(f"{save}/map.bin")), ({("world", "Second Town")}, "world"))
+        self.apply()
+        self.assertEqual((names(), os.path.exists(f"{self.base}/{save}/map.bin")), ([("Second Town", True), ("knox", False)], False))
+        self.assertIn("Seed=abc\n", self.read("data/Server/knox.ini") + "\n")
+        self.assertNotIn("ResetID=5\n", self.read("data/Server/knox.ini") + "\n")
+        with open(f"{self.base}/data/Server/knox_SandboxVars.lua", "w") as f:
+            f.write(PZ_LUA.replace("Zombies = 4", "Zombies = 1"))
+        # Undo goes back to the old map, with its own world settings and numbers
+        self.do(op="undo")
+        self.assertEqual(self.waits(), {("world", "knox")})
+        self.apply()
+        self.assertEqual((names(), self.read(f"{save}/map.bin")), ([("knox", True), ("Second Town", False)], "world"))
+        self.assertEqual(self.read("data/Server/knox_SandboxVars.lua"), PZ_LUA.strip())
+        for line in ("ResetID=5", "Seed=old"):
+            self.assertIn(line, self.read("data/Server/knox.ini").split("\n"))
+        # A start that goes wrong leaves both how they were
+        other = self.page()["worlds"][1]["id"]
+        self.add(self.BAD)
+        self.do(do="world-use", id=other)
+        self.assertIn("put everything back", self.apply())
+        self.assertEqual((names(), self.read(f"{save}/map.bin")), ([("knox", True), ("Second Town", False)], "world"))
+        # The trash, and out of it again
+        self.assertEqual(self.do(do="world-remove", id=other)[0], 200)
+        self.assertEqual((names(), [(one["id"], one["name"]) for one in self.page()["trash"] if one.get("kind") == "worlds"]), ([("knox", True)], [("world-" + other, "Second Town")]))
+        self.assertEqual(self.do(op="restore", id="world-" + other)[0], 200)
+        self.assertEqual(names(), [("knox", True), ("Second Town", False)])
+        self.assertEqual(self.do(do="world-use", id="../../name")[0], 404)
 
     def test_a_mod_that_breaks_it_goes_back_out(self):
         self.add(self.LAMP)

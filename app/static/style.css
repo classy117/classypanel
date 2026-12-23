@@ -95,8 +95,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -156,7 +156,7 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .notice small{display:block;font-size:14px;color:var(--dim)}
 #offline{margin-top:24px}
 
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:20px 40px;margin-bottom:32px;padding:20px var(--pad)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
 .pace{display:flex;align-items:baseline;gap:10px}
 /* a day in one line. the dot is the moment the words are about: now, or where you point */
 .graph{margin-top:8px}
@@ -351,9 +351,14 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views b,.switch b{min-width:20px;padding:0 6px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:600;line-height:20px;text-align:center}
 /* settings: a list, where each line says how it is now. with room for it, what you pick is next to the list, and on a phone it's a page of its own */
 .sides{display:grid;gap:32px}
+#configHome{gap:0}
+#setLists[hidden]{display:none}
+#setBox+.list{margin-top:16px}
+.list:has(>#backupsBox[hidden]){display:none}
 .list{overflow:clip}
 .list .part{margin-top:-1px;border-top:1px solid var(--line)}  /* the first line's border hides under the edge */
 .inside>h2{margin-bottom:12px;outline:0}
+#setRest>h2{margin-bottom:2px}
 .inside h3{margin-bottom:12px}
 .list h3{margin:0}
 .back{display:flex;align-items:center;gap:6px;margin:-8px 0 0 -6px}
@@ -368,15 +373,14 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .part .folder::after{margin:0 4px 0 auto;transform:rotate(-45deg)}
 .part .folder.plainly::after{content:none}
 @media(min-width:900px){
-#configPage:not([hidden]){display:grid;grid-template-columns:288px minmax(0,1fr);gap:32px;align-items:start}
-.sides .folder{min-height:60px;padding:9px 18px}
+#configPage:not([hidden]){display:grid;grid-template-columns:288px minmax(0,1fr);gap:0 32px;align-items:start}
+#configPage>:is(.glance,.raw,.save-bar){grid-column:1/-1}
+.sides .folder{min-height:56px;padding:7px 18px}
 .sides .folder::after{content:none}
 .sides .folder small:not(.wait){max-width:250px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sides .folder[aria-current=true]{background-color:rgb(255 255 255/.11);box-shadow:inset 3px 0 0 var(--ink)}
 #configPage .back{display:none}
 }
-/* the list stays in view while the settings scroll, when all of it fits */
-@media(min-width:900px) and (min-height:780px){.sides{position:sticky;top:calc(150px + env(safe-area-inset-top))}}
 @media(max-width:560px){.setting.picks{flex-wrap:wrap}.setting.picks>span{flex:1 1 100%}.setting.picks>.pop{flex:1 1 100%;max-width:none}.setting.picks select{width:100%}}
 #alertsApp h3{border-top:1px solid var(--line)}
 #alertsApp h3.folder{pointer-events:auto;cursor:default;background-color:transparent}
@@ -466,7 +470,7 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 @media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
 /* always in view while something is waiting */
 /* the waiting changes sit at the end of details, next to the update check */
-#pending{margin:16px;padding:16px;border:1px solid var(--red);border-radius:var(--in);background:rgb(229 72 77/.05)}
+#pending{margin:16px;padding:16px;border:1px solid rgb(255 138 42/.5);border-radius:var(--in);background:rgb(255 138 42/.06)}
 #problem{position:fixed;left:50%;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:20;width:min(720px,calc(100% - 28px));max-height:50vh;overflow-y:auto;margin:0;background:rgb(24 16 16/.94);transform:translateX(-50%)}
 #problem span{flex:1 1 200px;overflow-wrap:anywhere}
 /* under the header, where it covers neither the buttons nor the waiting changes. always there, so screen readers notice new text */
@@ -495,8 +499,8 @@ dialog>.actions .btn{flex:1 1 auto}
 #person #personWhole{position:relative;flex:none;width:252px;padding:16px;border:1px solid rgb(255 255 255/.11);background:radial-gradient(ellipse 75% 60% at 50% 55%,rgb(255 255 255/.2),rgb(255 255 255/.05));cursor:pointer;-webkit-tap-highlight-color:transparent}
 #person #personWhole[hidden]{display:none}
 #personWhole .bit{top:44px;font-size:26px}
-#personWhole img{display:block;width:100%;height:auto}
-@media(max-width:960px){#person .about{display:block}#person #personWhole{width:100%;margin-bottom:20px}#personWhole img{width:auto;height:300px;margin:0 auto}}
+#personWhole .whole{display:block;width:100%;height:auto}
+@media(max-width:960px){#person .about{display:block}#person #personWhole{width:100%;margin-bottom:20px}#personWhole .whole{width:auto;height:300px;margin:0 auto}}
 #personFace{position:relative;flex:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .nick.opens{cursor:pointer}
 @media(hover:hover){.nick.opens:hover{text-decoration:underline;text-underline-offset:3px}}
@@ -535,6 +539,13 @@ footer .words{margin:0;color:var(--dim)}
 .item .buttons{display:flex;gap:4px;flex:none;margin-right:-5px}
 .item>.pill{margin-right:-5px}
 #linkBox{margin-bottom:32px}
+.half>section+section{margin-top:32px}
+.fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
+.fresh>:is(p,label){grid-column:1/-1;padding:0;border:0;color:var(--dim);font-size:14px}
+.fresh>button{justify-self:start}
+.fresh>input{min-height:44px;padding:0 16px}
+#joinAddress,#joinPort{text-transform:none;user-select:text}
+@media(max-width:480px){.fresh{grid-template-columns:1fr}}
 #linkLook{flex:none;white-space:nowrap}
 #linkText{min-width:0}
 .item.mod>div:nth-child(2){flex:1 1 auto;min-width:0}
@@ -550,13 +561,13 @@ footer .words{margin:0;color:var(--dim)}
 .setting{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;cursor:pointer}
 .setting>span:first-child{flex:1;min-width:0}
 .setting>span{min-width:0}
-:is(#editor,#gameEditor,#worldEditor) small.bad{color:#ff8a8d}
-:is(#editor,#gameEditor,#worldEditor) small.bad:empty{display:none}
+.setting small.bad{color:#ff8a8d}
+.setting small.bad:empty{display:none}
 .setting.changed>span>span:first-child::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
 .setting:has(:disabled){cursor:default}
 /* what's locked is greyed out, but still easy to read. the lock itself stays bright */
 .setting:has(:disabled)>span>span:first-child{color:var(--faint)}
-:is(#editor,#gameEditor,#worldEditor) select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
+.setting select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
 /* big enough for a finger, without making the row taller */
 .lock{display:inline-grid;place-items:center;width:44px;height:44px;margin:-12px 0 -12px 2px;padding:0;border:0;border-radius:12px;background:none;color:var(--dim);vertical-align:middle;cursor:pointer}
 .lock[aria-pressed=true]{color:var(--ink)}
@@ -571,7 +582,7 @@ footer .words{margin:0;color:var(--dim)}
 .setting input[type=number]{appearance:textfield;-moz-appearance:textfield;flex:none;width:96px;text-align:right}
 .setting input::-webkit-inner-spin-button{appearance:none}
 .setting textarea,.setting input[type=password]{width:100%}
-.setting textarea{resize:vertical}
+.setting textarea{field-sizing:content;max-height:240px;resize:none}  /* as tall as what's in it */
 .setting input[aria-invalid=true]{border-color:#ff8a8d}
 /* a slider and its number. on a phone they get a line of their own, so there's room to be exact */
 .setting.slides{flex-wrap:wrap}
@@ -606,37 +617,55 @@ footer .words{margin:0;color:var(--dim)}
 .tap input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 .switch-box:checked::after{translate:20px;background-color:#111}
 html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{background-color:rgb(150 150 146/.45);box-shadow:var(--drop)}
-:is(#editor,#gameEditor,#worldEditor) .actions{align-items:center}
-:is(#editor,#gameEditor,#worldEditor):not(.changed) :is(#editSave,#gameSave,#worldSave){display:none}  /* it comes with the first change */
-:is(#editNote,#gameNote,#worldNote){flex:1 1 100%;font-size:14px;color:var(--dim)}
-:is(#editNote,#gameNote,#worldNote):empty{display:none}
-:is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){color:var(--ink)}
-@media(min-width:641px){:is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){flex:1 1 200px}}
 /* on a phone the words get their own line and the buttons fill the width below, sharing a line when they fit */
 #pending>span{flex-basis:160px}  /* so both buttons fit beside the words on a tablet too */
-@media(max-width:640px){:is(#editor,#gameEditor,#worldEditor).changed .actions>.btn{flex:1 1 0;min-width:max-content}#pending{padding:16px}}
+@media(max-width:640px){#pending{padding:16px}}
 @media(max-width:720px){#pending>span{flex-basis:100%}#pending>.btn{flex:1 1 0;min-width:max-content}}
-@media(max-width:360px){#pending>.btn,:is(#editor,#gameEditor,#worldEditor).changed .actions>.btn{padding:0 12px}}
-/* the other way to edit is up here, so the buttons at the bottom are only about your changes */
-.intro{min-height:24px;margin-bottom:16px}
+@media(max-width:360px){#pending>.btn,.save-bar>.btn{padding:0 12px}}
+.intro{margin-bottom:20px}
 .intro p{margin:0;font-size:14px;color:var(--dim)}
-:is(#editor,#gameEditor,#worldEditor)>.actions{margin-top:20px}
-.intro .words{font-size:14px}
-@media(min-width:641px){:is(#editNote,#gameNote,#worldNote){order:1;flex:1 1 0;margin-left:8px}}
-/* with something to save, the buttons stay in view. the waiting changes go there too, and they come first */
-body:not(:has(#pending:not([hidden]))) :is(#editor,#gameEditor,#worldEditor).changed .actions{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:4}
-/* unsaved settings look like the waiting changes on the files page */
-:is(#editor,#gameEditor,#worldEditor).changed .actions{gap:12px 20px;padding:16px var(--pad);border:1px solid var(--red);border-radius:20px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
-:is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){order:0;margin-left:0;font-size:inherit}  /* the words first and the buttons after, like the waiting changes */
+/* what isn't saved yet looks like the waiting changes on the game page, and stays in view, also over the window with what you changed */
+.save-bar{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%;max-width:720px;margin:0 auto;padding:14px 14px 14px var(--pad);border:1px solid rgb(255 138 42/.6);border-radius:20px;background:linear-gradient(rgb(255 138 42/.06),rgb(255 138 42/.06)),#181716;box-shadow:0 12px 40px rgb(0 0 0/.7)}
+.save-bar>span{flex:1 1 200px}
+.save-bar b{display:block;font:600 16px/1.45 var(--head)}
+.save-bar small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
+.save-bar .bad{flex:1 1 100%;margin:0;font-size:14px;color:#ff8a8d;overflow-wrap:anywhere;text-transform:none}
+@media(max-width:640px){.save-bar{padding:14px}.save-bar>span{flex-basis:100%}.save-bar>.btn{flex:1 1 0}}
+/* not a setting itself, so it doesn't look like one: it floats a little above the page, in the colour of what you changed */
+.glance{display:flex;align-items:center;gap:16px;width:100%;margin-bottom:32px;padding:14px 16px 14px 20px;border-color:rgb(255 138 42/.5);background:linear-gradient(120deg,rgb(255 138 42/.2),rgb(255 138 42/.05) 60%),#131110;box-shadow:0 18px 44px -10px #000,0 0 44px -14px rgb(255 138 42/.45);text-align:left;cursor:pointer;transition:translate .2s var(--out),border-color .2s}
+.glance:hover:enabled{translate:0 -2px;border-color:var(--brand)}
+.glance>b{flex:none;min-width:46px;padding:0 12px;border-radius:999px;background:var(--brand);color:#111;font:600 20px/46px var(--head);text-align:center}
+.glance>span:not(.btn){flex:1;min-width:0}
+.glance strong{display:block;font:600 17px/1.4 var(--head)}
+.glance small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
+.glance>.btn{display:inline-flex;align-items:center;flex:none;pointer-events:none}
+.glance.calm{border-color:var(--line);background:rgb(255 255 255/.03);box-shadow:0 18px 44px -10px #000;cursor:default}
+.glance.calm>b{background:rgb(255 255 255/.12);color:var(--ink)}
+@media(max-width:480px){.glance{gap:12px;padding:12px 14px}}
+.raw{margin:44px 0 0;text-align:center}
+.raw button{min-height:44px;padding:0 12px;font-size:14px;color:var(--faint)}
+.raw u{color:var(--dim);text-underline-offset:4px}
+#changedWindow{width:min(720px,calc(100% - 28px));padding:20px;border-color:rgb(255 138 42/.5)}
+#changedWindow>p{margin-bottom:16px;font-size:14px;color:var(--dim)}
+#changedWindow h2{margin:0}
+#changedWindow>.row{position:sticky;top:-20px;z-index:3;margin:-20px -20px 0;padding:14px 14px 8px 20px;background:rgb(34 34 33)}
+#changedWindow .save-bar{bottom:-6px;margin-top:16px}
+#changedWindow .setting{flex-wrap:wrap}
+#changedWindow .setting>span:first-child{flex:1 1 45%}
+#changedWindow .setting.wide>span:first-child{flex-basis:100%}
+.put{flex:0 0 auto;pointer-events:auto;scroll-margin:90px;min-height:32px;margin-right:auto;padding:0;font-size:14px;color:var(--brand)}
+.setting:has(.put)>.put{order:9}
+.setting:has(.put)::after{content:"";flex:1 1 100%;order:8}
+.setting:not(:has(.put:not([hidden])))::after{content:none}
+#textFiles{margin-bottom:16px}
+#textFiles [aria-pressed=true]{background-color:var(--ink);color:#111}
+#setHits{margin-bottom:32px}
 /* pages of settings start with a search box. what a section folds away is part of the same list */
-.find{margin-bottom:32px}
+.find{margin-bottom:20px}
 .find input{display:block;width:100%;min-height:48px;padding:0 20px;font-size:16px}
 .find input::-webkit-search-cancel-button{display:none}
-.found{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px}
-.found p{margin:12px 0 0;font-size:14px;color:var(--dim)}
-.found .words{font-size:14px;margin:0 0 -10px}
-.many .preset{margin-bottom:32px}
-.many .fold[aria-expanded=true]{border-bottom:1px solid var(--line)}
+#setFound{margin:12px 0 0;font-size:14px;color:var(--dim)}
+.preset{margin-top:32px}
 .pop{position:relative;display:flex}
 .setting>.pop{flex:none;max-width:60%}
 .pop select{appearance:none;max-width:100%;min-height:44px;padding:0 36px 0 16px;background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);font-size:15px;cursor:pointer}
@@ -714,7 +743,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
@@ -841,14 +870,15 @@ p.small:empty{display:none}
 #friendAppLink{justify-self:center;color:var(--ink)}
 #doorRest{padding-top:0;font-size:14px;color:var(--soft)}
 #doorRest .btn{margin-top:12px}
-#doorSetup{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#doorSetup{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+#doorSetup .btn{margin-top:0}
 #doorSetup code{font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
 [data-console=no] #commandForm{display:none!important}
 #whoami{color:var(--dim)}
 @media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
 /* what a helper may not press is not there. the panel refuses it too */
 [data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
-:is([data-role=moderator],[data-role=viewer]) :is(#stop,#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#configBox,#rulesBox,#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
+:is([data-role=moderator],[data-role=viewer]) :is(#stop,#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
 [data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
 #whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */

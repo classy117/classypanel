@@ -63,7 +63,7 @@ sudo bash ~/classypanel/install.sh
 - **Backups:** made at the times you pick and checked before they count. Restore or download one, and keep copies on up to ten other computers.
 - **Mods, plugins and datapacks:** changes are tried on a copy of your world first, after a backup. If the server doesn't come back, the old ones do.
 - **Players:** kick, ban and the whitelist, and a page for each player with time played and visits.
-- **Your say in it:** game settings and rules without editing files, restarts on a schedule when nobody is online, and two-step sign-in.
+- **Your say in it:** every setting and rule without editing files, several worlds or maps on one server, restarts on a schedule when nobody is online, and two-step sign-in.
 - **Updates:** new versions show up in settings and go in with one press. They're signed and checked, and Minecraft keeps running.
 
 It's made of systemd and small scripts, so if the panel breaks, the servers keep running. It's in beta: Minecraft can be vanilla, Fabric or
@@ -85,7 +85,7 @@ Still stuck? [Report it](https://github.com/classy117/classypanel/issues/new/cho
 
 ## more
 
-[guide](BETA.md) &nbsp;·&nbsp; [how it works, in detail](DETAILS.md) &nbsp;·&nbsp; [security](SECURITY.md) &nbsp;·&nbsp; [what's in and what waits](SCOPE.md) &nbsp;·&nbsp; [api](API.md) &nbsp;·&nbsp; [patch notes](app/static/patch-notes.md)
+[guide](BETA.md) &nbsp;·&nbsp; [how it works, in detail](DETAILS.md) &nbsp;·&nbsp; [security](SECURITY.md) &nbsp;·&nbsp; [what's in and what waits](SCOPE.md) &nbsp;·&nbsp; [design guide](DESIGN.md) &nbsp;·&nbsp; [api](API.md) &nbsp;·&nbsp; [patch notes](app/static/patch-notes.md)
 
 ## license
 

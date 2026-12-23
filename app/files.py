@@ -9,6 +9,7 @@ so a restart after a crash never brings in new mods. Old versions and removed fi
 /opt/minecraft/panel-files, until someone empties the trash.
 """
 import datetime
+import contextlib
 import fcntl
 import gzip
 import hashlib
@@ -447,10 +448,13 @@ def installed(kind):
 def extras():
     changes = load("pending.json", [])
     result = {"pending": changes, "undo": bool(load("last.json", [])), "mark": mark(), "test": load("test.json", None),
-              "setup": setup_now(), "next": load("setup.json", None), "problems": problems()}
+              "setup": setup_now(), "next": load("setup.json", None), "problems": problems(), "worlds": worlds()}
     for kind in KINDS:
         result[kind] = sorted(installed(kind).values(), key=lambda i: (i["info"].get("name") or i["file"]).lower())
     result["pending"] = [{**c, "info": packs.label(c["file"])} if c["kind"] == "datapacks" else c for c in changes]
+    going = load("world.json", None)
+    if going:
+        result["pending"].append({"do": going["do"], "kind": "worlds", "file": going["name"]})
     trash = []
     for kind in KINDS:
         folder = os.path.join(STORE, "trash", kind)
@@ -458,6 +462,11 @@ def extras():
             when, _, file = name.partition("-")
             if when.isdigit():
                 trash.append({"kind": kind, "id": name, "file": file, "time": int(when), "size": os.path.getsize(os.path.join(folder, name))})
+    folder = os.path.join(STORE, "trash", "worlds")
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        when, _, file = name.partition("-")
+        if when.isdigit():
+            trash.append({"kind": "worlds", "id": name, "file": file, "time": int(when), "size": folder_size(os.path.join(folder, name))})
     result["trash"] = sorted(trash, key=lambda t: t["time"], reverse=True)[:200]
     result["trash_all"] = {"count": len(trash), "size": sum(t["size"] for t in trash)}
     return result
@@ -481,8 +490,17 @@ def drop_change(changes, kind, name):
     changes[:] = [c for c in changes if c["kind"] != kind or c.get("replaced") != name]
 
 
+def same_world(kind):
+    """Datapacks belong to a world, so those changes and another world don't go in together."""
+    if kind == "datapacks" and load("world.json", None):
+        raise Problem("another world is waiting for the restart, and datapacks belong to a world. restart first, or cancel that.")
+
+
 def queue(do, kind, name):
+    if kind == "worlds" and do == "cancel":
+        return save("world.json", None)
     need_name(kind, name)
+    same_world(kind)
     changes = load("pending.json", [])
     drop_change(changes, kind, name)
     current = installed(kind).get(name)
@@ -502,6 +520,7 @@ def same_thing(kind, name, path):
 def queue_file(kind, name, path, replaces=None):
     """Queue a new file. The installed file it replaces, or another version of the same mod or
     datapack, is queued for removal."""
+    same_world(kind)
     changes = load("pending.json", [])
     drop_change(changes, kind, name)
     ident = same_thing(kind, name, path)
@@ -686,6 +705,139 @@ def upload(kind, name, size, stream, sha512=None, replaces=None, sha1=None, sha2
             os.remove(path)
 
 
+# ---------- worlds ----------
+#
+# A world is a folder in the server folder, and level-name in server.properties says which one is played. Another one waits in world.json until
+# the next restart from the page, like the other changes. A Paper server has the nether and the end of a world in folders next to it.
+
+WORLD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,38}[A-Za-z0-9]|[A-Za-z0-9]")
+BESIDE = ("", "_nether", "_the_end")
+sizes = {}
+
+
+def folder_size(path):
+    """How big a folder is, counted again after a minute."""
+    known = sizes.get(path)
+    if not known or time.monotonic() - known[0] > 60:
+        total = 0
+        for folder, _, names in os.walk(path):
+            for name in names:
+                with contextlib.suppress(OSError):
+                    total += os.lstat(os.path.join(folder, name)).st_size
+        if len(sizes) > 200:
+            sizes.clear()
+        known = sizes[path] = (time.monotonic(), total)
+    return known[1]
+
+
+def level(name):
+    """What the world itself says about it."""
+    try:
+        with gzip.open(os.path.join(SERVER, name, "level.dat")) as f:
+            data = read_nbt(f.read(20_000_000))["Data"]
+        return data if isinstance(data, dict) else {}
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, struct.error):
+        return {}
+
+
+def world_folders():
+    names = {entry.name for entry in os.scandir(SERVER) if entry.is_dir(follow_symlinks=False) and not entry.name.startswith(".")
+             and os.path.isfile(os.path.join(entry.path, "level.dat"))}
+    return sorted(name for name in names if not any(end and name.endswith(end) and name.removesuffix(end) in names for end in BESIDE))
+
+
+def worlds():
+    """Every world that's here, the one that's played first."""
+    now, found = world(), []
+    for name in [now, *(name for name in world_folders() if name != now)]:
+        said, path = level(name), os.path.join(SERVER, name)
+        version, played = said.get("Version"), said.get("LastPlayed")
+        found.append({"name": name, "now": name == now, "size": sum(folder_size(path + end) for end in BESIDE), "played": played if isinstance(played, int) and played > 0 else None,
+                      "version": str(version.get("Name"))[:40] if isinstance(version, dict) and version.get("Name") else None, "hardcore": bool((said.get("difficulty_settings") or said).get("hardcore"))})
+    return found
+
+
+def queue_world(wanted):
+    """Another world, or a new one, from the next restart on. Or one goes to the trash."""
+    do, name, going = wanted.get("do"), wanted.get("name"), load("world.json", None)
+    if not isinstance(name, str) or not WORLD.fullmatch(name):
+        raise Problem("use letters, numbers, spaces and dashes for the name, at most 40 of them.", 400)
+    if do in ("new", "use") and any(change["kind"] == "datapacks" for change in load("pending.json", [])):
+        raise Problem("datapack changes are waiting for the restart, and datapacks belong to a world. restart first, or cancel those.")
+    if do == "new":
+        seed = wanted.get("seed") or ""
+        if not isinstance(seed, str) or len(seed) > 100 or not seed.isprintable():
+            raise Problem("that seed is too long.", 400)
+        taken = {entry.lower() for entry in os.listdir(SERVER)} | HIDDEN | {"datapacks", "plugins", "config"}
+        if any(name.lower() + end in taken for end in BESIDE):
+            raise Problem("there's something with that name already. pick another one.")
+        return save("world.json", {"do": "new", "name": name, "seed": seed.strip(), "packs": wanted.get("packs") is not False})
+    if name not in world_folders():
+        raise Problem("that world isn't here any more", 404)
+    if do == "use":
+        made, now = (level(name).get("Version") or {}).get("Name"), (load("setup.json", None) or setup_now() or {}).get("version")
+        if made and now and compat.newer(str(made), now) is True:
+            raise Problem(f"that world was played on minecraft {made}, and it can't go back to {now}.", 422)
+        return save("world.json", None if name == world() else {"do": "use", "name": name})
+    if do != "remove":
+        raise Problem("unknown action", 404)
+    if name == world():
+        raise Problem("that's the world you're playing on. go to another one first.")
+    if going and going["name"] == name:
+        raise Problem("that world is waiting for the restart. cancel that first.")
+    folder = os.path.join(STORE, "trash", "worlds", f"{time.time_ns() // 1_000_000}-{name}")
+    os.makedirs(folder, mode=0o750)
+    for end in BESIDE:
+        if os.path.isdir(os.path.join(SERVER, name + end)):
+            os.rename(os.path.join(SERVER, name + end), os.path.join(folder, name + end))
+
+
+def restore_world(when, name):
+    folder = os.path.join(STORE, "trash", "worlds", f"{when}-{name}")
+    if not when.isdigit() or not WORLD.fullmatch(name) or not os.path.isdir(folder):
+        raise Problem("that isn't in the trash any more", 404)
+    if any(os.path.lexists(os.path.join(SERVER, name + end)) for end in BESIDE):
+        raise Problem("there's another world with that name now.")
+    for part in os.listdir(folder):
+        os.rename(os.path.join(folder, part), os.path.join(SERVER, part))
+    os.rmdir(folder)
+
+
+def set_properties(values):
+    """Change a few lines of server.properties, and leave the rest as it is."""
+    path = os.path.join(SERVER, "server.properties")
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.read().splitlines()
+    for key, value in values.items():
+        line = key + "=" + re.sub(r"^ |[\\=:#!]", lambda m: "\\" + m[0], value)
+        places = [n for n, old in enumerate(lines) if re.match(rf"\s*{re.escape(key)}\s*[=:]", old)]
+        if places:
+            lines[places[-1]] = line
+        else:
+            lines.append(line)
+    replace_file(path, ("\n".join(lines) + "\n").encode("utf-8", "surrogateescape"), os.stat(path).st_mode & 0o777)
+
+
+def enter_world(going):
+    """Minecraft is off. The next start is in this world, and makes it if it's new."""
+    name, values = going["name"], {"level-name": going["name"]}
+    folder, old = os.path.join(SERVER, name), home("datapacks")
+    if going["do"] == "new":
+        if os.path.lexists(folder):
+            raise Problem("there's something with that name already")
+        values["level-seed"] = going["seed"]
+        os.makedirs(folder, mode=0o750)
+        if going.get("packs") and os.path.isdir(old):
+            shutil.copytree(old, os.path.join(folder, "datapacks"))
+    elif not os.path.isdir(folder):  # the test start works in a copy from the backup, which may be from before this one was put back
+        for end in BESIDE:
+            if os.path.isdir(os.path.join(BASE, "server", name + end)):
+                shutil.copytree(os.path.join(BASE, "server", name + end), folder + end)
+        if not os.path.isdir(folder):
+            raise Problem("that world isn't here any more")
+    set_properties(values)
+
+
 # ---------- the Minecraft version and mode ----------
 
 def setup_now():
@@ -743,7 +895,7 @@ def problems():
 
 def mark():
     """A fingerprint of the queue and what it changes, so a passed test only counts for exactly that."""
-    parts = [setup_now(), load("setup.json", None), load("pending.json", [])]
+    parts = [setup_now(), load("setup.json", None), load("pending.json", []), load("world.json", None)]
     for kind in KINDS:
         parts.append(sorted((name, item["on"], item["info"]["sha512"]) for name, item in installed(kind).items()))
         folder = os.path.join(STORE, "pending", kind)
@@ -811,11 +963,14 @@ def clear():
         drop_change(changes, change["kind"], change["file"])
     save("pending.json", [])
     save("setup.json", None)
+    save("world.json", None)
     shutil.rmtree(os.path.join(STORE, "pending", "server"), ignore_errors=True)
 
 
 def restore_trash(kind, ident):
     when, _, name = str(ident).partition("-")
+    if kind == "worlds":
+        return restore_world(when, name)
     need_name(kind, name)
     path = os.path.join(STORE, "trash", kind, str(ident))
     if not when.isdigit() or not os.path.isfile(path):
@@ -832,6 +987,7 @@ def empty_trash():
         for name in os.listdir(folder) if os.path.isdir(folder) else []:
             if name.partition("-")[0].isdigit():
                 os.remove(os.path.join(folder, name))
+    shutil.rmtree(os.path.join(STORE, "trash", "worlds"), ignore_errors=True)
 
 
 def undo_last():
@@ -841,7 +997,9 @@ def undo_last():
         raise Problem("there's nothing to undo", 404)
     for step in steps:
         try:
-            if step["do"] == "restore":
+            if step["do"] == "world":
+                queue_world({"do": "use", "name": step["name"]})
+            elif step["do"] == "restore":
                 restore_trash(step["kind"], step["trash"])
             else:
                 queue(step["do"], step["kind"], step["file"])
@@ -851,7 +1009,7 @@ def undo_last():
 
 
 def arm():
-    if not load("pending.json", []) and not load("setup.json", None):
+    if not any(load(name, None) for name in ("pending.json", "setup.json", "world.json")):
         raise Problem("there are no changes waiting")
     save("armed.json", time.time())
 
@@ -884,6 +1042,8 @@ def rehearse():
     setup = load("setup.json", None)
     if setup:
         put_in_server_files(setup)
+    if load("world.json", None):
+        enter_world(load("world.json", None))
     for change in sorted(load("pending.json", []), key=lambda c: c["do"] == "add"):
         do, kind, name = change["do"], change["kind"], change["file"]
         need_name(kind, name)
@@ -902,8 +1062,8 @@ def rehearse():
 
 def apply():
     """Make the queued changes. One that fails is skipped, and the server still starts."""
-    setup = load("setup.json", None)
-    if not load("pending.json", []) and not setup:
+    setup, going = load("setup.json", None), load("world.json", None)
+    if not load("pending.json", []) and not setup and not going:
         return
     with Locked():
         armed = load("armed.json", 0)
@@ -920,6 +1080,15 @@ def apply():
                 print(f"ERROR: the panel could not switch versions, so nothing was changed: {error}", flush=True)
                 return
         undo = []
+        if going:
+            before = world()
+            try:
+                enter_world(going)
+                undo.append({"do": "world", "name": before})
+                print(f"panel: now the world {going['name']}", flush=True)
+                save("world.json", None)
+            except (OSError, shutil.Error, Problem) as error:
+                print(f"ERROR: the panel could not go to the world {going['name']}: {error}", flush=True)
         changes = load("pending.json", [])
         for change in sorted(changes, key=lambda c: c["do"] == "add"):  # removals first
             do, kind, name = change["do"], change["kind"], change["file"]
@@ -987,6 +1156,8 @@ def handle(request, stream):
             undo_last()
         elif op == "setup":
             set_setup(request)
+        elif op == "world":
+            queue_world(request)
         elif op == "clear":
             clear()
         elif op == "allow":

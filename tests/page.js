@@ -108,12 +108,14 @@ document.activeElement = document.body;
 // A small server behind it
 const asked = [];
 let refuse = null, away = 0;
-const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: ['rules'],
+const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: ['rules', 'schedule'],
   players: { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }, memory: { used: 1e9, limit: 5e9 }, disk: { used: 1e9, total: 9e9 }, log: { reset: true, cursor: 'c', lines: [{ time: Date.now(), level: 'INFO', text: 'hello' }] }, chat: [], problems: [], files: true, console: true,
   locked: [], unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
 const amount = (key, value, low, high) => ({ key, value, kind: 'number', low, high, usual: value, whole: Number.isInteger(high) && !String(value).includes('.'), about: '' });
 const options = { presets: ['Apocalypse'], game: [amount('MaxPlayers', '8', 1, 254), { key: 'PVP', value: 'true', kind: 'switch', about: 'players can fight', later: false }],
   world: [{ key: 'Zombies', value: '4', kind: 'menu', choices: [['1', 'Insane'], ['4', 'Normal']], usual: '4', about: '' }, amount('ZombieConfig.PopulationMultiplier', '0.65', 0, 4), { key: 'SomeMod.Loud', value: 'true', kind: 'switch', about: 'very' }] };
+const texts = { game: '# players can fight\nPVP=true\n\nMaxPlayers=8\n', world: 'SandboxVars = {\n    VERSION = 6,\n    Zombies = 4,\n    ZombieConfig = {\n        PopulationMultiplier = 0.65,\n    },\n    SomeMod = {\n        Loud = true,\n    },\n}\n' };
+const properties = { path: 'server.properties', mark: 'a', text: 'motd=hi\nmax-players=20\nwhite-list=true\nlevel-name=world\nmymod.speed=3\n' }, rules = { keep_inventory: false, pvp: true, random_tick_speed: 3 };
 const person = (name, more) => ({ id: '', name, listed: false, op: false, banned: false, reason: '', seen: 1, ...more });
 window.fetch = async (where, { body } = {}) => {
   const request = body && JSON.parse(body), end = String(where).split('?')[0].split('/').pop();
@@ -121,8 +123,12 @@ window.fetch = async (where, { body } = {}) => {
   asked.push([end, request]);
   if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
   if (end === 'options' && request.op === 'save') for (const [key, value] of Object.entries(request.set)) options[request.which].find((one) => one.key === key).value = value;
+  if (end === 'options' && request.op === 'text') return { ok: true, status: 200, json: async () => ({ text: texts[request.which] }) };
+  if (end === 'files' && request.op === 'write') Object.assign(properties, { text: request.text, mark: properties.mark + 'a' });
+  if (end === 'files' && ['read', 'write'].includes(request.op)) return { ok: true, status: 200, json: async () => ({ ...properties }) };
+  if (end === 'rule') rules[request.rule] = request.value;
   if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
-  const answer = { options, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  const answer = { options, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, updates: shop, files: shop ? shop : request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
@@ -220,7 +226,9 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   type('w'); assert.ok(shown()); box.blur(); assert.equal(shown(), null);
 
   // Haptics: an iPhone needs a finger on a real switch, and an Android phone vibrates.
-  const players = document.querySelectorAll('#views button')[1], rule = document.querySelector('#rules .switch-box');
+  openPage('config'); await settle(); openPart('basics'); await settle();
+  const players = document.querySelectorAll('#views button')[1], rule = document.querySelector('#setBody .switch-box');
+  leavePart(); openPage('main'); await settle();
   assert.equal($('feelBox').hidden, !phone);
   assert.equal(rule.hasAttribute('switch'), phone === 'iphone');
   if (phone === 'iphone') {
@@ -297,20 +305,24 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   // Settings: a list, and a page behind each line that leads back to it. Pressing the page's own name leads back too.
   const open = () => document.querySelectorAll('#configPage .inside').filter((one) => !one.hidden).map((one) => one.id);
   assert.deepEqual([$('configHome').hidden, open()], [false, []]);
-  for (const name of ['config', 'rules', 'backups', 'helpers', 'alerts', 'pair', 'release']) {
+  for (const name of ['backups', 'helpers', 'alerts', 'pair', 'release']) {
     $(name + 'More').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [true, [name + 'Rest']], name);
     $(name + 'Rest').querySelector('.back').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []], name);
   }
+  for (const name of ['basics', 'joining', 'world', 'text']) {
+    openPart(name); await settle(); assert.deepEqual([$('configHome').hidden, open()], [true, ['setRest']], name);
+    $('setRest').querySelector('.back').click(); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []], name);
+  }
   // With room for it, the list stays, something is always open next to it, and pressing "settings" again doesn't close it.
   openPage('main'); await settle(); wide.matches = true; openPage('config'); await settle();
-  const lit = () => document.querySelectorAll('#configHome .folder').filter((one) => one.getAttribute('aria-current') === 'true').map((one) => one.id);
-  assert.deepEqual([$('configHome').hidden, open(), lit()], [false, ['configRest'], ['configMore']]);
+  const lit = () => document.querySelectorAll('#configHome .folder').filter((one) => one.getAttribute('aria-current') === 'true').map((one) => one.id || one.dataset.part);
+  assert.deepEqual([$('configHome').hidden, open(), lit()], [false, ['setRest'], ['basics']]);
   $('alertsMore').click(); await settle(); openPage('config'); assert.deepEqual([$('configHome').hidden, open(), lit()], [false, ['alertsRest'], ['alertsMore']]);
   assert.equal($('alertsBox').children.at(-1).id, 'devices', 'the devices are at the bottom');
   wide.matches = false; showPart(part); assert.deepEqual([$('configHome').hidden, open()], [true, ['alertsRest']], 'a window made narrow keeps what you picked');
-  wide.matches = true; showPart(''); assert.deepEqual(open(), ['configRest']);
+  wide.matches = true; showPart(''); assert.deepEqual(open(), ['setRest']);
   // A helper has only what's their own.
-  const was = last.me; last.me = { id: 'h', name: 'x', role: 'viewer' }; showPart('config'); assert.deepEqual(open(), ['pairRest']); last.me = was; showPart('');
+  const was = last.me; last.me = { id: 'h', name: 'x', role: 'viewer' }; showPart('joining'); assert.deepEqual(open(), ['pairRest']); last.me = was; showPart('');
   openPage('main'); await settle(); assert.deepEqual(open(), []); wide.matches = false; openPage('config'); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []]);
   openPage('main'); drawLogs([{ time: 1, text: 'the server started' }]); assert.match($('logs').textContent, /the server started/);
   // The logs have the console's three buttons.
@@ -402,23 +414,32 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   Object.assign(state, { id: 'zomboid', name: 'knoxtown', files: false, chat: undefined, can: ['options', 'schedule'], unapplied: ['world:Zombies', 'world:ZombieConfig.PopulationMultiplier'] }); delete state.chat;
   openPage('main'); await refresh(); openPage('config'); await settle();
   assert.deepEqual(document.querySelectorAll('#views button').filter((b) => !b.hidden).map((b) => b.dataset.view), ['main', 'config']);
-  assert.deepEqual([$('configBox').hidden, $('gameBox').hidden, $('worldBox').hidden], [true, false, false]);
   assert.match($('waitsText').textContent, /: how many zombies changed/, 'the number that goes with a menu isn\'t mentioned');
-  const row = (which, name) => $(which + 'Settings').querySelectorAll('.setting').find((one) => one.children[0].children[0].textContent === name), field = (which, name, tag) => row(which, name).querySelectorAll(tag)[0];
-  assert.equal(row('world', 'loud').closest('.box').parentNode.children[0].textContent, 'from some mod', 'what a mod adds gets a section of its own');
-  assert.equal(field('world', 'how many zombies', 'select').value, '4');
-  field('world', 'how many zombies', 'select').value = '1'; field('world', 'how many zombies', 'select').fire('input');
-  assert.equal(field('world', 'how many', 'input').value, '2.5', 'the menu fills in its number');
-  assert.ok(dirty()); assert.match($('worldNote').textContent, /2 changes/); assert.equal($('worldEditor').classList.contains('changed'), true);
-  $('worldFind').value = 'cars'; $('worldFind').oninput(); assert.equal(row('world', 'how many zombies').hidden, true); $('worldFind').value = ''; $('worldFind').oninput(); assert.equal(row('world', 'how many zombies').hidden, false);
-  field('game', 'player limit', 'input').value = '300'; field('game', 'player limit', 'input').fire('input'); assert.equal($('gameSave').disabled, true, 'too many');
-  field('game', 'player limit', 'input').value = '8'; field('game', 'player limit', 'input').fire('input'); assert.equal($('gameSave').disabled, true, 'back to what it was');
-  $('gameFind').value = 'zombies'; $('gameFind').oninput(); assert.match($('gameElse').textContent, /in world settings$/);
-  $('gameElse').click(); await settle(); assert.deepEqual([$('gameFind').value, $('worldFind').value, $('worldRest').hidden], ['', 'zombies', false], 'what you looked for goes along');
-  $('worldFind').value = ''; $('worldFind').oninput();
-  $('worldEditor').requestSubmit(); await new Promise((done) => setTimeout(done, 750));
-  assert.deepEqual(asked.filter(([end, r]) => end === 'options' && r.op === 'save').map(([, r]) => r.set), [{ Zombies: '1', 'ZombieConfig.PopulationMultiplier': '2.5' }]);
-  assert.equal(dirty(), false); assert.match($('worldNote').textContent, /restart the server/);
+  const row = (name, box = 'setBody') => $(box).querySelectorAll('.setting').find((one) => one.children[0].children[0].textContent === name), field = (name, tag, box) => row(name, box).querySelectorAll(tag)[0];
+  const put = (name, tag, value, box) => { field(name, tag, box).value = value; field(name, tag, box).fire('input'); }, lines = () => $('setList').querySelectorAll('small.wait').map((one) => one.textContent);
+  assert.equal($('setFind').placeholder, 'search all 5 settings'); assert.deepEqual([$('glanceTitle').textContent, $('glance').disabled], ['nothing changed yet', true]);
+  openPart('others'); await settle(); assert.equal(row('loud').closest('.box').parentNode.children[0].textContent, 'from some mod', 'what a mod adds gets a part of its own');
+  openPart('creatures'); await settle(); assert.equal(field('how many zombies', 'select').value, '4');
+  put('how many zombies', 'select', '1'); assert.equal(book.edits.get('world:ZombieConfig.PopulationMultiplier'), '2.5', 'the menu fills in its number');
+  assert.ok(dirty()); assert.match($('editNote').textContent, /2 changes/); assert.match($('editWhen').textContent, /after a restart/); assert.deepEqual(lines(), ['2 changes not saved yet']);
+  // The same change is everywhere: in the basics, in the search, in the window and in the text.
+  openPart('basics'); await settle(); assert.equal(field('how many zombies', 'select').value, '1');
+  put('player limit', 'input', '300'); assert.deepEqual([$('editSave').disabled, field('player limit', 'input').getAttribute('aria-invalid')], [true, 'true'], 'too many');
+  put('player limit', 'input', '8'); assert.deepEqual([$('editSave').disabled, book.edits.size], [false, 2], 'back to what it was');
+  $('setFind').value = 'zombies many'; $('setFind').oninput(); assert.deepEqual([$('setFound').textContent.endsWith(' settings') || $('setFound').textContent === '1 setting', field('how many zombies', 'select', 'setHits').value], [true, '1']);
+  $('setFind').value = 'nonsense'; $('setFind').oninput(); assert.match($('setFound').textContent, /nothing by that name/); $('setFind').value = ''; $('setFind').oninput(); assert.equal($('setHits').children.length, 0);
+  $('glance').click(); assert.ok($('changedWindow').open); assert.equal(field('how many zombies', 'select', 'changedRows').value, '1'); assert.equal($('saveBar').closest('#changedWindow'), $('changedWindow'), 'it can be saved from there');
+  row('how many zombies', 'changedRows').querySelector('.put').onclick({ preventDefault() {} }); assert.equal(book.edits.size, 0, 'put back'); put('how many zombies', 'select', '1', 'changedRows');
+  $('changedWindow').close(); assert.equal($('saveBar').closest('#configPage'), $('configPage'));
+  openPart('text'); await settle(); assert.match($('editText').value, /PVP=true/); $('textFiles').children[1].onclick(); await settle();
+  assert.match($('editText').value, /Zombies = 1,[^]*PopulationMultiplier = 2\.5,/);
+  const typed = (from, to) => { $('editText').value = $('editText').value.replace(from, to); $('editText').oninput(); return $('editProblem').textContent; }, whole = $('editText').value;
+  assert.match(typed('Zombies = 1,', 'Zombies = 9,'), /line 3, Zombies: use one of/); assert.equal($('editSave').disabled, true);
+  $('editText').value = whole; assert.match(typed('Zombies = 1,', 'Zombies = 1'), /line 3 needs a comma/); $('editText').value = whole; assert.match(typed('    VERSION = 6,\n', ''), /VERSION is missing/);
+  $('editText').value = whole; assert.equal(typed('Loud = true', 'Loud = false'), ''); assert.equal(book.edits.get('world:SomeMod.Loud'), 'false', 'and what you type is a change like the others');
+  asked.length = 0; $('editSave').click(); await new Promise((done) => setTimeout(done, 2600));
+  assert.deepEqual(asked.filter(([end, r]) => end === 'options' && r.op === 'save').map(([, r]) => r.set), [{ Zombies: '1', 'ZombieConfig.PopulationMultiplier': '2.5', 'SomeMod.Loud': 'false' }]);
+  assert.deepEqual([dirty(), $('saveBar').hidden], [false, true]); leavePart();
   // Zomboid's players: other names, other words, and reactions of their own.
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players'], chat: [{ time: 1, level: 'INFO', text: '', chat: { who: '', text: 'Big Al-2 left the game', about: 'Big Al-2' } }] });
   // The same name in both games is two faces, and the app opens on the server it was on.
@@ -427,7 +448,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
   await refresh(); openPage('players'); await settle();
   assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);
-  assert.match($('joinNote').textContent, /192\.0\.2\.7.*port 16261.*leave the server password empty/);
+  assert.match($('joinBox').textContent, /192\.0\.2\.7.*16261.*leave the server password empty/);
   // Only what's needed goes out of the folder, by its place in it. The body's pictures are known by their name.
   const file = (path) => ({ name: path.split('/').pop(), size: 3, webkitRelativePath: path, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
   $('lookFiles').files = [file('textures/Cow.png'), file('textures/Clothes/Hat/Red.png'), file('textures/other/Red.png')]; asked.length = 0; await $('lookFiles').onchange();
@@ -439,31 +460,41 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.ok(kinds.has('turned') && kinds.has('love') && !kinds.has('hissing'));
   assert.equal(readable(encodeURIComponent('Big Al-2')), 'Big Al-2'); assert.equal(readable('%'), '');
   leavePerson(); crew = null; roster = null;
-  // Its add-ons look and work like Minecraft's: a mode, updates to download first, a trash. Its two locks are its own.
+  // Its game page looks and works like Minecraft's: a mode, updates to download first, a trash. Its two locks are its own.
   const lamp = { id: '1000001', name: 'Better Lamps', size: 2e6, picture: false, on: true, made: 1, unread: false, maps: [], update: true, gone: false, wait: null, mods: [{ id: 'Lamps', name: 'Better Lamps', version: '1.2', old: false, java: false, least: '', on: true }] };
   shop = { game: { version: '42.23.0', build: '1' }, mode: 'modded', next_mode: 'modded', trash: [{ id: '1000003', name: 'Tools', size: 1e6, time: 1 }], items: [lamp, { ...lamp, id: '1000002', name: 'Oak Town', on: false, update: false, mods: [] }],
-    pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
+    worlds: [{ id: '', name: 'Knox', now: true, size: 3e6, played: 1, without: [] }, { id: '17', name: 'Second Town', now: false, size: 2e6, played: 1, without: ['Lamps'] }], pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'], locked: ['Zombies'] }); await refresh(); openPage('mods'); await settle();
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
   assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available.*update.*Oak Town.*off/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
   assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'Modded', '1 mod is off', 'download update', '1 mod, 1 mb']);
+  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['maps', 'new map', 'make map', true]);
+  assert.match($('worlds').textContent, /Knox.*in use now.*Second Town.*mods that are off now: Lamps/);
+  $('worldNew').click(); assert.equal($('worldForm').hidden, false); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
+  assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-new', name: 'Third', seed: 'abc' }); await new Promise((done) => setTimeout(done, 900)); assert.equal($('worldForm').hidden, true);
   asked.length = 0; $('checkUpdates').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'updates')[1], { op: 'get', ids: ['1000001'] });
   $('maps').querySelectorAll('button').find((b) => b.textContent === '\u2193' && !b.disabled).onclick(); await settle(); assert.deepEqual(asked.filter(([end]) => end === 'files').at(-1)[1], { op: 'change', do: 'maps', order: ['Elm', 'Oak'] });
   shop = { ...shop, next_mode: 'plain', pending: [{ do: 'update', id: '1000001', name: 'Better Lamps' }], items: [{ ...lamp, update: false, wait: 'update' }] }; await loadExtras();
   assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value], [false, 'apply update and restart', 'after the restart: Vanilla', 'plain']);
   assert.match($('workshop').textContent, /will be replaced by the new version/);
   shop = null; openPage('config'); await settle();
-  assert.deepEqual([field('world', 'how many zombies', 'select').disabled, field('world', 'how many', 'input').disabled], [true, false]);
+  openPart('basics'); await settle(); assert.deepEqual([field('how many zombies', 'select').disabled, field('player limit', 'input').disabled], [true, false]); leavePart();
   state.locked = []; vm.runInThisContext("extras = null");
-  Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: ['rules'], unapplied: [] }); closeEditor(); openPage('main'); await refresh();
-  // Minecraft's two pages have the same search box.
-  const inView = (box) => $(box).querySelectorAll('.setting').filter((one) => !one.hidden && !one.parentNode.parentNode.hidden).length, seek = (which, words) => { $(which + 'Find').value = words; $(which + 'Find').oninput(); };
-  const every = inView('settings');
-  seek('config', 'distance'); assert.deepEqual([inView('settings'), $('configFound').textContent, $('configElse').hidden], [2, '2 settings', true]);
-  seek('config', 'pvp'); assert.deepEqual([inView('settings'), $('configFound').textContent, $('configElse').textContent], [0, 'nothing on this page.', '1 in game rules']);
-  $('configElse').click(); await settle(); assert.deepEqual([$('configFind').value, inView('settings'), $('rulesFind').value, inView('rules'), $('rulesRest').hidden], ['', every, 'pvp', 1, false]);
-  $('editText').value = 'white-list=true'; seek('config', 'whitelist'); assert.equal($('configFound').textContent, 'white-list is under "edit as text".');
-  closeEditor(); assert.deepEqual([$('rulesFind').value, $('configFind').value, inView('settings')], ['', '', every], 'leaving starts over');
+  Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: ['rules'], unapplied: [] }); closeSettings(); openPage('main'); await refresh();
+  // Minecraft's settings are the same page, with server.properties and the game rules in it.
+  openPage('config'); await settle(); openPart('basics'); await settle(); await settle();
+  for (const [, , , ...groups] of MINECRAFT) for (const [, ...list] of groups) for (const one of list) assert.ok(one === '--' || one.length === 5, String(one));
+  const keys = MINECRAFT.flatMap(([, , , ...groups]) => groups.flatMap(([, ...list]) => list.filter((one) => one !== '--').map(([key]) => key))); assert.equal(new Set(keys).size, keys.length);
+  for (const key of MINECRAFT_BASICS) assert.ok(keys.includes(key), key);
+  assert.equal(row('raids'), undefined, 'a rule this version doesn\'t have isn\'t there');
+  asked.length = 0; put('player limit', 'input', '30'); field('keep inventory', 'input').checked = true; field('keep inventory', 'input').fire('input');
+  assert.match($('editWhen').textContent, /some right away, the rest after a restart/);
+  openPart('text'); await settle(); assert.match($('editText').value, /max-players=30/); $('editText').value += 'pvp-mod=1\n'; $('editText').oninput();
+  $('editSave').click(); await new Promise((done) => setTimeout(done, 2600));
+  assert.equal(properties.text, 'motd=hi\nmax-players=30\nwhite-list=true\nlevel-name=world\nmymod.speed=3\npvp-mod=1\n', 'only those lines');
+  assert.deepEqual([asked.filter(([end]) => end === 'rule').map(([, r]) => r), dirty()], [[{ rule: 'keep_inventory', value: true }], false]);
+  leavePart(); seek('distance'); assert.match($('setFound').textContent, /^\d settings$/); seek('level-name'); assert.equal($('setFound').textContent, 'level-name is under "edit as text".');
+  seek('mymod'); assert.equal($('setFound').textContent, '1 setting'); openPage('main'); openPage('config'); assert.equal($('setFind').value, '', 'leaving starts over');
   openPage('main'); await refresh();
   assert.equal(document.querySelectorAll('#views button').filter((b) => b.hidden).length, 0);
 
@@ -476,4 +507,4 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.deepEqual(broken, []);
   console.log('ok');
   process.exit(0);
-})().catch((error) => { console.error(error); process.exit(1); });
+})().catch((error) => { console.error(error, error.actual, error.expected); process.exit(1); });

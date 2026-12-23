@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -199,9 +200,58 @@ def settings():
                 item["value"] = f"{float(item['value']):g}" if abs(float(item["value"])) < 100000 else item["value"]
             item["value"] = item["value"].encode("utf-8", "replace").decode()
             shown[item["key"]] = item
+        first = {item["key"]: item["value"] for item in read_world(load(os.path.join(PRESETS, "Apocalypse.lua")) or "")} if which == "world" else {}
+        for item in shown.values():
+            if not item.get("usual") and (usual := normal(which, item, first)) is not None:
+                item["usual"] = usual
         answer[which] = list(shown.values())
     answer["presets"] = presets()
     return answer
+
+
+# How the game comes, where its files don't say so themselves. Every other switch in NAME.ini starts out off, and every other text empty.
+NORMALLY_ON = set("""AllowCoop AllowDestructionBySledgehammer BackupsOnStart BackupsOnVersionChange BanKickGlobalSound DenyLoginOnOverloadedServer
+DisableRadioAdmin DisableRadioGM DisableRadioInvisible DisplayUserName DoLuaChecksum Faction GlobalChat HidePlayersBehindYou
+MouseOverToSeeDisplayName Open PVP PVPLogToolChat PVPLogToolFile PauseEmpty PerkLogs SafehouseAllowFire SafehouseAllowLoot SafehouseAllowTrepass
+SafehouseDisableDisguises SafehousePreventsLootRespawn SafetySystem ShowSafety SneakModeHideFromOtherPlayers SteamVAC Voice3D VoiceEnable""".split())
+NORMALLY = {"ChatStreams": "s,r,a,w,y,sh,f,all", "SpawnPoint": "0,0,0", "BadWordReplacement": "[HIDDEN]", "BadWordPolicy": "3", "AntiCheatNoClip": "4",
+            "AntiCheatPacketException": "4", "AntiCheatPacketRate": "3"}
+OWN_TEXT = {"PublicName": "", "ServerWelcomeMessage": "Welcome to Project Zomboid Multiplayer!", "ClientCommandFilter": "-vehicle.*;", "ClientActionLogs": "ISEnterVehicle;"}  # how the game's own long ones start
+
+
+def normal(which, item, first):
+    """How the game comes, for a setting where the file doesn't say it. None if that's not known."""
+    key = item["key"]
+    if which == "world":
+        return first.get(key, "" if item["kind"] == "text" else None)
+    if key in OWN_TEXT:
+        return item["value"] if item["value"].startswith(OWN_TEXT[key]) else None
+    if key in NORMALLY:
+        return NORMALLY[key]
+    if item["kind"] == "switch":
+        return "true" if key in NORMALLY_ON else "false"
+    return "2" if key.startswith("AntiCheat") else "" if item["kind"] in ("text", "secret") else None
+
+
+def text_of(which):
+    """A whole file, to edit as text. What the page may not show is left out, along with what the game says about it."""
+    if which not in READ:
+        raise Problem("bad request", 400)
+    text = load(files()[which])
+    if text is None:
+        raise Problem("zomboid hasn't made its settings yet. start it once first.")
+    lines, notes = [], []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        found = re.match(r"\s*(\w+)\s*=", line) if which == "game" else None
+        if which == "game" and line.startswith("#"):
+            notes.append(line)
+            continue
+        if not found or found[1] not in HIDDEN | SECRET:
+            lines += notes + [line]
+        elif lines and not lines[-1]:
+            lines.pop()  # so its empty line goes too
+        notes = []
+    return {"text": "\n".join(lines + notes).encode("utf-8", "replace").decode()}
 
 
 def presets():
@@ -675,7 +725,8 @@ def read_state():
     except (OSError, ValueError):
         state = {}
     # "parked": while everything is off (vanilla), which mods and maps were on. "trash": what was removed, until somebody empties it.
-    return {"next": state.get("next"), "kept": state.get("kept") or [], "undo": state.get("undo"), "parked": state.get("parked"), "trash": state.get("trash") or []}
+    return {"next": state.get("next"), "kept": state.get("kept") or [], "undo": state.get("undo"), "parked": state.get("parked"), "trash": state.get("trash") or [],
+            "world": state.get("world"), "was": state.get("was")}  # the map that's coming, and the one from before, for "undo"
 
 
 def write_state(state):
@@ -813,7 +864,7 @@ def change_mods(request):
         goal = json.loads(json.dumps(state["next"] or now))
         parked = goal.get("parked")
         ours = set(now["items"]) | set(goal["items"]) | set(state["kept"])
-        if do in ("on", "off", "remove", "cancel", "mod") and item not in ours:
+        if do in ("on", "off", "remove", "cancel", "mod") and item not in ours and item != "world":
             raise Problem("that mod isn't here any more", 404)
         if do == "add":
             for one in [str(i) for i in request.get("ids") or []]:
@@ -826,6 +877,10 @@ def change_mods(request):
             for one in [str(i) for i in request.get("ids") or []]:
                 if one not in ours and workshop.ITEM.fullmatch(one):
                     drop_fresh(one)
+        elif do in ("world-new", "world-use", "world-remove") or item.startswith("world") and do in ("restore", "cancel"):
+            change_world(do, item, request, state)
+            write_state(state)
+            return mods()
         elif do == "restore":
             if not any(t["id"] == item for t in state["trash"]) or not inside(item, game):
                 raise Problem("that isn't in the trash any more", 404)
@@ -886,12 +941,14 @@ def change_mods(request):
             for one in workshop.listing(os.path.join(workshop.FRESH, workshop.INSTALLED)):
                 if one in new or one in now["items"]:
                     drop_fresh(one)
-            goal = now
+            goal, state["world"] = now, None
             drop_game()
         elif do == "undo":
-            if not state["undo"]:
+            if not state["undo"] and not state["was"]:
                 raise Problem("there's nothing to undo", 404)
-            goal = state["undo"]
+            if state["was"] in parked_worlds():
+                state["world"] = {"do": "use", "id": state["was"]}
+            goal = state["undo"] or now
             state["kept"] += [i for i in goal["items"] if i not in state["kept"]]
             state["trash"] = [t for t in state["trash"] if t["id"] not in state["kept"]]
         else:
@@ -916,6 +973,7 @@ def to_trash(state, item):
 
 def empty_trash(state, now):
     """Its files go for good. What the server still uses until it restarts isn't in there."""
+    shutil.rmtree(WORLDS_TRASH, ignore_errors=True)
     for one in state["trash"]:
         if one["id"] not in now["items"]:
             shutil.rmtree(os.path.join(CONTENT, one["id"]), ignore_errors=True)
@@ -924,6 +982,139 @@ def empty_trash(state, now):
     if state["undo"] and {t["id"] for t in state["trash"]} & set(state["undo"]["items"]):
         state["undo"] = None
     state["trash"] = []
+
+
+# ---------- maps to play on ----------
+#
+# A server has one map with everything players did on it: data/Saves/Multiplayer/NAME. To play on another one, that folder makes place for it.
+# The ones that aren't played wait in data/worlds, so they're in the backups too, each with the world settings and the two numbers that belong to it.
+# Accounts, the whitelist and the server settings stay the same on every map.
+
+WORLDS = os.path.join(BASE, "data", "worlds")
+WORLDS_TRASH = os.path.join(BASE, "panel-files", "worlds-trash")
+LABEL = "classypanel.json"  # in the save itself, so its name goes wherever it goes
+sizes = {}
+
+
+def save_folder():
+    return os.path.join(BASE, "data", "Saves", "Multiplayer", server_name())
+
+
+def folder_size(path):
+    """How big a folder is, counted again after a minute."""
+    known = sizes.get(path)
+    if not known or time.monotonic() - known[0] > 60:
+        total = 0
+        for folder, _, names in os.walk(path):
+            for name in names:
+                with contextlib.suppress(OSError):
+                    total += os.lstat(os.path.join(folder, name)).st_size
+        if len(sizes) > 200:
+            sizes.clear()
+        known = sizes[path] = (time.monotonic(), total)
+    return known[1]
+
+
+def label(folder):
+    try:
+        with open(os.path.join(folder, LABEL)) as f:
+            said = json.load(f)
+        return said if isinstance(said, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def played(folder):
+    for name in ("players.db", "map_t.bin", ""):
+        with contextlib.suppress(OSError):
+            return int(os.stat(os.path.join(folder, name)).st_mtime * 1000)
+    return None
+
+
+def parked_worlds(home=WORLDS):
+    return {ident: label(os.path.join(home, ident, "save")) for ident in workshop.listing(home) if ident.isdigit() and os.path.isdir(os.path.join(home, ident, "save"))}
+
+
+def worlds(state):
+    """The map that's played, and the ones that wait. For those also which mods they had that are off now."""
+    now, on = save_folder(), set((state["next"] or in_use())["mods"])
+    found = [{"id": "", "name": label(now).get("name") or server_name(), "now": True, "size": folder_size(now), "played": played(now) if os.path.isdir(now) else None, "without": []}]
+    for ident, said in sorted(parked_worlds().items(), reverse=True):
+        folder = os.path.join(WORLDS, ident, "save")
+        found.append({"id": ident, "name": said.get("name") or "another map", "now": False, "size": folder_size(folder), "played": played(folder), "without": [m for m in said.get("mods") or [] if m not in on]})
+    return found
+
+
+def thrown_worlds():
+    return [{"id": "world-" + ident, "kind": "worlds", "name": said.get("name") or "another map", "size": folder_size(os.path.join(WORLDS_TRASH, ident)),
+             "time": int(os.stat(os.path.join(WORLDS_TRASH, ident)).st_ctime * 1000)} for ident, said in parked_worlds(WORLDS_TRASH).items()]
+
+
+def change_world(do, item, request, state):
+    if do == "cancel":
+        state["world"] = None
+    elif do == "world-new":
+        name, seed = str(request.get("name") or "").strip(), str(request.get("seed") or "").strip()
+        if not 0 < len(name) <= 40 or not name.isprintable():
+            raise Problem("give it a name of at most 40 letters.", 400)
+        if not re.fullmatch(r"[A-Za-z0-9 _-]{0,40}", seed):
+            raise Problem("use letters and numbers for the seed, at most 40 of them.", 400)
+        if name.lower() in {one["name"].lower() for one in worlds(state)}:
+            raise Problem("there's a map with that name already. pick another one.")
+        if not os.path.isdir(save_folder()):
+            raise Problem("this server hasn't made its first map yet. start it once first.")
+        state["world"] = {"do": "new", "name": name, "seed": seed}
+    else:
+        ident = item.removeprefix("world-")
+        if ident not in parked_worlds(WORLDS_TRASH if do == "restore" else WORLDS):
+            raise Problem("that map isn't here any more", 404)
+        if do == "world-use":
+            state["world"] = {"do": "use", "id": ident}
+        elif do == "restore":
+            os.makedirs(WORLDS, mode=0o750, exist_ok=True)
+            os.rename(os.path.join(WORLDS_TRASH, ident), os.path.join(WORLDS, ident))
+        else:
+            if state["world"] and state["world"].get("id") == ident:
+                raise Problem("that map is waiting for the restart. cancel that first.")
+            os.makedirs(WORLDS_TRASH, mode=0o750, exist_ok=True)
+            os.rename(os.path.join(WORLDS, ident), os.path.join(WORLDS_TRASH, ident))
+
+
+def enter_world(going, aside, lines):
+    """The server is off. Its map makes place for another one, with the world settings that one had, or for a new one with the settings as they are.
+    ResetID tells players' own games that this is another map, so they start with a new character and don't remember the old one."""
+    now, path = save_folder(), files()["game"]
+    text, sandbox = load(path), files()["world"]
+    ids = {item["key"]: item["value"] for item in read_game(text) if item["key"] in ("ResetID", "Seed")}
+    if aside:
+        there = os.path.join(WORLDS, aside)
+        os.makedirs(there, mode=0o750)
+        write_whole(os.path.join(now, LABEL), json.dumps({"name": server_name(), **label(now), "ids": ids, "mods": lines["mods"]}).encode())
+        os.rename(now, os.path.join(there, "save"))
+        if os.path.exists(sandbox):
+            shutil.copy2(sandbox, os.path.join(there, "SandboxVars.lua"))
+    if going["do"] == "use":
+        there = os.path.join(WORLDS, going["id"])
+        shutil.copytree(os.path.join(there, "save"), now)
+        ids = {**ids, **{key: str(value) for key, value in (label(now).get("ids") or {}).items() if key in ("ResetID", "Seed") and str(value).isprintable()}}
+        theirs, ours = load(os.path.join(there, "SandboxVars.lua")), load(sandbox)
+        if theirs is not None and theirs != ours:
+            if ours is not None:
+                keep("world", ours)
+            replace_file(sandbox, theirs.encode("utf-8", "surrogateescape"))
+    else:
+        os.makedirs(now, mode=0o750)
+        write_whole(os.path.join(now, LABEL), json.dumps({"name": going["name"], "made": int(time.time() * 1000)}).encode())
+        ids = {"ResetID": str(secrets.randbelow(2_000_000_000) + 1), "Seed": going["seed"] or secrets.token_urlsafe(24).replace("-", "").replace("_", "")[:16]}
+    rows = text.split("\n")
+    for key, value in ids.items():
+        places = [n for n, row in enumerate(rows) if row.startswith(key + "=")]
+        if places:
+            rows[places[-1]] = key + "=" + value + ("\r" if rows[places[-1]].endswith("\r") else "")
+        else:
+            rows.insert(len(rows) - (rows[-1] == ""), key + "=" + value)
+    keep("game", text)
+    replace_file(path, "\n".join(rows).encode("utf-8", "surrogateescape"))
 
 
 def new_game():
@@ -946,7 +1137,7 @@ def drop_game():
 
 
 def mods():
-    """Everything the add-ons page shows."""
+    """Everything the game page shows."""
     with changing:
         state, game = read_state(), game_version()
         now = running(state)
@@ -982,8 +1173,10 @@ def mods():
             pending.append({"do": "order", "id": "", "name": "the order of the maps"})
         elif state["next"] and not pending:
             pending.append({"do": "order", "id": "", "name": "the mod list"})
+        if state["world"]:
+            pending.append({"do": "world", "id": "world", "name": state["world"].get("name") or (parked_worlds().get(state["world"].get("id")) or {}).get("name") or "another map"})
         return {"game": {"version": game, "build": workshop.build_of(SERVER)}, "mode": "plain" if vanilla(now) else "modded", "next_mode": "plain" if vanilla(goal) else "modded",
-                "trash": state["trash"], "items": items, "pending": pending, "next": new_game(), "undo": bool(state["undo"]) and not state["next"],
+                "trash": sorted([*state["trash"], *thrown_worlds()], key=lambda t: t["time"], reverse=True), "worlds": worlds(state), "items": items, "pending": pending, "next": new_game(), "undo": bool(state["undo"] or state["was"] in parked_worlds()) and not state["next"] and not state["world"],
                 "problems": mod_problems(goal, gives, game, [i for i in goal["items"] if inside(i, game) is None]), "maps": map_list(added, gives)}
 
 
@@ -1069,14 +1262,15 @@ def arm():
         shutil.rmtree(BEFORE, ignore_errors=True)
         os.makedirs(BEFORE, mode=0o750)
         try:
-            shutil.copytree(data, os.path.join(BEFORE, "data"), symlinks=True, ignore=lambda at, names: {"Logs", "backups"} if at == data else set())
+            shutil.copytree(data, os.path.join(BEFORE, "data"), symlinks=True, ignore=lambda at, names: {"Logs", "backups", "worlds"} if at == data else set())
         except (OSError, shutil.Error) as error:
             print(f"set aside: {error}", file=sys.stderr, flush=True)
             shutil.rmtree(BEFORE, ignore_errors=True)
             raise Problem("the world couldn't be set aside, so nothing was changed. is the disk full?")
         with contextlib.suppress(FileNotFoundError):
             shutil.copy2(acf_file(SERVER), os.path.join(BEFORE, "list.acf"))
-        write_whole(os.path.join(BEFORE, "state.json"), json.dumps({"lines": now, "goal": goal, "game": bool(ready)}).encode())  # from here on, "back" works
+        going, aside = state["world"], str(time.time_ns() // 1_000_000) if state["world"] and os.path.isdir(save_folder()) else None
+        write_whole(os.path.join(BEFORE, "state.json"), json.dumps({"lines": now, "goal": goal, "game": bool(ready), "world": going, "aside": aside}).encode())  # from here on, "back" works
         put_in(state, goal)
         path = files()["game"]
         text = load(path)
@@ -1091,6 +1285,8 @@ def arm():
         if "\n".join(lines) != text:
             keep("game", text)
             replace_file(path, "\n".join(lines).encode("utf-8", "surrogateescape"))
+        if going:
+            enter_world(going, aside, now)
         if ready:
             shutil.rmtree(OLD_GAME, ignore_errors=True)
             mine, theirs = (os.path.join(folder, "steamapps", "workshop") for folder in (SERVER, workshop.NEXT))
@@ -1146,12 +1342,14 @@ def back():
         if os.path.isdir(os.path.join(BEFORE, "data")):
             os.rename(data, wrong)
             os.rename(os.path.join(BEFORE, "data"), data)
-            for name in ("Logs", "backups"):
+            for name in ("Logs", "backups", "worlds"):
                 if os.path.isdir(os.path.join(wrong, name)) and not os.path.exists(os.path.join(data, name)):
                     os.rename(os.path.join(wrong, name), os.path.join(data, name))
         state = read_state()
         state["kept"] = list(dict.fromkeys([*state["kept"], *before["goal"]["items"]]))
-        state["next"] = None
+        state["next"] = state["world"] = None
+        if before.get("aside"):  # this one is back where it was
+            shutil.rmtree(os.path.join(WORLDS, before["aside"]), ignore_errors=True)
         write_state(state)
         shutil.rmtree(BEFORE, ignore_errors=True)
         return {"ok": True}
@@ -1169,6 +1367,12 @@ def settled():
         state["next"], state["parked"] = None, before["goal"].get("parked")
         if any(before["lines"][what] != before["goal"][what] for what in LINES):
             state["undo"] = before["lines"]
+        else:
+            state["undo"] = state["undo"] if not before.get("world") else None
+        state["was"] = before.get("aside") if before.get("world") else None if any(before["lines"][what] != before["goal"][what] for what in LINES) else state["was"]
+        state["world"] = None
+        if (before.get("world") or {}).get("do") == "use":  # it was copied, in case the start went wrong
+            shutil.rmtree(os.path.join(WORLDS, before["world"]["id"]), ignore_errors=True)
         state["kept"] = list(dict.fromkeys([*state["kept"], *now["items"]]))
         for item in workshop.listing(CONTENT):  # what was removed stays in the trash, until somebody empties it
             if item not in state["kept"] and not any(t["id"] == item for t in state["trash"]):
@@ -1205,6 +1409,8 @@ def handle(request):
         return {"events": happened(since)} if op == "happened" else {"lines": talk(since, find=str(request.get("find") or ""))}
     if op == "read":
         return settings()
+    if op == "text":
+        return text_of(request.get("which"))
     if op == "preset":
         return preset(request.get("name"))
     if op == "save":

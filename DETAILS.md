@@ -72,7 +72,7 @@ fixes, the middle one for something new, and the first for a milestone, like a s
 ## updates of the panel
 
 The settings page's "updates" offers each new release of classypanel from GitHub, and puts it in with one press.
-It checks every 6 hours, or straight away with "check now". Minecraft keeps running.
+It checks every 6 hours, or straight away with "check for updates". Minecraft keeps running.
 
 - A release is a tag, like `v1.31.0`, signed with the release key. Its message holds the version and the git tree of
   its files. Before anything goes in, the signature is checked against `deploy/release-signers`, from the copy you
@@ -234,7 +234,7 @@ that Minecraft doesn't need. To run it now: `sudo systemctl start minecraft-chec
 
 `files.py` runs as the `minecraft` user with no network, and only the panel can reach it. Config
 edits are saved right away. The last 20 versions are kept in `panel-files/versions`, only for repairs by hand. The
-page only shows `server.properties`, as switches, menus and numbers (`SETTINGS` in `app.js`). Mod, plugin and datapack changes are queued,
+page only shows `server.properties`. Mod, plugin and datapack changes are queued,
 and applied only by "back up, test and restart". World data, logs and the RCON settings are off limits.
 
 Old versions, the trash and the queue are in `/opt/minecraft/panel-files`. The trash stays
@@ -256,6 +256,21 @@ To start without the queued changes, empty the queue by writing `[]` to `pending
 
 Plain restarts and crashes leave the queue alone. If the panel itself is restarted halfway through a job,
 it says so afterwards, and `install.sh` refuses to run until a job is done.
+
+### worlds
+
+A world is a folder in the server folder, and `level-name` in `server.properties` says which one is played. "New world" and "play on
+this one" wait for "back up, test and restart" like the other changes, in `panel-files/world.json`. Minecraft makes a new world itself
+at its first start in it. A world you remove goes to `panel-files/trash/worlds`, and the one that's played can't be removed. A world that was
+played on a newer Minecraft can't be picked. Datapacks belong to a world, so changes to those and another world don't go in together.
+A backup holds the whole server folder, so the other worlds are in it too.
+
+### settings
+
+`settings.js` draws the settings of every game, with the search, the list of what's changed and the text files. What there is to set is in
+`minecraft.js`: everything in `server.properties` and every game rule, by subject, with how the game normally comes. The game keeps its rules in the
+world, so they show and change while it runs, right away. What a mod or a newer Minecraft adds to the file is under "other". The ports, the server's
+address and `level-name` are only in the text.
 
 ### datapacks from Vanilla Tweaks
 
@@ -356,6 +371,7 @@ rechecked weekly, and before they move up. Put a copy you want to keep forever i
 What is different about each game lives in `app/games.py`: how to ask who's online, how to tell players something,
 which console command would stop it without a warning, and which parts of the panel it can use. Set `players` in its
 `servers.json` entry to that game's name, such as `"zomboid"`. A game it doesn't know yet is a new class there.
+How its pages should look and read, and what a new game fills in, is in the [design guide](DESIGN.md).
 
 ## zomboid
 
@@ -367,8 +383,8 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
 - One at a time: Minecraft and Zomboid each refuse to start while the other runs, so they never fight over memory.
   Stop one in the panel before you start the other.
 - Ports: 16261 and 16262 (UDP), opened in ufw by the installer. Friends outside need them forwarded on the router too.
-- Settings: "game settings" are `NAME.ini` and "world settings" are `NAME_SandboxVars.lua`, both in
-  `/opt/zomboid/data/Server`. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,
+- Settings: they come from two files in `/opt/zomboid/data/Server`: `NAME.ini` for the server and `NAME_SandboxVars.lua` for the
+  world. The page mixes them, sorted by what they're about, and "edit as text" has both. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,
   and only the panel can ask it anything. The page shows what this server's own files say about each setting, so a mod's
   are there too. Only the lines you change are touched, and the last 20 versions stay in `/opt/zomboid/panel-files/versions`.
   Console password, ports and seed aren't on the page, and mods have a page of their own. Don't use `changeoption` in the console for a setting that
@@ -389,15 +405,18 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
 - Restores: from the zomboid tab. The backup is checked and unpacked first, anyone playing gets a 30 second countdown,
   and the world from before is set aside in `/opt/zomboid/data-before-restore-<time>`, never deleted.
   To only test one: `sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00`
-- Mods and maps: from the Steam Workshop, on the add-ons page. `classypanel-workshop.service` (`workshop.py`) asks Steam about them
+- Mods and maps: from the Steam Workshop, on the game page. `classypanel-workshop.service` (`workshop.py`) asks Steam about them
   and downloads them with steamcmd, without an account. It can only write in `/opt/zomboid/steam`, and can't see the world or the
   passwords. Changes wait until you press "back up and restart". Then the server is stopped, `zomboid.py` sets the world and the old
   mods aside in `/opt/zomboid/panel-files/before`, puts the new ones in, and fills in the `WorkshopItems`, `Mods` and `Map` lines of
   `NAME.ini`. If the server doesn't come up with them, all of that goes back and it starts again as it was.
+- Maps to play on: the one that's played is `data/Saves/Multiplayer/NAME`. The others wait in `data/worlds`, each with the world settings, seed and `ResetID` that
+  belong to it. Zomboid players start over with a new character on a new map. The accounts and the whitelist stay. It goes in at "back up and
+  restart", and if the server doesn't start on it, the old map is put back. Removed ones are in `panel-files/worlds-trash`.
 - Updates of mods: the game gets the newest version of its mods whenever it starts, also without the panel. Steam doesn't keep old
   versions, so a mod whose update breaks the server is turned off.
 - Vanilla: no mods and no maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.
-- Update Zomboid: on the add-ons page. The new version is made ready in `/opt/zomboid/steam/next`, next to the running one, and they
+- Update Zomboid: on the game page. The new version is made ready in `/opt/zomboid/steam/next`, next to the running one, and they
   trade places at the restart. Running the installer again, with Zomboid stopped, works too.
 - Remove: `sudo bash deploy/zomboid/uninstall-zomboid.sh` (the world and its backups stay in `/opt/zomboid`).
 

@@ -70,7 +70,9 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/commands.js": ("commands.js", "text/javascript; charset=utf-8"),
+    "/minecraft.js": ("minecraft.js", "text/javascript; charset=utf-8"),
     "/zomboid.js": ("zomboid.js", "text/javascript; charset=utf-8"),
+    "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
@@ -117,10 +119,21 @@ DEVICE_COOKIE = "classypanel-device"  # says which account signed in here before
 DEVICE_SECONDS = 365 * 24 * 3600
 MAX_DEVICES = 20  # that each account's known devices are kept for, the latest used
 FORGET_TRIES = 3600  # seconds without a wrong try, after which the old ones no longer count
-# The game rules the page has a switch for. Minecraft keeps them in the world and changes them right away.
-RULES = ("keep_inventory", "natural_health_regeneration", "pvp", "fall_damage", "immediate_respawn", "locator_bar", "show_death_messages",
-         "show_advancement_messages", "spawn_monsters", "mob_griefing", "spawn_phantoms", "spawn_patrols", "raids", "spawn_wardens",
-         "spawn_wandering_traders", "advance_time", "advance_weather", "tnt_explodes")
+# The game rules on the page. Minecraft keeps them in the world and changes them right away. Two numbers are the lowest and highest, the rest
+# is on or off.
+RULES = {**dict.fromkeys((
+    "keep_inventory", "natural_health_regeneration", "pvp", "immediate_respawn", "locator_bar", "show_death_messages", "show_advancement_messages",
+    "fall_damage", "fire_damage", "drowning_damage", "freeze_damage", "allow_entering_nether_using_portals", "ender_pearls_vanish_on_death",
+    "limited_crafting", "reduced_debug_info", "spawn_monsters", "mob_griefing", "spawn_phantoms", "spawn_mobs", "spawn_patrols", "raids",
+    "spawn_wardens", "spawn_wandering_traders", "spawner_blocks_work", "forgive_dead_players", "universal_anger", "advance_time", "advance_weather",
+    "tnt_explodes", "spread_vines", "water_source_conversion", "lava_source_conversion", "projectiles_can_break_blocks",
+    "spectators_generate_chunks", "global_sound_events", "block_drops", "mob_drops", "entity_drops", "tnt_explosion_drop_decay",
+    "mob_explosion_drop_decay", "block_explosion_drop_decay", "send_command_feedback", "log_admin_commands", "command_blocks_work",
+    "command_block_output", "player_movement_check", "elytra_movement_check")),
+    "players_sleeping_percentage": (0, 1000), "respawn_radius": (0, 100000), "players_nether_portal_default_delay": (0, 1000000),
+    "players_nether_portal_creative_delay": (0, 1000000), "max_entity_cramming": (0, 1000000), "random_tick_speed": (0, 10000),
+    "fire_spread_radius_around_player": (-1, 1000000), "max_snow_accumulation_height": (0, 8), "max_minecart_speed": (1, 1000),
+    "max_block_modifications": (1, 2147483647), "max_command_sequence_length": (0, 2147483647), "max_command_forks": (0, 2147483647)}
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 # Settings the page can lock, so nobody changes them by accident. The game doesn't know about it.
 LOCKS = {"minecraft": ("difficulty", "gamemode"), "zomboid": ("Zombies", "ZombieLore.Speed")}
@@ -1590,16 +1603,19 @@ class Panel:
             return {"reply": reply}
         if action == "rules":
             replies = self.ask_console(server, [f"gamerule {rule}" for rule in RULES])
-            found = {rule: re.search(r"set to (true|false)\b", reply) for rule, reply in zip(RULES, replies)}
-            return {"rules": {rule: match[1] == "true" for rule, match in found.items() if match}}  # another version may not have them all
+            found = {rule: re.search(r"set to:? (true|false|-?\d+)\b", reply) for rule, reply in zip(RULES, replies)}
+            return {"rules": {rule: json.loads(match[1]) for rule, match in found.items() if match}}  # another version may not have them all
         if action == "rule":
-            rule, on = body.get("rule"), body.get("on")
-            if rule not in RULES or not isinstance(on, bool):
+            rule, value = body.get("rule"), body.get("value", body.get("on"))
+            if not isinstance(rule, str) or rule not in RULES:
                 raise Problem("bad request", 400)
-            reply = self.command(server, f"gamerule {rule} {str(on).lower()}")
-            if not re.search(rf"set to {str(on).lower()}\b", reply):
+            limits = RULES[rule]
+            if not (type(value) is int and limits[0] <= value <= limits[1] if limits else isinstance(value, bool)):
+                raise Problem("bad request", 400)
+            reply = self.command(server, f"gamerule {rule} {json.dumps(value)}")
+            if not re.search(rf"set to:? {json.dumps(value)}\b", reply):
                 raise Problem(f"minecraft said: {reply[:200]}")
-            note(server, f"turned the game rule {rule.replace('_', ' ')} {'on' if on else 'off'}")
+            note(server, f"set the game rule {rule.replace('_', ' ')} to {value}" if limits else f"turned the game rule {rule.replace('_', ' ')} {'on' if value else 'off'}")
             return {"ok": True}
         if action == "whenempty":
             on = body.get("on") is True
@@ -1677,7 +1693,7 @@ class Panel:
         server = self.server(ident)
         if request.get("op") == "players" and "players" in abilities(server) and not server.get("files_socket"):
             return self.known_players(server)
-        if "workshop" in abilities(server) and request.get("op") in ("extras", "change", "undo", "clear", "restore", "empty", "mode"):
+        if "workshop" in abilities(server) and request.get("op") in ("extras", "change", "undo", "clear", "restore", "empty", "mode", "cancel"):
             if request["op"] == "extras":
                 return self.mods(server)
             self.need_quiet(server)
@@ -1730,6 +1746,8 @@ class Panel:
         op, ident, game = body.get("op"), server["id"], games.of(server)
         if op == "preset":
             return ask_helper(server["options_socket"], {"op": "preset", "name": body.get("name")})
+        if op == "text":
+            return ask_helper(server["options_socket"], {"op": "text", "which": body.get("which")})
         if op in ("wanted", "pictures"):
             return ask_helper(server["options_socket"], {"op": op, "pictures": body.get("pictures"), "last": body.get("last")})
         if op == "save":
@@ -2445,7 +2463,7 @@ class Panel:
     # Zomboid's mods come from the Steam Workshop. workshop.py asks Steam and downloads, zomboid.py knows what the server uses.
 
     def mods(self, server, request=None):
-        """What the add-ons page shows, after a change if there is one."""
+        """What the game page shows, after a change if there is one."""
         found = ask_helper(server["options_socket"], request or {"op": "mods"})
         known = self.updates.get(server["id"]) or {}
         for item in found["items"]:
@@ -2603,7 +2621,7 @@ class Panel:
             self.close(job, "done")
             said = what_it_said(server, began)
             job.update(step="done", done="the changes are in and the server is back online." + (" but the game couldn't find " + ", ".join(said["lost"][:5]) + "." if said["lost"] else ""))
-            words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "change": "changed", "order": "changed", "update": "updated"}
+            words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "change": "changed", "order": "changed", "update": "updated", "world": "went to the map"}
             parts = (["a new version of zomboid"] if found["next"] else []) + [f"{words[c['do']]} {c['name']}" for c in found["pending"]] + \
                 [f"updated {item['name']}" for item in found["items"] if item["update"]]
             note(server, "the changes went in: " + ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else ""))
@@ -3279,7 +3297,7 @@ def because(why):
 
 def changed(found):
     """The waiting changes in a few words."""
-    words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off"}
+    words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "new": "started the new world", "use": "went to the world"}
     parts = [f"{words[c['do']]} {c['file']}" for c in found["pending"] if not c.get("replaced")]
     if found["next"]:
         parts.insert(0, f"minecraft {found['next']['version']}, {found['next']['mode']}")

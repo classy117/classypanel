@@ -1,5 +1,16 @@
 # Patch notes
 
+## 1.44.0: A whole new world (2026-12-23)
+- Added: worlds on minecraft and maps on zomboid. Start a new one with a name and a seed, go back to an old one, or throw one away. There's always a backup first, and the world you have is kept.
+- Added: every minecraft setting and game rule is in the panel now, also the ones with a number.
+- Added: a box above the settings shows what's different from how the game comes. Press it to look, change it or put it back.
+- Added: the full body skin on each minecraft player's page.
+- Added: zomboid's settings can be edited as text too, for who's used to the files. It's the small link at the bottom.
+- Added: "how to join" has its own place on the players page, with buttons to copy the address and port.
+- Improved: the settings have a new layout, the same for both games: the basics first, then everything by subject, with one search and one save button for all of it.
+- Improved: "add-ons" is called "game" now, with a controller for an icon. Versions, mods, and worlds or maps are all in there.
+- Improved: clearer names, the same words in both games, and colors that always mean the same: orange is yours or waiting for you, red can't be undone.
+
 ## 1.43.0: Bring your own apocalypse (2026-12-22)
 - Added: zomboid has its add-ons page. Paste a steam workshop link and the panel shows what it is and what else it needs, then downloads it. Your players don't have to install anything by hand: steam gives them the same mods when they join.
 - Added: zomboid maps, and which one goes on top where two want the same place.

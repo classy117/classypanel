@@ -404,10 +404,22 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   $('worldFind').value = 'cars'; $('worldFind').oninput(); assert.equal(row('world', 'how many zombies').hidden, true); $('worldFind').value = ''; $('worldFind').oninput(); assert.equal(row('world', 'how many zombies').hidden, false);
   field('game', 'player limit', 'input').value = '300'; field('game', 'player limit', 'input').fire('input'); assert.equal($('gameSave').disabled, true, 'too many');
   field('game', 'player limit', 'input').value = '8'; field('game', 'player limit', 'input').fire('input'); assert.equal($('gameSave').disabled, true, 'back to what it was');
+  $('gameFind').value = 'zombies'; $('gameFind').oninput(); assert.match($('gameElse').textContent, /in world settings$/);
+  $('gameElse').click(); await settle(); assert.deepEqual([$('gameFind').value, $('worldFind').value, $('worldRest').hidden], ['', 'zombies', false], 'what you looked for goes along');
+  $('worldFind').value = ''; $('worldFind').oninput();
   $('worldEditor').requestSubmit(); await new Promise((done) => setTimeout(done, 750));
   assert.deepEqual(asked.filter(([end, r]) => end === 'options' && r.op === 'save').map(([, r]) => r.set), [{ Zombies: '1', 'ZombieConfig.PopulationMultiplier': '2.5' }]);
   assert.equal(dirty(), false); assert.match($('worldNote').textContent, /restart the server/);
   Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: [], unapplied: [] }); closeEditor(); openPage('main'); await refresh();
+  // Minecraft's two pages have the same search box.
+  const inView = (box) => $(box).querySelectorAll('.setting').filter((one) => !one.hidden && !one.parentNode.parentNode.hidden).length, seek = (which, words) => { $(which + 'Find').value = words; $(which + 'Find').oninput(); };
+  const every = inView('settings');
+  seek('config', 'distance'); assert.deepEqual([inView('settings'), $('configFound').textContent, $('configElse').hidden], [2, '2 settings', true]);
+  seek('config', 'pvp'); assert.deepEqual([inView('settings'), $('configFound').textContent, $('configElse').textContent], [0, 'nothing on this page.', '1 in game rules']);
+  $('configElse').click(); await settle(); assert.deepEqual([$('configFind').value, inView('settings'), $('rulesFind').value, inView('rules'), $('rulesRest').hidden], ['', every, 'pvp', 1, false]);
+  $('editText').value = 'white-list=true'; seek('config', 'whitelist'); assert.equal($('configFound').textContent, 'white-list is under "edit as text".');
+  closeEditor(); assert.deepEqual([$('rulesFind').value, $('configFind').value, inView('settings')], ['', '', every], 'leaving starts over');
+  openPage('main'); await refresh();
   assert.equal(document.querySelectorAll('#views button').filter((b) => b.hidden).length, 0);
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.

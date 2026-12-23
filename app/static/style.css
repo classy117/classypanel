@@ -611,11 +611,13 @@ body:not(:has(#pending:not([hidden]))) :is(#editor,#gameEditor,#worldEditor).cha
 /* unsaved settings look like the waiting changes on the files page */
 :is(#editor,#gameEditor,#worldEditor).changed .actions{gap:12px 20px;padding:16px var(--pad);border:1px solid var(--red);border-radius:20px;background:linear-gradient(rgb(229 72 77/.05),rgb(229 72 77/.05)),#181818}
 :is(#editor,#gameEditor,#worldEditor).changed :is(#editNote,#gameNote,#worldNote){order:0;margin-left:0;font-size:inherit}  /* the words first and the buttons after, like the waiting changes */
-/* zomboid has hundreds of settings, so its pages start with a search box. what a section folds away is part of the same list */
+/* pages of settings start with a search box. what a section folds away is part of the same list */
 .find{margin-bottom:32px}
 .find input{display:block;width:100%;min-height:48px;padding:0 20px;font-size:16px}
 .find input::-webkit-search-cancel-button{display:none}
-.find p{margin:12px 0 0;font-size:14px;color:var(--dim)}
+.found{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px}
+.found p{margin:12px 0 0;font-size:14px;color:var(--dim)}
+.found .words{font-size:14px;margin:0 0 -10px}
 .many .preset{margin-bottom:32px}
 .many .fold[aria-expanded=true]{border-bottom:1px solid var(--line)}
 .pop{position:relative;display:flex}

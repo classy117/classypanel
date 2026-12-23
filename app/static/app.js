@@ -1593,6 +1593,7 @@ function dirty() { return optionsDirty() || (opened !== null && ($('editText').v
 function closeEditor() {
   opened = null;
   $('editor').hidden = true;
+  for (const which of Object.keys(sifted)) { $(which + 'Find').value = ''; sift(which); }
   closeOptions();
 }
 
@@ -3075,8 +3076,56 @@ function groupCard(box, name) {
   box.append(part);
   return card;
 }
+
+// The search box on top of a page of settings. It goes through both what's in view and what's folded away, and each word has to be
+// somewhere in a row. A game has two of these pages, so it also says what the other one has.
+const PAIRS = { config: 'rules', rules: 'config', game: 'world', world: 'game' }, pageName = (which) => $(which + 'Title').textContent;
+const sifted = { config: [], rules: [] };  // the cards of minecraft's pages: { part, name, rows }. zomboid.js keeps its own
+const cardsOf = (which) => sifted[which] || (optionPages[which] ? optionPages[which].cards : []);
+const wantedOn = (which) => $(which + 'Find').value.toLowerCase().split(/\s+/).filter(Boolean);
+const fits = (card, one, wanted) => !one.gone && wanted.every((word) => one.say.includes(word) || card.name.includes(word));
+function sift(which) {
+  const wanted = wantedOn(which), other = PAIRS[which], any = wanted.length > 0;
+  let n = 0;
+  for (const card of cardsOf(which)) {
+    let here = 0;
+    for (const one of card.rows) { one.row.hidden = !fits(card, one, wanted); if (!one.row.hidden) here++; }
+    n += here;
+    card.part.hidden = !here;
+    if (!card.more) continue;
+    card.more.hidden = any;
+    card.rest.hidden = !any && card.more.getAttribute('aria-expanded') !== 'true';
+  }
+  if (which === 'world') $('presetBox').hidden = any || $('presetPick').options.length < 2;
+  const there = any && !$(other + 'Box').hidden ? cardsOf(other).reduce((sum, card) => sum + card.rows.filter((one) => fits(card, one, wanted)).length, 0) : 0;
+  // Minecraft's file has more in it than this page shows.
+  const line = which === 'config' && any && !n && !there && $('editText').value.split('\n').map((text) => text.split('=')[0].trim()).find((key) => /^[a-z]/.test(key) && wanted.every((word) => (key + ' ' + key.replace(/[-.]/g, '')).includes(word)));
+  setText(which + 'Found', !any ? '' : n ? n + (n === 1 ? ' setting' : ' settings') : there ? 'nothing on this page.' : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
+  $(which + 'Found').hidden = !any;
+  $(which + 'Else').hidden = !there;
+  setText(which + 'Else', there ? there + (n ? ' more' : '') + ' in ' + pageName(other) : '');
+}
+for (const [which, other] of Object.entries(PAIRS)) {
+  const box = $(which + 'Find');
+  box.oninput = () => sift(which);
+  box.onkeydown = (event) => {
+    if (event.key === 'Enter') event.preventDefault();  // that would save
+    if (event.key === 'Escape' && box.value) { event.stopPropagation(); box.value = ''; sift(which); }
+  };
+  $(which + 'Else').onclick = () => {
+    if (other === 'config' && !$('editText').hidden) $('editRaw').onclick();
+    $(other + 'Find').value = box.value;
+    box.value = '';
+    sift(which);
+    sift(other);
+    address('config', 'replace', other);
+    showPart(other);
+    if (wide.matches) $(other + 'Find').focus({ preventScroll: true });
+  };
+}
 for (const [group, ...list] of SETTINGS) {
-  const card = groupCard($('settings'), group);
+  const card = groupCard($('settings'), group), rows = [];
+  sifted.config.push({ part: card.parentNode, name: group, rows });
   for (const [key, name, about, kind, usual] of list) {
     const row = make('label', 'setting'), words = make('span'), range = typeof kind[0] === 'number', slide = kind[2] === 'slide', menu = Array.isArray(kind) && !range;
     const control = make(menu ? 'select' : kind === 'text' ? 'textarea' : 'input'), problem = make('small', 'bad');
@@ -3137,6 +3186,7 @@ for (const [group, ...list] of SETTINGS) {
     if (range && !slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
     if (LOCKS.includes(key)) addLock(key, name, row, words, control);
     card.append(row);
+    rows.push({ row, say: [name, about, key, menu ? kind.join(' ') : ''].join(' ').toLowerCase() });
     controls.push({ key, row, usual, show: (value) => {
       problem.textContent = '';
       control.removeAttribute('aria-invalid');
@@ -3174,7 +3224,8 @@ const RULES = [
 const ruleRows = {};
 let ruleTurn = Promise.resolve(), ruleCount = 0;  // one change at a time, so quick presses arrive in order
 for (const [group, ...list] of RULES) {
-  const card = groupCard($('rules'), group);
+  const card = groupCard($('rules'), group), rows = [];
+  sifted.rules.push({ part: card.parentNode, name: group, rows });
   for (const [rule, name, about] of list) {
     const row = make('label', 'setting'), words = make('span'), control = make('input', 'switch-box');
     control.type = 'checkbox';
@@ -3188,19 +3239,22 @@ for (const [group, ...list] of RULES) {
     };
     row.append(words, control);
     card.append(row);
-    ruleRows[rule] = { row, control };
+    rows.push(ruleRows[rule] = { row, control, say: [name, about, rule, rule.replace(/_/g, '')].join(' ').toLowerCase() });
   }
 }
 async function loadRules() {
   const id = current, ready = Boolean(last && last.console && last.status === 'online');
   $('rulesNote').textContent = ready ? 'these work right away, also while people are playing.' : 'start the server to see and change these.';
-  $('rules').hidden = !ready;
+  $('rules').hidden = $('rulesSeek').hidden = !ready;
   if (!ready) return;
   const before = ruleCount;
   try {
     const { rules } = await api('/api/' + id + '/rules', {});
-    if (id === current && before === ruleCount) for (const [rule, { row, control }] of Object.entries(ruleRows)) { row.hidden = !(rule in rules); control.checked = rules[rule] === true; }
-  } catch (error) { $('rules').hidden = true; $('rulesNote').textContent = 'the game didn\'t say what its rules are. open this page again to try again.'; }
+    if (id === current && before === ruleCount) {
+      for (const [rule, one] of Object.entries(ruleRows)) { one.gone = !(rule in rules); one.control.checked = rules[rule] === true; }
+      sift('rules');
+    }
+  } catch (error) { $('rules').hidden = $('rulesSeek').hidden = true; $('rulesNote').textContent = 'the game didn\'t say what its rules are. open this page again to try again.'; }
 }
 
 // Notifications. Each device asks its maker for an address, and the panel keeps that. See push.py.
@@ -3312,7 +3366,7 @@ function fillSettings() {
 $('editRaw').onclick = () => {
   const raw = $('editText').hidden;
   $('editText').hidden = !raw;
-  $('settings').hidden = raw;
+  $('settings').hidden = $('configSeek').hidden = raw;
   $('editRaw').textContent = raw ? 'back to the controls' : 'edit as text';
   fillSettings();
   editState();

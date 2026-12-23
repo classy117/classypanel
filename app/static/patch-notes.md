@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.39.1: Look it up (2026-12-22)
+- Added: minecraft's game settings and game rules have the search box too, just like zomboid's settings.
+- Added: when what you're looking for is on the other settings page, the search says so and takes you there, for both games.
+
 ## 1.39.0: Knox County (2026-12-22)
 - Added: the zomboid tab has settings, laid out like minecraft's. The classypanel ones, like notifications and who has access, are the same on both tabs: change one, and it's changed on the other.
 - Added: zomboid's game settings: who can join, pvp, safehouses, chat and more. Most work right away, while people play, and the ones that need a restart say so.

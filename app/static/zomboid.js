@@ -523,6 +523,7 @@ function showOptions(data) {
     pick.replaceChildren(new Option('choose one', ''), ...data.presets.sort((a, b) => Object.keys(PRESETS).indexOf(a) - Object.keys(PRESETS).indexOf(b)).map((name) => new Option(PRESETS[name] || plainly(name), name)));
     $('presetBox').hidden = !data.presets.length;
     optionsFor = made;
+    for (const which of ['game', 'world']) sift(which);
     feel();
   }
 }
@@ -649,24 +650,6 @@ function optionState(which) {
   $(which + 'Sum').classList.toggle('wait', changed);
 }
 
-// Searching goes through both what's in view and what's folded away. Each word has to be somewhere in a row.
-function findOptions(which) {
-  const page = optionPages[which], wanted = $(which + 'Find').value.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!page) return;
-  let n = 0;
-  for (const card of page.cards) {
-    let here = 0;
-    for (const { row, say } of card.rows) { row.hidden = !wanted.every((word) => say.includes(word) || card.name.includes(word)); if (!row.hidden) here++; }
-    n += here;
-    card.part.hidden = !here;
-    card.more.hidden = wanted.length > 0;
-    card.rest.hidden = !wanted.length && card.more.getAttribute('aria-expanded') !== 'true';
-  }
-  if (which === 'world') $('presetBox').hidden = wanted.length > 0 || $('presetPick').options.length < 2;
-  setText(which + 'Found', !wanted.length ? '' : n ? n + (n === 1 ? ' setting' : ' settings') : 'nothing by that name. try another word.');
-  $(which + 'Found').hidden = !wanted.length;
-}
-
 async function usePreset(name) {
   const page = optionPages.world, label = (PRESETS[name] || plainly(name)).split(',')[0];
   try {
@@ -724,11 +707,6 @@ function startOptions() {
       optionState(which);
       loadOptions();
     }, true);
-    $(which + 'Find').oninput = () => findOptions(which);
-    $(which + 'Find').onkeydown = (event) => {
-      if (event.key === 'Enter') event.preventDefault();  // that would save
-      if (event.key === 'Escape' && $(which + 'Find').value) { event.stopPropagation(); $(which + 'Find').value = ''; findOptions(which); }
-    };
     $(which + 'Editor').addEventListener('keydown', (event) => { if (event.key === 's' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $(which + 'Editor').requestSubmit(); } });
   }
   $('presetPick').onchange = () => { const name = $('presetPick').value; $('presetPick').value = ''; if (name) usePreset(name); };

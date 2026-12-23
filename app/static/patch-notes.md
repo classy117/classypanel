@@ -1,5 +1,18 @@
 # Patch notes
 
+## 1.40.0: Survivors (2026-12-22)
+- Added: zomboid has a players page, like minecraft's: who's on, who has played, the whitelist, admins and bans. Add a name, and they pick their own password the first time they join.
+- Added: a page for each zomboid player: time played, first visit, deaths, how long their character has survived, and when they were on.
+- Added: zomboid's chat, with who joined, left and died. You can answer from the panel, and it goes across everyone's screen. Private, faction and safehouse messages stay private.
+- Added: zomboid players show up the way they look in the game, with their own hair, beard, colors and skin. The panel draws them with the game's own pictures, so add those once on the players page, on the computer that has the game.
+- Added: survivors have moods too. Go on, poke one. Whatever you do, don't keep going.
+- Fixed: loading the page again brings you back to the zomboid tab, if that's where you were.
+- Fixed: zomboid's backups no longer say that a copy is missing. Those are only for minecraft so far.
+
+## 1.39.1: Look it up (2026-12-22)
+- Added: minecraft's game settings and game rules have the search box too, just like zomboid's settings.
+- Added: when what you're looking for is on the other settings page, the search says so and takes you there, for both games.
+
 ## 1.39.0: Knox County (2026-12-22)
 - Added: the zomboid tab has settings, laid out like minecraft's. The classypanel ones, like notifications and who has access, are the same on both tabs: change one, and it's changed on the other.
 - Added: zomboid's game settings: who can join, pvp, safehouses, chat and more. Most work right away, while people play, and the ones that need a restart say so.

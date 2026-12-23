@@ -373,7 +373,13 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   are there too. Only the lines you change are touched, and the last 20 versions stay in `/opt/zomboid/panel-files/versions`.
   Console password, ports, seed and mods aren't on the page. Don't use `changeoption` in the console for a setting that
   waits for a restart: Zomboid then writes back everything it has in memory.
-- Who can join: a new server only lets in people with an account. In the console: `adduser "name" "password"`.
+- Who can join: a new server only lets in people with an account. The whitelist on the players page makes them, and the player
+  picks a password the first time. In the console, with a password of your own: `adduser "name" "password"`.
+- Players and chat: from the game's own database, saves and `Logs` folder, which are only read. The chat shows what's said to
+  everyone and to people nearby. Private, faction, safehouse, admin and radio messages stay out of the panel.
+- Faces: drawn on this computer (`faces.py`) from the hair, beard, skin and colors in the save. The models come with the server.
+  The pictures on them only come with the full game and aren't part of classypanel, so the owner picks the game's `media/textures`
+  folder once, on the players page. The 27 that are needed go to `/opt/zomboid/panel-files/pictures`.
 - Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
   world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`

@@ -6,7 +6,16 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minut
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 let wasOffline = null;
-let current = '', cursor = '', last = null, timer = 0, asking = null, later = null, shown = '', busy = false, turn = 0;
+let current = recently().server || '', cursor = '', last = null, timer = 0, asking = null, later = null, shown = '', busy = false, turn = 0;
+
+// Where you were when you left, if that's only just now.
+function recently() {
+  try {
+    const away = JSON.parse(localStorage.getItem('away'));
+    if (away && Date.now() - away.at < 5 * 60000) return away;
+  } catch (error) { /* nothing saved */ }
+  return {};
+}
 
 // Once in a while at most, so nothing can keep loading the page again and again.
 function notLately(what, wait) {
@@ -332,7 +341,8 @@ $('searchForm').onsubmit = (event) => { event.preventDefault(); find(); };
 $('showAll').onclick = () => { $('onlyBad').click(); $('onlyBad').focus(); };
 
 // In the chat, a player's face and name open their page. Only once it's sure that it is a player: a zombie has a name there too.
-const isPlayer = (name) => Boolean(Object.hasOwn(ids, name) && ids[name] && last && last.files);
+const hasPlayers = (data) => Boolean(data && (data.files || data.can?.includes('players')));
+const isPlayer = (name) => Boolean(Object.hasOwn(ids, name) && ids[name] && hasPlayers(last));
 function chatFace(name) {
   const tile = face(name, ids[name]);
   if (!ids[name]) faceless.push({ name, tile });
@@ -354,8 +364,9 @@ function tint(nick) {
 }
 // What the game says about someone, in the game's colors: joining and leaving is yellow, and an advancement has its name in green, or in
 // purple for a challenge. The rest is white. Another player can be named after words like "by".
-function newsLine(text) {
+function newsLine(text, about) {
   const words = make('p', / (joined|left) the game$/.test(text) ? 'came' : ''), won = /^(.* has (made the advancement|completed the challenge|reached the goal) )(\[.+\])$/.exec(text);
+  if (about) { words.append(tint(make('span', 'nick', about)), text.slice(about.length)); return words; }  // this game says who it is
   (won ? won[1] : text).split(/(^\w{1,16}(?= )|\b(?:by|escape|fighting|of|to) \w{1,16}\b)/).forEach((part, i) => {
     if (i % 2 === 0) return words.append(part);
     const cut = part.lastIndexOf(' ') + 1;
@@ -367,7 +378,7 @@ function newsLine(text) {
 
 // The game tells who's online. Who already left is in the players list.
 async function findFaces() {
-  if (looking || !last.files || !$('chat').childElementCount || (!faceless.length && Date.now() - looked < 300000)) return;
+  if (looking || !hasPlayers(last) || !$('chat').childElementCount || (!faceless.length && Date.now() - looked < 300000)) return;
   looking = true;
   looked = Date.now();  // the game saves name colors every few minutes, so asking more often is no use
   const id = current;
@@ -394,7 +405,7 @@ function addChat(lines) {
     if (date !== chatDay && (chatDay || date !== new Date().toDateString())) { box.append(make('p', 'day', day(time))); talking = null; }
     chatDay = date;
     if (!chat.kind) {  // someone joined, left, died or did something special
-      const news = make('div', 'news'), words = newsLine(text), name = (/^(\w{1,16}) /.exec(text) || [])[1];
+      const news = make('div', 'news'), words = newsLine(text, chat.about), name = chat.about || (/^(\w{1,16}) /.exec(text) || [])[1];
       words.append(make('time', '', clock(time)));
       if (name) {
         news.append(chatFace(name));
@@ -540,7 +551,7 @@ function buttons() {
   }
 }
 
-function counted() { return last && last.players && last.players.online ? ' they get a 30 second countdown ' + (last.chat ? 'in chat' : 'on their screen') + ' first, and you can still cancel during it.' : ''; }
+function counted() { return last && last.players && last.players.online ? ' they get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + ' first, and you can still cancel during it.' : ''; }
 
 const reason = () => ({ why: $('why').value.replace(/\p{Cf}/gu, '').trim() });
 
@@ -656,7 +667,8 @@ function draw(data) {
   setText('host', data.host);
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
   drawLocks(data);
-  $('configBox').hidden = $('rulesBox').hidden = !data.chat;  // only minecraft has these
+  $('configBox').hidden = $('rulesBox').hidden = !data.can?.includes('rules');  // only minecraft has these
+  $('command').placeholder = 'type a command, like ' + (data.can?.includes('options') ? 'players' : 'list');
   $('gameBox').hidden = $('worldBox').hidden = !data.can?.includes('options');  // and only zomboid these
   ready();
   $('login').hidden = true;
@@ -709,7 +721,10 @@ function draw(data) {
   if (!$('timesBox').hidden) drawTimes(data.backups);
   if (!$('planBox').hidden) drawPlan(data.restarts_at);
   $('views').hidden = !data.files && !data.can?.includes('options');
-  for (const button of pages) if (['players', 'mods'].includes(button.dataset.view) && button.hidden !== !data.files) button.hidden = !data.files;
+  for (const button of pages) {
+    const gone = button.dataset.view === 'mods' ? !data.files : button.dataset.view === 'players' && !hasPlayers(data);
+    if (button.hidden !== gone) button.hidden = gone;
+  }
   drawJob(data.job);
   if (partShown === 'rules' && wasOffline !== !online) loadRules();
   if (wasOffline !== !online) { wasOffline = !online; if (data.files && owner()) loadExtras(); }  // queued changes may have been applied
@@ -748,6 +763,7 @@ async function refresh() {
   } catch (error) {
     if (mine !== turn) return;
     if (error.status === 401) return showLogin();
+    if (error.status === 404) current = '';  // that server isn't here any more
     // One miss is normal: a phone that wakes up, or the panel being updated. Saying so right away only makes the page jump.
     if (++misses === 1 && Date.now() - asked < 5000) { if (!document.hidden) timer = setTimeout(poll, 1200); return; }
     $('offline').textContent = error.status ? error.message : local ? 'can\'t reach the panel. is the ssh tunnel still open?' : 'can\'t reach the panel right now. it keeps trying by itself.';
@@ -1456,7 +1472,7 @@ function peopleToSuggest() {
 }
 function showHints(pressed) {
   const box = $('command'), text = box.value;
-  if (!globalThis.suggest || !last || !last.chat || box.disabled || document.activeElement !== box || box.selectionStart !== text.length) return hideHints();
+  if (!globalThis.suggest || !last || !last.files || box.disabled || document.activeElement !== box || box.selectionStart !== text.length) return hideHints();
   const { from, options } = suggest(text, peopleToSuggest(), known.id === current ? known.own : {}, favorites());
   if (!options.length) return hideHints();
   hints = { typed: text, from, options, at: -1 };
@@ -1541,21 +1557,19 @@ window.addEventListener('online', () => { if ($('login').hidden) refresh(); }); 
 // Opening the app starts on the overview with the newest lines. Only a notification, or a reload the panel does by itself, opens somewhere else.
 // Leaving it open in the background keeps your page, however long. An iPhone sometimes reloads a web app that waited in the background, to
 // free memory, and that looks just like opening it again. So when it comes back within a few minutes of being left, it stays where you were.
-const AWAY = 5 * 60000;
 function fresh() {
   if (sessionStorage.getItem('keepPage')) return sessionStorage.removeItem('keepPage');
-  let away = null;
-  try { away = JSON.parse(localStorage.getItem('away')); } catch (error) { /* nothing saved */ }
+  const away = recently();
   localStorage.removeItem('away');
   if (SPOTS[location.hash.slice(1)]) return;  // a notification's part of the page comes first
-  if (away && Date.now() - away.at < AWAY && Object.values(NAMES).includes(String(away.page).split('-')[0])) {
+  if (Object.values(NAMES).includes(String(away.page).split('-')[0])) {
     try { history.replaceState(null, '', location.pathname + (away.page && '#' + away.page)); } catch (error) { /* not allowed here */ }
     return;
   }
   address('main', 'replace');
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (arrived) localStorage.setItem('away', JSON.stringify({ at: Date.now(), page: NAMES[view] && NAMES[view] + (view === 'config' && part ? '-' + PARTS[part] : person ? '-' + person : '') })); return; }
+  if (document.hidden) { if (arrived) localStorage.setItem('away', JSON.stringify({ at: Date.now(), page: NAMES[view] && NAMES[view] + (view === 'config' && part ? '-' + PARTS[part] : person ? '-' + encodeURIComponent(person) : ''), server: current })); return; }
   localStorage.removeItem('away');
   if ($('login').hidden) refresh();
 });
@@ -1593,6 +1607,7 @@ function dirty() { return optionsDirty() || (opened !== null && ($('editText').v
 function closeEditor() {
   opened = null;
   $('editor').hidden = true;
+  for (const which of Object.keys(sifted)) { $(which + 'Find').value = ''; sift(which); }
   closeOptions();
 }
 
@@ -1866,7 +1881,7 @@ document.addEventListener('change', (event) => {
 const NAMES = { main: '', players: 'players', mods: 'files', config: 'settings' };
 const SPOTS = { console: 'feeds', backups: 'backups' };  // parts of the overview that a notification can open
 function address(name, how, inside) {
-  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (PARTS[inside] || inside) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
+  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (name === 'config' ? PARTS[inside] : encodeURIComponent(inside)) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
 }
 function openPage(name) {
   if (name === view && name === 'config' && part && !wide.matches) return leavePart();  // and out of what's open in it
@@ -1875,11 +1890,12 @@ function openPage(name) {
   address(name, 'push');
   showView(name);
 }
+function readable(name) { try { name = decodeURIComponent(name); } catch (error) { return ''; } return /^[^/]{1,50}$/.test(name) ? name : ''; }
 function follow() {
-  const where = location.hash.slice(1), spot = SPOTS[where], [first, inside] = where.split('-'), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
+  const where = location.hash.slice(1), spot = SPOTS[where], first = where.split('-')[0], inside = where.slice(first.length + 1), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
   if (name !== view) showView(name);
   if (name === 'config') showPart(Object.keys(PARTS).find((key) => PARTS[key] === inside) || '');
-  if (name === 'players') showPerson(/^\w{1,16}$/.test(inside || '') ? inside : '');
+  if (name === 'players') showPerson(readable(inside));
   if (!spot) return;
   if (where === 'console') showFeed('log');
   address('main', 'replace');
@@ -2241,19 +2257,22 @@ function drawHere(id, here) {
   for (const one of left) { one.dataset.gone = 'yes'; moves(one, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: .9 }], 200, () => one.remove()); }
 }
 
-// The front of the head is 8 by 8 pixels of the skin, and the hat layer goes over it. Until it's here, or without one, it's a letter.
+// The front of the head is 8 by 8 pixels of the skin, and the hat layer goes over it. Zomboid's comes as a whole picture. Until it's here,
+// or without one, it's a letter.
 const faces = new Map();
 function face(name, id) {
   const tile = make('span', 'face', name.slice(0, 1));
   tile.setAttribute('aria-hidden', 'true');
   if (!/^[0-9a-f]{32}$/.test(id || '')) return tile;
+  const whole = Boolean(last && !last.files);
   if (!faces.has(id)) faces.set(id, new Promise((good, bad) => {
     const picture = new Image();
     picture.onload = () => good(picture);
-    picture.onerror = () => { faces.delete(id); bad(new Error('no skin')); };
+    picture.onerror = () => { setTimeout(() => faces.delete(id), 60000); bad(new Error('no skin')); };
     picture.src = '/api/' + current + '/skin?player=' + id;
   }));
   faces.get(id).then((picture) => {
+    if (whole) { const drawn = make('img', 'whole'); drawn.alt = ''; drawn.src = picture.src; return tile.replaceChildren(drawn); }
     const canvas = make('canvas'), unit = picture.width / 8;
     canvas.width = canvas.height = unit;
     const pen = canvas.getContext('2d');
@@ -2263,6 +2282,35 @@ function face(name, id) {
   }).catch(() => {});
   return tile;
 }
+
+// Zomboid's faces need the game's own pictures, and those only come with the game. So the owner picks its folder, and just the ones
+// that are needed go to their server.
+const folders = 'webkitdirectory' in $('lookFiles') && !matchMedia('(pointer:coarse)').matches;
+$('lookHow').hidden = $('lookPick').hidden = !folders;
+$('lookElse').hidden = folders;
+$('lookButton').onclick = () => { $('lookFiles').value = ''; $('lookFiles').click(); };
+$('lookFiles').onchange = () => {
+  const { wanted, missing } = roster.pictures, found = new Map(), id = current;
+  for (const file of $('lookFiles').files) {
+    const name = file.name.replace(/\.png$/i, '');
+    if (name !== file.name && wanted.includes(name) && file.size < 140000) found.set(name, file);
+  }
+  const without = missing.filter((name) => !found.has(name));
+  if (without.length) return showProblem(found.size ? 'that folder has some of the pictures, but not ' + without.slice(0, 3).join(', ') + (without.length > 3 ? ' and ' + (without.length - 3) + ' more' : '') + '. pick the whole textures folder.' : 'the game\'s pictures aren\'t in that folder. pick media, then textures, in the folder of project zomboid.');
+  showProblem('');
+  return spin($('lookButton'), async () => {
+    try {
+      for (const [name, file] of found) {
+        let data = '';
+        for (const byte of new Uint8Array(await file.arrayBuffer())) data += String.fromCharCode(byte);
+        await api('/api/' + id + '/options', { op: 'picture', name, data: btoa(data) });
+      }
+      faces.clear();
+      toast('faces added');
+      if (id === current) await loadPeople();
+    } catch (error) { failed(error); }
+  });
+};
 
 async function loadPeople() {
   const id = current;
@@ -2278,7 +2326,7 @@ function tellServer(request, button) {
   return spin(button, async () => {
     try {
       const { reply } = await api('/api/' + current + '/player', request);
-      if (/\bnot\b|already|nothing changed|no player/i.test(reply)) showProblem(reply);
+      if (/\bnot\b|already|nothing changed|no player|n't\b|^invalid/i.test(reply.replace(request.name || '', ''))) showProblem(reply.toLowerCase());
       else { toast(reply || 'done'); $('allowName').value = ''; }
       await loadPeople();
     } catch (error) { failed(error); }
@@ -2287,24 +2335,26 @@ function tellServer(request, button) {
 
 // What can be done with a player, for the dots on the players page, and for their name on the overview.
 let roster = null;  // the last list of players, and which server it's of
+const chief = (p) => p.op && (last.files ? 'operator' : { gm: 'game master' }[p.role] || p.role || 'admin');  // what each game calls it
 const personOf = (name) => (roster && roster.id === current && roster.players.find((p) => p.name.toLowerCase() === name.toLowerCase())) || { name, id: (last.players && last.players.ids[name]) || (Object.hasOwn(ids, name) && ids[name]) || '' };
 function choicesFor(p, whitelist, more) {
   const go = (what) => tellServer({ do: what, name: p.name }, more), all = document.body.dataset.console !== 'no', here = Boolean(last.players && last.players.names.includes(p.name));
   if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];
   return [
     p.banned && link('unban', 'Unban ' + p.name, () => go('unban')),
-    !p.banned && all && (p.op ? link('deop', 'Make ' + p.name + ' a normal player', () => go('deop')) :
-      link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op')))),
+    !p.banned && all && (p.op ? link(last.files ? 'deop' : 'not ' + chief(p) + ' any more', 'Make ' + p.name + ' a normal player', () => go('deop')) :
+      (last.files ? link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op'))) :
+        link('make admin', 'Make ' + p.name + ' an admin', () => ask('make ' + p.name + ' an admin? admins can do everything in the game.', 'make admin', () => go('op'))))),
     !p.banned && !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
     here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go('kick'))),
     !p.banned && link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go('ban'))),
-    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'deopped', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'deopped' : 'a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
   ].filter(Boolean);
 }
 // Someone's name was pressed on the overview.
 async function meet(one, name) {
   if (menu && menu.from === one) return closeMenu(true);
-  if (last.files) try { const id = current, data = await files({ op: 'players' }); if (id !== current || !one.isConnected) return; roster = { ...data, id }; } catch (error) { return failed(error); }
+  if (hasPlayers(last)) try { const id = current, data = await files({ op: 'players' }); if (id !== current || !one.isConnected) return; roster = { ...data, id }; } catch (error) { return failed(error); }
   const choices = [personOf(name).id && link('player page', 'Open the page of ' + name, () => openPerson(name)), ...choicesFor(personOf(name), roster && roster.whitelist, one)].filter(Boolean);
   if (choices.length) openMenu(one, choices);
 }
@@ -2347,7 +2397,7 @@ let personAsked = '';
 async function drawPerson() {
   const p = personOf(person), here = Boolean(last.players && last.players.names.includes(p.name)), name = person, id = current;
   setText('personName', p.name);
-  setText('personFacts', [p.banned && 'banned', here ? 'online now' : p.seen ? 'last seen ' + day(p.seen) + ', ' + clock(p.seen) : roster && 'hasn\'t joined yet', p.op && 'operator', roster && roster.whitelist && !p.listed && 'not on the whitelist'].filter(Boolean).join(', '));
+  setText('personFacts', [p.banned && 'banned', here ? 'online now' : p.seen ? 'last seen ' + day(p.seen) + ', ' + clock(p.seen) : roster && 'hasn\'t joined yet', chief(p), roster && roster.whitelist && !p.listed && 'not on the whitelist'].filter(Boolean).join(', '));
   if ($('personFace').dataset.id !== p.id || !$('personFace').childElementCount) { $('personFace').dataset.id = p.id; $('personFace').replaceChildren(face(p.name, p.id)); }
   if (!menu) {
     const more = dots('Options for ' + p.name, () => choicesFor(personOf(name), roster && roster.whitelist, more)), any = choicesFor(p, false, more).length;
@@ -2357,12 +2407,14 @@ async function drawPerson() {
   if (!p.id || personAsked === p.id) return;
   personAsked = p.id;
   try {
+    setText('personFarWhat', last.files ? 'distance travelled' : 'character survived');
     const found = await api('/api/' + id + '/person?player=' + p.id + '&name=' + encodeURIComponent(p.name));
     if (person !== name || id !== current) return;
     setText('personPlayed', found.played === null ? 'not yet' : lasting(found.played));
     setText('personFirst', found.first ? new Date(found.first).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'unknown');
     setText('personDeaths', found.deaths === null ? 'none' : found.deaths.toLocaleString());
-    setText('personFar', found.travelled === null ? 'nowhere yet' : found.travelled < 1000 ? found.travelled + ' blocks' : (found.travelled / 1000).toLocaleString([], { maximumFractionDigits: found.travelled < 1e5 ? 1 : 0 }) + ' km');
+    if (!last.files) setText('personFar', found.dead ? 'died' : !found.character ? 'no character yet' : typeof found.survived !== 'number' ? 'unknown' : found.survived < 48 ? found.survived + ' h' : Math.floor(found.survived / 24) + ' days');
+    else setText('personFar', found.travelled === null ? 'nowhere yet' : found.travelled < 1000 ? found.travelled + ' blocks' : (found.travelled / 1000).toLocaleString([], { maximumFractionDigits: found.travelled < 1e5 ? 1 : 0 }) + ' km');
     drawVisits(found.visits);
   } catch (error) { if (person === name) failed(error); } finally { personAsked = ''; }
 }
@@ -2383,7 +2435,7 @@ function drawVisits(visits) {
 }
 // Pat a friend's head often enough and they do something back. They like you first, and after that you never know, but it's never the same twice in a row.
 const turned = (...degrees) => degrees.map((d) => ({ transform: 'rotate(' + d + 'deg)' }));
-const MOODS = {
+const CRAFTED = {
   love: { bits: '\u2665', color: '#ff6b81', count: 7 },
   annoyed: { bits: '#!?*', color: '#ff4d3d', count: 6, time: 620,
     face: [0, -6, 6, -6, 6, -5, 5, -3, 0].map((x, i) => ({ transform: 'translateX(' + x + 'px)', filter: i % 8 ? 'sepia(1) saturate(6) hue-rotate(-45deg)' : 'none' })) },
@@ -2395,17 +2447,52 @@ const MOODS = {
   hissing: { bits: '\u25cf', color: '#c9c9c9', count: 9, time: 1300, after: 1000,
     face: [1, 1.05, 1.08, 1.13, 1.17, 1.24, 1.3, .2, 1].map((size, i) => ({ transform: 'scale(' + size + ')', filter: i % 2 ? 'brightness(3) grayscale(1)' : 'none' })) },
 };
+// Zomboid's friends have other things on their mind.
+const SURVIVING = {
+  love: CRAFTED.love,
+  // bitten: they go pale and green, stagger about, and then it was only a scare
+  bitten: { bits: ['grr', 'ugh', 'rrr'], color: '#9fc27a', count: 5, time: 2600, apart: 380,
+    face: [0, -5, -13, -10, 9, 14, 8, -12, 15, 0].map((d, i, all) => ({ transform: 'rotate(' + d + 'deg) translateX(' + d * .6 + 'px)', filter: i && i < all.length - 1 ? 'sepia(.75) hue-rotate(45deg) saturate(1.6) brightness(.72)' : 'none' })) },
+  scratched: { bits: '\u25cf', color: '#c3201f', count: 9, falls: true, time: 700, apart: 60,
+    face: [0, -7, 5, -4, 3, 0].map((x, i) => ({ transform: 'translateX(' + x + 'px)', filter: i === 1 || i === 2 ? 'sepia(1) saturate(7) hue-rotate(-50deg)' : 'none' })) },
+  // too late for them. the real thing, drawn like their own face, and then they're back
+  turned: { bits: ['grrr', 'uuugh', '\u2623'], color: '#9fc27a', count: 9, time: 4200, apart: 420,
+    face: [0, -9, -14, -8, 11, 15, 9, -13, -10, 14, 0].map((d) => ({ transform: 'rotate(' + d + 'deg) translate(' + d * .7 + 'px,' + Math.abs(d) * .2 + 'px)' })) },
+  // the panic moodle: the heart goes, and the edges close in
+  panicking: { bits: '!', color: '#ffb648', count: 7, time: 1800, apart: 200,
+    face: [1, 1.13, 1, 1.1, 1, 1, 1.15, 1, 1.12, 1, 1, 1.13, 1].map((size) => ({ transform: 'scale(' + size + ')', filter: size > 1 ? 'contrast(1.35) saturate(.5)' : 'none' })) },
+  learning: { bits: ['+1', '\u25b2'], color: '#7ee787', count: 7, time: 800, apart: 90,
+    face: [0, 5, -13, 0, -5, 0].map((y) => ({ transform: 'translateY(' + y + 'px)' })) },
+  burning: { bits: '\u25b2\u25cf', color: '#ff8a2a', count: 12, time: 1700, apart: 110,
+    face: [0, 3, -3, 4, -2, 3, -4, 2, 0].map((x, i) => ({ transform: 'translateX(' + x + 'px)', filter: i % 8 ? 'sepia(1) saturate(4) hue-rotate(-12deg) brightness(' + (i % 2 ? 1.5 : 1.05) + ')' : 'none' })) },
+  // a sneeze, which everything nearby has heard now
+  sneezing: { bits: ['achoo!'], color: '#d9e6ef', count: 1, time: 1500, after: 950,
+    face: ['none', 'rotate(-5deg)', 'rotate(-10deg)', 'rotate(-15deg) translateY(-3px)', 'rotate(17deg) translateY(7px)', 'rotate(-3deg)', 'none'].map((transform) => ({ transform })) },
+  drunk: { bits: '\u25cb', color: '#e8c56b', count: 6, time: 2400, apart: 240,
+    face: [0, 10, -12, 13, -10, 8, 0].map((d, i) => ({ transform: 'rotate(' + d + 'deg) translateX(' + -d * .5 + 'px)', filter: i % 6 ? 'blur(1.4px) saturate(1.4)' : 'none' })) },
+  // the screen goes dark when they sleep, and it's morning again
+  asleep: { bits: 'z', color: '#9ecbff', count: 4, time: 2600, apart: 380,
+    face: [0, 11, 13, 13, 12, 0].map((d, i) => ({ transform: 'rotate(' + d + 'deg)', filter: 'brightness(' + [1, .35, .12, .12, .5, 1][i] + ')' })) },
+};
+const theirs = () => (last.files ? CRAFTED : SURVIVING);
 let pats = 0, moods = [], mood = '';
+function turning(home, time) {
+  const own = home.querySelector('.whole'), zombie = new Image(), was = own && own.src;
+  if (!own) return;
+  zombie.onload = () => { own.src = zombie.src; setTimeout(() => { own.src = was; }, time); };
+  zombie.src = '/api/' + current + '/skin?player=' + home.dataset.id + '&turned=1';
+}
 function react(name) {
-  const { bits, color, count, face: frames, time, apart = 0, after = 0 } = MOODS[mood = name], home = $('personFace');
+  const { bits, color, count, face: frames, time, apart = 0, after = 0, falls } = theirs()[mood = name], home = $('personFace');
   if (frames && home.firstChild) moves(home.firstChild, frames, time, null, 'linear');
+  if (name === 'turned') turning(home, time);
   for (let i = 0; i < count; i++) {
     const bit = make('i', 'bit', bits[i % bits.length]), side = (i - (count - 1) / 2) * 9;
     bit.setAttribute('aria-hidden', 'true');
     bit.style.color = color;
     setTimeout(() => {
       home.append(bit);
-      moves(bit, [{ opacity: 0, transform: 'translate(' + side + 'px,0) scale(.4)' }, { opacity: 1, offset: .25 }, { opacity: 0, transform: 'translate(' + side * 1.8 + 'px,' + (-46 - i * 13 % 30) + 'px) scale(1.1)' }], 900 + i * 90, () => bit.remove());
+      moves(bit, [{ opacity: 0, transform: 'translate(' + side + 'px,0) scale(.4)' }, { opacity: 1, offset: .25 }, { opacity: 0, transform: 'translate(' + side * 1.8 + 'px,' + (falls ? 60 + i * 11 % 26 : -46 - i * 13 % 30) + 'px) scale(1.1)' }], 900 + i * 90, () => bit.remove());
     }, after + i * apart);
   }
 }
@@ -2414,13 +2501,16 @@ $('personFace').onclick = () => {
   if (++pats % 5) return;
   buzz([10, 60, 10]);
   if (pats === 5) return react('love');
-  if (!moods.length) moods = Object.keys(MOODS).filter((name) => name !== mood).sort(() => Math.random() - .5);
+  if (!last.files && pats % 30 === 0) return react('turned');  // you had to keep going
+  if (!moods.length) moods = Object.keys(theirs()).filter((name) => name !== mood && name !== 'turned').sort(() => Math.random() - .5);
   react(moods.pop());
 };
 
 function drawPeople(data) {
   roster = { ...data, id: current };
   if (person) drawPerson();
+  $('allowNote').hidden = Boolean(last.files);
+  $('lookBox').hidden = !data.pictures || !data.pictures.missing.length;
   const on = last.status === 'online', here = on && last.players ? last.players : { names: [], ids: {} };
   const people = data.players.map((p) => ({ ...p, here: here.names.includes(p.name) }));
   for (const name of here.names) if (!people.some((p) => p.name === name)) people.push({ name, id: here.ids[name], here: true });
@@ -2438,13 +2528,13 @@ function drawPeople(data) {
     row.append(tile, text, buttons);
     return row;
   };
-  const seen = (p) => p.here ? 'online now' : p.seen ? 'last seen ' + day(p.seen) + ', ' + clock(p.seen) : 'hasn\'t joined yet';
+  const seen = (p) => p.here ? 'online now' : p.seen ? 'last seen ' + day(p.seen) + ', ' + clock(p.seen) : p.played ? 'played before' : 'hasn\'t joined yet';
   const go = (p, what, button) => tellServer({ do: what, name: p.name }, button);
-  const listed = people.filter((p) => p.listed), banned = people.filter((p) => p.banned), played = people.filter((p) => !p.banned && (p.here || p.seen || p.op));
+  const listed = people.filter((p) => p.listed), banned = people.filter((p) => p.banned), played = people.filter((p) => !p.banned && (p.here || p.seen || p.op || p.played));
 
   $('peopleNote').hidden = on;
   $('peopleNote').textContent = 'the server has to be online to change anything here.';
-  $('people').replaceChildren(...(played.length ? played.map((p) => draw(p, [seen(p), p.op && 'operator', data.whitelist && !p.listed && 'not on the whitelist'], () => {
+  $('people').replaceChildren(...(played.length ? played.map((p) => draw(p, [seen(p), chief(p), data.whitelist && !p.listed && 'not on the whitelist'], () => {
     const more = dots('Options for ' + p.name, () => choicesFor(p, data.whitelist, more));
     return [more];
   })) : [make('p', '', 'nobody has played here yet.')]));
@@ -3075,8 +3165,56 @@ function groupCard(box, name) {
   box.append(part);
   return card;
 }
+
+// The search box on top of a page of settings. It goes through both what's in view and what's folded away, and each word has to be
+// somewhere in a row. A game has two of these pages, so it also says what the other one has.
+const PAIRS = { config: 'rules', rules: 'config', game: 'world', world: 'game' }, pageName = (which) => $(which + 'Title').textContent;
+const sifted = { config: [], rules: [] };  // the cards of minecraft's pages: { part, name, rows }. zomboid.js keeps its own
+const cardsOf = (which) => sifted[which] || (optionPages[which] ? optionPages[which].cards : []);
+const wantedOn = (which) => $(which + 'Find').value.toLowerCase().split(/\s+/).filter(Boolean);
+const fits = (card, one, wanted) => !one.gone && wanted.every((word) => one.say.includes(word) || card.name.includes(word));
+function sift(which) {
+  const wanted = wantedOn(which), other = PAIRS[which], any = wanted.length > 0;
+  let n = 0;
+  for (const card of cardsOf(which)) {
+    let here = 0;
+    for (const one of card.rows) { one.row.hidden = !fits(card, one, wanted); if (!one.row.hidden) here++; }
+    n += here;
+    card.part.hidden = !here;
+    if (!card.more) continue;
+    card.more.hidden = any;
+    card.rest.hidden = !any && card.more.getAttribute('aria-expanded') !== 'true';
+  }
+  if (which === 'world') $('presetBox').hidden = any || $('presetPick').options.length < 2;
+  const there = any && !$(other + 'Box').hidden ? cardsOf(other).reduce((sum, card) => sum + card.rows.filter((one) => fits(card, one, wanted)).length, 0) : 0;
+  // Minecraft's file has more in it than this page shows.
+  const line = which === 'config' && any && !n && !there && $('editText').value.split('\n').map((text) => text.split('=')[0].trim()).find((key) => /^[a-z]/.test(key) && wanted.every((word) => (key + ' ' + key.replace(/[-.]/g, '')).includes(word)));
+  setText(which + 'Found', !any ? '' : n ? n + (n === 1 ? ' setting' : ' settings') : there ? 'nothing on this page.' : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
+  $(which + 'Found').hidden = !any;
+  $(which + 'Else').hidden = !there;
+  setText(which + 'Else', there ? there + (n ? ' more' : '') + ' in ' + pageName(other) : '');
+}
+for (const [which, other] of Object.entries(PAIRS)) {
+  const box = $(which + 'Find');
+  box.oninput = () => sift(which);
+  box.onkeydown = (event) => {
+    if (event.key === 'Enter') event.preventDefault();  // that would save
+    if (event.key === 'Escape' && box.value) { event.stopPropagation(); box.value = ''; sift(which); }
+  };
+  $(which + 'Else').onclick = () => {
+    if (other === 'config' && !$('editText').hidden) $('editRaw').onclick();
+    $(other + 'Find').value = box.value;
+    box.value = '';
+    sift(which);
+    sift(other);
+    address('config', 'replace', other);
+    showPart(other);
+    if (wide.matches) $(other + 'Find').focus({ preventScroll: true });
+  };
+}
 for (const [group, ...list] of SETTINGS) {
-  const card = groupCard($('settings'), group);
+  const card = groupCard($('settings'), group), rows = [];
+  sifted.config.push({ part: card.parentNode, name: group, rows });
   for (const [key, name, about, kind, usual] of list) {
     const row = make('label', 'setting'), words = make('span'), range = typeof kind[0] === 'number', slide = kind[2] === 'slide', menu = Array.isArray(kind) && !range;
     const control = make(menu ? 'select' : kind === 'text' ? 'textarea' : 'input'), problem = make('small', 'bad');
@@ -3137,6 +3275,7 @@ for (const [group, ...list] of SETTINGS) {
     if (range && !slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
     if (LOCKS.includes(key)) addLock(key, name, row, words, control);
     card.append(row);
+    rows.push({ row, say: [name, about, key, menu ? kind.join(' ') : ''].join(' ').toLowerCase() });
     controls.push({ key, row, usual, show: (value) => {
       problem.textContent = '';
       control.removeAttribute('aria-invalid');
@@ -3174,7 +3313,8 @@ const RULES = [
 const ruleRows = {};
 let ruleTurn = Promise.resolve(), ruleCount = 0;  // one change at a time, so quick presses arrive in order
 for (const [group, ...list] of RULES) {
-  const card = groupCard($('rules'), group);
+  const card = groupCard($('rules'), group), rows = [];
+  sifted.rules.push({ part: card.parentNode, name: group, rows });
   for (const [rule, name, about] of list) {
     const row = make('label', 'setting'), words = make('span'), control = make('input', 'switch-box');
     control.type = 'checkbox';
@@ -3188,19 +3328,22 @@ for (const [group, ...list] of RULES) {
     };
     row.append(words, control);
     card.append(row);
-    ruleRows[rule] = { row, control };
+    rows.push(ruleRows[rule] = { row, control, say: [name, about, rule, rule.replace(/_/g, '')].join(' ').toLowerCase() });
   }
 }
 async function loadRules() {
   const id = current, ready = Boolean(last && last.console && last.status === 'online');
   $('rulesNote').textContent = ready ? 'these work right away, also while people are playing.' : 'start the server to see and change these.';
-  $('rules').hidden = !ready;
+  $('rules').hidden = $('rulesSeek').hidden = !ready;
   if (!ready) return;
   const before = ruleCount;
   try {
     const { rules } = await api('/api/' + id + '/rules', {});
-    if (id === current && before === ruleCount) for (const [rule, { row, control }] of Object.entries(ruleRows)) { row.hidden = !(rule in rules); control.checked = rules[rule] === true; }
-  } catch (error) { $('rules').hidden = true; $('rulesNote').textContent = 'the game didn\'t say what its rules are. open this page again to try again.'; }
+    if (id === current && before === ruleCount) {
+      for (const [rule, one] of Object.entries(ruleRows)) { one.gone = !(rule in rules); one.control.checked = rules[rule] === true; }
+      sift('rules');
+    }
+  } catch (error) { $('rules').hidden = $('rulesSeek').hidden = true; $('rulesNote').textContent = 'the game didn\'t say what its rules are. open this page again to try again.'; }
 }
 
 // Notifications. Each device asks its maker for an address, and the panel keeps that. See push.py.
@@ -3312,7 +3455,7 @@ function fillSettings() {
 $('editRaw').onclick = () => {
   const raw = $('editText').hidden;
   $('editText').hidden = !raw;
-  $('settings').hidden = raw;
+  $('settings').hidden = $('configSeek').hidden = raw;
   $('editRaw').textContent = raw ? 'back to the controls' : 'edit as text';
   fillSettings();
   editState();

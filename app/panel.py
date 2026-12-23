@@ -134,10 +134,6 @@ STEPS = {"download": ("download what it needs", 20), "backup": ("back up the wor
          "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
 BACKUP_ID = re.compile(r"\d{4}(?:-\d\d){4}")
 BACKUP_FILE = re.compile(r"server-(\d{4}(?:-\d\d){4})\.tar\.gz")
-# What the players page can do. Minecraft does it, and its answer is shown.
-PLAYER_COMMANDS = {"kick": "kick {}", "ban": "ban {}", "unban": "pardon {}", "op": "op {}", "deop": "deop {}",
-                   "allow": "whitelist add {}", "disallow": "whitelist remove {}", "whitelist-on": "whitelist on", "whitelist-off": "whitelist off"}
-PLAYER_NAME = re.compile(r"[A-Za-z0-9_]{1,16}")
 CURSOR = re.compile(r"[A-Za-z0-9=;]{1,300}")
 # "[12:00:01] [Server thread/INFO]: text", or Paper's "[12:00:01 INFO]: text"
 MC_LINE = re.compile(r"^\[\d\d:\d\d:\d\d(?:\] \[[^\]]*/| )([A-Z]+)\]: (.*)$", re.S)
@@ -591,8 +587,8 @@ def pace_word(load, behind):
 def abilities(server):
     """What a server can do here, so an app or a page only shows what works. It all follows from servers.json."""
     can = games.of(server).can
-    have = {"power": server.get("unit"), "count": server.get("players") in games.KINDS, "console": server.get("rcon_port"), "chat": "chat" in can,
-            "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and server.get("files_socket"), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
+    have = {"power": server.get("unit"), "count": server.get("players") in games.KINDS, "console": server.get("rcon_port"), "chat": "log" in can or "chat" in can and server.get("options_socket"),
+            "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and (server.get("files_socket") or server.get("options_socket")), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
             "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
             "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
             "options": server.get("options_socket")}
@@ -765,7 +761,7 @@ class Panel:
                 continue
             if server.get("updates_socket"):
                 threading.Thread(target=self.check_daily, args=(server,), daemon=True).start()
-            if "chat" in games.of(server).can:
+            if "schedule" in games.of(server).can:
                 threading.Thread(target=self.watch_empty, args=(server,), daemon=True).start()
         self.tries = {}  # wrong tries: [how many, blocked until, when the last one was], see not_too_fast()
         self.wrong_now, self.asked_alerts = {}, -ASKED_LATELY  # what's wrong, for apps that ask, and when one last did
@@ -1301,11 +1297,11 @@ class Panel:
         result["memory"] = {"used": used, "limit": limit}
         result["disk"] = {"used": (disk.f_blocks - disk.f_bfree) * disk.f_frsize,
                           "total": disk.f_blocks * disk.f_frsize}
-        minecraft = "chat" in games.of(server).can
+        minecraft, talks = "log" in games.of(server).can, "chat" in abilities(server)
         # The first time, the page also wants what's older. Those are three searches, so they run at the same time.
         with ThreadPoolExecutor(2) as pool:
             older = [pool.submit(find, server) for find in (older_chat, older_problems)] if minecraft and not cursor else []
-            log = result["log"] = read_log(server, cursor)
+            log = result["log"] = self.read_talk(server, cursor) if talks and not minecraft else read_log(server, cursor)
             if minecraft and log["reset"] and not older:  # the page's place in the log is gone
                 older = [pool.submit(find, server) for find in (older_chat, older_problems)]
         if minecraft:
@@ -1313,6 +1309,8 @@ class Panel:
             first = log["lines"][0]["time"] if log["lines"] else float("inf")
             result["chat"], result["problems"] = ([line for line in found.result() if line["time"] < first] for found in older) if older else ([], [])
             result["pace"] = self.paces.get(server["id"]) if result["status"] == "online" else None
+        elif talks:
+            result["chat"], result["problems"] = log.pop("older", []), []
         result["files"] = bool(server.get("files_socket"))
         result["locked"] = self.locked(server)
         now, held, wish = run_id(info), self.unapplied.get(server["id"]), self.wishes.get(server["id"])
@@ -1510,7 +1508,7 @@ class Panel:
         if action == "command":
             said = re.fullmatch(r"\s*/?say\s+(.+)", str(body.get("command")))
             if said and "chat" in games.of(server).can:  # Minecraft would say it's from [Rcon]
-                if self.tell(server, said[1].strip()):
+                if server.get("options_socket") and self.online_players(server) == 0 or not games.of(server).arrived(self.tell(server, said[1].strip())):
                     raise Problem("nobody is online to read that.")
                 return {"reply": ""}
             stop = games.of(server).stop_command
@@ -1606,6 +1604,8 @@ class Panel:
 
     def files(self, ident, request, body=None, size=0):
         server = self.server(ident)
+        if request.get("op") == "players" and "players" in abilities(server) and not server.get("files_socket"):
+            return self.known_players(server)
         if not server.get("files_socket"):
             raise Problem("this server has no files page", 404)
         if request.get("op") not in ("read", "extras", "players"):
@@ -1647,6 +1647,8 @@ class Panel:
         op, ident, game = body.get("op"), server["id"], games.of(server)
         if op == "preset":
             return ask_helper(server["options_socket"], {"op": "preset", "name": body.get("name")})
+        if op == "picture":
+            return ask_helper(server["options_socket"], {"op": "picture", "name": body.get("name"), "data": body.get("data")})
         if op == "save":
             self.need_quiet(server)
             which, changes = body.get("which"), body.get("set")
@@ -2026,8 +2028,14 @@ class Panel:
         with self.visits_lock:
             mine = self.visits.setdefault(ident, {"until": 0, "people": {}})
             events = came_and_went(server, mine["until"])
+            if server.get("options_socket"):  # Zomboid writes that in a log of its own
+                more = ask_helper(server["options_socket"], {"op": "happened", "since": mine["until"]})["events"]
+                for _, who, what in more:
+                    if what == "died":
+                        mine.setdefault("deaths", {})[who] = mine.get("deaths", {}).get(who, 0) + 1
+                events = sorted(events + more, key=lambda e: e[0])
             if events:
-                add_visits(mine["people"], events)
+                add_visits(mine["people"], [event for event in events if event[2] != "died"])
                 mine["until"] = events[-1][0]
                 for name in sorted(mine["people"], key=lambda n: mine["people"][n][-1][0])[:-500]:
                     del mine["people"][name]
@@ -2040,8 +2048,15 @@ class Panel:
         server = self.server(ident)
         if "players" not in abilities(server):
             raise Problem("this server has no players page", 404)
-        found = self.helper(server, {"op": "person", "id": player})
+        if server.get("files_socket"):
+            found = self.helper(server, {"op": "person", "id": player})
+        else:
+            found = {"first": None, **ask_helper(server["options_socket"], {"op": "person", "id": player})}
         visits = next((v for n, v in self.read_visits(server).items() if n.lower() == name.lower()), [])
+        if not server.get("files_socket"):  # the game itself doesn't keep these
+            now, deaths = time.time() * 1000, self.visits.get(server["id"], {}).get("deaths", {})
+            found["played"] = round(sum((to or now) - since for since, to in visits) / 1000) if visits else None
+            found["deaths"] = next((n for who, n in deaths.items() if who.lower() == name.lower()), None)
         if visits:
             found["first"] = min(found["first"] or visits[0][0], visits[0][0])
         if me["role"] != "viewer":
@@ -2540,7 +2555,7 @@ class Panel:
         if not line:
             raise Problem("this server can't show that to players", 400)
         reply = self.command(server, line)
-        if not reply and who == "@a":
+        if games.of(server).arrived(reply) and who == "@a":
             print(f"said {server['id']}: {text}", file=sys.stderr, flush=True)
         return reply
 
@@ -2669,7 +2684,7 @@ class Panel:
     def run_apply(self, server, job, found, tested, agreed):
         over, told = threading.Event(), []
         self.announce(server, "An update is being prepared. You can keep playing, and there's a countdown before any restart.")
-        if "chat" in games.of(server).can:
+        if "log" in games.of(server).can:
             threading.Thread(target=self.greet_joiners, args=(server, over, told), daemon=True).start()
         try:
             self.run_changes(server, job, found, tested, agreed)
@@ -2840,30 +2855,76 @@ class Panel:
     # players
 
     def player(self, server, body):
-        if "players" not in games.of(server).can:
+        if "players" not in abilities(server):
             raise Problem("this server has no players page", 404)
         if body.get("do") == "forget":
             return self.unlist(server, body)
-        shape, name = PLAYER_COMMANDS.get(str(body.get("do"))), body.get("name")
+        game = games.of(server)
+        shape, name = game.commands.get(str(body.get("do"))), body.get("name")
+        if body.get("do") in ("whitelist-on", "whitelist-off") and server.get("options_socket"):
+            return self.whitelist(server, body["do"] == "whitelist-on")
         if not shape:
             raise Problem("unknown action", 404)
         # Only a plain name. Something like @a would mean everyone.
-        if "{}" in shape and not (isinstance(name, str) and PLAYER_NAME.fullmatch(name)):
-            raise Problem("that isn't a player name. they have up to 16 letters, numbers and underscores.", 400)
+        if "{}" in shape and not (isinstance(name, str) and game.name.fullmatch(name)):
+            raise Problem("that isn't a player name. " + game.name_rule, 400)
         command = shape.format(name)
         reply = self.command(server, command)
-        if not re.search(r"\bnot\b|already|nothing changed|no player", reply, re.I):  # the page looks for the same words
-            note(server, {"kick": "kicked {}", "ban": "banned {}", "unban": "unbanned {}", "op": "made {} an operator", "deop": "made {} a normal player",
+        if "can't be banned" in reply:  # Zomboid's admins
+            raise Problem(f"{name} is an admin, and the game doesn't ban those. make them a normal player first.", 409)
+        if not re.search(r"\bnot\b|already|nothing changed|no player|n't\b|^invalid", reply.replace(name or "", ""), re.I):  # the page looks for the same words
+            note(server, {"kick": "kicked {}", "ban": "banned {}", "unban": "unbanned {}", "op": "made {} an " + ("operator" if server.get("files_socket") else "admin"), "deop": "made {} a normal player",
                           "allow": "added {} to the whitelist", "disallow": "removed {} from the whitelist", "whitelist-on": "turned the whitelist on",
                           "whitelist-off": "turned the whitelist off"}[body["do"]].format(name))
         return reply
 
+    def whitelist(self, server, on):
+        """Zomboid's whitelist is a setting: "let anyone join"."""
+        with self.action_lock:
+            self.options(server, {"op": "save", "which": "game", "set": {"Open": "false" if on else "true"}})
+        return f"whitelist is now turned {'on' if on else 'off'}"
+
+    def known_players(self, server):
+        """Zomboid's players. It doesn't say when someone was last seen, so that's from the visits the panel wrote down."""
+        found = ask_helper(server["options_socket"], {"op": "players"})
+        visits, gone, people = self.read_visits(server), self.forgotten.get(server["id"], {}), []
+        seen = {name.lower(): (name, (times[-1][1] or int(time.time() * 1000)) if times else None) for name, times in visits.items()}
+        for one in found["players"]:
+            last = seen.pop(one["name"].lower(), (None, None))[1]
+            if one.pop("own", False) and not last:
+                continue
+            one["seen"] = last
+            if one["id"] in gone and not (one["op"] or one["listed"] or one["banned"]) and (last or 0) <= gone[one["id"]]:
+                continue
+            people.append(one)
+        return {"players": people, "whitelist": found["whitelist"], "pictures": found["pictures"], "colors": {}}
+
+    def read_talk(self, server, cursor):
+        """The console, with Zomboid's chat in it, which it writes in a file of its own. How far that was read goes along in the cursor."""
+        place, _, since = (cursor or "").partition(";z=")
+        log = read_log(server, place or None)
+        since = int(since) if since.isdigit() and not log["reset"] else 0
+        try:
+            said = ask_helper(server["options_socket"], {"op": "talk", "since": since})["lines"] if server.get("options_socket") else []
+        except Problem:
+            said = []  # its settings page says what's wrong
+        lines = [{"time": one["time"], "level": "INFO", "text": f"{one['who']}: {one['text']}" if one["who"] else one["text"],
+                  "chat": {key: one[key] for key in ("who", "text", "kind", "about") if key in one}} for one in said]
+        since = max([since] + [line["time"] for line in lines])
+        if log["reset"]:  # what's from before the console's lines only goes in the chat
+            first = log["lines"][0]["time"] if log["lines"] else float("inf")
+            log["older"], lines = [line for line in lines if line["time"] < first], [line for line in lines if line["time"] >= first]
+        log["lines"] = sorted(log["lines"] + lines, key=lambda line: line["time"])
+        log["cursor"] = f"{log['cursor'] or ''};z={since}"
+        return log
+
     def unlist(self, server, body):
         """Take a player off the players list: no operator, not on the whitelist. Their things in the world are kept, and once they play again they're back."""
         name, ident = body.get("name"), body.get("id")
-        if not (isinstance(name, str) and PLAYER_NAME.fullmatch(name) and isinstance(ident, str) and re.fullmatch(r"[0-9a-f]{32}", ident)):
-            raise Problem("that isn't a player name. they have up to 16 letters, numbers and underscores.", 400)
-        self.ask_console(server, [f"deop {name}", f"whitelist remove {name}"])
+        game = games.of(server)
+        if not (isinstance(name, str) and game.name.fullmatch(name) and isinstance(ident, str) and re.fullmatch(r"[0-9a-f]{32}", ident)):
+            raise Problem("that isn't a player name. " + game.name_rule, 400)
+        self.ask_console(server, [game.commands[do].format(name) for do in ("deop", "disallow")])
         with self.lock:
             self.forgotten.setdefault(server["id"], {})[ident] = int(time.time() * 1000)
             save_state("forgotten.json", self.forgotten)
@@ -2893,9 +2954,11 @@ class Panel:
         if text != now["text"]:
             self.helper(server, {"op": "write", "path": "server.properties", "text": text, "mark": now["mark"]})
 
-    def skin(self, ident, player):
+    def skin(self, ident, player, turned=False):
         """A player's skin. Mojang is asked once a day, and the last one is kept in case it doesn't answer."""
         server = self.server(ident)
+        if server.get("options_socket") and "players" in abilities(server):  # Zomboid's are drawn on this computer
+            return base64.b64decode(ask_helper(server["options_socket"], {"op": "face", "id": player, "turned": turned})["png"])
         if not server.get("updates_socket"):
             raise Problem("not found", 404)
 
@@ -3032,8 +3095,8 @@ def copy_name(name, server):
 
 def last_copies(server):
     """For each computer that keeps copies: when it last made a verified one, how many it keeps, and whether its latest try failed."""
-    names, since = copy_computers(server)
     tag = server.get("copy_tag")
+    names, since = copy_computers(server) if tag else ([], None)
     out = run("journalctl", "-t", tag, "-n", "300", "-o", "json", "--no-pager", "-q").stdout if tag and names else ""
     found = {name: {"name": name, "time": None, "failed": False, "kept": None, "file": None, "first": i == 0, "since": since} for i, name in enumerate(names)}
     for raw in out.splitlines():
@@ -3412,7 +3475,7 @@ class Handler(BaseHTTPRequestHandler):
         person = re.fullmatch(r"/api/([a-z0-9]+)/person", url.path)
         if person:
             me, query = self.need_session(), {k: v[0] for k, v in parse_qs(url.query).items()}
-            if not re.fullmatch(r"[0-9a-f]{32}", query.get("player", "")) or not PLAYER_NAME.fullmatch(query.get("name", "")):
+            if not re.fullmatch(r"[0-9a-f]{32}", query.get("player", "")) or not games.of(self.panel.server(person[1])).name.fullmatch(query.get("name", "")):
                 raise Problem("bad request", 400)
             return self.reply(200, self.panel.person(person[1], query["player"], query["name"], me))
         history = re.fullmatch(r"/api/([a-z0-9]+)/history", url.path)
@@ -3420,10 +3483,10 @@ class Handler(BaseHTTPRequestHandler):
             self.need_session()
             return self.reply(200, {"points": self.panel.history.get(self.panel.server(history[1])["id"], []), "every": 300})
         skin = re.fullmatch(r"/api/([a-z0-9]+)/skin", url.path)
-        player = re.fullmatch(r"player=([0-9a-f]{32})", url.query)
+        player = re.fullmatch(r"player=([0-9a-f]{32})(&turned=1)?", url.query)
         if skin and player:
             self.need_session()
-            return self.reply(200, self.panel.skin(skin[1], player[1]), "image/png", cache="private, max-age=86400")
+            return self.reply(200, self.panel.skin(skin[1], player[1], bool(player[2])), "image/png", cache="private, max-age=" + ("86400" if self.panel.server(skin[1]).get("updates_socket") else "600"))
         raise Problem("not found", 404)
 
     def send_backup(self, ident, wanted):

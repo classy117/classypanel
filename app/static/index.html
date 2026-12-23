@@ -238,7 +238,7 @@
           <div><dt>time played</dt><dd id="personPlayed"></dd></div>
           <div><dt>first visit</dt><dd id="personFirst"></dd></div>
           <div><dt>deaths</dt><dd id="personDeaths"></dd></div>
-          <div><dt>distance travelled</dt><dd id="personFar"></dd></div>
+          <div><dt id="personFarWhat">distance travelled</dt><dd id="personFar"></dd></div>
         </dl>
         <section id="visitsBox" hidden>
           <h3>visits</h3>
@@ -252,15 +252,26 @@
             <button id="bannedMore" class="plain fold" aria-expanded="false" aria-controls="banned" hidden></button>
             <div id="banned" hidden></div>
           </div>
+          <section id="lookBox" class="owner-only" hidden>
+            <div class="row"><h2>faces</h2></div>
+            <div class="glass box">
+              <p>show everyone the way they look in the game. the panel draws their faces with zomboid's own pictures, so it needs them from your copy of the game, once.</p>
+              <p id="lookHow">in steam, right-click project zomboid and choose manage, then browse local files. the folder to pick here is <b>media</b>, then <b>textures</b>. your browser may ask if you want to upload everything in it, but only 27 small pictures are sent, and only to your own server.</p>
+              <p id="lookElse" hidden>open the panel on the computer that has zomboid to add them.</p>
+              <div id="lookPick" class="pad"><button id="lookButton" class="btn small turns" type="button">choose the folder</button></div>
+              <input id="lookFiles" type="file" webkitdirectory multiple hidden>
+            </div>
+          </section>
         </section>
         <section class="half">
           <div class="row"><h2>whitelist</h2></div>
           <div class="glass box">
             <label class="setting"><span><span>only let these players in</span><small id="listText"></small></span><input id="listToggle" type="checkbox" role="switch" class="switch-box" aria-label="only let these players in" aria-describedby="listText"></label>
             <form id="allowForm">
-              <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="16" required>
+              <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="50" required>
               <button id="allow" class="btn small" type="submit">add player</button>
             </form>
+            <p id="allowNote" hidden>new players pick their own password the first time they join, so nobody else can use their name after that.</p>
             <div id="listed"></div>
           </div>
         </section>
@@ -344,6 +355,7 @@
         <h2 id="configTitle" tabindex="-1">game settings</h2>
       <form id="editor" novalidate hidden>
         <div class="row intro"><p>these take effect after a restart.</p><button id="editRaw" class="plain words" type="button">edit as text</button></div>
+        <div id="configSeek" class="find"><input id="configFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div class="found"><p id="configFound" role="status" hidden></p><button id="configElse" class="plain words" type="button" hidden></button></div></div>
         <div id="settings" class="stack"></div>
         <textarea id="editText" aria-label="Server settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off" hidden></textarea>
         <p id="editProblem" class="bad" role="alert" hidden></p>
@@ -355,6 +367,7 @@
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="rulesTitle" tabindex="-1">game rules</h2>
         <div class="row intro"><p id="rulesNote"></p></div>
+        <div id="rulesSeek" class="find" hidden><input id="rulesFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div class="found"><p id="rulesFound" role="status" hidden></p><button id="rulesElse" class="plain words" type="button" hidden></button></div></div>
         <div id="rules" class="stack" hidden></div>
       </section>
       <section id="gameRest" class="inside owner-only" aria-labelledby="gameTitle" hidden>
@@ -363,7 +376,7 @@
         <p id="gameEarly" class="found-note" hidden>zomboid writes its settings when it starts for the first time. start the server once, and they're all here.</p>
       <form id="gameEditor" class="many" novalidate hidden>
         <div class="row intro"><p>most of these work right away, also while people are playing.</p></div>
-        <div class="find"><input id="gameFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><p id="gameFound" role="status" hidden></p></div>
+        <div id="gameSeek" class="find"><input id="gameFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div class="found"><p id="gameFound" role="status" hidden></p><button id="gameElse" class="plain words" type="button" hidden></button></div></div>
         <div id="gameSettings" class="stack"></div>
         <p id="gameProblem" class="bad" role="alert" hidden></p>
         <div class="actions"><span id="gameNote" role="status"></span><button id="gameSave" class="btn fills" type="submit">save</button>
@@ -376,7 +389,7 @@
         <p id="worldEarly" class="found-note" hidden>zomboid writes its settings when it starts for the first time. start the server once, and they're all here.</p>
       <form id="worldEditor" class="many" novalidate hidden>
         <div class="row intro"><p>these take effect after a restart. what players have already seen mostly stays as it was, such as loot and cars.</p></div>
-        <div class="find"><input id="worldFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><p id="worldFound" role="status" hidden></p></div>
+        <div id="worldSeek" class="find"><input id="worldFind" type="search" aria-label="Search these settings" placeholder="search all settings" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div class="found"><p id="worldFound" role="status" hidden></p><button id="worldElse" class="plain words" type="button" hidden></button></div></div>
         <section id="presetBox" class="preset">
           <h3>start from a preset</h3>
           <div class="glass box"><label class="setting picks"><span><span>one of the game's own</span><small>it fills in this whole page, and nothing changes until you save.</small></span><span class="pop"><select id="presetPick" aria-label="Preset"></select></span></label></div>

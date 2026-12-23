@@ -724,7 +724,7 @@ def read_state():
             state = json.load(f)
     except (OSError, ValueError):
         state = {}
-    # "parked": while everything is off (vanilla), which mods and maps were on. "trash": what was removed, until somebody empties it.
+    # "parked": while everything is off (vanilla), or everything but the maps, what was on, and in "mode" which of the two. "trash": what was removed, until somebody empties it.
     return {"next": state.get("next"), "kept": state.get("kept") or [], "undo": state.get("undo"), "parked": state.get("parked"), "trash": state.get("trash") or [],
             "world": state.get("world"), "was": state.get("was")}  # the save that's coming, and the one from before, for "undo"
 
@@ -736,8 +736,30 @@ def write_state(state):
 
 def running(state):
     """What the server has now: the three lines, and what's parked."""
-    now = in_use()
-    return {**now, "parked": None if now["items"] else state["parked"]}
+    now, parked = in_use(), state["parked"]
+    if now["items"] and not (parked and parked.get("mode") == "maps" and set(now["items"]) <= set(parked["items"])):
+        parked = None
+    return {**now, "parked": parked}
+
+
+def mode_of(lines, kept):
+    if lines["items"]:
+        return "maps" if lines.get("parked") else "modded"
+    return "plain" if lines.get("parked") or not kept else "modded"
+
+
+def only_maps(lines, game):
+    """What's left of these lines with just the maps: the mods that bring one, and the ones those need, like the pieces they're built with."""
+    gives = {}
+    for item in lines["items"]:
+        for mod in inside(item, game) or []:
+            if mod["id"] in lines["mods"]:
+                gives.setdefault(mod["id"], (item, mod))
+    wanted = [ident for ident, (_, mod) in gives.items() if any(one["id"] in lines["maps"] for one in mod["maps"])]
+    for ident in wanted:  # it grows while it goes
+        wanted += [need for need in gives[ident][1]["needs"] if need in gives and need not in wanted]
+    items = {gives[ident][0] for ident in wanted}
+    return {"items": [i for i in lines["items"] if i in items], "mods": [m for m in lines["mods"] if m in wanted], "maps": list(lines["maps"])}
 
 
 def forget(folder, item):
@@ -863,6 +885,7 @@ def change_mods(request):
         now = running(state)
         goal = json.loads(json.dumps(state["next"] or now))
         parked = goal.get("parked")
+        full = parked if parked and parked.get("mode") == "maps" else None  # with only the maps on, what's done here is done to the rest too
         ours = set(now["items"]) | set(goal["items"]) | set(state["kept"])
         if do in ("on", "off", "remove", "cancel", "mod") and item not in ours and item != "world":
             raise Problem("that mod isn't here any more", 404)
@@ -870,7 +893,9 @@ def change_mods(request):
             for one in [str(i) for i in request.get("ids") or []]:
                 if not inside(one, game):
                     raise Problem(((workshop.recall(one) or {}).get("name") or one) + " has no mod in it that zomboid can use, so it wasn't added.", 422)
-                turn(goal, one, True, game)
+                for lines in (goal, full):
+                    if lines:
+                        turn(lines, one, True, game)
                 state["kept"] = [i for i in state["kept"] if i != one] + [one]
                 state["trash"] = [t for t in state["trash"] if t["id"] != one]
         elif do == "drop":  # downloaded, but it can't be used
@@ -884,22 +909,28 @@ def change_mods(request):
         elif do == "restore":
             if not any(t["id"] == item for t in state["trash"]) or not inside(item, game):
                 raise Problem("that isn't in the trash any more", 404)
-            turn(goal, item, True, game)
+            for lines in (goal, full):
+                if lines:
+                    turn(lines, item, True, game)
             state["kept"].append(item)
             state["trash"] = [t for t in state["trash"] if t["id"] != item]
         elif do == "empty":
             empty_trash(state, now)
         elif do == "mode":
-            if request.get("to") == "plain":
-                if not parked:
-                    parked = {what: goal[what] for what in LINES}
-                    state["kept"] += [i for i in goal["items"] if i not in state["kept"]]
-                    own = own_maps()
-                    goal = {"items": [], "mods": [], "maps": [name for name in goal["maps"] if name in own] or [HOME_MAP], "parked": parked}
-            elif not goal["items"]:
-                goal = {**(parked or goal), "parked": None}
+            to, own = request.get("to"), own_maps()
+            if to in ("plain", "maps") and to != mode_of(goal, state["kept"]):
+                parked = {**{what: list((parked or goal)[what]) for what in LINES}, "mode": to}
+                left = only_maps(parked, game) if to == "maps" else {"items": [], "mods": [], "maps": [name for name in parked["maps"] if name in own] or [HOME_MAP]}
+                if to == "maps" and not left["items"]:
+                    raise Problem("none of the mods that are on brings a map. add one first, or turn it on.")
+                state["kept"] += [i for i in parked["items"] if i not in state["kept"]]
+                goal = {**left, "parked": parked}
+            elif to not in ("plain", "maps") and parked:
+                goal = {**{what: parked[what] for what in LINES}, "parked": None}
         elif do in ("on", "off"):
-            turn(goal, item, do == "on", game)
+            for lines in (goal, full):
+                if lines:
+                    turn(lines, item, do == "on", game)
             if item not in state["kept"]:
                 state["kept"].append(item)
         elif do == "remove":
@@ -911,6 +942,8 @@ def change_mods(request):
                 to_trash(state, item)
         elif do == "mod":
             turn(goal, item, bool(request.get("on")), game, str(request.get("mod")))
+            if full and item in full["items"]:
+                turn(full, item, bool(request.get("on")), game, str(request.get("mod")))
         elif do == "cancel":
             if os.path.isdir(os.path.join(CONTENT, item)):  # an update for it
                 drop_fresh(item)
@@ -928,13 +961,21 @@ def change_mods(request):
             elif not os.path.isdir(os.path.join(CONTENT, item)):  # it was new
                 state["kept"] = [i for i in state["kept"] if i != item]
                 drop_fresh(item)
+            if full:
+                there = item in ((now["parked"] or {}).get("items") or [])
+                if there != (item in full["items"]):
+                    turn(full, item, there, game)
         elif do == "leave":  # a mod that nothing here has
-            goal["mods"] = [name for name in goal["mods"] if name != str(request.get("mod"))]
+            for lines in (goal, full):
+                if lines:
+                    lines["mods"] = [name for name in lines["mods"] if name != str(request.get("mod"))]
         elif do == "maps":
             order, own = request.get("order"), own_maps()
             if not isinstance(order, list) or sorted(map(str, order)) != sorted(name for name in goal["maps"] if name not in own):
                 raise Problem("the maps changed meanwhile. try again.")
             goal["maps"] = order + [name for name in goal["maps"] if name in own]
+            if full:
+                full["maps"] = list(goal["maps"])
         elif do == "clear":
             new = {i for i in goal["items"] if not os.path.isdir(os.path.join(CONTENT, i))}
             state["kept"] = [i for i in state["kept"] if i not in new]
@@ -953,10 +994,14 @@ def change_mods(request):
             state["trash"] = [t for t in state["trash"] if t["id"] not in state["kept"]]
         else:
             raise Problem("unknown action", 404)
+        if goal["items"] and goal.get("parked"):
+            left = goal["parked"].get("mode") == "maps" and only_maps(goal, game)
+            if left and do in ("add", "restore", "on") and left["items"] == goal["items"]:
+                goal["mods"] = left["mods"]  # a new map, without what else is in there
+            if not left or any(sorted(left[what]) != sorted(goal[what]) for what in ("items", "mods")):
+                goal["parked"] = None  # others are on again, so it isn't vanilla, or only the maps
         # The order of the first two lines means nothing by itself, so putting something back isn't a change.
         same = all(sorted(goal[what]) == sorted(now[what]) for what in ("items", "mods")) and goal["maps"] == now["maps"]
-        if goal["items"]:
-            goal["parked"] = None  # some are on again, so this isn't vanilla
         state["next"] = None if same else goal
         if same:
             state["parked"] = goal.get("parked")
@@ -1142,7 +1187,6 @@ def mods():
         state, game = read_state(), game_version()
         now = running(state)
         goal, there = state["next"] or now, installed()
-        vanilla = lambda lines: not lines["items"] and bool(lines.get("parked") or not state["kept"])  # noqa: E731
         order = list(dict.fromkeys([*now["items"], *goal["items"], *state["kept"]]))
         items, pending, gives = [], [], {}
         for ident in order:
@@ -1175,7 +1219,8 @@ def mods():
             pending.append({"do": "order", "id": "", "name": "the mod list"})
         if state["world"]:
             pending.append({"do": "world", "id": "world", "name": state["world"].get("name") or (parked_worlds().get(state["world"].get("id")) or {}).get("name") or "another save"})
-        return {"game": {"version": game, "build": workshop.build_of(SERVER)}, "mode": "plain" if vanilla(now) else "modded", "next_mode": "plain" if vanilla(goal) else "modded",
+        return {"game": {"version": game, "build": workshop.build_of(SERVER)}, "mode": mode_of(now, state["kept"]), "next_mode": mode_of(goal, state["kept"]),
+                "modes": ["modded", *(["maps"] if any(one["maps"] for one in items) else []), "plain"],
                 "trash": sorted([*state["trash"], *thrown_worlds()], key=lambda t: t["time"], reverse=True), "worlds": worlds(state), "items": items, "pending": pending, "next": new_game(), "undo": bool(state["undo"] or state["was"] in parked_worlds()) and not state["next"] and not state["world"],
                 "problems": mod_problems(goal, gives, game, [i for i in goal["items"] if inside(i, game) is None]), "maps": map_list(added, gives)}
 

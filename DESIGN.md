@@ -38,6 +38,8 @@ Before something ships:
   settings. Something you do to a person is on the players page.
 - The panel's own settings (access, notifications, devices, updates) are one and the same on every game's tab.
 - The panel opens on the overview of the game you used last, with everything folded.
+- Picking another game keeps you on the same page: players to players, a section of the settings to the same section. If the other game doesn't
+  have it, you go back a step. So give a section that's about the same thing the same id in every game.
 
 ### settings
 

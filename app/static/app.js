@@ -762,6 +762,7 @@ function draw(data) {
     const gone = button.dataset.view === 'mods' ? !hasMods(data) : button.dataset.view === 'players' && !hasPlayers(data);
     if (button.hidden !== gone) button.hidden = gone;
   }
+  if (coming) land();
   drawJob(data.job);
   if (view === 'config' && owner()) { if (wasOffline !== !online) loadRules(); drawState(); }
   if (wasOffline !== !online) { wasOffline = !online; if (hasMods(data) && owner()) loadExtras(); }  // queued changes may have been applied
@@ -815,13 +816,19 @@ async function refresh() {
 
 function pick(id) { leaveEditor(() => switchTo(id)); }
 
+// Another server opens on the page you were on. Until its own things are in, the old ones are out of sight and can't be pressed. What
+// one server has and the other doesn't goes back a step: a player's page to the players, a section to the settings.
+let coming = null;  // { part: the part of the settings that was open } until the server's first answer
 function switchTo(id) {
+  coming = { part };
   missed = 0;
   closeSettings();
   search(false);
   searchLogs(false);
-  address('main', 'replace');
-  showView('main');
+  closeMenu();
+  shrink();
+  if (person) showPerson('');
+  hideOld(true);
   historyAt = 0;
   wasOffline = extras = power = saving = null;
   current = id;
@@ -830,6 +837,21 @@ function switchTo(id) {
   closeAsk();
   showProblem('');
   refresh();
+}
+
+function hideOld(on) {
+  $('server').classList.toggle('coming', on);
+  for (const box of [document.querySelector('#server .top'), ...document.querySelectorAll('#server .page')]) box.inert = on;
+}
+async function land() {
+  const id = current, open = coming.part;
+  coming = null;
+  document.querySelector('#server .top').inert = false;
+  const loaded = showView(view);
+  if (view === 'config') showPart(open);
+  address(view, 'replace', view === 'config' ? part : '');
+  await loaded;
+  if (id === current && !coming) hideOld(false);
 }
 
 $('loginForm').onsubmit = async (event) => {
@@ -1950,7 +1972,7 @@ function toTop(name) {
   if (scrollY > top) scrollTo(0, Math.max(0, top));
 }
 
-// A file that's being edited stays open while you look at another page.
+// A file that's being edited stays open while you look at another page. Gives a promise when what's on the page has to come first.
 function showView(name) {
   if (pages.find((button) => button.dataset.view === name).hidden) name = 'main';  // an address from another server
   closeMenu();
@@ -1968,17 +1990,17 @@ function showView(name) {
   if (person) showPerson('');
   toTop(name);
   if (name === 'main') { for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight; loadLogs(true); }
-  else if (name === 'players') loadPeople();
-  else if (name !== 'config') { if (owner()) loadExtras(); }
+  else if (name === 'players') return loadPeople();
+  else if (name !== 'config') { if (owner()) return loadExtras(); }
   else {
     loadTwoStep();
     loadAlerts();
     if (!owner()) return;  // a helper's settings page has only what's their own
-    loadSettings();
     loadHelpers();
     loadDoor();
     if (last && last.can?.includes('copies')) loadCopies();
     loadRelease();
+    return loadSettings();
   }
 }
 
@@ -2923,7 +2945,7 @@ function hold() {
 }
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
-const MODES = { modded: 'Modded', datapacks: 'Datapacks', plain: 'Vanilla', paper: 'Paper' };
+const MODES = { modded: 'Modded', maps: 'Maps', datapacks: 'Datapacks', plain: 'Vanilla', paper: 'Paper' };
 const MODE_NOTES = { modded: 'all mods and datapacks are enabled.', datapacks: 'all datapacks are enabled. all mods are disabled.', plain: 'all mods and datapacks are disabled.',
   paper: 'all plugins and datapacks are enabled.' };
 const ADDONS = ['mods', 'datapacks', 'plugins'];
@@ -2938,8 +2960,12 @@ function prepare(request, button, label) {
 }
 
 function chooseMode(mode) {
-  if (extras.items) return ask(mode === 'plain' ? 'run entirely vanilla, without mods or maps from the workshop? they stay installed, just not used. careful: things from those mods can disappear for good in the places people visit, also when you turn them back on later.' :
-    'run with your mods and maps on again? anything you turned off one by one stays off.', 'get it ready', () => change({ op: 'mode', to: mode }, $('modePick')));
+  if (extras.items) return ask({
+    plain: 'run entirely vanilla, without mods or maps from the workshop? they stay installed, just not used. careful: things from those mods can disappear for good in the places people visit, also when you turn them back on later.' +
+      (extras.maps.length ? ' the game also doesn\'t support taking maps out of a save, so it\'s safer to start a new one.' : ''),
+    maps: 'run with only your maps? the mods that those maps need stay on. the others stay installed, just not used.' +
+      (extras.next_mode === 'modded' ? ' careful: things from those can disappear for good in the places people visit, also when you turn them back on later.' : ''),
+    modded: 'run with your mods and maps on again? anything you turned off one by one stays off.' }[mode], 'get it ready', () => change({ op: 'mode', to: mode }, $('modePick')));
   const lost = (kind) => extras[kind].filter((i) => i.on && (i.info.adds || []).length).map((i) => (i.info.name || i.file) + ' (' + i.info.adds.join(', ') + ')');
   const mods = mode === 'modded' ? [] : lost('mods'), packs = mode === 'plain' ? lost('datapacks') : [];
   const text = {
@@ -3294,9 +3320,9 @@ function drawWorkshop(data) {
   const off = data.mode === 'modded' ? data.items.filter((item) => !item.on && !item.wait) : [], turned = data.mode !== data.next_mode;
   $('versionMode').textContent = MODES[data.mode];
   $('modePick').hidden = !data.items.length;
-  modeMenu(['modded', 'plain'], data.next_mode);
+  modeMenu(data.modes, data.next_mode);
   drawOff(count(off.length, 'mod'), off.map((item) => item.name));
-  $('modeNote').textContent = off.length ? '' : !data.items.length ? 'there are no mods yet.' : data.mode === 'plain' ? 'all mods and maps are disabled.' : 'all mods and maps are enabled.';
+  $('modeNote').textContent = off.length ? '' : !data.items.length ? 'there are no mods yet.' : data.mode === 'plain' ? 'all mods and maps are disabled.' : data.mode === 'maps' ? 'your maps are enabled, with the mods they need. all other mods are disabled.' : 'all mods and maps are enabled.';
   $('versionNext').hidden = !data.next && !turned;
   $('versionNext').textContent = 'after the restart: ' + [data.next && 'the newest version of zomboid', turned && MODES[data.next_mode]].filter(Boolean).join(', ');
   $('upgradeRow').hidden = !data.upgrade;

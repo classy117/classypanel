@@ -468,7 +468,7 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   leavePerson(); crew = null; roster = null;
   // Its game page looks and works like Minecraft's: a mode, updates to download first, a trash. Its two locks are its own.
   const lamp = { id: '1000001', name: 'Better Lamps', size: 2e6, picture: false, on: true, made: 1, unread: false, maps: [], update: true, gone: false, wait: null, mods: [{ id: 'Lamps', name: 'Better Lamps', version: '1.2', old: false, java: false, least: '', on: true }] };
-  shop = { game: { version: '42.23.0', build: '1' }, mode: 'modded', next_mode: 'modded', trash: [{ id: '1000003', name: 'Tools', size: 1e6, time: 1 }], items: [lamp, { ...lamp, id: '1000002', name: 'Oak Town', on: false, update: false, mods: [] }],
+  shop = { game: { version: '42.23.0', build: '1' }, mode: 'modded', next_mode: 'modded', modes: ['modded', 'maps', 'plain'], trash: [{ id: '1000003', name: 'Tools', size: 1e6, time: 1 }], items: [lamp, { ...lamp, id: '1000002', name: 'Oak Town', on: false, update: false, mods: [] }],
     worlds: [{ id: '', name: 'Knox', now: true, size: 3e6, played: 1, without: [] }, { id: '17', name: 'Second Town', now: false, size: 2e6, played: 1, without: ['Lamps'] }], pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'], locked: ['Zombies'] }); await refresh(); openPage('mods'); await settle();
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
@@ -503,6 +503,12 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   seek('mymod'); assert.equal($('setFound').textContent, '1 setting'); openPage('main'); openPage('config'); assert.equal($('setFind').value, '', 'leaving starts over');
   openPage('main'); await refresh();
   assert.equal(document.querySelectorAll('#views button').filter((b) => b.hidden).length, 0);
+
+  // Another server opens on the page you're on, also on the same section. Until it's there, nothing of the old one can be pressed.
+  const other = async (id) => { switchTo(id); const held = $('playersPage').inert && $('server').classList.contains('coming'); Object.assign(state, id === 'zomboid' ? { id, files: false, can: ['options', 'schedule', 'chat', 'players', 'workshop'] } : { id, files: true, can: ['rules', 'schedule'] }); await settle(); await settle(); assert.deepEqual([held, $('playersPage').inert, $('server').classList.contains('coming')], [true, false, false]); };
+  openPage('players'); await settle(); await other('zomboid'); assert.deepEqual([view, $('playersPage').hidden, $('mainPage').hidden], ['players', false, true]);
+  openPage('config'); await settle(); openPart('loot'); await settle(); await other('minecraft'); assert.deepEqual([view, part, book.of], ['config', 'loot', 'minecraft']);
+  openPart('performance'); await settle(); await other('zomboid'); assert.deepEqual([view, part], ['config', ''], 'zomboid has no such section'); openPage('main'); await other('minecraft'); assert.equal(view, 'main');
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

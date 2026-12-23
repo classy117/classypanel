@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.45.0: Stay where you are (2026-12-23)
+- Improved: switching between minecraft and zomboid keeps you on the same page. Players goes to players, and an open part of the settings stays open if the other game has it too.
+- Added: a "maps" mode for zomboid. It keeps your maps on, with the mods they need, and turns the others off. It's under "change mode" once you have a mod with a map.
+
 ## 1.44.1: Call it what it is (2026-12-23)
 - Improved: zomboid's game page uses the game's own words. "saves" are the worlds you've played, with their characters, and "maps" is the land: knox country, and what mods add to it.
 - Improved: in the box with changed settings, the way back is shorter: "revert to 4".

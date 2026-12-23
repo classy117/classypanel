@@ -415,7 +415,8 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   restart", and if the server doesn't start on it, the old save is put back. Removed ones are in `panel-files/worlds-trash`.
 - Updates of mods: the game gets the newest version of its mods whenever it starts, also without the panel. Steam doesn't keep old
   versions, so a mod whose update breaks the server is turned off.
-- Vanilla: no mods and no maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.
+- Modes: "maps" keeps the maps on, with the mods that those need, and turns the others off. It's there once a mod brings a map. "vanilla" is no mods and no
+  maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.
 - Update Zomboid: on the game page. The new version is made ready in `/opt/zomboid/steam/next`, next to the running one, and they
   trade places at the restart. Running the installer again, with Zomboid stopped, works too.
 - Remove: `sudo bash deploy/zomboid/uninstall-zomboid.sh` (the world and its backups stay in `/opt/zomboid`).

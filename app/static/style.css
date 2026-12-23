@@ -637,6 +637,9 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .raw{margin:44px 0 0;text-align:center}
 .raw button{min-height:44px;padding:0 12px;font-size:14px;color:var(--faint)}
 .raw u{color:var(--dim);text-underline-offset:4px}
+/* another server was picked, and its things aren't here yet */
+#server .page{transition:opacity .16s}
+#server.coming .page{opacity:0;transition-duration:.06s}
 .glance{margin-bottom:32px;border-color:rgb(255 138 42/.5);background:#131110;box-shadow:0 18px 44px -10px #000,0 0 44px -14px rgb(255 138 42/.45);transition:border-color .2s}
 #configPage{overflow-anchor:none}
 #glance{display:flex;align-items:center;gap:16px;width:100%;padding:14px var(--pad) 14px 20px;border-radius:19px;background:linear-gradient(120deg,rgb(255 138 42/.2),rgb(255 138 42/.05) 60%);text-align:left;opacity:1}

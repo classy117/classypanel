@@ -3601,6 +3601,47 @@ case "$*" in *"stop minecraft.service"*) echo inactive > "$FAKE/active";; *"star
         self.assertEqual((self.lines(), self.page()["mode"]), (before, "modded"))  # and the one that was off by itself still is
         self.assertEqual([i["name"] for i in self.page()["items"] if not i["on"]], ["Better Lamps"])
 
+    def test_only_the_maps(self):
+        self.add(self.LAMP)
+        self.assertEqual(self.page()["modes"], ["modded", "plain"])
+        self.assertEqual(self.do(op="mode", to="maps")[0], 409)
+        self.add(self.TOWN, self.BASE)
+        self.apply()
+        before = self.lines()
+        self.assertEqual(self.page()["modes"], ["modded", "maps", "plain"])
+        found = self.do(op="mode", to="maps")[1]  # the town needs the tools, so those stay
+        self.assertEqual((found["mode"], found["next_mode"], self.waits()), ("modded", "maps", {("off", "Better Lamps")}))
+        self.assertEqual(found["problems"], [])
+        self.assertEqual(self.do(op="mode", to="modded")[1]["pending"], [])
+        self.do(op="mode", to="maps")
+        self.apply()
+        maps = self.lines()
+        self.assertEqual((sorted(maps[0].split(";")), sorted(maps[1].split(";")), maps[2], self.page()["mode"]), (sorted([self.TOWN, self.BASE]), ["OakTown", "Tools"], "Oak;Muldraugh, KY", "maps"))
+        # To vanilla and back to the maps, and everything still knows what was on.
+        self.do(op="mode", to="plain")
+        self.apply()
+        self.assertEqual((self.lines(), self.page()["mode"]), (("", "", "Muldraugh, KY"), "plain"))
+        self.do(op="mode", to="maps")
+        self.apply()
+        self.assertEqual((self.lines(), self.page()["mode"]), (maps, "maps"))
+        # Another map comes along in this mode, and the order can change. A mod without one means it's modded.
+        self.publish(self.BAD, "Elm", {"42/mod.info": "name=Elm\nid=Elm\n", "common/media/maps/Elm/map.info": "title=Elm\n", "common/media/maps/Elm/10_10.lotheader": ""})
+        self.add(self.BAD)
+        self.assertEqual((self.page()["next_mode"], self.waits()), ("maps", {("add", "Elm")}))
+        self.assertEqual(self.do(do="cancel", id=self.BAD)[1]["next_mode"], "maps")
+        self.assertEqual(self.waits(), set())
+        self.add(self.BAD)
+        self.do(do="maps", order=["Oak", "Elm"])
+        self.assertEqual(self.do(do="on", id=self.LAMP)[1]["next_mode"], "modded")
+        self.assertEqual(self.do(do="cancel", id=self.LAMP)[1]["next_mode"], "modded")
+        self.do(op="clear")
+        self.assertEqual((self.page()["next_mode"], self.waits()), ("maps", set()))
+        self.add(self.BAD)
+        self.do(op="mode", to="modded")
+        self.apply()
+        self.assertEqual((set(self.lines()[0].split(";")), set(self.lines()[1].split(";")), self.page()["mode"]), ({*before[0].split(";"), self.BAD}, {*before[1].split(";"), "Elm"}, "modded"))
+        self.assertEqual(self.do(do="off", id=self.TOWN)[1]["next_mode"], "modded")
+
     def test_the_trash(self):
         self.add(self.LAMP)
         self.apply()

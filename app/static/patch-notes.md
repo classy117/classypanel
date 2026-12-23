@@ -1,5 +1,15 @@
 # Patch notes
 
+## 1.39.0: Knox County (2026-12-22)
+- Added: the zomboid tab has settings, laid out like minecraft's. The classypanel ones, like notifications and who has access, are the same on both tabs: change one, and it's changed on the other.
+- Added: zomboid's game settings: who can join, pvp, safehouses, chat and more. Most work right away, while people play, and the ones that need a restart say so.
+- Added: zomboid's world settings: zombies, loot, power and water, skills, cars and more. They wait for a restart, and one of the game's own presets can fill in the whole page.
+- Added: both pages show the settings people change most at the top of each section, fold the rest away, and have a search box that finds all of them. What a mod adds shows up too.
+- Added: restarts on a schedule for zomboid, once nobody is online.
+- Changed: a new zomboid server only lets in people with an account, until you turn on "let anyone join".
+- Changed: zomboid's side is updated along with the panel now, without running its own installer again.
+- Fixed: before a restore, players on zomboid get their countdown. It was skipped, because the console's answers came one too late.
+
 ## 1.38.2: One list (2026-12-22)
 - Changed: every settings page is one list from top to bottom now, on a computer as well as on a phone. No more cards next to each other.
 - Changed: in game settings, the save button only shows up once you change something.

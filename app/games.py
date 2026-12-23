@@ -22,9 +22,12 @@ class Game:
     #   players     the players page: who has played, whitelist, operators, bans
     #   revive      start it again after a crash that looks like a normal stop
     #   notice      tell players why it's off, on its port, while it's off
+    #   schedule    planned restarts, which wait until nobody is online
     #   pace        how hard it's working, from its own log
     can = frozenset()
     stop_command = None  # a console command that would stop it without a warning, so the panel sends people to the button
+    reload_command = None  # a console command that makes it read its settings again
+    needs_restart = None  # which of those it only reads when it starts, all the same
     lag_line = None  # a log line that says it can't keep up
 
     def players(self, server, console):
@@ -86,7 +89,7 @@ def minecraft_players(port):
 
 class Minecraft(Game):
     kind = "minecraft"
-    can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace"})
+    can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace", "schedule"})
     stop_command = re.compile(r"\s*/?((minecraft:)?execute\b.*\brun\s+)?(minecraft:)?stop\s*", re.S)
     lag_line = r"[/ ]WARN\]: Can't keep up"  # Paper writes "[12:00:01 WARN]: "
 
@@ -102,8 +105,11 @@ class Minecraft(Game):
 class Zomboid(Game):
     """Project Zomboid's dedicated server. Its RCON is set in servertest.ini, and stays off until it has a password."""
     kind = "zomboid"
-    can = frozenset({"tell"})
+    can = frozenset({"tell", "schedule"})
     stop_command = re.compile(r"\s*/?quit\s*", re.I)
+    reload_command = "reloadoptions"
+    needs_restart = re.compile(r"MaxPlayers|Public(Name|Description)?|Password|Voice\w+|Discord\w+|WebhookAddress|SteamVAC|DoLuaChecksum|LoginQueue\w+|"
+                               r"SaveWorldEveryMinutes|AntiCheat\w+|Backups\w+|(Bad|Good)WordListFile|MultiplayerStatisticsPeriod|MaxPacketsPerSecond")
 
     def players(self, server, console):
         # It answers "Players connected (2): " and then a line "-name" for each.

@@ -150,6 +150,10 @@ else
 fi
 fi
 install -m 644 "$out/50-classypanel.rules" /etc/polkit-1/rules.d/
+# Zomboid's side, if it's here. Neither it nor its game is stopped.
+if [ -e /etc/systemd/system/zomboid.service ] && [ -s /opt/zomboid/name ]; then
+  bash deploy/zomboid/units.sh || echo "NOTE: Zomboid's side didn't update. It works as before. To try again: sudo bash $PWD/deploy/zomboid/units.sh"
+fi
 # Computers that keep backup copies: their SSH settings in this version's shape. Nothing happens if there are none.
 if [ "$fresh" = no ]; then
   /opt/classypanel/copies.sh refresh || echo "NOTE: the settings for backup copies didn't change. Copies work as before."

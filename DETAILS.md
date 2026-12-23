@@ -367,6 +367,13 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
 - One at a time: Minecraft and Zomboid each refuse to start while the other runs, so they never fight over memory.
   Stop one in the panel before you start the other.
 - Ports: 16261 and 16262 (UDP), opened in ufw by the installer. Friends outside need them forwarded on the router too.
+- Settings: "game settings" are `NAME.ini` and "world settings" are `NAME_SandboxVars.lua`, both in
+  `/opt/zomboid/data/Server`. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,
+  and only the panel can ask it anything. The page shows what this server's own files say about each setting, so a mod's
+  are there too. Only the lines you change are touched, and the last 20 versions stay in `/opt/zomboid/panel-files/versions`.
+  Console password, ports, seed and mods aren't on the page. Don't use `changeoption` in the console for a setting that
+  waits for a restart: Zomboid then writes back everything it has in memory.
+- Who can join: a new server only lets in people with an account. In the console: `adduser "name" "password"`.
 - Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
   world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`

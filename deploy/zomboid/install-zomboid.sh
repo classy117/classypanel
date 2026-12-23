@@ -44,6 +44,7 @@ if [ ! -e "$ini" ]; then
   cat > "$ini" <<INI
 PublicName=$NAME
 Public=false
+Open=false
 MaxPlayers=8
 DefaultPort=16261
 UDPPort=16262
@@ -53,44 +54,11 @@ INI
   chown zomboid:zomboid "$ini"; chmod 640 "$ini"
 fi
 
-install -m 755 zomboid-start.sh zomboid-backup.sh zomboid-restore.sh /opt/classypanel/
-install -m 644 zomboid-stop.py ../minecraft/rcon.py /opt/classypanel/
-install -m 644 zomboid.service zomboid-backup.service zomboid-backup.timer zomboid-restore@.service zomboid-delete@.service \
-  zomboid-backup-list.service zomboid-backup-list.path /etc/systemd/system/
-install -d -m 755 /etc/systemd/system/minecraft.service.d /etc/systemd/system/classypanel.service.d
-install -m 644 minecraft-one-at-a-time.conf /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf
-install -m 644 classypanel-zomboid.conf /etc/systemd/system/classypanel.service.d/zomboid.conf
-install -m 644 49-classypanel-zomboid.rules /etc/polkit-1/rules.d/
-
-# The panel's Zomboid tab, in its own servers.json. Settings you changed there stay.
-python3 -I - /etc/classypanel/servers.json "$RCON_PORT" <<'PY'
-import json, sys
-path, port = sys.argv[1], int(sys.argv[2])
-with open(path) as f:
-    config = json.load(f)
-entry = next((s for s in config["servers"] if s.get("id") == "zomboid"), None)
-if entry is None:
-    entry = {"id": "zomboid", "tab": "zomboid", "name": "zomboid"}
-    config["servers"].append(entry)
-entry.update(unit="zomboid.service", players="zomboid", rcon_port=port, rcon_credential="zomboid-rcon",
-             backup_unit="zomboid-backup.service", backup_tag="pz-backup", backup_list="/var/lib/classypanel/zomboid-backups",
-             restore_unit="zomboid-restore@.service", delete_unit="zomboid-delete@.service")
-for key, value in (("game_port", 16261), ("max_players", 8), ("backup_hours", [0, 12])):
-    entry.setdefault(key, value)
-entry["log_tags"] = entry.get("log_tags", []) + [t for t in ("pz-backup", "pz-restore", "pz-delete") if t not in entry.get("log_tags", [])]
-with open(path + ".new", "w") as f:
-    json.dump(config, f, indent=2)
-    f.write("\n")
-PY
-chown --reference=/etc/classypanel/servers.json /etc/classypanel/servers.json.new
-chmod --reference=/etc/classypanel/servers.json /etc/classypanel/servers.json.new
-mv /etc/classypanel/servers.json.new /etc/classypanel/servers.json
+bash ./units.sh
 
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow 16261:16262/udp comment 'Project Zomboid' >/dev/null && echo "Opened 16261 and 16262 (UDP) for Zomboid players."
 fi
-systemctl daemon-reload
-systemctl enable -q zomboid-backup-list.path zomboid-backup-list.service
 systemctl start zomboid-backup-list.service
 systemctl enable -q --now zomboid-backup.timer zomboid-backup-list.path
 systemctl restart classypanel.service
@@ -102,5 +70,7 @@ Zomboid is installed, and off. To try it:
   2. Open the zomboid tab and press start. The first start takes a few minutes, while it makes the world.
   3. In Zomboid, join $(hostname -I | awk '{print $1}'), port 16261. Your admin account is "admin", with the password from:
        sudo cat $HOME_DIR/admin.pass
-  4. When you're done, stop Zomboid in the panel, then start Minecraft again.
+  4. Only people with an account can join. To give a friend one, type this in the panel's console: adduser "name" "password"
+     Or let everyone in: "game settings" on the zomboid tab.
+  5. When you're done, stop Zomboid in the panel, then start Minecraft again.
 DONE

@@ -34,8 +34,8 @@ def answer(sock):
     if not 10 <= size <= 4106:
         raise ConnectionError("that isn't an answer from the console")
     data = exactly(sock, size)
-    ident, = struct.unpack("<i", data[:4])
-    return ident, data[8:-2].decode(errors="replace")
+    ident, kind = struct.unpack("<ii", data[:8])
+    return ident, kind, data[8:-2].decode(errors="replace")
 
 
 def main(commands):
@@ -43,11 +43,14 @@ def main(commands):
     try:
         with socket.create_connection((host, port), timeout=60) as sock:  # "save-all flush" can take a while
             sock.sendall(packet(1, 3, os.environ.get("MCRCON_PASS", "")))
-            if answer(sock)[0] == -1:
+            ident, kind, _ = answer(sock)
+            if kind == 0 and ident == 1:  # Zomboid sends an empty packet first, and every answer would come one too late
+                ident, _, _ = answer(sock)
+            if ident == -1:
                 sys.exit("the console refused the password")
             for n, command in enumerate(commands, 2):
                 sock.sendall(packet(n, 2, command))
-                text = answer(sock)[1]
+                text = answer(sock)[2]
                 if text:
                     print(re.sub("\u00a7.", "", text))  # without Minecraft's colour codes
     except (OSError, ValueError, struct.error) as error:

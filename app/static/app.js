@@ -540,7 +540,7 @@ function buttons() {
   }
 }
 
-function counted() { return last && last.players && last.players.online ? ' they get a 30 second countdown in chat first, and you can still cancel during it.' : ''; }
+function counted() { return last && last.players && last.players.online ? ' they get a 30 second countdown ' + (last.chat ? 'in chat' : 'on their screen') + ' first, and you can still cancel during it.' : ''; }
 
 const reason = () => ({ why: $('why').value.replace(/\p{Cf}/gu, '').trim() });
 
@@ -656,7 +656,8 @@ function draw(data) {
   setText('host', data.host);
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
   drawLocks(data);
-  $('rulesBox').hidden = !data.chat;  // only minecraft has these
+  $('configBox').hidden = $('rulesBox').hidden = !data.chat;  // only minecraft has these
+  $('gameBox').hidden = $('worldBox').hidden = !data.can?.includes('options');  // and only zomboid these
   ready();
   $('login').hidden = true;
   $('panel').hidden = false;
@@ -707,7 +708,8 @@ function draw(data) {
   $('backupsBox').hidden = $('timesBox').hidden && $('copiesBox').hidden && $('planBox').hidden;
   if (!$('timesBox').hidden) drawTimes(data.backups);
   if (!$('planBox').hidden) drawPlan(data.restarts_at);
-  $('views').hidden = !data.files;
+  $('views').hidden = !data.files && !data.can?.includes('options');
+  for (const button of pages) if (['players', 'mods'].includes(button.dataset.view) && button.hidden !== !data.files) button.hidden = !data.files;
   drawJob(data.job);
   if (partShown === 'rules' && wasOffline !== !online) loadRules();
   if (wasOffline !== !online) { wasOffline = !online; if (data.files && owner()) loadExtras(); }  // queued changes may have been applied
@@ -1319,10 +1321,10 @@ $('waitsCancel').onclick = () => spin($('waitsCancel'), () => act('whenempty', {
 
 // The settings that were saved but that the game hasn't read yet, and the restart that waits until nobody is online.
 function drawWaits(now) {
-  const changed = last.unapplied || [], empty = last.when_empty, left = empty && empty.since && empty.wait - (last.now - empty.since) / 1000;
+  const all = last.unapplied || [], changed = all.filter((key) => !Object.keys(ZOMBOID_LINKS).some((menu) => all.includes('world:' + menu) && 'world:' + menu !== key && Object.keys(ZOMBOID_LINKS[menu]).includes(key.slice(6)))), empty = last.when_empty, left = empty && empty.since && empty.wait - (last.now - empty.since) / 1000;
   $('waits').hidden = !(changed.length || empty) || now !== null;
   if ($('waits').hidden) return;
-  const names = SETTINGS.flatMap(([, ...list]) => list).filter(([key]) => changed.includes(key)).map(([, name]) => name);
+  const names = [...SETTINGS.flatMap(([, ...list]) => list).filter(([key]) => changed.includes(key)).map(([, name]) => name), ...changed.filter((key) => zomboidNames[key]).map((key) => zomboidNames[key])];
   if (names.length < changed.length) names.push(names.length ? 'more' : changed.length === 1 ? 'a setting' : changed.length + ' settings');
   const said = names.length > 4 ? changed.length + ' settings' : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   setText('waitsText', changed.length ? 'restart pending: ' + said + ' changed.' : 'restart pending.');
@@ -1586,11 +1588,12 @@ function link(text, label, action, more = '') {
 
 function failed(error) { if (error.status === 401) showLogin(); else showProblem(error.message); }
 
-function dirty() { return opened !== null && ($('editText').value !== opened.shown || wrong.size > 0); }
+function dirty() { return optionsDirty() || (opened !== null && ($('editText').value !== opened.shown || wrong.size > 0)); }
 
 function closeEditor() {
   opened = null;
   $('editor').hidden = true;
+  closeOptions();
 }
 
 function leaveEditor(then) {
@@ -1903,6 +1906,7 @@ function toTop(name) {
 
 // A file that's being edited stays open while you look at another page.
 function showView(name) {
+  if (pages.find((button) => button.dataset.view === name).hidden) name = 'main';  // an address from another server
   closeMenu();
   shrink();
   view = name;
@@ -1922,7 +1926,7 @@ function showView(name) {
     loadTwoStep();
     loadAlerts();
     if (!owner()) return;  // a helper's settings page has only what's their own
-    if (!dirty()) openSettings();
+    if (!dirty()) { if (last && last.can?.includes('options')) loadOptions(); else if (last && last.files) openSettings(); }
     loadHelpers();
     loadDoor();
     if (last && last.can?.includes('copies')) loadCopies();
@@ -2033,12 +2037,13 @@ $('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'
 
 // The settings page is a list. With room for it, what you pick opens next to the list, and something is always open. On a phone each
 // line opens a page of its own. Never deeper than that. The names are for the address.
-const PARTS = { config: 'game', rules: 'rules', backups: 'backups', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
+const PARTS = { config: 'game', rules: 'rules', game: 'server', world: 'world', backups: 'backups', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
+const SOME = ['config', 'rules', 'game', 'world'];  // what not every server has
 const wide = matchMedia('(min-width: 900px)');  // style.css has the same number
 let part = '', partShown = '', partPushed = false;  // the one you picked, the one you see, and whether the browser's back button leads out of it
 localStorage.removeItem('parts');  // where they were kept before 1.25.10
 function showPart(name) {
-  const mine = (key) => owner() || !$(key + 'Rest').classList.contains('owner-only');
+  const mine = (key) => (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(SOME.includes(key) && $(key + 'Box').hidden);
   if (name && !mine(name)) name = '';
   const was = partShown;
   part = name;
@@ -3425,4 +3430,5 @@ $('editor').onsubmit = async (event) => {
     if (held && !dirty()) keepOn();
   }, 1300);
 };
+startOptions();
 window.addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });

@@ -1,0 +1,283 @@
+'use strict';
+// Little things that happen in the view of the world, on the overview and in the actions window: someone runs from a horde, a snow golem gets built.
+// They're only for looking at. Nothing here comes from the server or reaches it. Now and then one plays, picked by chance from the ones that fit
+// the weather and the hour. events.js has the view and gives them their turn, and blocks.js has the figures of Minecraft.
+//
+// A scene: id, time in seconds, set() for what it remembers, and draw(). Only in some weather with "sky", or only by day or by night with "when".
+// "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there.
+const FIRST_SCENE = [9, 24], NEXT_SCENE = [35, 100];  // so many seconds after the view opens, and after the one before
+const DRY = ['', 'clear'], WET = ['rain', 'storm'];
+
+// Someone who's still alive: upright, and quick if they have to be. "aim" is a pistol (1) or a long gun (2), "up" what their hand holds over their head.
+function alive(pen, { x, y, tall, step, way = 1, run = 0, aim = 0, pack = 0, hat = 0, up = 0, rim = '#d9782a' }) {
+  const u = tall / 100, bob = Math.abs(Math.cos(step)) * (1.5 + run * 3), lean = run * 13;
+  for (const [off, color] of [[-1.3, rim], [0, DARK]]) {
+    pen.save();
+    pen.translate(x + off, y + off); pen.scale(u * way, u);
+    pen.strokeStyle = pen.fillStyle = color; pen.lineCap = pen.lineJoin = 'round';
+    const line = (wide, ...points) => { pen.lineWidth = wide; pen.beginPath(); points.forEach(([a, b], i) => (i ? pen.lineTo(a, b) : pen.moveTo(a, b))); pen.stroke(); };
+    const hip = [0, -47 - bob], neck = [lean, -78 - bob];
+    for (const side of [0, Math.PI]) {  // the thigh swings, and the knee bends while the foot is off the ground
+      const a = Math.sin(step + side) * (.42 + run * .4) + run * .18, b = a - Math.max(0, Math.cos(step + side)) * (.5 + run * .9) - run * .1, knee = [hip[0] + Math.sin(a) * 23, hip[1] + Math.cos(a) * 23], foot = [knee[0] + Math.sin(b) * 23, knee[1] + Math.cos(b) * 23];
+      line(9, hip, knee, foot); line(6, foot, [foot[0] + 6, foot[1] + 1]);
+    }
+    line(16, [hip[0], hip[1] - 2], [neck[0], neck[1] + 6]);
+    if (pack) { line(13, [neck[0] - 13, neck[1] + 12], [hip[0] - 12, hip[1] - 8]); }
+    const shoulder = [neck[0], neck[1] + 5];
+    if (aim) {
+      line(6, shoulder, [neck[0] + 13, neck[1] + 13], [neck[0] + 27, neck[1] + 4]); line(6, shoulder, [neck[0] + 29, neck[1] + 5]);
+      if (aim === 2) line(4.4, [neck[0] + 8, neck[1] + 6], [neck[0] + 52, neck[1] + 2]); else line(4.4, [neck[0] + 28, neck[1] + 1], [neck[0] + 40, neck[1] + 1]);
+    } else for (const side of [0, Math.PI]) {
+      if (up && side) { line(6, shoulder, [neck[0] + 11, neck[1] + 10], [neck[0] + 13, neck[1] - 8]); continue; }
+      const a = -Math.sin(step + side) * (.5 + run * .7), elbow = [shoulder[0] + Math.sin(a) * 15, shoulder[1] + Math.cos(a) * 15], b = a + .35 + run * 1.2;
+      line(6, shoulder, elbow, [elbow[0] + Math.sin(b) * 14, elbow[1] + Math.cos(b) * 14]);
+    }
+    pen.beginPath(); pen.arc(neck[0] + 3, neck[1] - 10, 9, 0, 7); pen.fill();
+    if (hat) { pen.beginPath(); pen.arc(neck[0] + 3, neck[1] - 12, 9.6, Math.PI, 0); pen.fill(); line(3.4, [neck[0] - 6, neck[1] - 12], [neck[0] + 18, neck[1] - 11]); }
+    pen.restore();
+  }
+}
+// A zombie, with the light of the hour behind it
+function zed(pen, one) { walker(pen, { ...one, x: one.x - 1.4, y: one.y - 1.4, color: edges(daylight()).rim }); walker(pen, one); }
+// A zombie that goes down, or gets up again: p is how far it's fallen, 0 to 1
+function felled(pen, one, p) { pen.save(); pen.translate(one.x, one.y); pen.rotate(-one.way * p * 1.5); zed(pen, { ...one, x: 0, y: 0 }); pen.restore(); }
+const TOLL = 34, WALKS = 40;  // how tall a zombie and someone alive are here
+const shuffler = () => ({ tall: TOLL * some(.92, 1.08), lean: some(.12, .34), reach: some(.5, 1), hair: Math.floor(some(0, 4)), from: some(0, 6) });
+function deer(pen, x, y, step, head, rim) {  // head: 0 up, 1 down in the grass
+  for (const [off, color] of [[-1.2, rim], [0, DARK]]) {
+    pen.save(); pen.translate(x + off, y + off); pen.scale(.42, .42); pen.strokeStyle = pen.fillStyle = color; pen.lineCap = pen.lineJoin = 'round';
+    const line = (wide, ...points) => { pen.lineWidth = wide; pen.beginPath(); points.forEach(([a, b], i) => (i ? pen.lineTo(a, b) : pen.moveTo(a, b))); pen.stroke(); };
+    for (const [at, late] of [[-24, 0], [-19, 3.1], [19, 1.6], [24, 4.7]]) { const s = Math.sin(step + late) * 9; line(5, [at, -40], [at + s * .5 + (at < 0 ? -3 : 1), -21], [at + s, 0]); }
+    pen.beginPath(); pen.ellipse(0, -48, 32, 13, -.05, 0, 7); pen.fill(); line(5, [-31, -53], [-37, -46]);
+    const face = [44 + head * 8, -84 + head * 72]; line(11, [24, -52], [38 + head * 4, -72 + head * 46]); line(9, [38 + head * 4, -74 + head * 46], face); line(6, face, [face[0] + 9, face[1] + 5]);
+    const top = [38 + head * 6, -80 + head * 56]; for (const way of [-1, .35]) { line(2.6, top, [top[0] + way * 10, top[1] - 14], [top[0] + way * 7, top[1] - 28]); line(2.2, [top[0] + way * 9, top[1] - 13], [top[0] + way * 18 + 3, top[1] - 21]); }
+    pen.restore();
+  }
+}
+function umbrella(pen, x, y, rim, lean = 0) {
+  pen.save(); pen.translate(x, y); pen.rotate(lean);
+  pen.strokeStyle = DARK; pen.lineWidth = 1.4; pen.beginPath(); pen.moveTo(0, 0); pen.lineTo(0, -17); pen.stroke();
+  for (const [off, color] of [[-1.3, rim], [0, '#1c1614']]) { pen.fillStyle = color; pen.beginPath(); pen.arc(0, -14 + off, 16, Math.PI, 0); for (let i = 0; i < 4; i++) pen.quadraticCurveTo(12 - i * 8, -18 + off, 8 - i * 8, -14 + off); pen.fill(); }
+  pen.restore();
+}
+function note(pen, x, y, strong) { pen.fillStyle = 'rgba(255,190,110,' + strong + ')'; pen.beginPath(); pen.ellipse(x, y, 2.4, 1.8, -.4, 0, 7); pen.fill(); pen.fillRect(x + 1.4, y - 8, 1.2, 8); pen.fillRect(x + 1.4, y - 8, 4, 1.6); }
+
+// A box figure of Minecraft that isn't one of the game's monsters: pigs and so on, in the same measures as boxes() in blocks.js
+const BEASTS = {
+  pig: (s) => [[-4.6, -6, 3.4, 6, s], [4.4, -6, 3.4, 6, -s], [-4.6, -6, 3.4, 6, -s], [4.4, -6, 3.4, 6, s], [0, -14, 16, 8.6, 0], [9.4, -16.4, 8, 8, 0], [14, -12.6, 2, 3.4, 0]],
+  chicken: (s) => [[-.6, -4.4, 1.3, 4.4, s], [.6, -4.4, 1.3, 4.4, -s], [0, -10.6, 8, 6.4, 0], [4, -15.6, 4, 6.4, 0], [6.8, -13.6, 2.6, 1.8, 0], [-4.6, -11.6, 2.4, 3, 0]],
+  dog: (s) => [[-4.4, -6.4, 2.2, 6.4, s], [4, -6.4, 2.2, 6.4, -s], [-4.4, -6.4, 2.2, 6.4, -s], [4, -6.4, 2.2, 6.4, s], [-.4, -11.6, 12.4, 5.4, 0], [7.4, -14.8, 6.2, 6.2, 0], [11.4, -11.8, 3, 3, 0], [5.8, -16.6, 1.8, 2.4, 0], between(-6, -11, -10.4, -15 - s * 2, 1.9)],
+  llama: (s) => [[-5, -12, 3, 12, s], [5, -12, 3, 12, -s], [-5, -12, 3, 12, -s], [5, -12, 3, 12, s], [0, -21.4, 15.6, 10, 0], [8.4, -33, 5.6, 14, 0], [11.8, -31, 3.2, 3.6, 0], [7, -35, 1.6, 2.6, 0], [-1.4, -24.4, 8, 9, 0]],
+  rider: () => [between(0, -13, 6, -9, 4.4), between(6, -9, 6, -2, 4), [0, -24, 4.8, 12, 0], [.4, -32, 8, 8, 0], between(0, -22, 9.4, -20, 3.4)],
+  tallone: (s) => [[0, -25, 2.6, 25, s * .7], [0, -25, 2.6, 25, -s * .7], [0, -37, 4.4, 13, 0], [.4, -45, 8, 8, 0], [0, -36, 2.4, 24, -s * .5 - .1], [0, -36, 2.4, 24, s * .5]],
+};
+function beast(pen, kind, x, y, step, way, rim, { u = 27 / 32, eye, at } = {}) {
+  const all = BEASTS[kind](Math.sin(step) * .55);
+  pen.save(); pen.translate(x, y); pen.scale(u * way, u);
+  for (const [off, color] of [[1.5 / u, rim], [0, DARK]]) { pen.fillStyle = color; for (const [a, b, w, h, turn] of all) { pen.save(); pen.translate(a - off * way, b - off); if (turn) pen.rotate(turn); pen.fillRect(-w / 2, 0, w, h); pen.restore(); } }
+  if (eye) { pen.fillStyle = eye; pen.fillRect(at[0], at[1], 2.8, 1.3); }
+  pen.restore();
+}
+const steve = (pen, x, y, step, way, rim) => blocky(pen, { kind: 'person', x, y, tall: 27, step, way, rim });
+const mob = (pen, kind, x, y, step, way, rim) => blocky(pen, { kind, x, y, tall: 27, step, way, rim });
+function specks(pen, x, y, since, colors, wide = 14, tall = 26, count = 14) { for (let i = 0; i < count; i++) { const p = since / (.5 + odd(i) * .5); if (p > 0 && p < 1) square(pen, x + (odd(i + 3) - .5) * wide * 2, y - odd(i + 7) * tall - p * 9, 3 * (1 - p), colors[i % colors.length]); } }
+function golem(pen, x, y, built, turn, way) {  // three pieces: how many are there, the last one still growing
+  pen.save(); pen.translate(x, y); pen.rotate(turn); pen.scale(1.28, 1.28);
+  [[11, 0, '#e9edf6', '#aeb6c8'], [9, -10.6, '#f4f6fb', '#b9c1d2'], [8, -19.2, '#e08a2c', '#a85c17']].forEach(([size, low, color, dark], i) => {
+    const big = Math.min(1, Math.max(0, built - i)); if (!big) return;
+    const s = size * (big < 1 ? big * 1.1 : 1); pen.fillStyle = dark; pen.fillRect(-s / 2, low - s, s, s); pen.fillStyle = color; pen.fillRect(-s / 2 + (way < 0 ? 0 : 1.8), low - s, s - 1.8, s - 1.4);
+    if (i === 2 && big === 1) { pen.fillStyle = '#3a1c06'; pen.fillRect(way * 1.6 - 2.4, low - 6, 1.6, 1.6); pen.fillRect(way * 1.6 + .9, low - 6, 1.6, 1.6); pen.fillRect(way * 1.6 - 2.4, low - 3, 4.8, 1.3); }
+    if (i === 1 && big === 1) { pen.fillStyle = '#6f431c'; pen.fillRect(-9.4, low - 7, 5.4, 1.4); pen.fillRect(4, low - 7, 5.4, 1.4); }
+  });
+  pen.restore();
+}
+
+const SCENES = {
+  zomboid: [
+    { id: 'survivors', name: 'survivors', time: 15.4, set: () => ({ us: many(Math.random() < .5 ? 2 : 3, (i) => ({ tall: WALKS * some(.92, 1.06), pack: i % 2 === 0, hat: Math.random() < .5, aim: i % 2 + 1, from: some(0, 6) })), them: many(5, shuffler) }),
+      draw(pen, w, h, t, { us, them }, { ground, rim }) {
+        const stop = w * .34, comes = 4, goes = 9, falls = [4.9, 5.7, 6.5, 7.4, 8.2], pace = w * .115 + 12;
+        const at = t < comes ? -30 + (stop + 30) * t / comes : t < goes ? stop : stop + (t - goes) * pace, moving = t < comes || t > goes;
+        // The one in front shoots what's ahead, and the last one looks out for what comes from behind
+        them.forEach((one, i) => { const down = falls[i], since = t - down, behind = i === 4, walked = Math.min(t, down), x = behind ? stop - 40 - w * .22 + (walked - down) * (w * .05 + 5) : w * (.86 + i * .15) - walked * (w * .055 + 4); pen.globalAlpha = 1 - during(t, 13.4, 14.6); felled(pen, { ...one, x: x + (behind ? -1 : 1) * Math.min(6, Math.max(0, since) * 24), y: ground + (i % 2) * 5, step: one.from + walked * 3.4, way: behind ? 1 : -1 }, ease(since / .4)); pen.globalAlpha = 1; });
+        us.forEach((one, i) => {
+          const last = i === us.length - 1, x = at - i * 19, y = ground + 1 + i * 3, busy = !moving && t < 8.7 && (!i || last), way = last && busy && t > 7.5 ? -1 : 1, shot = falls.find((down, n) => (n === 4 ? last : !i) && t >= down && t < down + .3), since = shot === undefined ? 9 : t - shot, kick = since < .2 ? (1 - since / .2) * 2 : 0;
+          alive(pen, { ...one, x: x - kick * way, y, way, step: moving ? one.from + t * 6.4 : 1.57, aim: busy && (!i || way < 0) ? one.aim : 0, rim });
+          if (since < .1) muzzle(pen, x + way * one.tall * (one.aim === 2 ? .56 : .44), y - one.tall * .79, since, 8);
+        });
+      } },
+    { id: 'chase', name: 'a chase', time: 11, set: () => ({ them: many(11, (i) => ({ ...shuffler(), reach: 1, lean: some(.3, .5), back: 46 + i * 11 + some(0, 9) + (i === 10 ? 60 : 0) })), pack: Math.random() < .5 }),
+      draw(pen, w, h, t, { them, pack }, { ground, rim }) {
+        const x = -30 + t / 10.8 * (w + 320);
+        for (const one of them) zed(pen, { ...one, x: x - one.back + Math.sin(t * 1.3 + one.from) * 5, y: ground + 1 + one.from % 1 * 6, step: one.from + t * 8, way: 1 });
+        alive(pen, { x, y: ground + 4, tall: WALKS, step: t * 12.5, run: 1, pack, rim });
+      } },
+    { id: 'car', name: 'a car', time: 9.4, sky: [...DRY, 'snow', 'rain'], set: () => ({ them: many(5, shuffler) }),
+      draw(pen, w, h, t, { them }, { ground, rim, dark }) {
+        const speed = w * .42 + 130, comes = 4.6, front = 44, x = -120 + (t - comes) * speed, slow = w * .07 + 6; let bump = 0;
+        them.forEach((one, i) => {
+          const from = w + 14 + i * (w * .085 + 6), hit = (from + 120 - front + comes * speed) / (speed + slow), since = t - hit, meets = from - hit * slow, step = one.from + Math.min(t, hit) * 3.6;
+          if (since > 0 && since < .3) bump = Math.sin(since / .3 * Math.PI) * .035;
+          if (since < 0) return zed(pen, { ...one, x: from - t * slow, y: ground + 3, step, way: -1 });
+          const land = .62 + i % 2 * .12, p = Math.min(since, land), high = Math.max(0, p * (land - p) * 330);
+          pen.save(); pen.globalAlpha = 1 - during(t, 8.3, 9.1); pen.translate(meets + p * speed * .34, ground + 3 - high); pen.rotate(p / land * 7.7); zed(pen, { ...one, x: 0, y: 0, step, way: -1 }); pen.restore();
+        });
+        if (x < w + 200) { for (let i = 0; i < 3; i++) puff(pen, x - 52 - i * 16, ground - 4 - i * 3, 9 + i * 4, '150,130,112,' + (.2 - i * .05)); car(pen, x, ground + 8 - bump * 40, .5, t, -bump + Math.sin(t * 23) * .006, dark ? 1 : .25); }
+      } },
+    { id: 'deer', name: 'a deer', time: 14, when: 'day', sky: DRY, set: () => ({ one: shuffler() }),
+      draw(pen, w, h, t, { one }, { ground, rim }) {
+        const stop = w * .58, comes = 4.6, runs = 10.4, down = ease(during(t, 5, 5.7)) * (1 - ease(during(t, 8.6, 9))), fast = Math.max(0, t - runs), x = t < comes ? -30 + (stop + 30) * t / comes : stop + fast * (w * .16 + 90);
+        zed(pen, { ...one, x: -20 + Math.max(0, t - 5.6) * w * .062, y: ground + 4, step: one.from + t * 3.4, way: 1 });
+        deer(pen, x, ground + 3 - (fast ? Math.abs(Math.sin(fast * 7)) * 8 : 0), t < comes ? t * 5.4 : fast * 14, down, rim);
+      } },
+    { id: 'umbrellas', name: 'umbrellas', time: 15, sky: WET, set: () => ({ one: shuffler() }),
+      draw(pen, w, h, t, { one }, { ground, rim }) {  // the second one has learned something
+        const x = -24 + t / 14.6 * (w + 130);
+        zed(pen, { ...one, x: x - 72, y: ground + 5, step: t * 5, lean: .14, reach: .75, way: 1 }); umbrella(pen, x - 57, ground - 17, rim, .16);
+        alive(pen, { x, y: ground + 3, tall: WALKS, step: t * 5.6, up: 1, rim }); umbrella(pen, x + 5.4, ground - 31, rim);
+      } },
+    { id: 'slips', name: 'slippery', time: 14, sky: ['snow'], set: () => ({ one: shuffler() }),
+      draw(pen, w, h, t, { one }, { ground, rim }) {
+        const speed = w * .1 + 6, slip = 4.4, up = 7.6, on = 9, at = -20 + slip * speed, slide = 1 - (1 - during(t, slip, slip + 1.7)) ** 3, far = w * .2 + 20, x = t < slip ? -20 + t * speed : at + slide * far + Math.max(0, t - on) * speed * 1.35;
+        const p = ease(during(t, slip, slip + .28)) * (1 - ease(during(t, up, on))), hop = Math.sin(during(t, slip, slip + .3) * Math.PI) * 9;
+        if (t > slip && t < slip + 1.6) for (let i = 0; i < 9; i++) { const s = (t * 2.2 + i / 9) % 1; pen.fillStyle = 'rgba(240,243,250,' + (1 - s) * (1 - slide) + ')'; pen.fillRect(x + 8 + s * 16, ground + 3 - Math.sin(s * 3) * 8 * odd(i), 2, 2); }
+        felled(pen, { ...one, x, y: ground + 4 - hop, step: t < slip || t > on ? one.from + t * 4.4 : t < slip + 1 ? t * 20 : one.from, reach: 1, way: 1 }, p);
+      } },
+    { id: 'flashlight', name: 'a flashlight', time: 11.6, when: 'night', set: () => ({ them: many(4, shuffler) }),
+      draw(pen, w, h, t, { them }, { ground, rim }) {
+        const stop = w * .32, comes = 4, runs = 6.9, x = t < comes ? -30 + (stop + 30) * t / comes : t < runs ? stop : stop - (t - runs) * (w * .1 + 70), y = ground + 3, away = t > runs, on = !away && !(t > 6.45 && t < 6.6), long = w * .3 + 60, from = [x + 13, y - 24], turn = t < comes ? Math.sin(t * 1.3) * .05 : .02;
+        const each = (draw) => them.forEach((one, i) => draw({ ...one, x: stop + w * .2 + 34 + i * 15 - (away ? (t - runs) * (w * .06 + 16) : 0), y: ground + 2 + i % 2 * 4, step: one.from + (away ? t * 7 : t * .7), reach: away ? 1 : .15, way: away || t > 6.2 ? -1 : 1 }));
+        each((one) => zed(pen, one));
+        if (on) {
+          const cone = () => { pen.beginPath(); pen.moveTo(...from); pen.lineTo(from[0] + long, from[1] - 25 + turn * long); pen.lineTo(from[0] + long, from[1] + 32 + turn * long); pen.closePath(); }, beam = pen.createLinearGradient(from[0], 0, from[0] + long, 0);
+          beam.addColorStop(0, 'rgba(255,240,206,.5)'); beam.addColorStop(1, 'rgba(255,240,206,0)');
+          pen.save(); pen.fillStyle = beam; cone(); pen.fill(); cone(); pen.clip(); each((one) => { walker(pen, { ...one, x: one.x - 1.4, y: one.y - 1.4, color: '#f3dcae' }); walker(pen, { ...one, color: '#25201a' }); }); pen.restore();
+        }
+        alive(pen, { x, y, tall: WALKS, way: away ? -1 : 1, run: away ? 1 : 0, step: t < comes ? t * 6 : away ? t * 12.5 : 1.57, aim: away ? 0 : 1, rim });
+      } },
+    { id: 'dance', name: 'a dance', time: 15, rare: true, sky: DRY, set: () => ({ them: many(6, (i) => ({ ...shuffler(), side: i % 2 ? 1 : -1, at: 26 + Math.floor(i / 2) * 25 })) }),
+      draw(pen, w, h, t, { them }, { ground, rim }) {  // someone left the music on
+        const x = w * .5, beat = t * 6.4, on = ease(during(t, .1, .6)) * (1 - during(t, 13.6, 14.4)), leave = Math.max(0, t - 11.4);
+        them.forEach((one) => {
+          const far = w * .5 + 40, there = during(t, 0, 4.6 + one.at * .01), out = one.at + (far - one.at) * (1 - there) + leave * w * .16, dance = there === 1 && !leave, hop = dance ? Math.abs(Math.sin(beat)) * 5 : 0;
+          pen.save(); pen.translate(x + one.side * out, ground + 4 - hop); if (dance) pen.rotate(Math.sin(beat) * .13);
+          zed(pen, { ...one, x: 0, y: 0, step: dance ? beat : one.from + t * 4.4, reach: dance ? 1 + Math.sin(beat) * .9 : one.reach, lean: dance ? .1 : one.lean, way: leave ? one.side : dance ? (Math.floor(beat / Math.PI / 4) % 2 ? 1 : -1) : -one.side }); pen.restore();
+        });
+        pen.globalAlpha = on;
+        for (const [off, color] of [[-1.2, rim], [0, '#1b1512']]) { pen.fillStyle = color; pen.fillRect(x - 11 + off, ground - 9 + off, 22, 13); pen.fillRect(x - 7 + off, ground - 13 + off, 14, 2); }
+        for (const side of [-6, 6]) { pen.fillStyle = '#8d6a46'; pen.beginPath(); pen.arc(x + side, ground - 2, 3.4 + Math.abs(Math.sin(beat)) * .8, 0, 7); pen.fill(); }
+        for (let i = 0; i < 4; i++) { const p = (t * .42 + i / 4) % 1; note(pen, x + Math.sin(i * 2.4 + t * 1.4) * 16 + (i - 1.5) * 9, ground - 16 - p * 42, Math.sin(p * Math.PI) * .9); }
+        pen.globalAlpha = 1;
+      } },
+  ],
+  minecraft: [
+    { id: 'creeper', name: 'a creeper', time: 11.5,
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const stop = w * .52, comes = 4.4, sees = 6.4, bang = 8, x = t < comes ? -24 + (stop + 24) * t / comes : t < sees ? stop : stop + (t - sees) * (w * .12 + 60), near = stop - 26, c = t < sees ? Math.min(near, -90 + t * (near + 90) / 6.2) : near, swell = during(t, sees, bang), jump = Math.sin(during(t, sees - .1, sees + .3) * Math.PI) * 9;
+        if (t < bang) { mob(pen, 'creeper', c, ground, t < sees - .2 ? t * 5 : 0, 1, rim); if (swell && Math.sin(swell * swell * 19) > .3) { pen.save(); pen.globalAlpha = .55; blocky(pen, { kind: 'creeper', x: c, y: ground, tall: 27 * (1 + swell * .12), step: 0, way: 1, rim: '', color: '#fff' }); pen.restore(); } }
+        steve(pen, x, ground - jump, t < comes ? t * 5.6 : t < sees ? 1.57 : t * 10, t > sees - .5 && t < sees ? -1 : 1, rim);
+        smoke(pen, c, ground - 12, 34, t - bang, this.puffs ||= smoky(34), 1.5); if (t > bang && t < bang + .5) glow(pen, c, ground - 10, 60, '255,190,110,' + .5 * (1 - (t - bang) * 2));
+      } },
+    { id: 'monsters', name: 'a long night', time: 11, when: 'night',
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const x = -24 + t / 10.6 * (w + 230);
+        ['zombie', 'zombie', 'skeleton', 'zombie', 'spider'].forEach((kind, i) => mob(pen, kind, x - 44 - i * 25 - Math.sin(t * 1.7 + i * 2) * 5, ground, t * 8 + i, 1, rim));
+        const s = (t % 1.9) / .7; if (s < 1) { pen.fillStyle = '#c9b79a'; pen.fillRect(x - 86 + s * 78, ground - 17 - Math.sin(s * 3.1) * 9, 8, 1.4); }  // the skeleton keeps missing
+        steve(pen, x, ground - Math.max(0, Math.sin(t * 6)) * 4, t * 10.5, 1, rim);
+      } },
+    { id: 'pig', name: 'a pig', time: 12, sky: DRY,
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const x = -30 + t / 11.6 * (w + 70), bob = Math.abs(Math.sin(t * 7)) * 1.4, y = ground - bob;
+        beast(pen, 'pig', x, y, t * 7, 1, rim); beast(pen, 'rider', x - 2, y - 9.4, 0, 1, rim);
+        pen.strokeStyle = '#a5743f'; pen.lineWidth = 1.3; pen.beginPath(); pen.moveTo(x + 6, y - 26); pen.lineTo(x + 25, y - 38); pen.stroke(); pen.strokeStyle = 'rgba(230,226,216,.6)'; pen.lineWidth = .8; pen.beginPath(); pen.moveTo(x + 25, y - 38); pen.lineTo(x + 25 + Math.sin(t * 5) * 2, y - 23); pen.stroke();
+        square(pen, x + 25 + Math.sin(t * 5) * 2, y - 21, 3.6, '#ff8a2a'); square(pen, x + 25 + Math.sin(t * 5) * 2, y - 24, 2, '#6fbf4a');
+      } },
+    { id: 'dog', name: 'a dog', time: 13, sky: [...DRY, 'snow'],
+      draw(pen, w, h, t, _, { ground, rim }) {  // it keeps running ahead, and comes back to see where you are
+        const x = -24 + t / 12.6 * (w + 90), ahead = 10 + Math.sin(t * 1.15 - 1.2) * 42, way = Math.cos(t * 1.15 - 1.2) * 48 + w / 13 > 0 ? 1 : -1;
+        beast(pen, 'dog', x + ahead, ground - Math.abs(Math.sin(t * 9)) * 2.4, t * 12, way, rim); steve(pen, x, ground, t * 5.6, 1, rim);
+      } },
+    { id: 'trader', name: 'a trader', time: 19, sky: DRY, when: 'day',
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const x = -24 + t / 18.6 * (w + 150);
+        pen.strokeStyle = 'rgba(190,150,100,.7)'; pen.lineWidth = 1; for (const i of [0, 1]) { pen.beginPath(); pen.moveTo(x - 4 - i * 36, ground - 13); pen.quadraticCurveTo(x - 14 - i * 36, ground - 11, x - 24 - i * 36, ground - 19); pen.stroke(); }
+        for (const i of [1, 0]) beast(pen, 'llama', x - 36 - i * 38, ground, t * 4.4 + i * 1.3, 1, rim);
+        blocky(pen, { kind: 'witch', x, y: ground, tall: 25, step: t * 4.6, way: 1, rim, eye: DARK });
+      } },
+    { id: 'flyer', name: 'elytra', time: 7.4, sky: DRY,
+      draw(pen, w, h, t, _, { rim }) {
+        const x = -30 + t / 7 * (w + 90), wave = t * 1.5, y = 40 + Math.sin(wave) * 13, turn = Math.atan2(Math.cos(wave) * 13 * 1.5, (w + 90) / 7) * 1.6;
+        for (let i = 0; i < 20; i++) { const back = i * .05 + t % .05, p = i / 20; if (t % 3.4 < 2.2) square(pen, x - 8 - back * (w + 90) / 7 * .9, 40 + Math.sin(wave - back * 1.5) * 13 + 1 + Math.sin(i * 5) * p * 4, 3.6 * (1 - p), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) + ')'); }
+        pen.save(); pen.translate(x, y); pen.rotate(turn);
+        for (const [off, a, b] of [[-1.3, rim, rim], [0, DARK, '#767a9c']]) { pen.fillStyle = a; pen.fillRect(-9 + off, -2 + off, 9, 4.4); pen.fillRect(-19 + off, -1.4 + off, 10, 3); pen.fillRect(0 + off, -3.4 + off, 6.4, 6.4); pen.fillStyle = b; pen.beginPath(); for (const [wx, wy] of [[0, -2], [-1, -8], [-5, -14], [-11, -19], [-19, -21], [-17, -15], [-15, -12], [-14, -8], [-11, -6], [-10, -2]]) pen.lineTo(wx + off, wy * (1 + Math.sin(t * 5) * .08) + off); pen.fill(); }
+        pen.restore();
+      } },
+    { id: 'golem', name: 'a snow golem', time: 20, sky: ['snow'],
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const x = w * .46, by = x - 24, comes = 3, puts = [3.4, 4.2, 5], built = puts.reduce((sum, at) => sum + during(t, at, at + .16), 0), leave = 6.6, glide = Math.max(0, t - 6.4), far = Math.min(90, w * .17), ends = 17, wave = Math.min(glide, ends - 6.4) * 1.15;
+        const gx = x + Math.sin(wave) * far * ease(glide / 2) + Math.max(0, t - ends) ** 2 * (w * .08 + 20), speed = Math.cos(wave) * (glide > 0 && t < ends ? 1 : 0) + (t > ends ? 1.2 : 0), way = speed < -.05 ? -1 : 1;
+        if (glide) { pen.fillStyle = 'rgba(120,132,160,.35)'; pen.fillRect(x - far * ease(glide / 2) - 5, ground + 2, far * 2 * ease(glide / 2) + 10, 1.2); for (let i = 0; i < 6; i++) { const p = (t * 1.8 + i / 6) % 1; square(pen, gx - way * (6 + p * 12), ground - Math.sin(p * 3) * 6 * odd(i), 2.4 * (1 - p), 'rgba(240,243,250,' + Math.abs(speed) * (1 - p) + ')'); } }
+        const hop = built === 3 ? Math.abs(Math.sin(during(t, 5.2, 6.4) * Math.PI * 2)) * 8 : 0;
+        if (t < leave + 6) steve(pen, t < comes ? -24 + (by + 24) * t / comes : by - Math.max(0, t - leave) * (w * .08 + 12), ground - hop, t < comes || t > leave ? t * 5.6 : 1.57, t > leave ? -1 : 1, rim);
+        golem(pen, gx, ground + 2, built, speed * .12, way);
+        for (const at of puts) specks(pen, x, ground, t - at, ['#eef1f8', '#cfd6e4'], 8, 24, 8);
+        for (const at of [8.6, 10.9, 13.2, 15.4]) { const s = t - at; if (s > 0 && s < .9) { const side = at % 2 < 1 ? 1 : -1, from = x + Math.sin((at - 6.4) * 1.15) * far; square(pen, from + side * (8 + s * 110), ground - 18 - s * 40 + s * s * 74, 3.4, '#f4f6fb'); } }
+      } },
+    { id: 'home', name: 'home in the rain', time: 8.6, sky: WET, fixed: true,
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const door = w * .12 + 21, reach = 6.6, x = w + 20 - (w + 20 - door) * Math.min(1, t / reach), inside = ease(during(t, reach, reach + .3));
+        if (inside < 1) { pen.globalAlpha = 1 - inside; steve(pen, x, ground - Math.max(0, Math.sin(t * 5.4)) * 3, t * 10, -1, rim); pen.globalAlpha = 1; for (let i = 0; i < 4; i++) { const p = (t * 3 + i / 4) % 1; square(pen, x + 6 + p * 9, ground - Math.sin(p * 3) * 6, 2 * (1 - p), 'rgba(170,200,240,.8)'); } }
+        if (inside) glow(pen, door, ground - 12, 46, '255,176,90,' + .55 * inside * (1 - during(t, 7.8, 8.6)));
+      } },
+    { id: 'enderman', name: 'an enderman', time: 9.4, sky: WET,
+      draw(pen, w, h, t, _, { ground }) {  // it can't stand the rain, and it's raining everywhere
+        const jumps = [1, 2.1, 3, 3.8, 4.8, 5.6, 6.5, 8], n = jumps.filter((at) => t > at).length, places = [.62, .3, .78, .44, .68, .22, .54], colors = ['#c77dff', '#8a3ee0', '#d9a8ff'];
+        jumps.forEach((at, i) => { for (const place of [places[i - 1], places[i]]) if (place) specks(pen, w * place, ground, t - at, colors, 9, 34, 16); });
+        if (n && places[n - 1]) beast(pen, 'tallone', w * places[n - 1] + Math.sin(t * 44) * .9, ground + 1, t * 6, n % 2 ? 1 : -1, '#6f4a94', { eye: '#e39bff', at: [1.4, -41.4] });
+      } },
+    { id: 'charged', name: 'a charged creeper', time: 11, sky: ['storm'], set: (w, h) => ({ bolt: steps(0, h - 14, 5) }),
+      draw(pen, w, h, t, { bolt: line }, { ground, rim }) {
+        const hit = 4.4, since = t - hit, stands = Math.min(t, hit) + Math.max(0, t - 6), x = -24 + stands / 9.2 * (w + 60), blue = since > 0, strong = flash(since);
+        if (strong) { flare(pen, w, h, '176,196,255', strong); pen.save(); pen.translate(x - line.end, 0); zap(pen, line, strong * .9); pen.restore(); }
+        mob(pen, 'creeper', x, ground, stands * 5, 1, blue ? '#7fc4ff' : rim);
+        if (blue) { glow(pen, x, ground - 13, 30 + Math.sin(t * 9) * 2, '90,170,255,.4'); for (let i = 0; i < 9; i++) { const a = t * 3 + i * .7; square(pen, x + Math.cos(a * 1.3) * 11, ground - 13 + Math.sin(a * 2.1) * 14, 1.8, 'rgba(170,220,255,' + (.5 + .5 * Math.sin(a * 5)) + ')'); } }
+      } },
+    { id: 'jockey', name: 'a chicken jockey', time: 8, rare: true, when: 'night',
+      draw(pen, w, h, t, _, { ground, rim }) {
+        const x = -40 + t / 7.6 * (w + 120), hop = Math.abs(Math.sin(t * 8)) * 2.4;
+        steve(pen, x + 58, ground, t * 11, 1, rim); beast(pen, 'chicken', x, ground - hop, t * 15, 1, rim, { u: 1.05 }); blocky(pen, { kind: 'zombie', x: x - 1, y: ground - hop - 7, tall: 16, step: 1.57, way: 1, rim });
+      } },
+  ],
+};
+
+// Which ones could happen now: by the weather, and by day or by night
+function possible(game) {
+  const { night } = daylight();
+  return SCENES[game].filter((one) => (!one.sky || one.sky.includes(sky)) && (!one.when || (one.when === 'night' ? night > .6 : night < .5)));
+}
+// Gives a view its scenes. "turn" is the one that plays now, "stroll" since when the one who's always there walks, and "seen" how well you see them.
+function director(game, w, h) {
+  let next = 0, before = '', turn = null, stroll = null, over = 0;
+  const begin = (one, now) => { turn = { one, from: now, kept: one.set ? one.set(w, h) : null, flip: !one.fixed && Math.random() < .5 }; before = one.id; };
+  return {
+    start(id, now = performance.now() / 1000) { const one = SCENES[game].find((scene) => scene.id === id); if (one) begin(one, now); },
+    // What's there at this moment: { stroll, seen, play }
+    at(now) {
+      next ||= now + some(...FIRST_SCENE);
+      if (turn && now - turn.from > turn.one.time + .5) { turn = null; stroll = over = now; next = now + some(...NEXT_SCENE); }
+      if (!turn && now > next) {
+        const all = possible(game).filter((one) => one.id !== before && (!one.rare || Math.random() < .25));
+        if (all.length) begin(all[Math.floor(Math.random() * all.length)], now); else next = now + 20;
+      }
+      if (!turn) return { stroll: stroll === null ? now : now - stroll, seen: stroll === null ? 1 : Math.min(1, now - over) };
+      const { one, from, kept, flip } = turn, t = now - from - .5;  // first the one who's always there makes way
+      return { stroll: stroll === null ? now : now - stroll, seen: Math.max(0, 1 - (now - from) * 2), play(pen, ground, rim) {
+        if (t < 0) return;
+        const { night, low } = daylight();
+        pen.save(); if (flip) { pen.translate(w, 0); pen.scale(-1, 1); }
+        one.draw(pen, w, h, t, kept, { ground, rim, dark: night > .3 || low > .6 || WET.includes(sky) });
+        pen.restore();
+      } };
+    },
+  };
+}

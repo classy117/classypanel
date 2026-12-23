@@ -48,21 +48,38 @@ function eaten(pen, t, draw, crumbs, count) {
 }
 const HEART = ['.oo.oo.', 'oyyoyyo', 'oywyyyo', 'oyyyygo', '.oyygo.', '..ogo..', '...o...'];
 const DRUMSTICK = ['..ooo..', '.obabo.', 'obabbbo', 'obbbbdo', '.obbdo.', '..oowo.', '....owo', '.....o.'];
-const INGOT = ['.........oooo..', '......ooollllo.', '...ooollllllllo', '.oolllllllllwmo', 'owlllllllwwwmdo', 'omwwllwwwmmmddo', 'ommmwwmmmmmddo.', 'ommmwmmmmddoo..', '.ommwmmddoo....', '..omwmdoo......', '...oooo........'];
-const ingot = (pen, colors, gleam) => art(pen, INGOT, colors, (x, y, color) => (gleam && Math.abs(x + y - gleam * 30 + 3) < 1.6 && color !== colors.o ? '#fff' : color));
+// A bar of metal: its top, its long side and its end, put on the grid. The edges between them catch the light, and what's on the outside is the outline.
+const INGOT = (() => {
+  const top = [[1, 5.6], [9.6, 1], [15.2, 3.2], [6.4, 8]], side = [[6.4, 8], [15.2, 3.2], [14.6, 7.2], [6.2, 12]], end = [[1, 5.6], [6.4, 8], [6.2, 12], [1.4, 9.4]];
+  const inside = (all, x, y) => all.every(([a, b], i) => { const [c, d] = all[(i + 1) % all.length]; return (c - a) * (y - b) - (d - b) * (x - a) >= -.2; });
+  const near = ([a, b], [c, d], x, y) => { const p = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2))); return Math.hypot(a + (c - a) * p - x, b + (d - b) * p - y) < .55; };
+  const at = (x, y) => (!inside(top, x, y) && !inside(end, x, y) && !inside(side, x, y) ? '' : near(end[0], end[1], x, y) || near(side[0], side[1], x, y) ? 'w' : inside(top, x, y) ? (near(top[0], top[1], x, y - .7) ? 'k' : 'l') : inside(end, x, y) ? 'm' : inside(side, x, y) ? (y - 12 > -(x - 6.2) * .57 - 1.4 ? 'e' : 'd') : '');
+  const has = (x, y) => at(x + .5, y + .5);
+  return Array.from({ length: 14 }, (_, y) => Array.from({ length: 17 }, (_, x) => has(x, y) || (has(x - 1, y) || has(x + 1, y) || has(x, y - 1) || has(x, y + 1) ? 'o' : '.')).join(''));
+})();
+const ingot = (pen, colors, gleam) => art(pen, INGOT, colors, (x, y, color) => (gleam && Math.abs(x + y - gleam * 32 + 3) < 1.6 && color !== colors.o ? '#fff' : color), 5.9);
+// A cut stone, from its facets, the same way
+const GEM = (() => {
+  const facets = [['a', [4.6, 1], [9.4, 1], [9.6, 5.4], [4.4, 5.4]], ['w', [4.6, 1], [4.4, 5.4], [1, 5.2], [1, 4.4]], ['c', [9.4, 1], [13, 4.4], [13, 5.2], [9.6, 5.4]], ['b', [1, 5.2], [4.4, 5.4], [5.6, 13], [5, 13], [1, 8.6]], ['c', [4.4, 5.4], [9.6, 5.4], [8.4, 13], [5.6, 13]], ['e', [9.6, 5.4], [13, 5.2], [13, 8.6], [9, 13], [8.4, 13]]];
+  const at = (x, y) => (facets.find(([, ...all]) => [1, -1].some((way) => all.every(([a, b], i) => { const [c, d] = all[(i + 1) % all.length]; return ((c - a) * (y - b) - (d - b) * (x - a)) * way >= -.1; }))) || [''])[0];
+  const has = (x, y) => { const color = at(x + .5, y + .5); return color === 'a' && x - y > 4 ? 'w' : color === 'a' && y > 3 ? 'b' : color === 'c' && x > 9 && y > 3 ? 'd' : color === 'c' && x < 10 && y > 5 && x + y > 15 ? 'd' : color === 'b' && y > 9 ? 'c' : color === 'e' && x + y > 20 ? 'f' : color; };
+  return Array.from({ length: 14 }, (_, y) => Array.from({ length: 14 }, (_, x) => has(x, y) || (has(x - 1, y) || has(x + 1, y) || has(x, y - 1) || has(x, y + 1) ? 'o' : '.')).join(''));
+})();
 const STONES = (a, b) => ['#6f7074', '#7c7d81', '#67686c', '#84858a'][Math.floor(odd(a * 7 + b * 3) * 4)];
 
 const BLOCK_GIFTS = {
   diamond(pen, t) {
-    spun(pen, t < 1 ? 0 : (t - 1) * 2.4 * ease(during(t, 1, 1.5)), () => art(pen, ['....oooo....', '...owbbco...', '..owwbbcco..', '.owwbbbbcdo.', '.owbbwwbcdo.', 'owwbwbbcccdo', 'owbwbbbccddo', 'owbbbbbccddo', 'obbccccdddeo', '.obcccdddeo.', '.ocdccddweo.', '..oddddbeo..', '...oooooo...'], { o: '#12606a', w: '#ffffff', b: '#9cf7ea', c: '#45e2d0', d: '#22b9ae', e: '#16898b' }));
+    spun(pen, t < 1 ? 0 : (t - 1) * 2.4 * ease(during(t, 1, 1.5)), () => art(pen, GEM, { o: '#0f5a63', w: '#ffffff', a: '#c9fff6', b: '#8ff5e8', c: '#4fe3d2', d: '#25bdb1', e: '#158c90', f: '#0f6f77' }));
     for (const [x, y, late] of [[-22, -20, .5], [24, 6, 1.3], [-4, 28, 2.1], [16, -32, 2.9]]) shine(pen, x, y, 20, blink(t, late, 2.6) * .9);
   },
   golden_apple(pen, t) {
-    eaten(pen, t, () => art(pen, ['........s....', '.......ts....', '..ooo..s.oo..', '.oywwoosoyyo.', 'oywwyyyyyyygo', 'oywyyyyyyyggo', 'oyyyyyyyyyggo', 'oyyyyyyyygggo', 'oyyyygyyygggo', 'oyyyyyygyggdo', '.oyyyyyygggo.', '.ogyyyggggdo.', '..ogggoogdo..', '...ooo..oo...'], { o: '#8a4a08', y: '#f7da3e', w: '#fffcd6', g: '#dfa31a', d: '#b06f0c', s: '#6b3410', t: '#a05a20' }),
-      ['#f7da3e', '#dfa31a', '#fffcd6'], () => art(pen, HEART, { o: '#3a2604', y: '#f2c62e', w: '#fff7cf', g: '#c78f12' }, null, 3.9));
+    const shines = during(t, .2, .95) % 1;
+    eaten(pen, t, () => art(pen, ['........ss....', '.......st.....', '..oooo.s.ooo..', '.oyyyyoooyygo.', 'oywwyyyyyyyygo', 'oywwyyyyyyyggo', 'oywyyyyyyyyggo', 'oyyyyyyyyyyggo', 'oyyyyyyyyygggo', 'oyyyyyyyyygggo', '.oyyyyyyygggo.', '.ogyyyyygggdo.', '..oggyygggdo..', '...oggoogdo...', '....oo..oo....'],
+      { o: '#8a4a08', y: '#f9dc42', w: '#fffde0', g: '#e6a91c', d: '#bb760f', s: '#6b3410', t: '#93511c' }, (x, y, color) => (shines && Math.abs(x + y - shines * 34 + 4) < 1.3 && !/8a4a|6b34|9351/.test(color) ? '#fffde0' : color), 5.9),
+      ['#f9dc42', '#e6a91c', '#fffde0'], () => art(pen, HEART, { o: '#3a2604', y: '#f2c62e', w: '#fff7cf', g: '#c78f12' }, null, 3.9));
   },
   ender_pearl(pen, t) {  // you throw it, and you're where it lands
-    const pearl = () => { for (let a = 0; a < 13; a++) for (let b = 0; b < 13; b++) { const x = a - 6, y = b - 6, far = Math.hypot(x, y); if (far > 6.4) continue; const lit = Math.hypot(x + 2.6, y + 2.6), low = Math.hypot(x - 2.8, y - 2.8); pen.fillStyle = far > 5.5 ? '#0a3631' : far < 2.7 && x + y > -3 ? '#04211e' : lit < 1.2 ? '#a6fff0' : lit < 2.3 ? '#3fc9b2' : low < 1.2 ? '#6fe8d2' : low < 2.2 ? '#2a9584' : (a + b) % 3 ? '#12695d' : '#0e574d'; pen.fillRect((a - 6.5) * 6, (b - 6.5) * 6, 6.4, 6.4); } };
+    const pearl = () => { for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) { const far = Math.hypot(a - 5.5, b - 5.5), lit = Math.hypot(a - 3.6, b - 3.4); if (far > 6) continue; pen.fillStyle = far > 5.1 ? '#062e2c' : lit < 1.3 ? '#d6fff2' : lit < 2.8 ? '#4fd0ae' : far < 2.2 ? '#0a3b3c' : lit < 5.4 ? '#1d8f7c' : '#12625c'; pen.fillRect((a - 6) * CELL, (b - 6) * CELL, CELL + .7, CELL + .7); } };
     const throws = 1.35, lands = 2.15, p = during(t, throws, lands), hold = ease(during(t, .8, 1.15)), floor = 48, from = [-52, 14], to = [70, floor - 6];
     if (hold) { pen.fillStyle = 'rgba(217,120,42,' + .7 * hold + ')'; pen.fillRect(-94, floor, 188, 2); }
     if (hold && t < lands) blocky(pen, { kind: 'person', x: -70, y: floor, tall: 52 * hold, step: t > throws ? 1.2 : 1.57, way: 1, color: '#33251a' });
@@ -76,7 +93,7 @@ const BLOCK_GIFTS = {
     if (t > .1 && t < 1) for (let i = 0; i < 3; i++) { const p = (t * .8 + i / 3) % 1; square(pen, -14 + i * 15 + Math.sin(t * 4 + i) * 3, -40 - p * 22, 5, 'rgba(239,238,234,' + .35 * (1 - p) + ')'); }
   },
   iron_ingot(pen, t) {  // nine of them make a block
-    const colors = { o: '#55565b', w: '#ffffff', l: '#d9dadd', m: '#a5a7ad', d: '#74767c' }, grid = ease(during(t, .9, 1.15)), made = 2.35, slot = 31;
+    const colors = { o: '#3f4045', w: '#ffffff', k: '#eeeef0', l: '#d6d7da', m: '#aeb0b6', d: '#8b8d94', e: '#6c6e75' }, grid = ease(during(t, .9, 1.15)), made = 2.35, slot = 31;
     if (t < made) {
       if (grid) { pen.globalAlpha = grid; for (let i = 0; i < 9; i++) { const x = (i % 3 - 1) * slot, y = (Math.floor(i / 3) - 1) * slot; square(pen, x, y, slot - 2, '#4a4541'); square(pen, x + 1, y + 1, slot - 5, '#2a2725'); } pen.globalAlpha = 1; }
       tilted(pen, 0, 0, 0, () => ingot(pen, colors, during(t, .2, .9) % 1), 1 - .73 * grid);
@@ -89,7 +106,7 @@ const BLOCK_GIFTS = {
   },
   torch(pen, t) {  // you put it down, and it isn't dark any more
     const put = during(t, .75, 1), down = 13 * ease(put), low = Math.sin(t * 17) * .5 + Math.sin(t * 29) * .5;
-    if (put) for (let i = 4; i > 0; i--) square(pen, 0, -20, i * 44 + low * 2, 'rgba(255,176,84,' + .055 * put + ')');
+    if (put) { glow(pen, 0, -20, 104 + low * 3, '255,164,72,' + .3 * put); glow(pen, 0, -20, 44 + low * 2, '255,206,130,' + .24 * put); }
     if (put) { pen.globalAlpha = put; tilted(pen, 0, 47, 0, () => cube(pen, 30, STONES)); pen.globalAlpha = 1; }
     tilted(pen, 0, down, 0, () => {
       const c = 8; for (let y = 0; y < 8; y++) for (const [x, colors] of [[-c, ['#a98a58', '#94733f', '#9d7d4a']], [0, ['#6d5426', '#57421c', '#624b22']]]) { pen.fillStyle = colors[(y + (x ? 0 : 1)) % 3]; pen.fillRect(x, -16 + y * c, c + .3, c + .3); }
@@ -98,34 +115,39 @@ const BLOCK_GIFTS = {
     }, 1 - .28 * ease(put));
     if (t > 1) for (let i = 0; i < 5; i++) { const p = (t * .5 + odd(i)) % 1; square(pen, (odd(i + 9) - .5) * 12, -26 - p * 34, 4.5 * (1 - p * .5), 'rgba(120,116,112,' + .5 * (1 - p) + ')'); }
   },
-  elytra(pen, t) {  // folded on your back, then open, and a rocket to keep going
-    const open = ease(during(t, .9, 1.35)), boost = ease(during(t, 2.2, 2.6)) * (1 - ease(during(t, 3.2, 3.9))), sway = Math.sin((t - 1.3) * 2.2) * open, beat = Math.sin(t * 9) * .035 * open;
-    const wing = ['oooooo...', 'oaddddoo.', 'oeaddddoo', '.oedaddco', '.oeddadco', '.oedaddco', '.oddcadco', '.odaddcco', '..odcddco', '..oadcdco', '..oddccbo', '..odccbco', '...occbbo', '...ocbcbo', '...obcbwo', '....obbwo', '....obwo.', '.....ooo.'], c = 5.1;
-    if (open) for (let i = 0; i < 7; i++) { const p = (t * (1.1 + boost) + odd(i)) % 1; pen.fillStyle = 'rgba(220,226,255,' + .32 * Math.sin(p * Math.PI) * open + ')'; pen.fillRect((odd(i + 3) - .5) * 190, -62 + p * 130, 2, 16 + boost * 18); }
-    if (boost > .02) for (let i = 0; i < 16; i++) { const p = (t * 1.6 + odd(i)) % 1; square(pen, (odd(i + 6) - .5) * 26 * p + sway * 10, 22 + p * 62, 6 * (1 - p), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) * boost + ')'); }
-    tilted(pen, sway * 12, -8 - boost * 16 + open * 10, sway * .13, () => {
-      // Each wing only turns outwards from the middle of the back, so they never get into each other
-      for (const side of [-1, 1]) tilted(pen, side * 2.6, -40, 0, () => { pen.rotate(-(.26 + open * (.72 - boost * .34) + beat)); wing.forEach((row, y) => { for (let x = 0; x < 9; x++) if (row[x] !== '.') { pen.fillStyle = { o: '#333c4d', e: '#454f62', a: '#6d7990', d: '#586478', c: '#7c899f', b: '#9aa7bb', w: '#c3cddc' }[row[x]]; pen.fillRect(x * c, y * c, c + .7, c + .7); } }); }, side, 1);
-      if (open) tilted(pen, 0, -34, 0, () => { for (const [w, h, y, color] of [[18, 30, -6, '#33251a'], [14, 14, -22, '#3d2c1f'], [12, 28, 24, '#281d15']]) { pen.fillStyle = '#d9782a'; pen.fillRect(-w / 2 - 1, y - 1, w, h); pen.fillStyle = color; pen.fillRect(-w / 2, y, w, h); } }, open);
-    }, 1 - open * .12);
+  elytra(pen, t) {  // they open, beat a few times, and then you glide, with a rocket to keep going
+    const open = ease(during(t, .8, 1.3)), glides = ease(during(t, 2.3, 2.8)), beat = Math.sin((t - 1.1) * 8.5) * open * (1 - glides) + Math.sin(t * 2.6) * .22 * glides, boost = ease(during(t, 2.75, 3)) * (1 - ease(during(t, 3.5, 4))), sway = Math.sin((t - 2.3) * 2.1) * glides;
+    const wing = ['ooo.....', 'obbooo..', 'obbbbboo', 'obabbbbo', 'obaabbbo', '.obaabbo', '.obbabdo', '..obbbdo', '..obbdo.', '...obdo.', '...oddo.', '....oo..'], colors = { o: '#2f3040', a: '#c9cce6', b: '#8d90b4', d: '#62658a' };
+    if (open) for (let i = 0; i < 8; i++) { const p = (t * (1 + boost * .8) + odd(i)) % 1; pen.fillStyle = 'rgba(220,226,255,' + .34 * Math.sin(p * Math.PI) * open + ')'; pen.fillRect((i - 3.5) * 25 + odd(i + 3) * 12, -62 + p * 124, 2, 14 + boost * 20); }
+    if (boost > .02) for (let i = 0; i < 22; i++) { const p = (t * 1.7 + odd(i)) % 1; square(pen, (odd(i + 6) - .5) * 30 * p + sway * 14, 12 + p * 66, 7 * (1 - p * .7), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) * boost + ')'); }
+    tilted(pen, sway * 15, -beat * 7 * (1 - glides) - boost * 12, sway * .16, () => {
+      // Each one turns outwards from its own shoulder, so they never get into each other. On the way down it's a little shorter, as if it comes towards you.
+      for (const side of [-1, 1]) tilted(pen, side * 2, -36, 0, () => { pen.rotate(-(.05 + open * .62 + beat * .3)); pen.translate(4 * CELL - 4, 6 * CELL); art(pen, wing, colors); }, side * (1 + open * .1), 1 - Math.max(0, -beat) * .14);
+      pen.fillStyle = '#2f3040'; pen.fillRect(-5, -38, 10, 11); pen.fillStyle = '#62658a'; pen.fillRect(-2.5, -36, 5, 6);
+    });
   },
   totem_of_undying(pen, t) {  // back from the dead
     const since = t - 1.1, big = 1 + (since > 0 ? .34 * Math.exp(-since * 1.5) * Math.min(1, since * 6) : 0);
-    if (since > 0) { glow(pen, 0, 0, 90, '190,255,110,' + .28 * Math.max(0, 1 - since * .6)); for (let i = 0; i < 40; i++) { const p = Math.min(1, since / (1.2 + odd(i))), a = odd(i + 5) * 6.28, far = (1 - (1 - p) ** 3) * (56 + odd(i + 8) * 50); if (p < 1) square(pen, Math.cos(a) * far, Math.sin(a) * far + p * p * 40, 6 * (1 - p * .5), ['rgba(120,230,90,', 'rgba(255,232,110,', 'rgba(60,170,80,'][i % 3] + (1 - p) + ')'); } }
-    spun(pen, since > 0 && since < 1.4 ? ease(since / 1.4) * Math.PI * 2 : 0, () => tilted(pen, 0, 0, 0, () => art(pen, ['...oooooooo...', '..oyyyyyyyyo..', '..oywwyyyygo..', '..oyyynnyygo..', '..oweyyyywego.', '..oEeynnyEego.', '..ogyynnyyggo.', 'ooooogggggoooo', 'oyygyyyyyygygo', 'ogyyywyygggggo', '.oooyyyyggooo.', '...ogggggdo...', '...oygygddo...', '...ogggddo....', '....ooooo.....'], { o: '#84420f', y: '#efd98a', w: '#fffbe6', g: '#d0a355', d: '#a8742f', n: '#bf8238', e: '#40e27d', E: '#0ea84a' }), big));
+    if (since > 0) { glow(pen, 0, 0, 110, '190,255,110,' + .2 * Math.max(0, 1 - since * .6)); for (let i = 0; i < 40; i++) { const p = Math.min(1, since / (1.2 + odd(i))), a = odd(i + 5) * 6.28, far = (1 - (1 - p) ** 3) * (56 + odd(i + 8) * 50); if (p < 1) square(pen, Math.cos(a) * far, Math.sin(a) * far + p * p * 40, 6 * (1 - p * .5), ['rgba(120,230,90,', 'rgba(255,232,110,', 'rgba(60,170,80,'][i % 3] + (1 - p) + ')'); } }
+    spun(pen, since > 0 && since < 1.4 ? ease(since / 1.4) * Math.PI * 2 : 0, () => tilted(pen, 0, 0, 0, () => art(pen, ['....oooooo....', '...oyyyyyyo...', '...oywwyyyo...', '...oyyyyygo...', '...oggyyggo...', '...oeeyyeeo...', '...oeEnnEeo...', '...oyynngyo...', 'ooooggnnggoooo', 'oyygoggggogyyo', 'oggdyyyyygdggo', '.oooywyyggooo.', '...oyyyyggo...', '...odggggdo...', '....oooooo....', '....oygggo....', '....oggdgo....', '.....oooo.....'], { o: '#84420f', y: '#f0db8c', w: '#fffbe6', g: '#d3a757', d: '#a8742f', n: '#c08440', e: '#46e884', E: '#0c9a45' }, null, 5.6), big));
   },
   netherite_ingot(pen, t) {  // the one that doesn't burn: it floats on lava
-    const colors = { o: '#1c1417', w: '#8a8387', l: '#5d565a', m: '#3e373b', d: '#292226' }, pool = ease(during(t, .8, 1.2)), hits = 1.5, since = t - hits, fall = ease(during(t, .8, 1.15)) * -26 + 26 * during(t, 1.15, hits) ** 2 + (since > 0 ? 20 * Math.exp(-since * 2) * Math.sin(since * 5) + Math.sin(since * 2.6) * 2.4 + 17 * ease(since / .4) : 0), level = 30;
+    const colors = { o: '#150f12', w: '#8f868b', k: '#655d62', l: '#544c51', m: '#40383d', d: '#332b30', e: '#251e22' }, pool = ease(during(t, .8, 1.2)), hits = 1.5, since = t - hits, fall = ease(during(t, .8, 1.15)) * -26 + 26 * during(t, 1.15, hits) ** 2 + (since > 0 ? 20 * Math.exp(-since * 2) * Math.sin(since * 5) + Math.sin(since * 2.6) * 2.4 + 17 * ease(since / .4) : 0), level = 30;
     if (pool) glow(pen, 0, level + 8, 100 * pool, '255,96,24,' + .2 * pool);
     tilted(pen, 0, fall, since > 0 ? Math.sin(since * 2.1) * .05 : 0, () => ingot(pen, colors, during(t, .2, .8) % 1), .95);
     if (!pool) return;
-    for (let i = 0; i < 24; i++) { const x = (i - 11.5) * 7.4, wave = Math.round(Math.sin(i * .8 + t * 2) * 1.2 + Math.sin(i * 1.7 - t * 1.3)) * 2, hot = Math.sin(i * 1.3 + t * 1.5) + Math.sin(i * .5 - t), high = (24 - wave) * pool; if (Math.abs(x) > 90 * pool) continue; pen.fillStyle = '#ffb03a'; pen.fillRect(x - 3.7, level + wave, 7.8, 4); pen.fillStyle = hot > .6 ? '#ff8a1e' : hot > -.5 ? '#e8620f' : '#c9480a'; pen.fillRect(x - 3.7, level + wave + 4, 7.8, high); }
+    for (let i = 0; i < 26; i++) for (let j = 0; j < 5; j++) {
+      const x = (i - 12.5) * 7, wave = Math.round(Math.sin(i * .7 + t * 1.8) * 1.2 + Math.sin(i * 1.5 - t * 1.2)) * 1.6, hot = Math.sin(i * .9 + j * 1.7 + t * 1.3) + Math.sin(i * .4 - j * 1.1 - t * .9), edge = Math.min(1, (92 * pool - Math.abs(x)) / 26);
+      if (edge <= 0) continue;
+      pen.globalAlpha = edge * (1 - j * .17); pen.fillStyle = !j ? '#ffc04a' : hot > .9 ? '#ffb03a' : hot > .1 ? '#ff8a1e' : hot > -.9 ? '#e8620f' : '#c4460a'; pen.fillRect(x - 3.5, level + wave + j * 7 - (j ? 3 : 0), 7.3, j ? 7.3 : 4.3);
+    }
+    pen.globalAlpha = 1;
     if (since > 0) { bitsOff(pen, 0, level, since, 14, ['#ffb03a', '#ff8a1e'], { wide: 70, up: 110, fall: 260, size: 6, time: .8 }); for (let i = 0; i < 5; i++) { const p = (t * .6 + odd(i)) % 1; square(pen, (odd(i + 4) - .5) * 130, level - p * 34, 4 * (1 - p), 'rgba(255,176,58,' + (1 - p) + ')'); } }
   },
   experience_bottle(pen, t) {  // you throw it, and what was in it is yours
     const up = 1, hits = 1.75, since = t - hits, p = during(t, up, hits), floor = 40, bar = ease(during(t, .9, 1.2));
     if (bar) { const got = during(since, .75, 1.6) * .8 + .1; pen.globalAlpha = bar; pen.fillStyle = '#0c1206'; pen.fillRect(-72, floor + 4, 144, 11); for (let i = 0; i < 18; i++) { pen.fillStyle = i / 18 < got ? '#7fe02c' : '#2a3a1a'; pen.fillRect(-70 + i * 7.8, floor + 6, 6.8, 7); } pen.globalAlpha = 1; }
-    if (since < 0) return tilted(pen, 0, -Math.sin(p * Math.PI) * 26 + p * p * 12, p * 5, () => art(pen, ['....oooo....', '...okkkKo...', '...okkKKo...', '....ohgo....', '....oggo....', '...ohggGo...', '..ohgggggo..', '.ohggxxgGgo.', '.oggxwxxGGo.', '.ogxwwxxGGo.', '.oggxxxgGGo.', '.oGgggGGGgo.', '..oGGGGGho..', '...oooooo...'], { o: '#dcea6e', k: '#7a5514', K: '#46300a', h: '#f8ffd8', g: '#9fe04e', G: '#4f9a3a', x: '#cbff80', w: '#ffffff' }), 1 - bar * .3);
+    if (since < 0) return tilted(pen, 0, -Math.sin(p * Math.PI) * 26 + p * p * 12, p * 5, () => art(pen, ['.....oooo.....', '....okkkko....', '....okKKko....', '....okkkko....', '.....oggo.....', '....oigGio....', '...oigxxGio...', '..oigxxxxGio..', '.oigxxwwxxGio.', '.oigxwwwxxGio.', '.oigxxwxxDGio.', '.oigxxxxDDGio.', '..oigxxDDGio..', '...oiGGGGio...', '....oiiiio....', '.....oooo.....'], { o: '#e6f07a', k: '#8a5a1c', K: '#5a3a10', i: '#4c4410', g: '#b8f05e', x: '#7fd43f', w: '#f4ffd0', G: '#4f9f38', D: '#5cb53a' }, null, 5.8), 1 - bar * .3);
     bitsOff(pen, 0, 12, since, 16, ['#e9f7b0', '#dcea6e', '#9fe04e'], { wide: 80, up: 70, size: 6, fall: 240, time: .7 });
     for (let i = 0; i < 14; i++) { const out = ease(since / .5), home = ease(during(since, .6 + i * .06, .95 + i * .06)), a = odd(i) * 6.28, x = Math.cos(a) * 58 * out * (.4 + odd(i + 6) * .8), y = 10 + Math.sin(a) * 30 * out * (.4 + odd(i + 2)) - 14 * out, size = 7 + odd(i + 9) * 5, tone = .5 + .5 * Math.sin(t * 7 + i); if (home < 1) { const px = x + (-70 + 14 * i * .55 - x) * home, py = y + (floor + 9 - y) * home; square(pen, px, py, size, 'rgb(' + Math.round(90 + 90 * tone) + ',210,40)'); square(pen, px, py, size * .5, '#f2ff9a'); } }
   },
@@ -140,15 +162,20 @@ const BLOCK_GIFTS = {
     tilted(pen, -38 - 8 * ready, 34 - 2 * ready, swing, () => { pen.translate(38, -34); art(pen, ['...oooooo.....', '..owbbbbcoss..', '...oooobccso..', '......osbbco..', '.....oshobbco.', '....osho.ocbo.', '...osho..obco.', '..osho...obco.', '.osho....obco.', 'osho.....ocdo.', 'oso.......oo..', 'oo............'], { o: '#0c3f38', w: '#d9fff8', b: '#5ff0e2', c: '#2cc4b2', d: '#1c8d82', s: '#6a4a18', h: '#9b7430' }); });
   },
   cake(pen, t) {  // a slice for everyone
-    const bites = [1.2, 1.65, 2.1, 2.55, 3], n = bites.filter((at) => t > at).length, c = 6.7, from = n * 2, put = (x, y, color, w = 1, h = 1) => { pen.fillStyle = color; pen.fillRect((x - 7) * c, (y - 6.5) * c, w * c + .7, h * c + .7); };
-    const red = { '2,1': '#e23b36', '3,1': '#ff7d68', '6,2': '#ff7d68', '7,2': '#d2252f', '6,3': '#e23b36', '7,3': '#d2252f', '8,2': '#b01f2c', '10,1': '#d2252f', '11,3': '#e23b36', '12,3': '#b01f2c', '3,4': '#d2252f', '9,4': '#ff7d68' };
-    for (let x = from; x < 14; x++) {
-      for (let y = x === 0 || x === 13 ? 1 : 0; y < 5; y++) put(x, y, red[x + ',' + y] || (y === 0 || x === 13 || x === 0 ? '#eadfc8' : (x * 3 + y * 5) % 11 === 0 ? '#fbf0d8' : '#ffffff'));
-      const drip = [2, 1, 2, 3, 2, 1, 2, 2, 3, 1, 2, 1, 3, 2][x];
-      for (let y = 0; y < 8; y++) put(x, 5 + y, y < drip ? (y === drip - 1 ? '#efe2c8' : '#fffaf0') : y === 7 ? '#7c3a1c' : x === 13 ? '#9c4d22' : odd(x * 5 + y) > .7 ? '#a9531f' : '#c4662a');
-    }
-    if (n) for (let y = 0; y < 8; y++) put(from, 5 + y, y === 0 ? '#efe2c8' : y === 3 ? '#8f2a20' : y % 2 ? '#5c2717' : '#6e3420');  // what's inside
-    bites.forEach((at, i) => bitsOff(pen, (i * 2 + 1 - 7) * c, 4, t - at, 11, ['#c4662a', '#ffffff', '#e23b36'], { seed: i, time: .6, size: 6 }));
+    const bites = [1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3], n = bites.filter((at) => t > at).length, long = 14 - n * 2, w = 3.75, h = 2.15, tall = 4.5, last = bites.at(-1);
+    const berries = ['3,2', '4,2', '3,3', '9,3', '10,3', '10,4', '6,6', '7,6', '6,7', '2,9', '3,10', '10,9', '11,9', '10,10', '7,11'];
+    const spot = (a, b, z) => [(a - b) * w, (a + b - 14) * h + (z - 3) * tall];  // from the corner at the back: a goes right, b goes left, z goes down
+    const face = ([x, y], [ax, ay], [bx, by], wide, high, paint, dark) => { pen.save(); pen.translate(x, y); pen.transform(ax, ay, bx, by, 0, 0); for (let a = 0; a < wide; a++) for (let b = 0; b < high; b++) { pen.fillStyle = paint(a, b); pen.fillRect(a, b, 1.12, 1.12); } pen.fillStyle = 'rgba(40,10,0,' + dark + ')'; pen.fillRect(0, 0, wide, high); pen.restore(); };
+    const crust = (a, b) => { const drip = [2, 3, 2, 1, 2, 3, 3, 2, 1, 2, 3, 2, 2, 3][a]; return b < drip ? (b === drip - 1 ? '#efe0c4' : '#fffaf0') : b === 7 ? '#8a4420' : odd(a * 5 + b) > .7 ? '#b85c24' : '#cf7130'; };
+    const inner = (a, b) => (b === 0 ? '#fffaf0' : b === 4 ? '#c2342c' : b === 3 && a % 5 === 1 ? '#d9584c' : odd(a * 3 + b * 7) > .72 ? '#dd9a4c' : '#ecb566');
+    const shake = bites.reduce((sum, at) => sum + (t > at ? Math.exp(-(t - at) * 14) : 0), 0);
+    if (long) tilted(pen, 0, 8 + shake * 2.5, 0, () => {
+      face(spot(0, 14, 0), [w, h], [0, tall], long, 8, crust, .06);
+      face(spot(long, 14, 0), [w, -h], [0, tall], 14, 8, n ? inner : (a, b) => crust(13 - a, b), n ? .12 : .28);
+      face(spot(0, 0, 0), [w, h], [-w, h], long, 14, (a, b) => { const i = berries.indexOf(a + ',' + b); return i >= 0 ? ['#e8433c', '#c9242c', '#ff7a66'][i % 3] : !a || !b || b === 13 || (a === 13 && !n) ? '#efe2c8' : odd(a * 7 + b) > .86 ? '#f7ecd6' : '#ffffff'; }, 0);
+    });
+    bites.forEach((at, i) => bitsOff(pen, ...spot(13 - i * 2, 9, 4), t - at, 10, ['#cf7130', '#ffffff', '#ecb566', '#c9242c'], { seed: i, time: .55, size: 6 }));
+    for (let i = 0; i < 5; i++) { const at = t - last - .2 - i * .1, big = at < 0 ? 0 : 1 + .35 * Math.sin(Math.min(1, at / .22) * Math.PI); if (big) tilted(pen, (i - 2) * 33, 0, 0, () => art(pen, DRUMSTICK, { o: '#2b1608', b: '#b5713a', a: '#dda066', d: '#8a4f24', w: '#f2ead8' }, null, 3.7), big); }
   },
 };
 
@@ -178,9 +205,10 @@ const TOWN_GIFTS = {
     const hits = [1.35, 2, 2.65], n = hits.filter((at) => t > at).length, s = hits.reduce((sum, at) => sum + swung(t, at), 0), tree = ease(during(t, .6, .95)), falls = ease(during(t, 2.75, 3.5)) ** 2, ready = ease(during(t, .5, .9));
     if (tree) {
       pen.globalAlpha = tree * (1 - during(t, 3.6, 4));
-      slab(pen, '#5c3d20', 26, 12, 24, 38, falls ? undefined : ''); flat(pen, '#ffb066', 'M24.5 12H26V48H24.5z'); if (falls) flat(pen, '#c99a5c', 'M27 12H49L46 15H30z');
-      tilted(pen, 50, 8, falls * 1.25, () => { slab(pen, '#5c3d20', -24, -64, 24, 69); flat(pen, '#4a3018', 'M-18 -64H-15V4H-18zM-8 -64H-6V-20H-8z'); });
-      if (n) flat(pen, '#dcb078', ['', 'M26 4L34 9L26 13z', 'M26 1L42 9L26 14z', 'M26 1L42 9L26 14z'][n]);
+      const bark = (top, bottom) => { slab(pen, '#5c3d20', 27, top, 18, bottom - top); flat(pen, '#4a3018', 'M39 ' + top + 'H45V' + bottom + 'H39z'); for (const [x, y] of [[31, -22], [35, -8], [32, 2], [36, 22], [31, 32]]) if (y > top && y + 9 < bottom) flat(pen, '#402812', 'M' + x + ' ' + y + 'h1.8v9h-1.8z'); };
+      bark(12, 49); flat(pen, '#5c3d20', 'M22 50Q27 48 28 42H44Q45 48 50 50z'); if (falls) { flat(pen, '#dcb078', 'M27 12L31 9L35 12L40 8L45 12V14H27z'); }
+      tilted(pen, 45, 9, falls * 1.4 + (s > 0 ? Math.sin(t * 40) * .008 : 0), () => { pen.translate(-45, -9); bark(-30, falls ? 10 : 14); for (const [y, w, color] of [[-14, 33, '#26402c'], [-34, 27, '#2e4d34'], [-54, 20, '#38603f']]) solid(pen, color, 'M36 ' + (y - 34) + 'L' + (36 + w) + ' ' + (y + 2) + 'Q' + (36 + w * .6) + ' ' + (y - 3) + ' ' + (36 + w * .4) + ' ' + (y + 5) + 'Q36 ' + (y - 2) + ' ' + (36 - w * .4) + ' ' + (y + 5) + 'Q' + (36 - w * .6) + ' ' + (y - 3) + ' ' + (36 - w) + ' ' + (y + 2) + 'z'); });
+      if (n && !falls) flat(pen, '#dcb078', ['', 'M26 4L33 9L26 13z', 'M26 1L39 9L26 14z', 'M26 1L39 9L26 14z'][n]);
       pen.globalAlpha = 1;
     }
     hits.forEach((at, i) => bitsOff(pen, 28, 8, t - at, 10, ['#dcb078', '#8f5e2f'], { size: 5, time: .6, seed: i, wide: 70 }));
@@ -203,8 +231,8 @@ const TOWN_GIFTS = {
     if (n === 1) { lines(pen, 'rgba(20,12,8,.9)', 2, 'M35 -2L44 -10L42 -20M36 0L48 4L56 0M36 2L42 14L52 18'); }
     hits.forEach((at, i) => bitsOff(pen, 36, 0, t - at, 12 + i * 8, ['#94462f', '#c9b8a4', '#6b6058'], { wide: 80, up: 90, size: 5 + i * 2, time: .7, seed: i }));
     tilted(pen, -4 - 40 * ready, 49, .12 + s * (s < 0 ? .7 : .66), () => {
-      solid(pen, WOOD, 'M-3 0V-84H3V0z'); flat(pen, '#7c5129', 'M.8 0V-84H3V0z'); solid(pen, COAL, 'M-4 1V-22L-3 -25H3L4 -22V1z');
-      solid(pen, '#6d757a', 'M-18 -98L-15 -100H15L18 -98V-84L15 -82H-15L-18 -84z'); flat(pen, '#99a2a7', 'M-15 -100H15L18 -98H-18z'); flat(pen, '#474e52', 'M-18 -98H-13V-84H-18zM13 -98H18V-84H13z');
+      solid(pen, WOOD, 'M-3.4 0L-3 -40L-3.6 -84H3.6L3 -40L3.4 0z'); flat(pen, '#7c5129', 'M.8 0V-84H3.6L3 -40L3.4 0z'); solid(pen, COAL, 'M-4.6 1Q-5 -20 -3.8 -26H3.8Q5 -20 4.6 1z'); for (const y of [-20, -14, -8]) flat(pen, '#3a3430', 'M-4.4 ' + y + 'H4.4V' + (y + 2) + 'H-4.4z');
+      solid(pen, '#6d757a', 'M-25 -100L-22 -103H22L25 -100V-83L22 -80H-22L-25 -83z'); flat(pen, '#a7b0b5', 'M-22 -103H22L25 -100L18 -98H-18L-25 -100z'); flat(pen, '#565e63', 'M-18 -87H18L25 -83L22 -80H-22L-25 -83z'); flat(pen, '#8b949a', 'M-25 -100L-18 -98V-87L-25 -83z'); flat(pen, '#474e52', 'M25 -100L18 -98V-87L25 -83z'); flat(pen, '#30353a', 'M-4 -103H4V-101H-4z');
     });
   },
   'Base.Katana'(pen, t) {  // one of them came too close
@@ -226,11 +254,11 @@ const TOWN_GIFTS = {
   'Base.Pistol'(pen, t) {
     const shots = [1.2, 1.9, 2.6], last = shots.filter((at) => t > at).at(-1), since = last ? t - last : 9, kick = since < .3 ? Math.exp(-since * 12) : 0;
     tilted(pen, -6 - kick * 7, -2, -kick * .26, () => {
-      solid(pen, '#2b2826', 'M-36 -10H34V-3H8Q8 14 -4 14L-10 14L-14 38Q-15 42 -19 42H-38Q-42 42 -41 38L-34 8Q-38 0 -40 -4z');  // the frame and the grip
-      flat(pen, '#110f0e', 'M-6 -2H4Q4 9 -4 10L-9 10z'); lines(pen, '#2b2826', 3, 'M0 -2Q1 4 -2 7');  // the trigger
-      flat(pen, '#3d3835', 'M-31 9L-14 9L-19 37H-37z'); for (let i = 0; i < 5; i++) flat(pen, '#2b2826', 'M' + (-31.6 - i * .9) + ' ' + (13 + i * 5) + 'h17l-.4 1.8h-17z');
-      slab(pen, '#8b8d8f', 0, -20, 45, 6, ''); flat(pen, '#b9bcbe', 'M0 -20H45V-18.4H0z');  // the barrel, which you see through the top
-      tilted(pen, -kick * 13, 0, 0, () => { solid(pen, '#4a4542', 'M-38 -23Q-38 -25 -36 -25H-2L1 -19H22L26 -25H38L41 -22V-10H-38z'); flat(pen, '#5e5854', 'M-36 -25H-2L-1 -23H-37z'); for (let i = 0; i < 5; i++) flat(pen, '#2b2826', 'M' + (-34 + i * 3.4) + ' -22h1.6v10h-1.6z'); flat(pen, '#2b2826', 'M34 -28H38V-25H34zM-35 -28H-29V-25H-35z'); });
+      solid(pen, '#34302d', 'M-37 -11H36V-5Q36 -3 34 -3H12Q12 13 -2 13H-8Q-11 13 -12 17L-17 40Q-18 43 -21 43H-41Q-45 43 -44 39L-35 10Q-34 5 -39 1Q-43 -3 -43 -7Q-42 -11 -37 -11z');  // the frame and the grip
+      flat(pen, '#16130f', 'M-7 -3H7Q8 8 -3 8.4H-8Q-10 8 -9 3z'); lines(pen, '#4a4542', 2.8, 'M-1 -3Q-3 2 .4 5.6');  // the trigger
+      flat(pen, '#1f1c1a', 'M-31 12Q-23 10 -15.6 13L-21 39H-39.6z'); for (let i = 0; i < 6; i++) flat(pen, '#3d3835', 'M' + (-31.4 - i * 1.3) + ' ' + (15 + i * 4) + 'h15l-.5 1.7h-15z');
+      slab(pen, '#8b8d8f', 0, -21, 44, 7, ''); flat(pen, '#c3c6c8', 'M0 -21H44V-19H0z');  // the barrel, which you see through the top
+      tilted(pen, -kick * 13, 0, 0, () => { solid(pen, '#4f4a46', 'M-40 -22Q-40 -26 -36 -26H-3L1 -19H21L26 -26H39Q42 -26 42 -23V-11H-40z'); flat(pen, '#6b645f', 'M-37 -26H-3L-1.8 -23.6H-39zM26 -26H39L41 -23.6H24.4z'); flat(pen, '#3d3936', 'M-40 -13.4H42V-11H-40z'); for (let i = 0; i < 5; i++) flat(pen, '#2b2826', 'M' + (-34 + i * 3.4) + ' -22h1.6v10h-1.6z'); flat(pen, '#2b2826', 'M35 -29H39V-26H35zM-36 -29H-29V-26H-36z'); });
       flat(pen, '#2b2826', kick > .3 ? 'M-42 -14L-50 -12L-49 -8L-40 -8z' : 'M-41 -20L-46 -22L-46 -17L-40 -10z');  // the hammer
       muzzle(pen, 54, -17, since, 17);
     });
@@ -249,7 +277,7 @@ const TOWN_GIFTS = {
   'Base.Shotgun'(pen, t) {
     const shots = [1.55, 2.75], last = shots.filter((at) => t > at).at(-1), since = last ? t - last : 9, kick = since < .5 ? Math.exp(-since * 9) : 0, pump = [1, 2.1, 3.2].reduce((sum, at) => sum + Math.sin(during(t, at, at + .36) * Math.PI), 0);
     tilted(pen, -kick * 12, 0, -.14 - kick * .14, () => {
-      solid(pen, '#8a5630', 'M-88 -1L-46 -7Q-38 -7 -30 -9H-22V5H-32Q-37 7 -40 12Q-43 14 -47 9L-52 8L-84 21Q-88 22 -88 18z'); flat(pen, '#6b4022', 'M-88 12L-50 3L-32 1H-22V5H-32Q-37 7 -40 12Q-43 14 -47 9L-52 8L-84 21Q-88 22 -88 18z'); flat(pen, COAL, 'M-91 -1H-87V20H-91z');
+      solid(pen, '#8a5630', 'M-88 -2L-50 -8Q-42 -9 -34 -9H-24V5H-29Q-35 6 -39 12Q-43 17 -48 13Q-51 10 -56 11.5L-84 21Q-88 22 -88 18z'); flat(pen, '#6b4022', 'M-88 12L-54 3.4Q-42 0 -34 1H-24V5H-29Q-35 6 -39 12Q-43 17 -48 13Q-51 10 -56 11.5L-84 21Q-88 22 -88 18z'); flat(pen, '#a56b40', 'M-86 0L-50 -6Q-42 -7 -34 -7H-26V-5.6H-34Q-42 -5.6 -50 -4L-86 2.4z'); flat(pen, COAL, 'M-92 -2H-88V21H-92z');
       lines(pen, '#3d3936', 2.6, 'M-26 6Q-25 14 -17 14Q-9 14 -9 6'); lines(pen, '#3d3936', 2.4, 'M-19 6L-17 11');
       slab(pen, '#3a3633', 6, -1, 64, 5); solid(pen, '#57524d', 'M6 -9H88V-3.6H6z'); flat(pen, '#7a746e', 'M6 -9H88V-7.6H6z'); flat(pen, '#3a3633', 'M84 -11.4H86.4V-9H84z');
       solid(pen, '#45403c', 'M-26 -10H8V6H-26z'); flat(pen, '#5e5854', 'M-26 -10H8V-7.6H-26z'); flat(pen, pump > .25 ? '#0c0b0a' : '#6d6761', 'M-14 -6H2V-1H-14z');
@@ -273,13 +301,16 @@ const TOWN_GIFTS = {
     const fits = [1.25, 1.65, 2.05, 2.45], gulp = fits.reduce((sum, at) => sum + Math.sin(during(t, at, at + .24) * Math.PI), 0), open = ease(during(t, .75, 1)) * (1 - ease(during(t, 2.8, 3.05)));
     const things = [() => { flat(pen, '#3f6b63', 'M-8 -10H8V10H-8z'); flat(pen, STEEL, 'M-8.6 -11H8.6V-8H-8.6zM-8.6 8H8.6V11H-8.6z'); }, () => { flat(pen, WOOD, 'M-2 -10H2V14H-2z'); flat(pen, IRON, 'M-9 -14H8V-7H-9z'); }, () => { flat(pen, '#5f8fb5', 'M-5 -8Q-5 -10 -3 -11V-15H3V-11Q5 -10 5 -8V13H-5z'); flat(pen, LINEN, 'M-5 -3H5V5H-5z'); }, () => { flat(pen, LINEN, 'M-9 -7H9V7H-9z'); flat(pen, BLOOD, 'M-1.6 -5H1.6V5H-1.6zM-5 -1.6H5V1.6H-5z'); }];
     tilted(pen, 0, 48, 0, () => {
-      lines(pen, '#2f3722', 7, 'M-30 -72Q-50 -52 -42 -14M30 -72Q50 -52 42 -14');  // what goes over your shoulders
-      if (open) { solid(pen, '#39422a', 'M-29 -78Q0 -88 29 -78L31 -66H-31z'); flat(pen, '#151910', 'M-26 -76Q0 -83 26 -76L27 -68H-27z'); if (open > .5) tilted(pen, 0, -78, 0, () => solid(pen, '#56633d', 'M-30 0Q0 -10 30 0L27 -22Q0 -30 -27 -22z'), 1, open); }
+      lines(pen, '#2b321f', 6, 'M-28 -74Q-46 -58 -44 -26M28 -74Q46 -58 44 -26');  // what goes over your shoulders
+      if (open) { solid(pen, '#39422a', 'M-29 -78Q0 -88 29 -78L31 -64H-31z'); flat(pen, '#151910', 'M-26 -76Q0 -83 26 -76L28 -66H-28z'); if (open > .5) tilted(pen, 0, -78, 0, () => { solid(pen, '#56633d', 'M-30 0Q0 -10 30 0L27 -22Q0 -30 -27 -22z'); flat(pen, '#47522f', 'M-26 -3Q0 -12 26 -3L24 -18Q0 -26 -24 -18z'); }, 1, open); }
       fits.forEach((at, i) => hop(pen, t, at - .5, .5, [i % 2 ? 78 : -78, -52], [0, -62], 46, i % 2 ? -4 : 4, things[i]));
-      solid(pen, '#4d5936', 'M-31 -70Q0 -78 31 -70L37 -36Q43 -28 42 -12L40 0Q0 5 -40 0L-42 -12Q-43 -28 -37 -36z'); flat(pen, '#424d2e', 'M-37 -36Q0 -30 37 -36L38 -31Q0 -25 -38 -31z');
-      if (open < .5) { solid(pen, '#56633d', 'M-31 -72Q0 -90 31 -72L35 -42Q0 -33 -35 -42z'); flat(pen, '#64724a', 'M-28 -71Q0 -86 28 -71L28 -67Q0 -80 -28 -67z'); }
-      for (const [x, w] of [[-40, 25], [-12.5, 25], [15, 25]]) { solid(pen, '#46522f', 'M' + x + ' -26h' + w + 'l-1 24q-' + (w / 2 - 1) + ' 3 -' + (w - 2) + ' 0z'); flat(pen, '#5b6840', 'M' + (x - .6) + ' -28h' + (w + 1.2) + 'l-1 11q-' + w / 2 + ' 4 -' + (w - .8) + ' 0z'); }
-      for (const x of [-16, 13]) { slab(pen, '#2f3722', x, open < .5 ? -62 : -40, 3.6, open < .5 ? 33 : 11, ''); slab(pen, '#8d9599', x - 1.6, -36, 6.8, 5, ''); }
+      // The bag itself, with folds, and a drawstring you see when it's open
+      solid(pen, '#4d5936', 'M-31 -68Q0 -75 31 -68Q38 -52 37 -28L39 -3Q39 2 34 2.6Q0 6 -34 2.6Q-39 2 -39 -3L-37 -28Q-38 -52 -31 -68z'); flat(pen, '#414c2d', 'M20 -70L31 -68Q38 -52 37 -28L39 -3Q39 2 34 2.6L24 3.8Q28 -30 20 -70z'); lines(pen, '#414c2d', 1.6, 'M-24 -60Q-27 -46 -25 -34M-8 -40Q-6 -34 -9 -29');
+      if (open) lines(pen, '#8c9566', 1.8, 'M-30 -65Q0 -71 30 -65');
+      if (open < .5) { solid(pen, '#5b6840', 'M-31 -70Q-28 -86 0 -87Q28 -86 31 -70L36 -45Q36 -41 32 -40.4Q0 -35 -32 -40.4Q-36 -41 -36 -45z'); flat(pen, '#6d7b4d', 'M-27 -71Q-24 -82 0 -83.6Q14 -83 21 -79Q6 -81 -8 -78Q-22 -75 -27 -66z'); flat(pen, '#4b5733', 'M-36 -45Q0 -39 36 -45Q36 -41 32 -40.4Q0 -35 -32 -40.4Q-36 -41 -36 -45z'); }
+      // Three pockets, each with its own flap and a snap
+      for (const [x, w] of [[-37, 23], [-12.5, 25], [14, 23]]) { const m = x + w / 2; solid(pen, '#48542f', 'M' + (x + 1) + ' -24H' + (x + w - 1) + 'L' + (x + w) + ' -3Q' + (x + w) + ' .6 ' + (x + w - 3) + ' .8Q' + m + ' 3 ' + (x + 3) + ' .8Q' + x + ' .6 ' + x + ' -3z', '#2f3820'); flat(pen, '#5f6d44', 'M' + x + ' -26H' + (x + w) + 'V-17Q' + m + ' -11 ' + x + ' -17z'); flat(pen, '#768556', 'M' + x + ' -26H' + (x + w) + 'V-24.4H' + x + 'z'); pen.fillStyle = '#1f2417'; pen.beginPath(); pen.arc(m, -16.6, 1.8, 0, 7); pen.fill(); }
+      for (const x of [-19, 15]) { slab(pen, '#2b321f', x, open < .5 ? -58 : -38, 4, open < .5 ? 29 : 9, ''); slab(pen, '#a4acb0', x - 2, -35.5, 8, 5.6, ''); slab(pen, '#2b321f', x, -34, 4, 2.6, ''); }
     }, 1 + gulp * .05, 1 - gulp * .06);
   },
   'Base.FirstAidKit'(pen, t) {  // much better
@@ -289,8 +320,8 @@ const TOWN_GIFTS = {
       if (open) { tilted(pen, 0, -12, 0, () => { solid(pen, '#d5d1c6', 'M-42 0V-14Q-42 -26 -30 -26H30Q42 -26 42 -14V0z'); flat(pen, '#b9b4a6', 'M-37 0V-12Q-37 -21 -28 -21H28Q37 -21 37 -12V0z'); }, 1, -.2 + open * 1.2); }
       things.forEach((draw, i) => { const up = ease(during(t, 1.1 + i * .1, 1.5 + i * .1)), use = ease(during(t, 1.6 + i * .5, 1.9 + i * .5)); if (up && use < 1) { pen.globalAlpha = 1 - use; tilted(pen, (i - 1) * 21, -10 - up * 18 - use * 26, 0, draw); pen.globalAlpha = 1; } });
       if (open < .5) { lines(pen, '#8d887c', 5, 'M-14 -40V-48Q-14 -51 -11 -51H11Q14 -51 14 -48V-40'); solid(pen, '#efece4', 'M-42 -12V-26Q-42 -38 -30 -38H30Q42 -38 42 -26V-12z'); flat(pen, '#fff', 'M-39 -26Q-39 -35 -30 -35H30Q34 -35 36 -33H-28Q-36 -33 -36 -24V-14H-39z'); }
-      solid(pen, '#efece4', 'M-42 -12H42V28Q42 34 36 34H-36Q-42 34 -42 28z'); flat(pen, '#cfcabd', 'M-42 26H42V28Q42 34 36 34H-36Q-42 34 -42 28z'); flat(pen, '#b9b4a6', 'M-42 -13H42V-10.5H-42z'); flat(pen, '#8d887c', 'M-25 -16H-15V-6H-25zM15 -16H25V-6H15z');
-      flat(pen, '#c8352b', open < .5 ? 'M-5.5 -26H5.5V-7.5H24V3.5H5.5V22H-5.5V3.5H-24V-7.5H-5.5z' : 'M-4 -5H4V6H15V14H4V25H-4V14H-15V6H-4z');
+      solid(pen, '#efece4', 'M-42 -12H42V28Q42 34 36 34H-36Q-42 34 -42 28z'); flat(pen, '#cfcabd', 'M-42 26H42V28Q42 34 36 34H-36Q-42 34 -42 28z'); flat(pen, '#b9b4a6', 'M-42 -13H42V-10.5H-42z'); flat(pen, '#8d887c', 'M-34 -17H-26V-6H-34zM26 -17H34V-6H26z');
+      flat(pen, '#c8352b', open < .5 ? 'M-5 -23H5V-7H21V3H5V19H-5V3H-21V-7H-5z' : 'M-4 -5H4V6H15V14H4V25H-4V14H-15V6H-4z');
     });
     if (bar) { pen.globalAlpha = bar; pen.fillStyle = 'rgba(0,0,0,.6)'; pen.fillRect(-44, 39, 88, 10); pen.fillStyle = 'rgb(' + Math.round(214 - health * 120) + ',' + Math.round(50 + health * 130) + ',52)'; pen.fillRect(-42, 41, 84 * health, 6); pen.globalAlpha = 1; }
   },
@@ -334,12 +365,12 @@ const TOWN_GIFTS = {
     if (on) for (let i = 0; i < 4; i++) { const p = ((t - 1.85) * .7 + i / 4) % 1; if (t - 1.85 > p / .7) puff(pen, -66 - p * 20, 8 - p * 44, 7 + p * 14, '150,142,134,' + .3 * (1 - p)); }
     if (pull > .02) { lines(pen, '#d8d4ca', 2, 'M0 0'); pen.beginPath(); pen.moveTo(-26, 16); pen.lineTo(-40 - pull * 30, 20 + pull * 14); pen.stroke(); slab(pen, '#8d9599', -46 - pull * 30, 15 + pull * 14, 7, 11); }
     tilted(pen, shake[0] - 14 * over, shake[1] + 3, 0, () => {
-      lines(pen, '#2f2b28', 6, 'M-46 40V-36Q-46 -42 -40 -42H-36M46 40V-36Q46 -42 40 -42H36'); lines(pen, '#6d675f', 2, 'M-47.5 38V-36Q-47.5 -43.5 -40 -43.5M44.5 38V-34');
+      lines(pen, '#3a3532', 6, 'M-46 40V-40Q-46 -46 -40 -46H40Q46 -46 46 -40V40'); lines(pen, '#7d766d', 1.8, 'M-47.5 38V-40Q-47.5 -47.5 -40 -47.5H40M44.5 38V-38');
       solid(pen, '#3d3936', 'M-40 -4H40V34H-40z');  // the engine, with its fins and its cap for the cord
       flat(pen, '#6d757a', 'M-38 0H-4V32H-38z'); for (let i = 0; i < 5; i++) flat(pen, '#474e52', 'M-36 ' + (3 + i * 6) + 'H-6v2.6H-36z'); pen.fillStyle = '#24201d'; pen.beginPath(); pen.arc(-21, 16, 9.4, 0, 7); pen.fill(); pen.fillStyle = '#8d9599'; pen.beginPath(); pen.arc(-21, 16, 4, 0, 7); pen.fill();
       flat(pen, '#1c1917', 'M2 0H38V32H2z'); for (const x of [7, 22]) { flat(pen, LINEN, 'M' + x + ' 5h11v11h-11z'); flat(pen, '#24201d', 'M' + (x + 3) + ' 8h1.6v4h-1.6zM' + (x + 6.6) + ' 8h1.6v4h-1.6z'); } flat(pen, on ? '#8fe36b' : '#7a2a20', 'M8 21H14V27H8z'); flat(pen, BRASS, 'M20 22H33V26H20z');
-      solid(pen, BLOOD, 'M-42 -28Q-42 -36 -34 -36H34Q42 -36 42 -28V-8Q42 -4 38 -4H-38Q-42 -4 -42 -8z'); flat(pen, '#8d271e', 'M-42 -11H42V-8Q42 -4 38 -4H-38Q-42 -4 -42 -8z'); flat(pen, '#d8645a', 'M-38 -30Q-37 -33 -33 -33H20V-30.4z'); solid(pen, COAL, 'M14 -42H28V-36H14z');
-      lines(pen, '#2f2b28', 6, 'M-46 41H46M-46 -18V20M46 -18V20');
+      solid(pen, BLOOD, 'M-42 -28Q-42 -36 -34 -36H34Q42 -36 42 -28V-8Q42 -4 38 -4H-38Q-42 -4 -42 -8z'); flat(pen, '#8d271e', 'M-42 -11H42V-8Q42 -4 38 -4H-38Q-42 -4 -42 -8z'); flat(pen, '#d8645a', 'M-38 -30Q-37 -33 -33 -33H20V-30.4z'); solid(pen, COAL, 'M13 -41H27V-36H13z'); flat(pen, '#3d3936', 'M-26 -23H8V-21H-26zM-26 -18H8V-16H-26z');
+      lines(pen, '#3a3532', 6, 'M-46 41H46M-46 -18V20M46 -18V20');
     }, size);
   },
 };

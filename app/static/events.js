@@ -647,10 +647,11 @@ const VIEWS = { zomboid: {  // a road out of town, one of them on it
     town.fillStyle = sky === 'snow' ? '#c9cfdb' : '#0b0807'; town.fillRect(0, ground, w, 20);
     town.fillStyle = sky === 'snow' ? 'rgba(90,98,116,.35)' : 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
   },
-  draw(pen, w, h, t, { all }) {
-    const ground = h - 16, way = Math.floor(t / 60) % 2 ? -1 : 1, along = (t % 60) / 60;
+  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, play: scene } = {}) {
+    const ground = h - 16, way = Math.floor(stroll / 60) % 2 ? -1 : 1, along = (stroll % 60) / 60;
     if (sky === 'storm') { const strong = flash(t % 7.3); if (strong) flare(pen, w, h, '176,196,255', strong); }
-    walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: (way > 0 ? along : 1 - along) * (w + 60) - 30, y: ground + 6, step: t * 3, way });
+    if (seen > 0) { pen.globalAlpha = seen; walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: (way > 0 ? along : 1 - along) * (w + 60) - 30, y: ground + 6, step: t * 3, way }); pen.globalAlpha = 1; }
+    if (scene) scene(pen, ground + 3, edges(daylight()).rim);
     if (sky === 'rain' || sky === 'storm') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
     if (sky === 'snow') flakes(pen, w, h, t, all);
   } } };
@@ -662,7 +663,7 @@ const inSight = (id) => !document.hidden && (id === 'eventsView' ? $('events').o
 function lookOutside(id) {
   const canvas = $(id), tall = canvas.clientHeight || 112, zoom = tall / 112, w = (canvas.clientWidth || 500) / zoom, h = 112, sharp = Math.min(2, window.devicePixelRatio || 1) * zoom, sheet = () => Object.assign(document.createElement('canvas'), { width: w * sharp, height: h * sharp });
   Object.assign(canvas, { width: w * sharp, height: h * sharp });
-  const pen = canvas.getContext('2d'), scene = VIEWS[gameOf()], mine = { still: sheet(), old: sheet(), faded: 1, kept: scene.set(w, h), wide: canvas.clientWidth, near: panes[id]?.near };
+  const pen = canvas.getContext('2d'), scene = VIEWS[gameOf()], mine = { still: sheet(), old: sheet(), faded: 1, kept: scene.set(w, h), life: director(gameOf(), w, h), wide: canvas.clientWidth, near: panes[id]?.near };
   let before = 0, gazing = 0;
   panes[id] = mine;
   mine.draw = () => { const first = mine.still.getContext('2d'); first.setTransform(sharp, 0, 0, sharp, 0, 0); scene.still(first, w, h, mine.kept); };
@@ -672,7 +673,7 @@ function lookOutside(id) {
     pen.globalAlpha = 1;
     pen.drawImage(mine.still, 0, 0);
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
-    scene.draw(pen, w, h, now / 1000, mine.kept);
+    scene.draw(pen, w, h, now / 1000, mine.kept, calm.matches ? {} : mine.life.at(now / 1000));
     if (mine.faded < 1) {
       mine.faded = calm.matches ? 1 : mine.faded + Math.min(.05, (now - before) / 1000);
       pen.setTransform(1, 0, 0, 1, 0, 0);

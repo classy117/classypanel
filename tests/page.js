@@ -535,6 +535,12 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   sky2.fresh = true; await askOutside(); assert.deepEqual([sky, hour], ['clear', 12]);
   // It draws every kind of weather at every hour
   for (const scene of Object.values(VIEWS)) for (sky of ['', 'clear', 'rain', 'storm', 'snow']) for (hour of [null, 0, 5.5, 12, 18.5]) { const pen = document.createElement('canvas').getContext('2d'), kept = scene.set(500, 112); scene.still(pen, 500, 112, kept); scene.draw(pen, 500, 112, 9, kept); }
+  // The little scenes in it: every one draws from start to end, on a phone and on a big screen, and only comes when it fits
+  sky = 'snow'; hour = 23; assert.ok(possible('minecraft').some((one) => one.id === 'golem')); assert.ok(!possible('minecraft').some((one) => one.when === 'day' || one.id === 'home'));
+  sky = ''; hour = null; for (const game of ['zomboid', 'minecraft']) assert.ok(possible(game).length > 2, 'also when the game says nothing');
+  for (const [game, all] of Object.entries(SCENES)) { assert.equal(new Set(all.map((one) => one.id)).size, all.length); for (const one of all) for (const wide of [340, 1200]) { const pen = document.createElement('canvas').getContext('2d'), kept = one.set?.(wide, 112); for (let t = 0; t < one.time; t += .4) one.draw(pen, wide, 112, t, kept, { ground: 98, rim: '#fff', dark: true }); }
+    const eye = director(game, 500, 112); assert.equal(eye.at(100).play, undefined, 'not right away'); assert.equal(eye.at(100 + FIRST_SCENE[1] + 1).seen, 1); const turn = eye.at(100 + FIRST_SCENE[1] + 1.4); assert.ok(turn.play && turn.seen < 1, 'the one who walks there makes way');
+    assert.equal(eye.at(100 + FIRST_SCENE[1] + 25).play, undefined); assert.ok(eye.at(100 + FIRST_SCENE[1] + 26).stroll <= 1, 'and comes back from the side'); }
   state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; await refresh();
   await step(does('helicopter')); assert.deepEqual([did(), does('helicopter'), Boolean(does('leave'))], [{ do: 'helicopter' }, null, true], 'and then it can be sent away');
   does('horde').click(); assert.equal($('eventGo').disabled, true, 'who?'); $('eventWho').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() }); assert.deepEqual(did(), { do: 'horde', who: 'MossyMo', amount: 25 });

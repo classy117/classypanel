@@ -1,0 +1,11 @@
+[Unit]
+Description=Socket for the panel's helper for Steam: Zomboid's mods and new versions of the game
+
+[Socket]
+ListenStream=/run/classypanel-workshop.sock
+# Only the panel can connect.
+SocketUser=classypanel
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

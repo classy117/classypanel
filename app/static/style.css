@@ -95,8 +95,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -509,7 +509,7 @@ dialog>.actions .btn{flex:1 1 auto}
 /* the menu goes under the name when it doesn't fit beside it */
 #people .item{flex-wrap:wrap}
 #people .item>div:nth-child(2),#listed .item>div:nth-child(2),#banned .item>div:nth-child(2){flex:1 1 140px}
-#allowForm{display:flex;gap:10px;margin-top:-1px;padding:16px var(--pad);border-top:1px solid var(--line)}
+:is(#allowForm,#linkForm){display:flex;gap:10px;margin-top:-1px;padding:16px var(--pad);border-top:1px solid var(--line)}
 /* while it is off, the list does nothing, and looks like it */
 #listed.off .title{color:var(--faint)}
 #listed.off .face{opacity:.45}
@@ -517,8 +517,8 @@ dialog>.actions .btn{flex:1 1 auto}
 #whys{margin:8px 0 12px}
 #whys .btn{padding:0 16px}
 #whyBox label{font-size:14px;color:var(--dim)}
-#allowName{flex:1}
-#allowName,#why{min-height:44px;padding:0 16px}
+#allowName,#linkText{flex:1}
+#allowName,#linkText,#why{min-height:44px;padding:0 16px}
 footer{display:flex;align-items:center;justify-content:center;gap:4px 16px;margin-top:32px;font-size:14px;color:var(--faint)}
 footer .words{margin:0;color:var(--dim)}
 #notes{width:min(620px,calc(100% - 28px))}
@@ -534,6 +534,14 @@ footer .words{margin:0;color:var(--dim)}
 .item .made{margin-left:8px;font-size:14px;font-style:normal;color:var(--faint);white-space:nowrap}
 .item .buttons{display:flex;gap:4px;flex:none;margin-right:-5px}
 .item>.pill{margin-right:-5px}
+#linkBox{margin-bottom:32px}
+#linkLook{flex:none;white-space:nowrap}
+#linkText{min-width:0}
+.item.mod>div:nth-child(2){flex:1 1 auto;min-width:0}
+.item.mod>.face{align-self:flex-start;margin-top:2px}
+.inner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;font-size:15px}
+.inner small{color:var(--faint)}
+.item .title a{color:inherit;text-decoration-color:var(--faint);text-underline-offset:4px}
 .item small.wait{color:var(--brand)}
 .item small.warn{color:#f2d64b}
 .item small.new{color:var(--ink)}
@@ -706,7 +714,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
@@ -840,7 +848,7 @@ p.small:empty{display:none}
 @media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
 /* what a helper may not press is not there. the panel refuses it too */
 [data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
-:is([data-role=moderator],[data-role=viewer]) :is(#stop,#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#configBox,#rulesBox,#modePick,#addMods,#addDatapacks,#addPlugins),
+:is([data-role=moderator],[data-role=viewer]) :is(#stop,#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#configBox,#rulesBox,#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
 [data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
 #whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */

@@ -25,6 +25,7 @@ import threading
 import time
 import unittest
 import unittest.mock
+import urllib.parse
 import urllib.request
 import zipfile
 import zlib
@@ -1109,7 +1110,7 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/state")[1]["can"], minecraft["can"])
         add_clients(self.dir)
         for kind, path in listed:
-            if kind == "GET" and not re.search("skin|person|download", path):  # those have tests of their own
+            if kind == "GET" and not re.search("skin|person|picture|download", path):  # those have tests of their own
                 self.assertEqual(self.ask(path.replace("ID", "minecraft").replace("&cursor=CURSOR", ""))[0], 200, path)
 
     def test_scripts_can_start(self):
@@ -3260,6 +3261,353 @@ class ZomboidSettingsTest(unittest.TestCase):
 for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
     setattr(ZomboidSettingsTest, _name, getattr(PanelTest, _name))
 ZomboidSettingsTest.more_env = {}
+
+
+# Puts what's in "library" where Steam would, and writes Steam's list of it. Says no once if there's a file called "busy".
+FAKE_STEAMCMD = r"""#!/bin/bash
+D="$(dirname "$0")"; echo "$*" >> "$D/steamed"; into="$2"
+case "$*" in
+  *+app_info_print*) printf '"branches"\n{\n "public"\n {\n  "buildid" "%s"\n  "timeupdated" "1700000000"\n }\n}\n' "$(cat "$D/newest")";;
+  *+app_update*) [ -e "$D/busy" ] && { rm "$D/busy"; echo "ERROR! Timeout"; exit 0; }
+    echo " Update state (0x61) downloading, progress: 50.00 (5 / 10)"; mkdir -p "$into/steamapps"; echo "\"AppState\" { \"buildid\" \"$(cat "$D/newest")\" }" > "$into/steamapps/appmanifest_380870.acf"
+    echo new > "$into/version"; echo "Success! App '380870' fully installed.";;
+  *+workshop_download_item*) [ -e "$D/busy" ] && { rm "$D/busy"; echo "ERROR! Download item failed"; exit 0; }
+    item="$7"; to="$into/steamapps/workshop"; mkdir -p "$to/content/108600"; rm -rf "$to/content/108600/$item"; cp -r "$D/library/$item" "$to/content/108600/$item"
+    python3 -I - "$to" "$item" "$(cat "$D/library/$item/updated")" <<'END'
+import re, sys
+to, item, when = sys.argv[1:]
+path = to + "/appworkshop_108600.acf"
+try: known = dict(re.findall(r'"(\d+)"\s*\{\s*"size" "10"\s*"timeupdated" "(\d+)"', open(path).read()))
+except OSError: known = {}
+known[item] = when
+part = "".join('"%s" { "size" "10" "timeupdated" "%s" }\n' % one for one in known.items())
+open(path, "w").write('"AppWorkshop"\n{\n"appid" "108600"\n"WorkshopItemsInstalled"\n{\n%s}\n"WorkshopItemDetails"\n{\n%s}\n}\n' % (part, part))
+END
+    echo "Success. Downloaded item $item to \"$to\" (10 bytes)";;
+esac
+"""
+
+
+class FakeSteam:
+    """What the Workshop answers, for the mods in "items"."""
+
+    def __init__(self):
+        self.items, self.lists, self.needs, self.asked = {}, {}, {}, []
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def reply(self, data, kind="application/json"):
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_POST(self):
+                form = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+                fake.asked.append(self.path)
+                ids = [form[k][0] for k in sorted(form) if k.startswith("publishedfileids")]
+                if "GetCollectionDetails" in self.path:
+                    found = {"collectiondetails": [{"publishedfileid": i, "result": 1 if i in fake.lists else 9, "children": [{"publishedfileid": c, "filetype": 0} for c in fake.lists.get(i, [])]} for i in ids]}
+                else:
+                    found = {"publishedfiledetails": [{"publishedfileid": i, "result": 9} if i not in fake.items else
+                                                      {"publishedfileid": i, "result": 1, "consumer_app_id": 108600, "creator_app_id": 108600, "file_size": 10, "time_updated": 1000, "tags": [{"tag": "Build 42"}],
+                                                       "preview_url": f"http://127.0.0.1:{fake.port}/ugc/{i}/", **fake.items[i]} for i in ids]}
+                self.reply(json.dumps({"response": found}).encode())
+
+            def do_GET(self):
+                fake.asked.append(self.path)
+                if self.path.startswith("/ugc/"):
+                    return self.reply(b"\x89PNG small", "image/png")
+                ident = self.path.split("id=")[1]
+                needs = "".join(f'<a href="https://steamcommunity.com/workshop/filedetails/?id={i}" target="_blank">x</a>' for i in fake.needs.get(ident, []))
+                self.reply(f'<div class="requiredItemsContainer" id="RequiredItems">{needs}</div>\n</div>\n</div>'.encode(), "text/html")
+
+            def log_message(self, *args):
+                pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+class ZomboidModsTest(unittest.TestCase):
+    """The add-ons page of a Zomboid server: the real panel, zomboid.py and workshop.py, with a made-up Steam."""
+    more_env = {}
+    LAMP, TOWN, BASE, BAD, OLD = "1000001", "1000002", "1000003", "1000004", "1000005"
+
+    def settings(self, config):
+        ZomboidTest.settings(self, config)
+        config["servers"][0].update(options_socket=os.path.join(self.dir, "zomboid.sock"), workshop_socket=os.path.join(self.dir, "workshop.sock"), mods_seconds=20)
+
+    def setUp(self):
+        PanelTest.setUp(self)
+        self.game.online = 0
+        base, self.steam = f"{self.dir}/pz", FakeSteam()
+        self.addCleanup(self.steam.server.server_close)
+        self.addCleanup(self.steam.server.shutdown)
+        self.base, self.ini, self.content = base, f"{base}/data/Server/knox.ini", f"{base}/server/steamapps/workshop/content/108600"
+        for folder in ("data/Server", "data/Saves/Multiplayer/knox", "server/media/maps/Muldraugh, KY", "server/steamapps", "steam"):
+            os.makedirs(f"{base}/{folder}")
+        for path, text in (("name", "knox\n"), ("data/Server/knox.ini", PZ_INI + "\nMods=\n\nMap=Muldraugh, KY\n\nWorkshopItems=\n"), ("data/server-console.txt", "LOG  : General > version=42.23.0 abc demo=false\n"),
+                           ("data/Saves/Multiplayer/knox/map.bin", "world"), ("server/start-server.sh", ""), ("server/version", "old"), ("server/steamapps/appmanifest_380870.acf", '"AppState" { "buildid" "100" }')):
+            with open(f"{base}/{path}", "w") as f:
+                f.write(text)
+        self.put("newest", "100")
+        self.publish(self.LAMP, "Better Lamps", {"42/mod.info": "name=Better Lamps\nid=Lamps\nmodversion=1.2\n"})
+        self.publish(self.TOWN, "Oak Town", {"42/mod.info": "name=Oak Town\nid=OakTown\nrequire=\\Tools\n", "common/media/maps/Oak/map.info": "title=Oak\n", "common/media/maps/Oak/10_10.lotheader": ""}, tags=[{"tag": "Build 42"}, {"tag": "Map"}])
+        self.publish(self.BASE, "Tools", {"42.10/mod.info": "name=Tools\nid=Tools\n", "42.99/mod.info": "name=Later\nid=Later\n"})
+        self.publish(self.BAD, "Bad One", {"42/mod.info": "name=Bad One\nid=Bad\n"})
+        self.publish(self.OLD, "Old One", {"mod.info": "name=Old One\nid=Old\n"}, tags=[{"tag": "Build 41"}])
+        # A server that starts, unless the bad mod is on. Then it says so, and hangs.
+        self.put("hook", f"""#!/bin/bash
+case "$*" in *"stop minecraft.service"*) echo inactive > "$FAKE/active";; *"start minecraft.service"*)
+  echo active > "$FAKE/active"; : > "$FAKE/said"
+  cat {base}/server/version >> "$FAKE/versions"
+  if grep -q '^Mods=.*Bad' {self.ini}; then echo spoiled > "{base}/data/Saves/Multiplayer/knox/map.bin"
+    printf 'java.lang.RuntimeException: Tag has no items: lamp at zombie.Foo(Foo.java:1).\\n> Server Terminated.\\n' > "$FAKE/said"; fi;; esac
+""")
+        self.put("journalctl", '#!/bin/bash\ncase "$*" in *--since=*) cat "$FAKE/said" 2>/dev/null;; *) cat "$FAKE/journal";; esac\n')
+        self.put("steamcmd", FAKE_STEAMCMD)
+        for name in ("hook", "steamcmd"):
+            os.chmod(f"{self.dir}/{name}", 0o755)
+        here = f"http://127.0.0.1:{self.steam.port}"
+        for name in ("zomboid", "workshop"):
+            helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/{name}.py"], stdout=subprocess.PIPE, text=True,
+                                      env={"PZ_BASE": base, "ZOMBOID_SOCKET": f"{self.dir}/zomboid.sock", "WORKSHOP_SOCKET": f"{self.dir}/workshop.sock", "STEAM_API": here, "STEAM_COMMUNITY": here,
+                                           "STEAM_IMAGES": here, "STEAMCMD": f"{self.dir}/steamcmd", "STEAM_PAUSE": "0", "STEAM_SPARE": "0"})
+            self.addCleanup(lambda helper=helper: (helper.kill(), helper.communicate()))
+            self.assertEqual(helper.stdout.readline(), "ready\n")
+        self.sign_in()
+
+    def publish(self, item, name, files, when=1000, **more):
+        """Put a mod on the made-up Workshop, or a new version of it."""
+        folder = f"{self.dir}/library/{item}"
+        shutil.rmtree(folder, ignore_errors=True)
+        for path, text in files.items():
+            os.makedirs(os.path.dirname(f"{folder}/mods/it/{path}"), exist_ok=True)
+            with open(f"{folder}/mods/it/{path}", "w") as f:
+                f.write(text)
+        with open(f"{folder}/updated", "w") as f:
+            f.write(str(when))
+        self.steam.items[item] = {"title": name, "time_updated": when, **more}
+
+    def lines(self):
+        with open(self.ini) as f:
+            said = dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line and line[0] != "#")
+        return said["WorkshopItems"], said["Mods"], said["Map"]
+
+    def read(self, path):
+        with open(f"{self.base}/{path}") as f:
+            return f.read().strip()
+
+    def page(self):
+        return self.ask("/api/zomboid/files", {"op": "extras"})[1]
+
+    def do(self, **what):
+        return self.ask("/api/zomboid/files", {"op": "change", **what} if "op" not in what else what)
+
+    def update(self, **what):
+        return self.ask("/api/zomboid/updates", what)
+
+    def finish(self, status=200):
+        """Wait for the job. Gives what it said."""
+        self.assertEqual(status if isinstance(status, int) else status[0], 200, status)
+        for _ in range(600):
+            job = self.ask("/api/state")[1]["job"]
+            if job and job["step"] in ("ready", "done", "failed"):
+                return job.get("error") or job.get("done") or "ready"
+            time.sleep(.05)
+        self.fail("it never finished")
+
+    def add(self, *ids):
+        self.assertEqual(self.finish(self.update(op="add", ids=list(ids))), "ready")
+
+    def apply(self):
+        return self.finish(self.ask("/api/zomboid/apply", {"players": 0}))
+
+    def waits(self):
+        return {(one["do"], one["name"]) for one in self.page()["pending"]}
+
+    def test_a_link_says_what_it_is(self):
+        self.steam.needs[self.TOWN] = [self.BASE]
+        status, found = self.update(op="look", text=f"https://steamcommunity.com/sharedfiles/filedetails/?id={self.TOWN}&searchtext=")
+        self.assertEqual((status, [(one["name"], one["extra"], one["map"]) for one in found["found"]]), (200, [("Oak Town", False, True), ("Tools", True, False)]))
+        self.steam.lists["2000001"] = [self.LAMP, self.OLD]
+        self.assertEqual([(one["name"], one["old"]) for one in self.update(op="look", text="?id=2000001")[1]["found"]], [("Better Lamps", False), ("Old One", True)])
+        self.assertEqual(self.update(op="look", text="hello")[0], 400)
+        self.assertEqual(self.update(op="look", text="?id=9999999")[0], 404)
+        status, picture = self.ask(f"/api/zomboid/picture?id={self.LAMP}")
+        self.assertEqual((status, picture, self.headers["Content-Type"]), (200, b"\x89PNG small", "image/png"))
+        self.assertEqual(self.ask("/api/zomboid/picture?id=../../name")[0], 404)
+        self.assertEqual(self.lines(), ("", "", "Muldraugh, KY"))
+
+    def test_add_a_map_and_what_it_needs(self):
+        self.put("busy", "")  # the first try fails
+        self.add(self.TOWN)
+        found = self.page()
+        self.assertEqual([(p["kind"], p["need"], p["from"]) for p in found["problems"]], [("missing", "Tools", None)])
+        self.assertEqual(self.ask("/api/zomboid/apply", {"players": 0})[0], 422)
+        self.add(self.BASE)
+        found = self.page()
+        self.assertEqual((found["problems"], [m["name"] for m in found["maps"]], self.waits()), ([], ["Oak"], {("add", "Oak Town"), ("add", "Tools")}))
+        self.assertEqual(self.lines(), ("", "", "Muldraugh, KY"))  # nothing changes until the restart
+        self.assertIn("back online", self.apply())
+        self.assertEqual(self.lines(), (f"{self.TOWN};{self.BASE}", "OakTown;Tools", "Oak;Muldraugh, KY"))
+        self.assertEqual(sorted(os.listdir(self.content)), [self.TOWN, self.BASE])
+        with open(f"{self.base}/server/steamapps/workshop/appworkshop_108600.acf") as f:
+            self.assertEqual(f.read().count(self.TOWN), 2)  # so the game doesn't download it again
+        self.assertFalse(os.path.exists(f"{self.base}/panel-files/before"))
+        self.assertEqual((self.page()["pending"], self.page()["undo"]), ([], True))
+        self.do(op="undo")
+        self.assertEqual(self.waits(), {("off", "Oak Town"), ("off", "Tools")})
+        self.do(op="clear")
+        self.assertEqual(self.waits(), set())
+
+    def test_a_mod_that_breaks_it_goes_back_out(self):
+        self.add(self.LAMP)
+        self.apply()
+        self.add(self.BAD)
+        self.do(do="off", id=self.LAMP)
+        said = self.apply()
+        self.assertIn("put everything back", said)
+        self.assertIn("Tag has no items: lamp", said)
+        self.assertEqual(self.lines(), (self.LAMP, "Lamps", "Muldraugh, KY"))
+        self.assertEqual(self.read("data/Saves/Multiplayer/knox/map.bin"), "world")  # the bad start had touched it
+        self.assertEqual([(i["name"], i["on"], i["wait"]) for i in self.page()["items"]], [("Better Lamps", True, None), ("Bad One", False, None)])
+        self.do(do="on", id=self.BAD)  # it can be tried again without downloading it
+        self.assertEqual(self.waits(), {("add", "Bad One")})
+        self.do(op="clear")
+        self.assertEqual([i["name"] for i in self.page()["items"]], ["Better Lamps"])
+
+    def test_vanilla_and_back(self):
+        self.add(self.TOWN, self.BASE, self.LAMP)
+        self.do(do="off", id=self.LAMP)
+        self.apply()
+        before = self.lines()
+        found = self.do(op="mode", to="plain")[1]
+        self.assertEqual((found["mode"], found["next_mode"]), ("modded", "plain"))
+        self.assertEqual(self.do(op="mode", to="modded")[1]["pending"], [])
+        self.do(op="mode", to="plain")
+        self.apply()
+        self.assertEqual((self.lines(), self.page()["mode"]), (("", "", "Muldraugh, KY"), "plain"))
+        self.do(op="mode", to="modded")
+        self.apply()
+        self.assertEqual((self.lines(), self.page()["mode"]), (before, "modded"))  # and the one that was off by itself still is
+        self.assertEqual([i["name"] for i in self.page()["items"] if not i["on"]], ["Better Lamps"])
+
+    def test_the_trash(self):
+        self.add(self.LAMP)
+        self.apply()
+        self.do(do="remove", id=self.LAMP)
+        self.assertEqual(self.page()["trash"], [])
+        self.apply()
+        found = self.page()
+        self.assertEqual((found["items"], [t["name"] for t in found["trash"]]), ([], ["Better Lamps"]))
+        self.do(op="restore", id=self.LAMP)
+        self.assertEqual((self.waits(), self.page()["trash"]), ({("on", "Better Lamps")}, []))
+        self.do(op="clear")
+        self.do(do="remove", id=self.LAMP)  # it's off, so this one doesn't wait
+        self.assertEqual([t["name"] for t in self.page()["trash"]], ["Better Lamps"])
+        self.assertEqual(self.do(op="empty")[1]["trash"], [])
+        self.assertEqual(os.listdir(self.content), [])
+        self.assertFalse(self.page()["undo"])
+        self.assertEqual(self.do(op="restore", id=self.LAMP)[0], 404)
+        self.add(self.LAMP)  # Steam's list doesn't say it's still there
+        self.assertIn("back online", self.apply())
+
+    def test_updates_wait_until_the_restart(self):
+        self.add(self.LAMP)
+        self.apply()
+        self.assertEqual(self.update(op="get", ids=[self.LAMP])[0], 404)
+        self.publish(self.LAMP, "Better Lamps", {"42/mod.info": "name=Better Lamps\nid=Lamps\nmodversion=1.3\n"}, when=2000)
+        self.assertEqual([i["update"] for i in self.update(op="check")[1]["items"]], [True])
+        self.assertEqual(self.finish(self.update(op="get", ids=[self.LAMP])), "ready")
+        item, = self.page()["items"]
+        self.assertEqual((item["update"], item["wait"], item["mods"][0]["version"]), (False, "update", "1.3"))
+        self.do(do="cancel", id=self.LAMP)
+        item, = self.page()["items"]
+        self.assertEqual((item["update"], item["wait"], item["mods"][0]["version"]), (True, None, "1.2"))
+        self.finish(self.update(op="get", ids=[self.LAMP]))
+        self.assertIn("back online", self.apply())
+        item, = self.page()["items"]
+        self.assertEqual((item["update"], item["wait"], item["mods"][0]["version"]), (False, None, "1.3"))
+
+    def test_an_update_that_breaks_it_turns_that_mod_off(self):
+        self.add(self.LAMP, self.BASE)
+        self.apply()
+        self.publish(self.LAMP, "Better Lamps", {"42/mod.info": "name=Better Lamps\nid=Lamps\n"}, when=2000)
+        self.update(op="check")
+        self.finish(self.update(op="get", ids=[self.LAMP]))
+        with open(f"{self.dir}/hook") as f:  # now it's this version that doesn't start
+            hook = f.read()
+        self.put("hook", hook.replace("grep -q '^Mods=.*Bad'", "grep -q '^Mods=.*Lamps'"))
+        said = self.apply()
+        self.assertIn("Better Lamps is off now", said)
+        self.assertIn("online again", said)
+        self.assertEqual(self.lines(), (self.BASE, "Tools", "Muldraugh, KY"))
+        self.assertEqual(self.read("data/Saves/Multiplayer/knox/map.bin"), "world")
+
+    def test_a_new_version_of_the_game(self):
+        self.add(self.LAMP)
+        self.apply()
+        self.assertIsNone(self.update(op="check")[1]["upgrade"])
+        self.put("newest", "101")
+        self.assertEqual(self.update(op="check")[1]["upgrade"]["build"], "101")
+        self.assertEqual(self.finish(self.update(op="prepare")), "ready")
+        self.assertEqual((self.read("server/version"), self.page()["next"]["build"]), ("old", "101"))
+        self.assertIn("back online", self.apply())
+        self.assertEqual((self.read("server/version"), os.listdir(self.content), self.page()["next"]), ("new", [self.LAMP], None))
+        # And one that doesn't start goes back.
+        self.put("newest", "102")
+        self.update(op="check")
+        self.finish(self.update(op="prepare"))
+        self.add(self.BAD)
+        self.assertIn("put everything back", self.apply())
+        self.assertIn('"101"', self.read("server/steamapps/appmanifest_380870.acf"))
+        self.assertEqual((os.listdir(self.content), self.lines()[1]), ([self.LAMP], "Lamps"))
+
+    def test_the_order_of_maps(self):
+        self.publish(self.BAD, "Elm", {"42/mod.info": "name=Elm\nid=Elm\n", "common/media/maps/Elm/map.info": "title=Elm\n", "common/media/maps/Elm/10_10.lotheader": ""})
+        self.add(self.TOWN, self.BASE, self.BAD)
+        self.apply()
+        self.assertEqual([(m["id"], m["over"]) for m in self.page()["maps"]], [("Oak", ["Elm"]), ("Elm", [])])
+        self.assertEqual(self.do(do="maps", order=["Elm", "Oak"])[0], 200)
+        self.assertEqual(self.waits(), {("order", "the order of the maps")})
+        for bad in (["Elm"], ["Elm", "Oak", "x"], "Elm", ["Elm", "../x"]):
+            self.assertEqual(self.do(do="maps", order=bad)[0], 409, bad)
+        self.apply()
+        self.assertEqual(self.lines()[2], "Elm;Oak;Muldraugh, KY")
+
+    def test_what_isnt_for_this_game(self):
+        self.assertIn("made for build 41", self.finish(self.update(op="add", ids=[self.OLD])))
+        self.assertIn("doesn't have", self.finish(self.update(op="add", ids=["9999999"])))
+        self.assertEqual(self.update(op="add", ids=["x; rm", 5])[0], 400)
+        self.assertEqual((self.page()["items"], self.page()["pending"]), ([], []))
+        self.assertEqual(self.ask("/api/zomboid/apply", {"players": 0})[0], 409)
+        for bad in ({"do": "on", "id": "../x"}, {"do": "add", "ids": [self.LAMP]}, {"do": "fly"}):
+            self.assertEqual(self.do(**bad)[0], 404, bad)
+        for op in ("arm", "back", "settled"):  # only the panel itself asks for these
+            self.assertGreaterEqual(self.do(op=op)[0], 400, op)
+        self.assertEqual(os.listdir(f"{self.base}/steam/workshop/steamapps/workshop/content/108600"), [])
+
+    def test_only_the_owner(self):
+        _, code = self.ask("/api/helpers", {"do": "add", "name": "Mod", "role": "moderator"})
+        self.cookie = ""
+        self.ask("/api/join", {"code": code["code"], "password": "a long password"})
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.do(op="mode", to="plain")[0], 403)
+        self.assertEqual(self.update(op="add", ids=[self.LAMP])[0], 403)
+        self.assertEqual(self.ask(f"/api/zomboid/picture?id={self.LAMP}")[0], 403)
+        self.assertEqual(self.ask("/api/zomboid/lock", {"key": "Zombies", "on": False})[0], 403)
+
+    def test_its_own_locks(self):
+        self.assertEqual(self.ask("/api/state")[1]["locked"], ["Zombies", "ZombieLore.Speed"])
+        self.assertEqual(self.ask("/api/zomboid/lock", {"key": "Zombies", "on": False}), (200, {"locked": ["ZombieLore.Speed"]}))
+        self.assertEqual(self.ask("/api/zomboid/lock", {"key": "difficulty", "on": False})[0], 400)
+
+
+for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
+    setattr(ZomboidModsTest, _name, getattr(PanelTest, _name))
 
 
 class DownloadTest(unittest.TestCase):

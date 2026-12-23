@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The panel's only part that goes online. It asks Modrinth about mods and plugins, and Mojang, Fabric and Paper
+"""The part of the panel that goes online for Minecraft. It asks Modrinth about mods and plugins, and Mojang, Fabric and Paper
 about Minecraft versions, and downloads them. It can't see the server's files: the panel hands it fingerprints, and hands what it downloads
 to files.py, which checks the fingerprint again before queueing anything.
 """

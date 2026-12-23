@@ -367,6 +367,7 @@ for (const seek of Object.values(SEEK)) {
 $('showAll').onclick = () => { $('onlyBad').click(); $('onlyBad').focus(); };
 
 // In the chat, a player's face and name open their page. Only once it's sure that it is a player: a zombie has a name there too.
+const hasMods = (data) => Boolean(data && (data.files || data.can?.includes('workshop')));
 const hasPlayers = (data) => Boolean(data && (data.files || data.can?.includes('players')));
 const isPlayer = (name) => Boolean(Object.hasOwn(ids, name) && ids[name] && hasPlayers(last));
 function chatFace(name) {
@@ -604,6 +605,7 @@ folds($('bannedMore'), $('banned'));
 folds($('modsMore'), $('modsRest'));
 folds($('datapacksMore'), $('datapacksRest'));
 folds($('pluginsMore'), $('pluginsRest'));
+folds($('workshopMore'), $('workshopRest'));
 folds($('trashMore'), $('trashRest'));
 folds($('someOffMore'), $('someOffList'));
 folds($('devicesMore'), $('devices'));
@@ -738,7 +740,7 @@ function draw(data) {
   upBefore = { id: data.id, online };
   const tries = data.restarts > 1 ? ' ' + data.restarts + ' times' : '';
   setText('status', { online: 'online for ' + duration(data.uptime || 0) + (data.restarts ? '. it crashed' + tries + ' before that and restarted itself' : ''), starting: data.restarts ? 'it crashed' + tries + ', and is starting again' : 'starting', crashed: 'stopped because of an error', restoring: 'restoring a backup', 'not answering': 'running, but not answering' }[data.status] || data.status);
-  setText('players', !online ? 'none' : data.players ? data.players.online + ' of ' + data.players.max : 'unknown');
+  setText('players', !online || data.players && !data.players.online ? 'none' : data.players ? data.players.online + ' of ' + data.players.max : 'unknown');
   const here = online && data.players ? data.players : { names: [], ids: {} }, key = data.id + data.status + here.names.join();
   if (key !== hereShown) {
     hereShown = key;
@@ -759,12 +761,12 @@ function draw(data) {
   if (!$('planBox').hidden) drawPlan(data.restarts_at);
   $('views').hidden = !data.files && !data.can?.includes('options');
   for (const button of pages) {
-    const gone = button.dataset.view === 'mods' ? !data.files : button.dataset.view === 'players' && !hasPlayers(data);
+    const gone = button.dataset.view === 'mods' ? !hasMods(data) : button.dataset.view === 'players' && !hasPlayers(data);
     if (button.hidden !== gone) button.hidden = gone;
   }
   drawJob(data.job);
   if (partShown === 'rules' && wasOffline !== !online) loadRules();
-  if (wasOffline !== !online) { wasOffline = !online; if (data.files && owner()) loadExtras(); }  // queued changes may have been applied
+  if (wasOffline !== !online) { wasOffline = !online; if (hasMods(data) && owner()) loadExtras(); }  // queued changes may have been applied
   if (data.log.reset) { $('log').replaceChildren(); $('chat').replaceChildren(); logDay = chatDay = ''; talking = null; }
   cursor = data.log.cursor || '';
   if (data.problems) addLines(data.problems, '', true);
@@ -2404,13 +2406,13 @@ function choicesFor(p, whitelist, more) {
   if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];
   return [
     p.banned && link('unban', 'Unban ' + p.name, () => go('unban')),
-    !p.banned && all && (p.op ? link(last.files ? 'deop' : 'not ' + chief(p) + ' any more', 'Make ' + p.name + ' a normal player', () => go('deop')) :
-      (last.files ? link('op', 'Make ' + p.name + ' an operator', () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op'))) :
-        link('make admin', 'Make ' + p.name + ' an admin', () => ask('make ' + p.name + ' an admin? admins can do everything in the game.', 'make admin', () => go('op'))))),
+    !p.banned && all && (p.op ? link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop')) :
+      (last.files ? link('make operator', 'Make ' + p.name + ' an operator', () => ask('make ' + p.name + ' an operator? operators can use every command in the game.', 'make operator', () => go('op'))) :
+        link('make admin', 'Make ' + p.name + ' an admin', () => ask('make ' + p.name + ' an admin? admins can use every command in the game.', 'make admin', () => go('op'))))),
     !p.banned && !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
     here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go('kick'))),
     !p.banned && link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go('ban'))),
-    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'deopped' : 'a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'made a normal player', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
   ].filter(Boolean);
 }
 // Someone's name was pressed on the overview.
@@ -2596,8 +2598,12 @@ function drawPeople(data) {
   if (person) drawPerson();
   $('allowNote').hidden = Boolean(last.files);
   $('joinNote').hidden = !data.join;
-  if (data.join) setText('joinNote', 'to join, add a server in zomboid with ' + (data.join.address ? 'the address ' + data.join.address + ' (at home)' : 'the address of this computer') + ' and port ' + data.join.port + '. type your username and password there. ' +
-    (data.join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
+  if (data.join) {
+    const at = data.join.address ? 'the address ' + data.join.address : 'the address of this computer';
+    setText('joinNote', last.files ? 'to join, add a server in minecraft with ' + at + (data.join.port === 25565 ? '' : ':' + data.join.port) + ' (at home).' :
+      'to join, add a server in zomboid with ' + at + (data.join.address ? ' (at home)' : '') + ' and port ' + data.join.port + '. type your username and password there. ' +
+      (data.join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
+  }
   const looks = data.pictures || { faces: true, clothes: true };
   $('lookBox').hidden = looks.faces && looks.clothes;
   setText('lookTitle', looks.faces ? 'clothes' : 'faces and clothes');
@@ -2679,6 +2685,9 @@ function updateButton() {
 async function getUpdates(hashes, button) {
   showProblem('');
   if (fetching) return;
+  if (extras.items) return spin(button, async () => {  // zomboid's come in one go, with a progress bar
+    try { drawExtras(await api('/api/' + current + '/updates', { op: 'get', ids: hashes })); await refresh(); } catch (error) { failed(error); }
+  }, 'getting started…');
   fetching = true;
   updateButton();
   const problems = [], main = button === $('checkUpdates'), id = current;
@@ -2737,10 +2746,11 @@ function drawJob(data) {
   const step = job ? job.step : null;
   const text = {
     download: 'the server isn\'t touched by this.',
-    ready: 'everything is downloaded. look it over under "files", then restart when it suits you.',
+    ready: 'everything is downloaded. look it over under "add-ons", then restart when it suits you.',
     backup: 'the server stays online during the backup.' + (job && job.alone ? '' : ' if anything goes wrong, it stops before touching your server.'),
     test: job && job.paused ? 'the server is off during the test, because there isn\'t enough memory for both.' : 'this is only a copy. the real server is still online and untouched.',
-    warning: 'players see a countdown in chat.',
+    warning: 'players see a countdown ' + (last.files ? 'in chat.' : 'on their screen.'),
+    swap: 'a copy of the world is set aside first, so everything can go back.',
     restart: 'the server is offline for a moment.',
     starting: 'almost there.',
     undo: 'the server didn\'t come back with the changes.',
@@ -2764,7 +2774,7 @@ function drawJob(data) {
   $('jobCancel').hidden = step !== 'warning';
   hold();
   drawSteps();
-  if (step !== lastStep) { lastStep = step; if (last.files) loadExtras(); }
+  if (step !== lastStep) { lastStep = step; if (hasMods(last)) loadExtras(); }
 }
 
 const span = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -2834,10 +2844,11 @@ function hold() {
   $('pending').hidden = working || !extras || !waiting(extras) || view !== 'mods';
   $('pendingRestart').disabled = working || Boolean(extras && extras.problems.length);
   for (const button of [$('pendingClear'), $('upgrade'), $('mode'), $('undo'), ...$('problems').querySelectorAll('button'), ...$('packProblems').querySelectorAll('button')]) button.disabled = working;
-  for (const button of [$('addMods'), $('addDatapacks'), $('addPlugins')]) button.disabled = (working && !job.alone && job.step !== 'moving') || button.classList.contains('busy');
+  for (const button of [$('addMods'), $('addDatapacks'), $('addPlugins'), $('linkAdd')]) button.disabled = (working && !job.alone && job.step !== 'moving') || button.classList.contains('busy');
   if (extras) updateButton();
 }
 
+const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
 const MODES = { modded: 'Modded', datapacks: 'Datapacks', plain: 'Vanilla', paper: 'Paper' };
 const MODE_NOTES = { modded: 'all mods and datapacks are enabled.', datapacks: 'all datapacks are enabled. all mods are disabled.', plain: 'all mods and datapacks are disabled.',
   paper: 'all plugins and datapacks are enabled.' };
@@ -2853,6 +2864,8 @@ function prepare(request, button, label) {
 }
 
 function chooseMode(mode) {
+  if (extras.items) return ask(mode === 'plain' ? 'run entirely vanilla, without mods or maps from the workshop? they stay installed, just not used. careful: things from those mods can disappear for good in the places people visit, also when you turn them back on later.' :
+    'run with your mods and maps on again? anything you turned off one by one stays off.', 'get it ready', () => change({ op: 'mode', to: mode }, $('modePick')));
   const lost = (kind) => extras[kind].filter((i) => i.on && (i.info.adds || []).length).map((i) => (i.info.name || i.file) + ' (' + i.info.adds.join(', ') + ')');
   const mods = mode === 'modded' ? [] : lost('mods'), packs = mode === 'plain' ? lost('datapacks') : [];
   const text = {
@@ -2865,6 +2878,21 @@ function chooseMode(mode) {
   ask(text, 'get it ready', () => prepare({ mode }, $('modePick')));
 }
 
+function modeMenu(modes, mode) {
+  if ([...$('mode').options].map((one) => one.value).join() !== modes.join()) $('mode').replaceChildren(...modes.map((id) => new Option(MODES[id], id)));
+  if (mode !== 'paper') $('mode').value = mode;
+  $('mode').onchange = () => {
+    const wanted = $('mode').value;
+    $('mode').value = mode;  // it only changes once it's confirmed
+    if (wanted !== mode) chooseMode(wanted);
+  };
+}
+function drawOff(many, names) {
+  $('someOff').hidden = !names.length;
+  $('someOffMore').textContent = many + (names.length === 1 ? ' is off' : ' are off');
+  $('someOffList').replaceChildren(...names.map((name) => make('p', '', name)));
+}
+
 function drawVersion(data) {
   const now = data.setup, next = data.next;
   $('versionText').textContent = now ? 'minecraft ' + now.version : 'unknown';
@@ -2873,22 +2901,14 @@ function drawVersion(data) {
   const newBuild = next && now && next.mode === 'paper' && next.version === now.version;  // the same minecraft, paper's newer build
   $('versionNext').textContent = !next ? '' : newBuild ? 'after the restart: paper build ' + next.launcher.replace(/^.*-|\.jar$/g, '') : 'after the restart: minecraft ' + next.version + ', ' + MODES[next.mode];
   const mode = now && (next || now).mode;
-  if (!$('mode').options.length) $('mode').replaceChildren(...Object.entries(MODES).map(([id, label]) => new Option(label, id)));
   $('modePick').hidden = !now || now.mode === 'paper';  // a paper server stays one
-  if (now && now.mode !== 'paper') $('mode').value = mode;
+  modeMenu(['modded', 'datapacks', 'plain', 'paper'], mode);
   // How many are off takes the place of "all mods and datapacks are enabled". Their names are listed under it.
   const used = { modded: ['mods', 'datapacks'], datapacks: ['datapacks'], paper: ['plugins', 'datapacks'] }[now && now.mode] || [];
   const some = used.filter((kind) => data[kind].some((item) => !item.on)), off = some.flatMap((kind) => data[kind].filter((item) => !item.on)
     .map((item) => (item.info.name || item.file) + (some.length > 1 ? ' (' + kind.slice(0, -1) + ')' : '')));
-  $('someOff').hidden = !off.length;
-  $('someOffMore').textContent = some.map((kind) => { const n = data[kind].filter((item) => !item.on).length; return n + ' ' + (n === 1 ? kind.slice(0, -1) : kind); }).join(' and ') + (off.length === 1 ? ' is off' : ' are off');
-  $('someOffList').replaceChildren(...off.map((name) => make('p', '', name)));
+  drawOff(some.map((kind) => count(data[kind].filter((item) => !item.on).length, kind.slice(0, -1))).join(' and '), off);
   $('modeNote').textContent = !now ? '' : !off.length ? MODE_NOTES[now.mode] : now.mode === 'datapacks' ? 'all mods are disabled.' : '';
-  $('mode').onchange = () => {
-    const wanted = $('mode').value;
-    $('mode').value = mode;  // it only changes once it's confirmed
-    if (wanted !== mode) chooseMode(wanted);
-  };
   $('upgradeRow').hidden = !data.upgrade && !data.build;
   if (data.upgrade) {
     $('upgradeText').replaceChildren(make('div', 'title', 'minecraft ' + data.upgrade + (isPaper(data) ? ' is out on paper.' : ' is out.')), make('small', '', 'players need the same version as the server.'));
@@ -3013,12 +3033,17 @@ window.addEventListener('resize', () => closeMenu());
 
 let news = null;  // what the last check found, in a few words
 function drawExtras(data) {
+  const steam = Boolean(data.items);  // zomboid's mods come from the steam workshop
+  for (const box of ['workshopBox', 'mapsBox']) $(box).hidden = !steam;
+  $('datapacksBox').hidden = steam;
+  if (steam) return drawWorkshop(data);
+  $('linkBox').hidden = true;
   for (const kind of ADDONS) data[kind] = data[kind] || [];  // plugins came with 1.28
   extras = data;
-  const count = data.pending.length;
+  const waits = data.pending.length;
   const paper = isPaper(data), newBuild = paper && data.next && data.next.version === data.setup.version;
   const parts = [data.next && (newBuild ? 'paper build ' + data.next.launcher.replace(/^.*-|\.jar$/g, '') : 'minecraft ' + data.next.version + ', ' + MODES[data.next.mode]),
-    count && count + (count === 1 ? ' file change' : ' file changes')].filter(Boolean);
+    waits && count(waits, 'file change')].filter(Boolean);
   const unlisted = (data.next && data.next.mode !== 'datapacks' && data.next.mode !== 'plain' && data.next.unlisted) || [];
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' +
     (data.problems.length ? ' solve the ' + (data.problems.length === 1 ? 'problem' : 'problems') + ' above first.' : unlisted.length ? ' not marked for minecraft ' + data.next.version + ' yet: ' + unlisted.join(', ') + '. the test start shows if it works anyway.' : '') +
@@ -3043,13 +3068,12 @@ function drawExtras(data) {
   const found = [data.upgrade && 'minecraft ' + data.upgrade + ' is out', data.build && 'paper build ' + data.build + ' is out', ready.length && updates].filter(Boolean);
   news = { found: found.length > 0, text: found.length ? found.join(', and ') : $('updateText').textContent };
   $('undoRow').hidden = !data.undo;
-  const changes = count + (data.next ? 1 : 0), gone = data.trash_all;
+  const changes = waits + (data.next ? 1 : 0), gone = data.trash_all;
   $('modsCount').hidden = !changes;
   $('modsCount').textContent = changes;
   $('modsCount').setAttribute('aria-label', changes + ' waiting');
-  $('trashBox').hidden = !gone.count;
-  $('trashMore').textContent = (gone.count === 1 ? '1 file' : gone.count + ' files') + ', ' + mb(gone.size);
-  const waits = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off' };
+  drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files stay here until you empty it.');
+  const words = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off' };
   $('modsBox').hidden = paper;
   $('pluginsBox').hidden = !paper;
   for (const kind of ADDONS) {
@@ -3063,7 +3087,7 @@ function drawExtras(data) {
       text.append(make('div', item.on ? 'title name' : 'title name off', title + (item.info.version ? ' ' + item.info.version : '')));
       const game = item.info.made || item.info.game;  // a datapack says it in its file name, and a mod inside
       if (game) text.lastChild.append(make('i', 'made', 'for ' + (game === 'any' ? 'any version' : game)));
-      if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced' : wait.replaced ? 'will be replaced by the new version' : waits[wait.do]));
+      if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced' : wait.replaced ? 'will be replaced by the new version' : words[wait.do]));
       else if (!item.on) text.append(make('small', '', 'off'));
       const found = update(item);
       if (!wait && found.state === 'update') {
@@ -3089,23 +3113,206 @@ function drawExtras(data) {
       if (!wait && found.state !== 'update') quiet.add(row);
       return row;
     });
-    // What has an update or a waiting change comes first. A long list shows its first ten, and the rest unfolds.
-    const more = $(kind + 'More'), rest = $(kind + 'Rest'), sorted = [...rows.filter((row) => !quiet.has(row)), ...rows.filter((row) => quiet.has(row))];
-    let first = Math.max(10, rows.length - quiet.size);
-    if (sorted.length - first < 4) first = sorted.length;  // not worth a press
-    $(kind).replaceChildren(...(sorted.length ? sorted.slice(0, first) : [make('p', '', 'none yet.')]));
-    rest.replaceChildren(...sorted.slice(first));
-    more.hidden = first >= sorted.length;
-    more.dataset.words = 'show ' + (sorted.length - first) + ' more ' + kind;
-    more.textContent = rest.hidden ? more.dataset.words : 'show fewer';
+    listRows(kind, rows, quiet);
   }
-  $('trash').replaceChildren(...(data.trash.length ? data.trash.map((item) => {
-    const row = make('div', 'item'), text = make('div');
-    text.append(make('div', 'title name', item.file), make('small', '', day(item.time) + ', ' + clock(item.time) + ', ' + mb(item.size)));
-    row.append(text, link('put back', 'Put back ' + item.file, (button) => change({ op: 'restore', kind: item.kind, id: item.id }, button)));
-    return row;
-  }) : []));
 }
+
+function drawTrash(list, all, kind, title, about) {
+  $('trashBox').hidden = !all.count;
+  $('trashMore').textContent = count(all.count, kind) + ', ' + mb(all.size);
+  $('trashNote').textContent = about;
+  $('trash').replaceChildren(...list.map((item) => {
+    const row = make('div', 'item'), text = make('div');
+    text.append(make('div', 'title name', title(item)), make('small', '', day(item.time) + ', ' + clock(item.time) + ', ' + mb(item.size)));
+    row.append(text, link('put back', 'Put back ' + title(item), (button) => change({ op: 'restore', kind: item.kind, id: item.id }, button)));
+    return row;
+  }));
+}
+
+// What has an update or a waiting change comes first. A long list shows its first ten, and the rest unfolds. "quiet" are the rows
+// with nothing to do or decide.
+function listRows(kind, rows, quiet) {
+  const more = $(kind + 'More'), rest = $(kind + 'Rest'), sorted = [...rows.filter((row) => !quiet.has(row)), ...rows.filter((row) => quiet.has(row))];
+  let first = Math.max(10, rows.length - quiet.size);
+  if (sorted.length - first < 4) first = sorted.length;  // not worth a press
+  $(kind).replaceChildren(...(sorted.length ? sorted.slice(0, first) : [make('p', '', 'none yet.')]));
+  rest.replaceChildren(...sorted.slice(first));
+  more.hidden = first >= sorted.length;
+  more.dataset.words = 'show ' + (sorted.length - first) + ' more ' + (kind === 'workshop' ? 'mods' : kind);
+  more.textContent = rest.hidden ? more.dataset.words : 'show fewer';
+}
+
+// ---------- zomboid's mods and maps ----------
+
+function workshopPicture(item) {
+  const tile = make('span', 'face', item.name.slice(0, 1));
+  tile.setAttribute('aria-hidden', 'true');
+  if (!item.picture) return tile;
+  const picture = make('img', 'whole');
+  picture.alt = '';
+  picture.onload = () => tile.replaceChildren(picture);
+  picture.src = '/api/' + current + '/picture?id=' + item.id;
+  return tile;
+}
+function workshopPage(item, text) {
+  const page = make('a', '', text);
+  page.href = 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + item.id;
+  page.target = '_blank';
+  page.rel = 'noopener noreferrer';
+  return page;
+}
+const alter = (button, what, label) => change({ op: 'change', ...what }, button, label);
+
+function drawWorkshop(data) {
+  extras = data;
+  const updates = data.items.filter((item) => item.update && !item.wait), here = data.pending.filter((one) => one.do === 'update').length, changes = data.pending.length + (data.next ? 1 : 0), many = data.problems.length;
+  $('modsBox').hidden = $('pluginsBox').hidden = $('packProblems').hidden = $('behind').hidden = true;
+  $('versionText').textContent = data.game.version ? 'zomboid ' + data.game.version : 'unknown until it starts';
+  const off = data.mode === 'modded' ? data.items.filter((item) => !item.on && !item.wait) : [], turned = data.mode !== data.next_mode;
+  $('versionMode').textContent = MODES[data.mode];
+  $('modePick').hidden = !data.items.length;
+  modeMenu(['modded', 'plain'], data.next_mode);
+  drawOff(count(off.length, 'mod'), off.map((item) => item.name));
+  $('modeNote').textContent = off.length ? '' : !data.items.length ? 'there are no mods yet.' : data.mode === 'plain' ? 'all mods and maps are disabled.' : 'all mods and maps are enabled.';
+  $('versionNext').hidden = !data.next && !turned;
+  $('versionNext').textContent = 'after the restart: ' + [data.next && 'the newest version of zomboid', turned && MODES[data.next_mode]].filter(Boolean).join(', ');
+  $('upgradeRow').hidden = !data.upgrade;
+  if (data.upgrade) {
+    $('upgradeText').replaceChildren(make('div', 'title', 'a new version of zomboid is out.'), make('small', '', (data.upgrade.time ? 'from ' + day(data.upgrade.time * 1000) + '. ' : '') + 'players need the same version as the server, and steam updates theirs by itself.'));
+    $('upgrade').textContent = 'get it ready';
+    $('upgrade').onclick = () => prepare({}, $('upgrade'), 'getting it ready…');
+  }
+  $('problems').hidden = !many;
+  $('problems').replaceChildren(...data.problems.map((p) => {
+    const row = make('div', 'item'), buttons = make('div', 'buttons');
+    row.append(make('div', '', p.text + '.'));
+    if (p.kind === 'missing') buttons.append(p.from ? link('turn it on', 'Turn on ' + p.need, (button) => alter(button, data.items.some((item) => item.id === p.from && item.on) ? { do: 'mod', id: p.from, mod: p.need, on: true } : { do: 'on', id: p.from })) :
+      link('find it', 'Find ' + p.need + ' on the workshop', () => window.open('https://steamcommunity.com/workshop/browse/?appid=108600&searchtext=' + encodeURIComponent(p.need), '_blank', 'noopener')));
+    buttons.append(link('leave this mod out', 'Leave out ' + p.mod, (button) => alter(button, p.item ? { do: 'mod', id: p.item, mod: p.mod, on: false } : { do: 'leave', mod: p.mod })));
+    row.append(buttons);
+    return row;
+  }));
+  const parts = [data.next && 'a new version of zomboid', data.pending.length && count(data.pending.length, 'change')].filter(Boolean);
+  $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' + (many ? ' solve the ' + (many === 1 ? 'problem' : 'problems') + ' above first.' : updates.length ? ' the ' + (updates.length === 1 ? 'update' : 'updates') + ' above will come along, because zomboid always starts with the newest version.' : '');
+  setText('pendingRestart', !here ? 'back up and restart' : here === 1 ? 'apply update and restart' : 'apply updates and restart');
+  hold();
+  next = { does: updates.length ? 'download' : 'check', hashes: updates.map((item) => item.id) };
+  updateButton();
+  const found = [data.upgrade && 'a new version of zomboid is out', updates.length && count(updates.length, 'update') + ' available'].filter(Boolean);
+  $('updateText').textContent = updates.length ? found[found.length - 1] : here ? count(here, 'update') + ' downloaded' : !data.updates ? 'not checked yet' : data.upgrade ? 'your mods are up to date' : 'you\'re on the latest version';
+  $('updateNote').textContent = data.updates ? 'checked ' + day(data.updates.time) + ', ' + clock(data.updates.time) + '.' + (updates.length ? ' downloads wait here until you choose when to restart. until then, players with the new version may not get in.' : here ? (here === 1 ? ' it goes in with "apply update and restart" below.' : ' they go in with "apply updates and restart" below.') : '') : 'the game and its mods are looked up on steam.';
+  news = { found: found.length > 0, text: found.length ? found.join(', and ') : $('updateText').textContent };
+  $('undoRow').hidden = !data.undo;
+  $('modsCount').hidden = !changes;
+  $('modsCount').textContent = changes;
+  $('modsCount').setAttribute('aria-label', changes + ' waiting');
+  const waits = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off', change: 'will be changed', update: 'will be replaced by the new version' }, quiet = new Set();
+  listRows('workshop', data.items.map((item) => {
+    const row = make('div', 'item mod'), text = make('div'), buttons = make('div', 'buttons'), only = item.mods.length === 1 && item.mods[0];
+    text.append(make('div', item.on ? 'title name' : 'title name off', item.name + (only && only.version && !item.name.includes(only.version) ? ' ' + only.version : '')));
+    if (item.mods.length) text.lastChild.append(make('i', 'made', 'for build ' + (item.mods.every((mod) => mod.old) ? '41' : '42')));
+    if (item.wait) text.append(make('small', 'wait', waits[item.wait]));
+    else if (!item.on) text.append(make('small', '', 'off'));
+    else if (item.update) text.append(make('small', 'new', 'update available'));
+    else text.append(make('small', '', [item.size && mb(item.size), item.maps.length && 'has ' + (item.maps.length === 1 ? 'a map' : item.maps.length + ' maps')].filter(Boolean).join(', ')));
+    if (item.gone) text.append(make('small', 'warn', 'steam doesn\'t have it any more, so new players can\'t get it.'));
+    if (item.mods.length && item.mods.every((mod) => mod.old)) text.append(make('small', 'warn', 'made for build 41, an older version of the game. it does nothing here.'));
+    if (item.mods.some((mod) => mod.java && mod.on)) text.append(make('small', 'warn', 'this one changes the game itself, so every player has to set that up by hand.'));
+    // Some have more than one mod in them, to pick from.
+    if (!only && item.on) for (const mod of item.mods) {
+      const line = make('div', 'inner');
+      line.append(make('span', mod.on ? 'name' : 'name off', mod.name), mod.old ? make('small', '', 'for build 41') : link(mod.on ? 'turn off' : 'turn on', (mod.on ? 'Turn off ' : 'Turn on ') + mod.name, (button) => alter(button, { do: 'mod', id: item.id, mod: mod.id, on: !mod.on })));
+      text.append(line);
+    }
+    if (item.update && !item.wait) buttons.append(link('update', 'Download the update for ' + item.name, (button) => getUpdates([item.id], button)));
+    if (item.wait) buttons.append(link('cancel', 'Cancel the change to ' + item.name, (button) => alter(button, { do: 'cancel', id: item.id }), ' danger'));
+    else {
+      const more = dots('Change ' + item.name, () => {
+        const page = workshopPage(item, 'workshop page');
+        page.className = 'plain pill';
+        return [link(item.on ? 'turn off' : 'turn on', (item.on ? 'Turn off ' : 'Turn on ') + item.name, () => alter(more, { do: item.on ? 'off' : 'on', id: item.id })), page,
+          link('remove', 'Remove ' + item.name, () => alter(more, { do: 'remove', id: item.id }))];
+      });
+      buttons.append(more);
+    }
+    row.append(workshopPicture(item), text, buttons);
+    if (!item.wait && !item.update) quiet.add(row);
+    return row;
+  }), quiet);
+  drawTrash(data.trash, { count: data.trash.length, size: data.trash.reduce((sum, item) => sum + item.size, 0) }, 'mod', (item) => item.name, 'removed mods and maps stay here until you empty it.');
+  // The first map is on top: where two want the same place, that one is there.
+  const order = data.maps.map((map) => map.id), move = (at, to, button) => { const now = [...order]; now.splice(to, 0, ...now.splice(at, 1)); return alter(button, { do: 'maps', order: now }); };
+  $('maps').replaceChildren(...data.maps.map((map, at) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
+    const plain = map.name === map.id && map.mod;  // whoever made it didn't give it a name
+    text.append(make('div', 'title name', plain ? map.mod : map.name), make('small', '', plain || !map.mod || map.mod === map.name ? 'a map from the workshop' : 'from ' + map.mod));
+    if (map.over.length) text.append(make('small', 'warn', 'shares a part of the map with ' + map.over.join(' and ') + '. there, this one is used.'));
+    if (data.maps.length > 1) {
+      const up = link('\u2191', 'Move ' + map.name + ' up', (button) => move(at, at - 1, button)), down = link('\u2193', 'Move ' + map.name + ' down', (button) => move(at, at + 1, button));
+      up.disabled = !at;
+      down.disabled = at === data.maps.length - 1;
+      buttons.append(up, down);
+    }
+    row.append(text, buttons);
+    return row;
+  }), (() => {
+    const row = make('div', 'item'), text = make('div');
+    text.append(make('div', 'title name', 'Knox Country'), make('small', '', data.maps.length ? 'the game\'s own map, under the others. new places only show up where nobody has been yet.' : 'the game\'s own map.'));
+    row.append(text);
+    return row;
+  })());
+}
+
+// Adding: paste a link, see what it is, and then get it.
+let offered = [];
+function openLink() {
+  $('linkBox').hidden = false;
+  $('linkBox').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'center' });
+  $('linkText').focus({ preventScroll: true });
+}
+function closeLink() { $('linkBox').hidden = true; offer([]); $('linkText').value = ''; }
+$('addWorkshop').onclick = $('addMaps').onclick = openLink;
+$('linkClose').onclick = () => { closeLink(); $('addWorkshop').focus({ preventScroll: true }); };
+folded.push(closeLink);
+function offer(items) {
+  offered = items;
+  $('linkFound').hidden = $('linkGo').hidden = !items.length;
+  $('linkHelp').hidden = items.length > 0;
+  $('linkFound').replaceChildren(...items.map((item) => {
+    const row = make('div', 'item mod'), text = make('div'), buttons = make('div', 'buttons'), title = make('div', 'title name');
+    title.append(workshopPage(item, item.name));
+    text.append(title, make('small', '', [mb(item.size), item.map && 'a map', item.updated && 'last changed ' + day(item.updated * 1000)].filter(Boolean).join(', ')));
+    if (item.extra) text.append(make('small', 'new', 'needed by what you picked.'));
+    if (item.banned) text.append(make('small', 'warn', 'steam took this one down.'));
+    else if (item.old) text.append(make('small', 'warn', 'made for build 41, an older version of the game. it probably won\'t work.'));
+    if (item.have) text.append(make('small', '', 'you already have this one.'));
+    else if (items.length > 1) buttons.append(link('leave out', 'Leave out ' + item.name, () => offer(offered.filter((other) => other !== item))));
+    row.append(workshopPicture({ ...item, picture: Boolean(item.picture) }), text, buttons);
+    return row;
+  }));
+  const wanted = items.filter((item) => !item.have && !item.banned), size = wanted.reduce((sum, item) => sum + item.size, 0);
+  $('linkSum').textContent = wanted.length ? 'together that\'s ' + (size > 1e9 ? (size / 1e9).toFixed(1) + ' gb' : mb(size)) + '. the server stays on, and nothing changes until you restart it.' : 'there\'s nothing new to add.';
+  $('linkAdd').hidden = !wanted.length;
+  $('linkAdd').textContent = wanted.length > 1 ? 'add these ' + wanted.length : 'add it';
+}
+$('linkForm').onsubmit = (event) => {
+  event.preventDefault();
+  const id = current;
+  showProblem('');
+  return spin($('linkLook'), async () => {
+    try {
+      const { found, have } = await api('/api/' + id + '/updates', { op: 'look', text: $('linkText').value });
+      if (id === current) offer(found.map((item) => ({ ...item, have: have.includes(item.id) })));
+    } catch (error) { offer([]); failed(error); }
+  }, 'looking…');
+};
+$('linkAdd').onclick = () => spin($('linkAdd'), async () => {
+  try {
+    drawExtras(await api('/api/' + current + '/updates', { op: 'add', ids: offered.filter((item) => !item.have && !item.banned).map((item) => item.id) }));
+    closeLink();
+    await refresh();
+  } catch (error) { failed(error); }
+}, 'getting started…');
 
 function choose(kind) {
   $('picker').accept = kind === 'datapacks' ? '.zip' : '.jar';
@@ -3197,7 +3404,7 @@ const SETTINGS = [
     ['hide-online-players', 'hide who\'s online', 'the server list then only shows how many people are on.', 'switch', 'false'],
     ['pause-when-empty-seconds', 'pause when nobody is on', 'after this many seconds. 0 never pauses.', [0, 86400], '60'],
     ['broadcast-rcon-to-ops', 'show operators what the panel does', 'in grey in the game\'s chat, like "[Rcon: Saved the game]".', 'switch', 'true']]];
-const LOCKS = ['difficulty', 'gamemode'], locks = {};  // the settings with a lock next to them. the panel keeps who's locked, so every device shows the same
+const LOCKS = ['difficulty', 'gamemode', 'Zombies', 'ZombieLore.Speed'], locks = {};  // the settings with a lock next to them. the panel keeps who's locked, so every device shows the same
 let locking = false;
 const wrong = new Set(), controls = [];  // the numbers that can't be right, and every control on the page
 
@@ -3247,7 +3454,7 @@ function addLock(key, name, row, words, control) {
   };
 }
 function drawLocks(data) {
-  if (!locking && data.locked) for (const key of LOCKS) locks[key](data.locked.includes(key));
+  if (!locking && data.locked) for (const key of data.files ? LOCKS.slice(0, 2) : LOCKS.slice(2)) if (locks[key]) locks[key](data.locked.includes(key));
 }
 
 // A card with its group's name above it. The first few go on the left and the rest on the right, so both sides end at about the same height.
@@ -3584,8 +3791,8 @@ $('addMods').onclick = () => choose('mods');
 $('addDatapacks').onclick = () => choose('datapacks');
 $('addPlugins').onclick = () => choose('plugins');
 $('trashEmpty').onclick = () => {
-  const n = extras.trash_all.count;
-  ask('empty the trash? this deletes ' + (n === 1 ? 'the file' : 'all ' + n + ' files') + ' in it for good.' + (extras.undo ? ' after that, the last changes can\'t be undone any more.' : ''), 'empty trash', async () => { if (await change({ op: 'empty' }, $('trashEmpty'), 'emptying…')) toast('trash emptied'); }, true);
+  const n = extras.items ? extras.trash.length : extras.trash_all.count, what = extras.items ? 'mod' : 'file';
+  ask('empty the trash? this deletes ' + (n === 1 ? 'the ' + what : 'all ' + n + ' ' + what + 's') + ' in it for good.' + (extras.undo ? ' after that, the last changes can\'t be undone any more.' : ''), 'empty trash', async () => { if (await change({ op: 'empty' }, $('trashEmpty'), 'emptying…')) toast('trash emptied'); }, true);
 };
 $('undo').onclick = () => change({ op: 'undo' }, $('undo'));
 $('pendingClear').onclick = () => change({ op: 'clear' }, $('pendingClear'), 'cancelling…');
@@ -3593,7 +3800,7 @@ $('pendingRestart').onclick = applyChanges;
 function applyChanges() {
   const players = last.players ? last.players.online : 0, names = players ? last.players.names.join(', ') : '';
   // short, and asked in the words of the button: the progress bars show the backup and the test as they happen
-  ask($('pendingRestart').textContent.trim() + '?' + (extras.next && extras.next.version !== extras.setup.version ? ' the backup it makes first is kept, because a world can\'t go back to an older minecraft version.' : '') + (players && names ? ' ' + names.replace(/, ([^,]*)$/, ' and $1') + (players === 1 ? ' is' : ' are') + ' online and will get a 30 second countdown in chat first.' : who() + counted()), 'yes', () => spin($('pendingRestart'), () => act('apply', { players }), 'getting started…'));
+  ask($('pendingRestart').textContent.trim() + '?' + (extras.setup && extras.next && extras.next.version !== extras.setup.version ? ' the backup it makes first is kept, because a world can\'t go back to an older minecraft version.' : '') + (players && names ? ' ' + names.replace(/, ([^,]*)$/, ' and $1') + (players === 1 ? ' is' : ' are') + ' online and will get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + ' first.' : who() + counted()), 'yes', () => spin($('pendingRestart'), () => act('apply', { players }), 'getting started…'));
 }
 $('editDiscard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', () => {
   $('editText').value = opened.shown;

@@ -10,11 +10,12 @@ NAME=$(cat "$HOME_DIR/name")
 RCON_PORT=$(sed -n 's/^RCONPort=\([0-9]\+\).*/\1/p' "$HOME_DIR/data/Server/$NAME.ini" 2>/dev/null | tail -n 1)
 RCON_PORT=${RCON_PORT:-27015}
 
-install -d -m 750 -o zomboid -g zomboid "$HOME_DIR/panel-files"
+install -d -m 750 -o zomboid -g zomboid "$HOME_DIR/panel-files" "$HOME_DIR/steam"
 install -m 755 zomboid-start.sh zomboid-backup.sh zomboid-restore.sh /opt/classypanel/
 install -m 644 zomboid-stop.py ../minecraft/rcon.py /opt/classypanel/
 install -m 644 zomboid.service zomboid-backup.service zomboid-backup.timer zomboid-restore@.service zomboid-delete@.service \
-  zomboid-backup-list.service zomboid-backup-list.path classypanel-zomboid.socket classypanel-zomboid.service /etc/systemd/system/
+  zomboid-backup-list.service zomboid-backup-list.path classypanel-zomboid.socket classypanel-zomboid.service \
+  classypanel-workshop.socket classypanel-workshop.service /etc/systemd/system/
 install -d -m 755 /etc/systemd/system/minecraft.service.d /etc/systemd/system/classypanel.service.d
 install -m 644 minecraft-one-at-a-time.conf /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf
 install -m 644 classypanel-zomboid.conf /etc/systemd/system/classypanel.service.d/zomboid.conf
@@ -32,7 +33,8 @@ if entry is None:
     config["servers"].append(entry)
 entry.update(unit="zomboid.service", players="zomboid", rcon_port=port, rcon_credential="zomboid-rcon",
              backup_unit="zomboid-backup.service", backup_tag="pz-backup", backup_list="/var/lib/classypanel/zomboid-backups",
-             restore_unit="zomboid-restore@.service", delete_unit="zomboid-delete@.service", options_socket="/run/classypanel-zomboid.sock")
+             restore_unit="zomboid-restore@.service", delete_unit="zomboid-delete@.service", options_socket="/run/classypanel-zomboid.sock",
+             workshop_socket="/run/classypanel-workshop.sock")
 for key, value in (("game_port", 16261), ("max_players", 8), ("backup_hours", [0, 12])):
     entry.setdefault(key, value)
 entry["log_tags"] = entry.get("log_tags", []) + [t for t in ("pz-backup", "pz-restore", "pz-delete") if t not in entry.get("log_tags", [])]
@@ -49,6 +51,6 @@ ini="$HOME_DIR/data/Server/$NAME.ini"
 if [ -f "$ini" ] && ! grep -q '^Open=' "$ini" && ! systemctl is-active -q zomboid.service; then echo "Open=false" >> "$ini"; fi
 
 systemctl daemon-reload
-systemctl enable -q zomboid-backup-list.path zomboid-backup-list.service classypanel-zomboid.socket
-systemctl stop classypanel-zomboid.service
-systemctl restart classypanel-zomboid.socket
+systemctl enable -q zomboid-backup-list.path zomboid-backup-list.service classypanel-zomboid.socket classypanel-workshop.socket
+systemctl stop classypanel-zomboid.service classypanel-workshop.service
+systemctl restart classypanel-zomboid.socket classypanel-workshop.socket

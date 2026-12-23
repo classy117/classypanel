@@ -1,5 +1,16 @@
 # Patch notes
 
+## 1.43.0: Bring your own apocalypse (2026-12-22)
+- Added: zomboid has its add-ons page. Paste a steam workshop link and the panel shows what it is and what else it needs, then downloads it. Your players don't have to install anything by hand: steam gives them the same mods when they join.
+- Added: zomboid maps, and which one goes on top where two want the same place.
+- Added: updates for zomboid and its mods, right from the panel. They download first, and go in when you choose to restart.
+- Added: if zomboid doesn't start with your changes, the panel puts the old mods and the world back by itself and tells you why.
+- Added: switch zomboid between modded and vanilla, undo the last changes, and a trash for removed mods, like on the minecraft side.
+- Added: locks on how many zombies there are and how fast they are, like the ones on minecraft's difficulty and game mode.
+- Added: minecraft's players page says how to join too.
+- Improved: both games say "none" when nobody is online, and use the same words for making someone an operator or admin.
+- Fixed: a zomboid server that hangs while loading can be stopped.
+
 ## 1.42.0: Found him (2026-12-22)
 - Added: the chat has a search too, for both games: the magnifying glass above it looks through the last 90 days.
 - Added: the panel opens on the server you were last on, on each device. Everything else still starts folded up on the overview.

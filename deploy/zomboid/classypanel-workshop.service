@@ -1,0 +1,30 @@
+[Unit]
+Description=The panel's helper for Steam: looks up and downloads Zomboid's mods and new versions of the game
+Requires=classypanel-workshop.socket
+
+[Service]
+User=zomboid
+ExecStart=/usr/bin/python3 -I /opt/classypanel/workshop.py
+UMask=0027
+MemoryMax=1G
+Nice=10
+IOSchedulingClass=idle
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+# Its downloads are all it can change. The game is only copied from here, and the world and the passwords are out of reach.
+ReadWritePaths=/opt/zomboid/steam
+InaccessiblePaths=-/opt/zomboid/data -/opt/zomboid/backups -/opt/zomboid/panel-files -/opt/zomboid/rcon.pass -/opt/zomboid/admin.pass
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# The internet, but nothing else on the home network. Localhost is for DNS.
+IPAddressAllow=localhost
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10

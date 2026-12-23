@@ -13,6 +13,8 @@ ExecStop=/usr/bin/python3 -I /opt/classypanel/zomboid-stop.py
 TimeoutStartSec=5min
 TimeoutStopSec=3min
 KillSignal=SIGINT
+# How it ends when it is closed before its world was open.
+SuccessExitStatus=143
 Restart=no
 MemoryMax=6G
 OOMScoreAdjust=500

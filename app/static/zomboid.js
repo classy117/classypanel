@@ -523,6 +523,7 @@ function showOptions(data) {
     pick.replaceChildren(new Option('choose one', ''), ...data.presets.sort((a, b) => Object.keys(PRESETS).indexOf(a) - Object.keys(PRESETS).indexOf(b)).map((name) => new Option(PRESETS[name] || plainly(name), name)));
     $('presetBox').hidden = !data.presets.length;
     optionsFor = made;
+    if (last) drawLocks(last);
     for (const which of ['game', 'world']) sift(which);
     feel();
   }
@@ -626,6 +627,7 @@ function optionRow(page, item, name, about) {
     optionState(page.which);
   };
   if (kind === 'menu') { const both = make('span', 'pop'); both.append(control); row.append(words, both); } else row.append(words, control);
+  if (LOCKS.includes(key)) addLock(key, name, row, words, control);
   return { row, show, say: (name + ' ' + notes.join(' ') + ' ' + key + ' ' + (item.choices || []).map(([, label]) => label).join(' ')).toLowerCase() };
 }
 
@@ -651,6 +653,8 @@ function optionState(which) {
 }
 
 async function usePreset(name) {
+  const held = LOCKS.filter((key) => optionPages.world.rows.has(key) && last.locked.includes(key)).map((key) => zomboidNames['world:' + key]);
+  if (held.length) return showProblem('first unlock ' + held.join(' and ') + '. a preset changes those too.');
   const page = optionPages.world, label = (PRESETS[name] || plainly(name)).split(',')[0];
   try {
     const { values } = await api('/api/' + current + '/options', { op: 'preset', name });

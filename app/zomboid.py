@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The panel's helper for Zomboid: its settings, its players and its chat. It runs as the zomboid user, has no network, and only the
+"""The panel's helper for Zomboid: its settings, its mods, its players and its chat. It runs as the zomboid user, has no network, and only the
 panel can reach its socket.
 
 Zomboid keeps its settings in two files, in data/Server: NAME.ini for the server, and NAME_SandboxVars.lua for the world. It
@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import struct
@@ -31,6 +32,7 @@ from urllib.parse import quote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import faces
 import games
+import workshop
 
 BASE = os.environ.get("PZ_BASE", "/opt/zomboid")
 STORE = os.path.join(BASE, "panel-files", "versions")
@@ -642,8 +644,550 @@ def survived(name):
     return best
 
 
+# ---------- mods ----------
+#
+# The game has three lines for them in NAME.ini: which items of the Workshop to get, which mods in those to use, and which maps, the
+# first on top. It reads them when it starts. So what somebody changes on the page waits in mods.json, until the panel has stopped the
+# server and says "arm". Then everything that a bad mod could break is set aside first, and "back" puts all of that back.
+
+SERVER = os.path.join(BASE, "server")
+CONTENT = os.path.join(SERVER, workshop.INSTALLED)
+MODS = os.path.join(BASE, "panel-files", "mods.json")
+BEFORE = os.path.join(BASE, "panel-files", "before")  # from just before the last changes went in
+OLD_GAME = os.path.join(BASE, "steam", "old")
+LINES = {"items": "WorkshopItems", "mods": "Mods", "maps": "Map"}
+HOME_MAP = "Muldraugh, KY"
+changing = threading.RLock()
+
+
+def in_use():
+    """The three lines, as lists."""
+    said = {item["key"]: item["value"] for item in read_game(load(files()["game"]) or "")}
+    now = {what: list(dict.fromkeys(one.strip() for one in said.get(key, "").replace("\\", "").split(";") if one.strip())) for what, key in LINES.items()}
+    now["maps"] = now["maps"] or [HOME_MAP]
+    return now
+
+
+def read_state():
+    try:
+        with open(MODS) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    # "parked": while everything is off (vanilla), which mods and maps were on. "trash": what was removed, until somebody empties it.
+    return {"next": state.get("next"), "kept": state.get("kept") or [], "undo": state.get("undo"), "parked": state.get("parked"), "trash": state.get("trash") or []}
+
+
+def write_state(state):
+    os.makedirs(os.path.dirname(MODS), exist_ok=True)
+    write_whole(MODS, json.dumps(state).encode())
+
+
+def running(state):
+    """What the server has now: the three lines, and what's parked."""
+    now = in_use()
+    return {**now, "parked": None if now["items"] else state["parked"]}
+
+
+def forget(folder, item):
+    """Take an item out of Steam's list for that folder. Otherwise it thinks the item is still there, and doesn't download it again."""
+    tree = read_acf(acf_file(folder))
+    parts = [part for part in (tree.get("AppWorkshop") or {}).values() if isinstance(part, dict) and part.pop(item, None)]
+    if parts:
+        write_whole(acf_file(folder), acf(tree).encode())
+
+
+def fresh_folder(item):
+    return os.path.join(workshop.FRESH, workshop.INSTALLED, item)
+
+
+def drop_fresh(item):
+    """A download that isn't wanted after all."""
+    if os.path.isdir(fresh_folder(item)):
+        shutil.rmtree(fresh_folder(item), ignore_errors=True)
+        forget(workshop.FRESH, item)
+
+
+def game_version():
+    """What the game says it is, at the top of its own log."""
+    text = workshop.read_text(os.path.join(BASE, "data", "server-console.txt"), 20_000) or ""
+    found = re.search(r"\bversion=(\d+(?:\.\d+){1,3})", text)
+    return found and found[1]
+
+
+def read_acf(path):
+    """Steam's own list of what it put in a folder: names with a value, or with more of those inside."""
+    root, stack, name = {}, [], None
+    stack.append(root)
+    for word, mark in re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', workshop.read_text(path, 5_000_000) or ""):
+        if mark == "{":
+            stack[-1][name] = {}
+            stack.append(stack[-1][name])
+            name = None
+        elif mark == "}":
+            if len(stack) > 1:
+                stack.pop()
+        elif name is None:
+            name = word
+        else:
+            stack[-1][name], name = word, None
+    return root
+
+
+def acf(tree, deep=0):
+    pad = "\t" * deep
+    return "".join(f'{pad}"{key}"\n{pad}{{\n{acf(value, deep + 1)}{pad}}}\n' if isinstance(value, dict) else f'{pad}"{key}"\t\t"{value}"\n' for key, value in tree.items())
+
+
+def acf_file(folder):
+    return os.path.join(folder, "steamapps", "workshop", f"appworkshop_{workshop.GAME}.acf")
+
+
+def installed():
+    """When the version of each item that the server has was made."""
+    there = (read_acf(acf_file(SERVER)).get("AppWorkshop") or {}).get("WorkshopItemsInstalled") or {}
+    return {i: int(one.get("timeupdated") or 0) for i, one in there.items() if isinstance(one, dict) and os.path.isdir(os.path.join(CONTENT, i))}
+
+
+read_before = {}
+
+
+def inside(item, game):
+    """The mods in an item: out of a download that's waiting, or else out of what the server has. None if it's in neither."""
+    for folder in (fresh_folder(item), os.path.join(CONTENT, item)):
+        with contextlib.suppress(OSError):
+            key = (folder, os.stat(os.path.join(folder, "mods")).st_mtime_ns, game)
+            if key not in read_before:
+                if len(read_before) > 500:
+                    read_before.clear()
+                read_before[key] = workshop.read_item(folder, game)
+            return read_before[key]
+    return None
+
+
+def own_maps():
+    return set(workshop.listing(os.path.join(MEDIA, "maps"))) | {HOME_MAP}
+
+
+def with_maps(goal, maps, on):
+    """Put a mod's maps on top of the game's own, or take them out."""
+    if on:
+        at = next((n for n, name in enumerate(goal["maps"]) if name in own_maps()), len(goal["maps"]))
+        goal["maps"][at:at] = [name for name in maps if name not in goal["maps"]]
+    else:
+        goal["maps"] = [name for name in goal["maps"] if name not in maps] or [HOME_MAP]
+
+
+def turn(goal, item, on, game, only=None):
+    """An item goes in or out, with the mods in it. "only" is one of those mods."""
+    mods = inside(item, game) or []
+    if on and not only:
+        goal["items"] += [item] if item not in goal["items"] else []
+        picked = []
+        for mod in mods:  # some have several versions of the same mod in them, that don't go together
+            if not mod["old"] and not any(mod["id"] in other["clashes"] or other["id"] in mod["clashes"] or other["id"] == mod["id"] for other in picked):
+                picked.append(mod)
+        mods = picked
+    elif not on and not only:
+        goal["items"] = [one for one in goal["items"] if one != item]
+        others = {mod["id"] for other in goal["items"] for mod in inside(other, game) or []}
+        mods = [mod for mod in mods if mod["id"] not in others]
+    else:
+        mods = [mod for mod in mods if mod["id"] == only]
+        if not mods or item not in goal["items"]:
+            raise Problem("that mod isn't in there any more", 404)
+    names = [mod["id"] for mod in mods]
+    if on:
+        goal["mods"] += [name for name in names if name not in goal["mods"]]
+    else:
+        goal["mods"] = [name for name in goal["mods"] if name not in names]
+    with_maps(goal, [one["id"] for mod in mods for one in mod["maps"]], on)
+
+
+def change_mods(request):
+    """Something is changed on the page. It waits, until the server is restarted for it."""
+    do, item = request.get("do"), str(request.get("id") or "")
+    with changing:
+        state, game = read_state(), game_version()
+        now = running(state)
+        goal = json.loads(json.dumps(state["next"] or now))
+        parked = goal.get("parked")
+        ours = set(now["items"]) | set(goal["items"]) | set(state["kept"])
+        if do in ("on", "off", "remove", "cancel", "mod") and item not in ours:
+            raise Problem("that mod isn't here any more", 404)
+        if do == "add":
+            for one in [str(i) for i in request.get("ids") or []]:
+                if not inside(one, game):
+                    raise Problem(((workshop.recall(one) or {}).get("name") or one) + " has no mod in it that zomboid can use, so it wasn't added.", 422)
+                turn(goal, one, True, game)
+                state["kept"] = [i for i in state["kept"] if i != one] + [one]
+                state["trash"] = [t for t in state["trash"] if t["id"] != one]
+        elif do == "drop":  # downloaded, but it can't be used
+            for one in [str(i) for i in request.get("ids") or []]:
+                if one not in ours and workshop.ITEM.fullmatch(one):
+                    drop_fresh(one)
+        elif do == "restore":
+            if not any(t["id"] == item for t in state["trash"]) or not inside(item, game):
+                raise Problem("that isn't in the trash any more", 404)
+            turn(goal, item, True, game)
+            state["kept"].append(item)
+            state["trash"] = [t for t in state["trash"] if t["id"] != item]
+        elif do == "empty":
+            empty_trash(state, now)
+        elif do == "mode":
+            if request.get("to") == "plain":
+                if not parked:
+                    parked = {what: goal[what] for what in LINES}
+                    state["kept"] += [i for i in goal["items"] if i not in state["kept"]]
+                    own = own_maps()
+                    goal = {"items": [], "mods": [], "maps": [name for name in goal["maps"] if name in own] or [HOME_MAP], "parked": parked}
+            elif not goal["items"]:
+                goal = {**(parked or goal), "parked": None}
+        elif do in ("on", "off"):
+            turn(goal, item, do == "on", game)
+            if item not in state["kept"]:
+                state["kept"].append(item)
+        elif do == "remove":
+            turn(goal, item, False, game)
+            if parked:
+                turn(parked, item, False, game)
+            state["kept"] = [i for i in state["kept"] if i != item]
+            if item not in now["items"]:  # nothing has to wait for this one
+                to_trash(state, item)
+        elif do == "mod":
+            turn(goal, item, bool(request.get("on")), game, str(request.get("mod")))
+        elif do == "cancel":
+            if os.path.isdir(os.path.join(CONTENT, item)):  # an update for it
+                drop_fresh(item)
+            mine = {mod["id"] for mod in inside(item, game) or []}
+            back = [mod["id"] for mod in inside(item, game) or [] if mod["id"] in now["mods"]]
+            maps = [one["id"] for mod in inside(item, game) or [] for one in mod["maps"]]
+            goal["mods"] = [name for name in goal["mods"] if name not in mine]
+            goal["items"] = [one for one in goal["items"] if one != item]
+            with_maps(goal, maps, False)
+            if item in now["items"]:
+                goal["items"].append(item)
+                goal["mods"] += back
+                with_maps(goal, [name for name in maps if name in now["maps"]], True)
+                state["kept"] = [i for i in state["kept"] if i != item] + [item]
+            elif not os.path.isdir(os.path.join(CONTENT, item)):  # it was new
+                state["kept"] = [i for i in state["kept"] if i != item]
+                drop_fresh(item)
+        elif do == "leave":  # a mod that nothing here has
+            goal["mods"] = [name for name in goal["mods"] if name != str(request.get("mod"))]
+        elif do == "maps":
+            order, own = request.get("order"), own_maps()
+            if not isinstance(order, list) or sorted(map(str, order)) != sorted(name for name in goal["maps"] if name not in own):
+                raise Problem("the maps changed meanwhile. try again.")
+            goal["maps"] = order + [name for name in goal["maps"] if name in own]
+        elif do == "clear":
+            new = {i for i in goal["items"] if not os.path.isdir(os.path.join(CONTENT, i))}
+            state["kept"] = [i for i in state["kept"] if i not in new]
+            for one in workshop.listing(os.path.join(workshop.FRESH, workshop.INSTALLED)):
+                if one in new or one in now["items"]:
+                    drop_fresh(one)
+            goal = now
+            drop_game()
+        elif do == "undo":
+            if not state["undo"]:
+                raise Problem("there's nothing to undo", 404)
+            goal = state["undo"]
+            state["kept"] += [i for i in goal["items"] if i not in state["kept"]]
+            state["trash"] = [t for t in state["trash"] if t["id"] not in state["kept"]]
+        else:
+            raise Problem("unknown action", 404)
+        # The order of the first two lines means nothing by itself, so putting something back isn't a change.
+        same = all(sorted(goal[what]) == sorted(now[what]) for what in ("items", "mods")) and goal["maps"] == now["maps"]
+        if goal["items"]:
+            goal["parked"] = None  # some are on again, so this isn't vanilla
+        state["next"] = None if same else goal
+        if same:
+            state["parked"] = goal.get("parked")
+        write_state(state)
+        return mods()
+
+
+def to_trash(state, item):
+    known = workshop.recall(item) or {}
+    if any(os.path.isdir(folder) for folder in (os.path.join(CONTENT, item), fresh_folder(item))):
+        state["trash"] = [{"id": item, "name": known.get("name") or "workshop item " + item, "size": known.get("size") or 0, "time": int(time.time() * 1000)},
+                          *[t for t in state["trash"] if t["id"] != item]]
+
+
+def empty_trash(state, now):
+    """Its files go for good. What the server still uses until it restarts isn't in there."""
+    for one in state["trash"]:
+        if one["id"] not in now["items"]:
+            shutil.rmtree(os.path.join(CONTENT, one["id"]), ignore_errors=True)
+            forget(SERVER, one["id"])
+            drop_fresh(one["id"])
+    if state["undo"] and {t["id"] for t in state["trash"]} & set(state["undo"]["items"]):
+        state["undo"] = None
+    state["trash"] = []
+
+
+def new_game():
+    """A new version of the game that's downloaded and waits, if it isn't the one that's here already."""
+    try:
+        with open(workshop.READY) as f:
+            ready = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return ready if ready.get("build") and ready["build"] != workshop.build_of(SERVER) else None
+
+
+def drop_game():
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(workshop.READY)
+    gone = os.path.join(BASE, "steam", f"gone-{time.time_ns()}")
+    with contextlib.suppress(OSError):
+        os.rename(workshop.NEXT, gone)
+        threading.Thread(target=shutil.rmtree, args=(gone, True), daemon=True).start()
+
+
+def mods():
+    """Everything the add-ons page shows."""
+    with changing:
+        state, game = read_state(), game_version()
+        now = running(state)
+        goal, there = state["next"] or now, installed()
+        vanilla = lambda lines: not lines["items"] and bool(lines.get("parked") or not state["kept"])  # noqa: E731
+        order = list(dict.fromkeys([*now["items"], *goal["items"], *state["kept"]]))
+        items, pending, gives = [], [], {}
+        for ident in order:
+            known, found = workshop.recall(ident) or {}, inside(ident, game)
+            on = ident in goal["items"]
+            one = {"id": ident, "name": known.get("name") or (found[0]["name"] if found else "workshop item " + ident), "size": known.get("size") or 0,
+                   "picture": bool(known.get("picture")), "on": on, "made": there.get(ident), "unread": found is None, "maps": sorted({m["id"] for mod in found or [] for m in mod["maps"]}),
+                   "mods": [{key: mod[key] for key in ("id", "name", "old", "java", "least", "version")} | {"on": on and mod["id"] in goal["mods"]} for mod in found or []]}
+            for mod in found or []:
+                gives.setdefault(mod["id"], (ident, mod))
+            was = ident in now["items"]
+            wait = None
+            if on and not was:
+                wait = "on" if ident in there else "add"
+            elif was and not on:
+                wait = "off" if ident in state["kept"] else "remove"
+            elif on and ident in there and os.path.isdir(fresh_folder(ident)):
+                wait = "update"
+            elif on and any((mod["id"] in goal["mods"]) != (mod["id"] in now["mods"]) for mod in found or []):
+                wait = "change"
+            if wait:
+                pending.append({"do": wait, "id": ident, "name": one["name"]})
+            one["wait"] = wait
+            items.append(one)
+        own = own_maps()
+        added, order_before = [m for m in goal["maps"] if m not in own], [m for m in now["maps"] if m not in own]
+        if [m for m in added if m in order_before] != [m for m in order_before if m in added]:
+            pending.append({"do": "order", "id": "", "name": "the order of the maps"})
+        elif state["next"] and not pending:
+            pending.append({"do": "order", "id": "", "name": "the mod list"})
+        return {"game": {"version": game, "build": workshop.build_of(SERVER)}, "mode": "plain" if vanilla(now) else "modded", "next_mode": "plain" if vanilla(goal) else "modded",
+                "trash": state["trash"], "items": items, "pending": pending, "next": new_game(), "undo": bool(state["undo"]) and not state["next"],
+                "problems": mod_problems(goal, gives, game, [i for i in goal["items"] if inside(i, game) is None]), "maps": map_list(added, gives)}
+
+
+def mod_problems(goal, gives, game, unread):
+    """What would go wrong. Some mods need another one, and the game quietly leaves out what it can't find."""
+    found, names = [], {ident: mod["name"] for ident, (_, mod) in gives.items()}
+    for ident in goal["mods"]:
+        if ident not in gives:
+            if not unread:
+                found.append({"kind": "unknown", "mod": ident, "text": f"{ident} is turned on, but none of these has it"})
+            continue
+        item, mod = gives[ident]
+        for need in mod["needs"]:
+            if need not in goal["mods"]:
+                has = gives.get(need)
+                found.append({"kind": "missing", "item": item, "mod": ident, "need": need, "from": has and has[0], "text": f"{mod['name']} needs {names.get(need, need)}" + (", which is off" if has else "")})
+        for other in mod["clashes"]:
+            if other in goal["mods"] and not any(p["kind"] == "clash" and {p["mod"], p["need"]} == {ident, other} for p in found):
+                found.append({"kind": "clash", "item": item, "mod": ident, "need": other, "text": f"{mod['name']} doesn't work together with {names.get(other, other)}"})
+        ours, least = workshop.number(game), workshop.number(mod["least"])
+        if mod["old"]:
+            found.append({"kind": "old", "item": item, "mod": ident, "text": f"{mod['name']} was made for build 41, an older version of the game"})
+        elif ours and least and least > ours:
+            found.append({"kind": "new", "item": item, "mod": ident, "text": f"{mod['name']} needs zomboid {mod['least']}, and this server has {game}"})
+    return found
+
+
+def map_list(added, gives):
+    """The maps that mods bring, the first on top, and which others they share places with."""
+    known = {one["id"]: (one, item, mod["name"]) for item, mod in gives.values() for one in mod["maps"]}
+    found = []
+    for at, name in enumerate(added):
+        one, item, mod = known.get(name, ({"id": name, "name": name, "cells": []}, None, ""))
+        over = [known[other][2] for other in added[at + 1:] if other in known and set(known[other][0]["cells"]) & set(one["cells"])]
+        found.append({"id": name, "name": one["name"], "mod": mod, "item": item, "over": list(dict.fromkeys(over)), "cells": len(one["cells"])})
+    return found
+
+
+def put_in(state, goal):
+    """Move what was downloaded to where the game looks, and write it in Steam's list, so the game doesn't download it again."""
+    fresh, ours = read_acf(acf_file(workshop.FRESH)).get("AppWorkshop") or {}, read_acf(acf_file(SERVER)).get("AppWorkshop")
+    ours = ours or {"appid": workshop.GAME, "SizeOnDisk": "0", "NeedsUpdate": "0", "NeedsDownload": "0", "TimeLastUpdated": "0", "TimeLastFullCheck": "0", "TimeLastAppRan": "0", "LastBuildID": "0"}
+    moved = False
+    for item in goal["items"]:
+        folder, there = fresh_folder(item), os.path.join(CONTENT, item)
+        about = [(part, (fresh.get(part) or {}).get(item)) for part in ("WorkshopItemsInstalled", "WorkshopItemDetails")]
+        if not os.path.isdir(folder) or not all(one for _, one in about):
+            continue
+        os.makedirs(CONTENT, exist_ok=True)
+        os.makedirs(os.path.join(BEFORE, "content"), exist_ok=True)
+        if os.path.isdir(there):
+            os.rename(there, os.path.join(BEFORE, "content", item))
+        else:
+            open(os.path.join(BEFORE, "content", item + ".new"), "w").close()
+        os.rename(folder, there)
+        for part, one in about:
+            ours.setdefault(part, {})[item] = one
+        forget(workshop.FRESH, item)
+        moved = True
+    if moved:
+        ours["SizeOnDisk"] = str(sum(int(one.get("size") or 0) for one in ours["WorkshopItemsInstalled"].values()))
+        write_whole(acf_file(SERVER), acf({"AppWorkshop": ours}).encode())
+
+
+def closed():
+    """The game has to be off for this. Its world would be half copied otherwise."""
+    for one in os.listdir("/proc"):
+        if one.isdigit():
+            with contextlib.suppress(OSError):
+                with open(f"/proc/{one}/comm") as f:
+                    if f.read().startswith("ProjectZomboid") and os.readlink(f"/proc/{one}/cwd") == os.path.realpath(SERVER):
+                        raise Problem("the server is still running, so nothing was changed.")
+
+
+def arm():
+    """The server is off, and starts again right after this. Set everything aside, and put the changes in."""
+    with changing, lock:
+        closed()
+        state, ready = read_state(), new_game()
+        now = running(state)
+        goal = state["next"] or now
+        data = os.path.join(BASE, "data")
+        shutil.rmtree(BEFORE, ignore_errors=True)
+        os.makedirs(BEFORE, mode=0o750)
+        try:
+            shutil.copytree(data, os.path.join(BEFORE, "data"), symlinks=True, ignore=lambda at, names: {"Logs", "backups"} if at == data else set())
+        except (OSError, shutil.Error) as error:
+            print(f"set aside: {error}", file=sys.stderr, flush=True)
+            shutil.rmtree(BEFORE, ignore_errors=True)
+            raise Problem("the world couldn't be set aside, so nothing was changed. is the disk full?")
+        with contextlib.suppress(FileNotFoundError):
+            shutil.copy2(acf_file(SERVER), os.path.join(BEFORE, "list.acf"))
+        write_whole(os.path.join(BEFORE, "state.json"), json.dumps({"lines": now, "goal": goal, "game": bool(ready)}).encode())  # from here on, "back" works
+        put_in(state, goal)
+        path = files()["game"]
+        text = load(path)
+        lines = text.split("\n")
+        for what, key in LINES.items():
+            places = [n for n, line in enumerate(lines) if line.startswith(key + "=")]
+            line = key + "=" + ";".join(goal[what])
+            if places:
+                lines[places[-1]] = line + ("\r" if lines[places[-1]].endswith("\r") else "")
+            else:
+                lines.insert(len(lines) - (lines[-1] == ""), line)
+        if "\n".join(lines) != text:
+            keep("game", text)
+            replace_file(path, "\n".join(lines).encode("utf-8", "surrogateescape"))
+        if ready:
+            shutil.rmtree(OLD_GAME, ignore_errors=True)
+            mine, theirs = (os.path.join(folder, "steamapps", "workshop") for folder in (SERVER, workshop.NEXT))
+            shutil.rmtree(theirs, ignore_errors=True)
+            if os.path.isdir(mine):
+                os.rename(mine, theirs)
+            os.rename(SERVER, OLD_GAME)
+            os.rename(workshop.NEXT, SERVER)
+        return {"ok": True}
+
+
+def back():
+    """It didn't start with the changes. Everything goes back to how it was, the world too."""
+    with changing, lock:
+        closed()
+        try:
+            with open(os.path.join(BEFORE, "state.json")) as f:
+                before = json.load(f)
+        except (OSError, ValueError):
+            raise Problem("there's nothing to put back", 404)
+        data, wrong = os.path.join(BASE, "data"), os.path.join(BEFORE, "wrong")
+        if before["game"] and os.path.isdir(OLD_GAME):
+            mine, theirs = (os.path.join(folder, "steamapps", "workshop") for folder in (OLD_GAME, SERVER))
+            if os.path.isdir(theirs) and not os.path.exists(mine):
+                os.rename(theirs, mine)
+            os.rename(SERVER, workshop.NEXT)
+            os.rename(OLD_GAME, SERVER)
+            drop_game()
+        content, waiting = os.path.join(BEFORE, "content"), {}
+        tried = read_acf(acf_file(SERVER)).get("AppWorkshop") or {}
+        for name in os.listdir(content) if os.path.isdir(content) else []:
+            # A new mod goes back with the downloads, so it can be tried again on its own. A new version of one makes place for the old one.
+            item = name.removesuffix(".new")
+            there, fresh = os.path.join(CONTENT, item), fresh_folder(item)
+            if name == item:
+                shutil.rmtree(there, ignore_errors=True)
+                os.rename(os.path.join(content, name), there)
+            elif os.path.isdir(there) and not os.path.exists(fresh):
+                os.rename(there, fresh)
+                waiting[item] = [(part, (tried.get(part) or {}).get(item)) for part in ("WorkshopItemsInstalled", "WorkshopItemDetails")]
+        if waiting:
+            tree = read_acf(acf_file(workshop.FRESH))
+            for item, parts in waiting.items():
+                for part, one in parts:
+                    if one:
+                        tree.setdefault("AppWorkshop", {}).setdefault(part, {})[item] = one
+            write_whole(acf_file(workshop.FRESH), acf(tree).encode())
+        listed = os.path.join(BEFORE, "list.acf")
+        if os.path.exists(listed):
+            os.replace(listed, acf_file(SERVER))
+        elif os.path.exists(acf_file(SERVER)):
+            os.unlink(acf_file(SERVER))
+        if os.path.isdir(os.path.join(BEFORE, "data")):
+            os.rename(data, wrong)
+            os.rename(os.path.join(BEFORE, "data"), data)
+            for name in ("Logs", "backups"):
+                if os.path.isdir(os.path.join(wrong, name)) and not os.path.exists(os.path.join(data, name)):
+                    os.rename(os.path.join(wrong, name), os.path.join(data, name))
+        state = read_state()
+        state["kept"] = list(dict.fromkeys([*state["kept"], *before["goal"]["items"]]))
+        state["next"] = None
+        write_state(state)
+        shutil.rmtree(BEFORE, ignore_errors=True)
+        return {"ok": True}
+
+
+def settled():
+    """The server is up with the changes. What isn't needed any more goes."""
+    with changing:
+        try:
+            with open(os.path.join(BEFORE, "state.json")) as f:
+                before = json.load(f)
+        except (OSError, ValueError):
+            return {"ok": True}
+        state, now = read_state(), in_use()
+        state["next"], state["parked"] = None, before["goal"].get("parked")
+        if any(before["lines"][what] != before["goal"][what] for what in LINES):
+            state["undo"] = before["lines"]
+        state["kept"] = list(dict.fromkeys([*state["kept"], *now["items"]]))
+        for item in workshop.listing(CONTENT):  # what was removed stays in the trash, until somebody empties it
+            if item not in state["kept"] and not any(t["id"] == item for t in state["trash"]):
+                to_trash(state, item)
+        write_state(state)
+        shutil.rmtree(BEFORE, ignore_errors=True)
+        shutil.rmtree(OLD_GAME, ignore_errors=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(workshop.READY)
+        return {"ok": True}
+
+
+MOD_OPS = {"mods": lambda request: mods(), "change": change_mods, "arm": lambda request: arm(), "back": lambda request: back(), "settled": lambda request: settled()}
+
+
 def handle(request):
     op = request.get("op")
+    if op in MOD_OPS:
+        return MOD_OPS[op](request)
     if op == "players":
         return players()
     if op == "person":
@@ -674,6 +1218,8 @@ def serve_one(conn):
         try:
             request = json.loads(conn.makefile("rb").readline(4_000_000))
             reply = handle(request)
+            if request["op"] in ("change", "arm", "back", "settled"):
+                print(request["op"], *[str(request[key])[:100] for key in ("do", "id", "mod") if request.get(key)], flush=True)
             if request["op"] == "save":
                 print("save", request["which"], *sorted(reply["before"]), flush=True)
         except Problem as problem:

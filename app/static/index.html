@@ -310,7 +310,27 @@
           </div>
         </div>
       </section>
+      <section id="linkBox" hidden>
+        <div class="row"><h2>add from the workshop</h2><button id="linkClose" class="btn small">close</button></div>
+        <div class="glass box">
+          <form id="linkForm">
+            <input id="linkText" aria-label="Steam Workshop link" placeholder="paste a workshop link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="6000" required>
+            <button id="linkLook" class="btn small" type="submit">look it up</button>
+          </form>
+          <p id="linkHelp">find something on the <a href="https://steamcommunity.com/app/108600/workshop/" target="_blank" rel="noopener noreferrer">steam workshop</a>, made for build 42, and copy its link. a collection works too. your players don't have to install anything: steam gives them the same mods when they join.</p>
+          <div id="linkFound" hidden></div>
+          <div id="linkGo" class="notice" hidden><span id="linkSum" role="status"></span> <button id="linkAdd" class="btn fills">add</button></div>
+        </div>
+      </section>
       <div class="columns">
+        <section id="workshopBox" class="half" hidden>
+          <div class="row"><h2>mods</h2><button id="addWorkshop" class="btn small turns">add mods</button></div>
+          <div class="glass box"><div id="workshop"></div><div id="workshopRest" hidden></div><button id="workshopMore" class="plain fold" aria-expanded="false" aria-controls="workshopRest" hidden></button></div>
+        </section>
+        <section id="mapsBox" class="half" hidden>
+          <div class="row"><h2>maps</h2><button id="addMaps" class="btn small turns">add maps</button></div>
+          <div class="glass box"><div id="maps"></div></div>
+        </section>
         <section id="modsBox" class="half">
           <div class="row"><h2>mods</h2><button id="addMods" class="btn small turns">add mods</button></div>
           <div class="glass box"><div id="mods"></div><div id="modsRest" hidden></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button></div>
@@ -319,7 +339,7 @@
           <div class="row"><h2>plugins</h2><button id="addPlugins" class="btn small turns">add plugins</button></div>
           <div class="glass box"><div id="plugins"></div><div id="pluginsRest" hidden></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button></div>
         </section>
-        <section class="half">
+        <section id="datapacksBox" class="half">
           <div class="row"><h2>datapacks</h2><button id="addDatapacks" class="btn small turns">add datapacks</button></div>
           <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks"></div><div id="datapacksRest" hidden></div><button id="datapacksMore" class="plain fold" aria-expanded="false" aria-controls="datapacksRest" hidden></button></div>
         </section>
@@ -329,7 +349,7 @@
         <div class="glass box">
           <button id="trashMore" class="plain fold" aria-expanded="false" aria-controls="trashRest"></button>
           <div id="trashRest" hidden>
-            <p>removed and replaced files stay here until you empty it.</p>
+            <p id="trashNote"></p>
             <div id="trash"></div>
           </div>
         </div>

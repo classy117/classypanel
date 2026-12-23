@@ -1,5 +1,5 @@
 [Unit]
-Description=Socket for the panel's helper for Zomboid's settings, players and chat
+Description=Socket for the panel's helper for Zomboid's settings, mods, players and chat
 
 [Socket]
 ListenStream=/run/classypanel-zomboid.sock

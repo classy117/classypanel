@@ -66,10 +66,13 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/times` | times | `{"hours"}`: the hours of the day backups run at, like `[0, 12]`. `backups.hours` in the state says what they are now |
 | `POST /api/ID/build` | | `{"version", "mode", "memory", "hours", "eula"}`: builds a server that isn't there yet, when the state has `building`. `mode` is modded, datapacks or paper |
 | `POST /api/ID/files` | files | `{"op"}`: read, write, extras, players, on, off, remove, restore, cancel, clear, undo, allow, empty |
+| `POST /api/ID/files` | workshop | for Zomboid, all answered with what the add-ons page shows: `{"op": "extras"}`, `{"op": "change", "do", "id"}` with on, off, remove or cancel, `{"op": "change", "do": "mod", "id", "mod", "on"}` for one of the mods in an item, `{"op": "change", "do": "maps", "order"}`, `{"op": "mode", "to"}` with modded or plain, and clear, undo, empty, or restore with `"id"`. Changes wait for `apply`. Owner only |
 | `POST /api/ID/upload?kind=KIND&file=NAME` | files | the file itself as the body, up to 100 MB. `KIND` is mods, datapacks or plugins (plugins only on a Paper server) |
 | `POST /api/ID/updates` | updates | `{"op"}`: check, get, add, prepare |
-| `POST /api/ID/apply` | files, backups | back up, test and restart |
-| `POST /api/ID/lock` | files | `{"key", "on"}` |
+| `POST /api/ID/updates` | workshop | for Zomboid: `{"op": "look", "text"}` says what's behind a Workshop link, `{"op": "add", "ids"}` and `{"op": "get", "ids"}` download mods or their updates, `{"op": "prepare"}` a new version of the game, and `{"op": "check"}` looks for updates. Owner only |
+| `GET /api/ID/picture?id=ITEM` | workshop | a mod's picture, small. Owner only |
+| `POST /api/ID/apply` | files or workshop, backups | back up, test (Minecraft only) and restart |
+| `POST /api/ID/lock` | files or options | `{"key", "on"}`: difficulty and gamemode for Minecraft, Zombies and ZombieLore.Speed for Zomboid |
 | `POST /api/ID/copies` | copies | `{"do"}`: list, add or remove. add takes `{"key", "name"}`, remove takes `{"name"}`. Answers `{"copies", "address", "user"}`. Owner only |
 | `GET /api/ID/copies/windows` | copies | a zip of the Windows copy scripts, with this computer's address in them. Owner only |
 | `GET /api/ID/copies/mac-linux` | copies | the Mac and Linux copy script, the same way. Owner only |

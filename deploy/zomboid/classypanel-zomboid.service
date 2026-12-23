@@ -1,5 +1,5 @@
 [Unit]
-Description=The panel's helper for Zomboid's settings, players and chat
+Description=The panel's helper for Zomboid's settings, mods, players and chat
 Requires=classypanel-zomboid.socket
 
 [Service]

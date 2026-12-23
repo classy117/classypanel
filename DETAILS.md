@@ -279,7 +279,7 @@ already in don't count, unless the version changes. "Use them anyway" lets it th
 
 ## mod updates
 
-`updates.py` is the only part that goes online. Once a day, or when asked, it sends Modrinth the
+Only two parts go online: `updates.py`, and `workshop.py` for [zomboid](#zomboid)'s mods. Once a day, or when asked, `updates.py` sends Modrinth the
 SHA-512 of each mod, plugin and datapack that is on, plus the Minecraft version and loader. It can't see
 the server's files. Downloads are checked against Modrinth's SHA-512, then queued like any other
 change. Nothing is updated without a click.
@@ -371,7 +371,7 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   `/opt/zomboid/data/Server`. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,
   and only the panel can ask it anything. The page shows what this server's own files say about each setting, so a mod's
   are there too. Only the lines you change are touched, and the last 20 versions stay in `/opt/zomboid/panel-files/versions`.
-  Console password, ports, seed and mods aren't on the page. Don't use `changeoption` in the console for a setting that
+  Console password, ports and seed aren't on the page, and mods have a page of their own. Don't use `changeoption` in the console for a setting that
   waits for a restart: Zomboid then writes back everything it has in memory.
 - Who can join: a new server only lets in people with an account. The whitelist on the players page makes them, and the player
   picks a password the first time. In the console, with a password of your own: `adduser "name" "password"`.
@@ -389,7 +389,16 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
 - Restores: from the zomboid tab. The backup is checked and unpacked first, anyone playing gets a 30 second countdown,
   and the world from before is set aside in `/opt/zomboid/data-before-restore-<time>`, never deleted.
   To only test one: `sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00`
-- Update Zomboid: run the installer again, with Zomboid stopped.
+- Mods and maps: from the Steam Workshop, on the add-ons page. `classypanel-workshop.service` (`workshop.py`) asks Steam about them
+  and downloads them with steamcmd, without an account. It can only write in `/opt/zomboid/steam`, and can't see the world or the
+  passwords. Changes wait until you press "back up and restart". Then the server is stopped, `zomboid.py` sets the world and the old
+  mods aside in `/opt/zomboid/panel-files/before`, puts the new ones in, and fills in the `WorkshopItems`, `Mods` and `Map` lines of
+  `NAME.ini`. If the server doesn't come up with them, all of that goes back and it starts again as it was.
+- Updates of mods: the game gets the newest version of its mods whenever it starts, also without the panel. Steam doesn't keep old
+  versions, so a mod whose update breaks the server is turned off.
+- Vanilla: no mods and no maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.
+- Update Zomboid: on the add-ons page. The new version is made ready in `/opt/zomboid/steam/next`, next to the running one, and they
+  trade places at the restart. Running the installer again, with Zomboid stopped, works too.
 - Remove: `sudo bash deploy/zomboid/uninstall-zomboid.sh` (the world and its backups stay in `/opt/zomboid`).
 
 ## the windows app

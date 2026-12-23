@@ -122,7 +122,8 @@ RULES = ("keep_inventory", "natural_health_regeneration", "pvp", "fall_damage", 
          "show_advancement_messages", "spawn_monsters", "mob_griefing", "spawn_phantoms", "spawn_patrols", "raids", "spawn_wardens",
          "spawn_wandering_traders", "advance_time", "advance_weather", "tnt_explodes")
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-LOCKS = ("difficulty", "gamemode")  # settings the page can lock, so nobody changes them by accident. the game doesn't know about it
+# Settings the page can lock, so nobody changes them by accident. The game doesn't know about it.
+LOCKS = {"minecraft": ("difficulty", "gamemode"), "zomboid": ("Zombies", "ZombieLore.Speed")}
 INTERNAL = ("arm", "setup", "have", "progress", "person")  # only the panel itself asks files.py for these
 MAX_FOUND = 200  # lines that a search in the console or the chat shows
 MAX_VISITS = 100  # that are kept for each player
@@ -131,7 +132,7 @@ ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plug
 # The steps the page shows for a long job, and how long each takes until we've seen it ourselves.
 STEPS = {"download": ("download what it needs", 20), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
          "boot": ("start the copy with the changes", 35), "warning": ("warn the players", 30), "stop": ("save and stop the server", 10), "restart": ("save and restart the server", 15),
-         "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
+         "swap": ("put the changes in", 10), "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
 BACKUP_ID = re.compile(r"\d{4}(?:-\d\d){4}")
 BACKUP_FILE = re.compile(r"server-(\d{4}(?:-\d\d){4})\.tar\.gz")
 CURSOR = re.compile(r"[A-Za-z0-9=;]{1,300}")
@@ -631,7 +632,7 @@ def abilities(server):
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and (server.get("files_socket") or server.get("options_socket")), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
             "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
             "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
-            "options": server.get("options_socket")}
+            "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
     return [name for name, there in have.items() if there] if server.get("unit") else []
 
 
@@ -676,6 +677,25 @@ def ask_updates(path, request):
     return reply, sock, stream
 
 
+def ask_steam(path, request, row=None):
+    """Ask workshop.py something. A download can take a while, and says how far it is on the way."""
+    with contextlib.closing(socket.socket(socket.AF_UNIX)) as sock:
+        try:
+            sock.settimeout(900)
+            sock.connect(path)
+            sock.sendall(json.dumps(request).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                while "percent" in (reply := json.loads(stream.readline(5_000_000))):
+                    if row is not None:
+                        row.update(percent=reply["percent"], detail=reply["about"])
+        except (OSError, ValueError) as error:
+            print(f"steam: {error!r}", file=sys.stderr, flush=True)
+            raise Problem("the helper for steam isn't answering", 502)
+    if "error" in reply:
+        raise Problem(reply["error"], reply.get("status", 500))
+    return reply
+
+
 def home_address():
     """This computer's address on the network at home. Nothing is sent: it only asks which way it would go."""
     with contextlib.suppress(OSError), contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as way:
@@ -684,11 +704,11 @@ def home_address():
     return None
 
 
-def ask_helper(path, request, body=None, size=0):
+def ask_helper(path, request, body=None, size=0, patience=60):
     """Send one request to files.py, with an optional upload, and return its answer."""
     try:
         with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(60)
+            sock.settimeout(patience)
             sock.connect(path)
             sock.sendall(json.dumps(request).encode() + b"\n")
             refused = False
@@ -807,7 +827,7 @@ class Panel:
         for server in self.servers.values():
             if not server.get("unit"):  # not built yet. install.sh restarts the panel once it is
                 continue
-            if server.get("updates_socket"):
+            if server.get("updates_socket") or "workshop" in abilities(server):
                 threading.Thread(target=self.check_daily, args=(server,), daemon=True).start()
             if "schedule" in games.of(server).can:
                 threading.Thread(target=self.watch_empty, args=(server,), daemon=True).start()
@@ -1377,7 +1397,7 @@ class Panel:
 
     def locked(self, server):
         """The settings someone locked on the page. Both start out locked."""
-        return [key for key in LOCKS if self.locks.get(server["id"], {}).get(key, True)]
+        return [key for key in LOCKS.get(server.get("players") or server["id"], ()) if self.locks.get(server["id"], {}).get(key, True)]
 
     def status(self, server, info, found=None):
         active = info.get("ActiveState", "")
@@ -1589,7 +1609,7 @@ class Panel:
             return {"ok": True}
         if action == "lock":
             key, on = body.get("key"), body.get("on")
-            if key not in LOCKS or not isinstance(on, bool):
+            if key not in LOCKS.get(server.get("players") or ident, ()) or not isinstance(on, bool):
                 raise Problem("bad request", 400)
             with self.lock:
                 self.locks.setdefault(ident, {})[key] = on
@@ -1615,6 +1635,8 @@ class Panel:
                 raise Problem("a backup is running, and stopping now could spoil it. try again when it's done, in about two minutes.")
             if action == "apply" and server.get("files_socket") and server.get("backup_unit"):
                 self.begin_apply(server, body)
+            elif action == "apply" and "workshop" in abilities(server) and server.get("backup_unit"):
+                self.begin_mods(server, body)
             elif action in ("stop", "restart") and self.online_players(server, 3):
                 self.begin(server, "warning", self.run_power, action, why)
             elif action in ("start", "stop", "restart"):
@@ -1655,6 +1677,17 @@ class Panel:
         server = self.server(ident)
         if request.get("op") == "players" and "players" in abilities(server) and not server.get("files_socket"):
             return self.known_players(server)
+        if "workshop" in abilities(server) and request.get("op") in ("extras", "change", "undo", "clear", "restore", "empty", "mode"):
+            if request["op"] == "extras":
+                return self.mods(server)
+            self.need_quiet(server)
+            do = request.get("do") if request["op"] == "change" else request["op"]
+            if do == "add":  # that goes through update(), which downloads it first
+                raise Problem("unknown action", 404)
+            found = self.mods(server, {**request, "op": "change", "do": do})
+            if do == "empty":
+                note(server, "emptied the trash")
+            return found
         if not server.get("files_socket"):
             raise Problem("this server has no files page", 404)
         if request.get("op") not in ("read", "extras", "players"):
@@ -1666,6 +1699,7 @@ class Panel:
         if request.get("op") == "players":  # who was removed from the list stays off it, until they play again or get a role
             gone = self.forgotten.get(server["id"], {})
             reply["players"] = [p for p in reply["players"] if not (p["id"] in gone and not (p["op"] or p["listed"] or p["banned"]) and (p["seen"] or 0) <= gone[p["id"]])]
+            reply["join"] = {"address": home_address(), "port": server.get("game_port") or 25565}
         if before is not None:
             self.hold_change(server, before, reply["text"])
         if request.get("op") == "write":
@@ -2296,7 +2330,8 @@ class Panel:
     def check_daily(self, server):
         time.sleep(FIRST_LOOK)
         try:
-            self.helper(server, {"op": "extras"})  # says which Minecraft this is, so its lists are made without waiting for a visit
+            if server.get("files_socket"):
+                self.helper(server, {"op": "extras"})  # says which Minecraft this is, so its lists are made without waiting for a visit
         except Exception as error:
             print(f"first look: {error}", file=sys.stderr, flush=True)
         while True:
@@ -2309,6 +2344,8 @@ class Panel:
             time.sleep(3600)
 
     def check_updates(self, server):
+        if "workshop" in abilities(server):
+            return self.check_mods(server)
         found = self.helper(server, {"op": "extras"})
         setup = known_setup(found)
         game, paper = setup["version"], setup["mode"] == "paper"
@@ -2405,8 +2442,208 @@ class Panel:
             self.helper(server, {"op": "cancel", "kind": "mods", "file": new["file"]})  # a different mod with that name
         raise last or Problem(f"i couldn't find {ident} on modrinth. add it by hand, or turn off the mod that needs it.")
 
+    # Zomboid's mods come from the Steam Workshop. workshop.py asks Steam and downloads, zomboid.py knows what the server uses.
+
+    def mods(self, server, request=None):
+        """What the add-ons page shows, after a change if there is one."""
+        found = ask_helper(server["options_socket"], request or {"op": "mods"})
+        known = self.updates.get(server["id"]) or {}
+        for item in found["items"]:
+            new = (known.get("items") or {}).get(item["id"]) or {}
+            item["update"] = bool(item["on"] and item["made"] and new.get("updated", 0) > item["made"] and item["wait"] != "update")
+            item["gone"] = bool(known) and item["id"] in (known.get("asked") or []) and (not new or new["banned"])
+        newest = known.get("game") or {}
+        here = found["game"]["build"]
+        found["upgrade"] = newest if here and newest and not found["next"] and int(newest["build"]) > int(here) else None
+        found["updates"] = {"time": known["time"]} if known else None
+        return found
+
+    def check_mods(self, server):
+        found = ask_helper(server["options_socket"], {"op": "mods"})
+        ids, updates = [item["id"] for item in found["items"]], {"time": int(time.time() * 1000)}
+        if ids:
+            updates.update(asked=ids, items=ask_steam(server["workshop_socket"], {"op": "details", "have": ids})["items"])
+        try:
+            updates["game"] = ask_steam(server["workshop_socket"], {"op": "newest"})
+        except Problem as problem:  # the mods still count
+            updates["game"] = (self.updates.get(server["id"]) or {}).get("game")
+            print(f"update check: {problem}", file=sys.stderr, flush=True)
+        with self.lock:
+            self.updates[server["id"]] = updates
+            save_state("updates.json", self.updates)
+
+    def change_mods(self, server, body):
+        op = body.get("op")
+        if op == "check":
+            self.check_mods(server)
+        elif op == "look":
+            have = [item["id"] for item in ask_helper(server["options_socket"], {"op": "mods"})["items"]]
+            return {**ask_steam(server["workshop_socket"], {"op": "look", "text": str(body.get("text") or ""), "have": have}), "have": have}
+        elif op == "add":
+            ids = [i for i in body.get("ids") or [] if isinstance(i, str) and re.fullmatch(r"\d{6,20}", i)]
+            if not ids:
+                raise Problem("bad request", 400)
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_add, ids)
+        elif op == "get":
+            newer = {item["id"] for item in self.mods(server)["items"] if item["update"]}
+            ids = [i for i in body.get("ids") or [] if i in newer]
+            if not ids:
+                raise Problem("there's no update for that mod. check for updates again.", 404)
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_get, ids)
+        elif op == "prepare":
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_new_game)
+        else:
+            raise Problem("unknown action", 404)
+        return self.mods(server)
+
+    def run_add(self, server, job, ids):
+        """Download mods, and put them with the waiting changes. The server isn't touched."""
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        game = self.mods(server)["game"]["version"]
+        got = ask_steam(server["workshop_socket"], {"op": "fetch", "ids": ids, "game": game}, job["steps"][0])["items"]
+        empty = [item["name"] for item in got if not any(not mod["old"] for mod in item["mods"])]
+        good = [item["id"] for item in got if item["name"] not in empty]
+        if good:
+            self.mods(server, {"op": "change", "do": "add", "ids": good})
+            note(server, "downloaded " + ", ".join(item["name"] for item in got if item["id"] in good)[:300])
+        if empty:
+            self.mods(server, {"op": "change", "do": "drop", "ids": [item["id"] for item in got if item["id"] not in good]})
+            raise Problem(" and ".join(empty) + (" was" if len(empty) == 1 else " were") + " made for build 41, an older version of the game, so "
+                          + ("it wasn't" if len(empty) == 1 else "they weren't") + " added." + (" the rest waits for a restart." if good else ""))
+        self.close(job, "done")
+        job["step"] = "ready"
+
+    def run_get(self, server, job, ids):
+        """Download the new versions of mods. They wait next to the ones in use until the restart."""
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        ask_steam(server["workshop_socket"], {"op": "fetch", "ids": ids, "game": self.mods(server)["game"]["version"]}, job["steps"][0])
+        self.close(job, "done")
+        job["step"] = "ready"
+
+    def run_new_game(self, server, job):
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        ask_steam(server["workshop_socket"], {"op": "game"}, job["steps"][0])
+        self.close(job, "done")
+        job["step"] = "ready"
+
+    def begin_mods(self, server, body):
+        found = self.mods(server)
+        if not found["pending"] and not found["next"]:
+            raise Problem("there are no changes waiting")
+        if found["problems"]:
+            raise Problem("not yet: " + ". ".join(p["text"] for p in found["problems"][:5]) + ".", 422)
+        if self.backing_up(server):
+            raise Problem("a backup is running. wait for it to finish.")
+        for other in self.servers.values():
+            if other is not server and other.get("unit") and unit_info(other["unit"]).get("ActiveState") in ("active", "activating"):
+                raise Problem(f"{other['name']} is running, and there's room for one game at a time. stop it first.")
+        self.sure_players(server)
+        agreed = body.get("players")
+        self.begin(server, "backup", self.run_mods, found, agreed if isinstance(agreed, int) else 0)
+
+    def run_mods(self, server, job, found, agreed):
+        self.announce(server, "An update is being prepared. You can keep playing, and there's a countdown before any restart.")
+        try:
+            self.run_mod_changes(server, job, found, agreed)
+        except Problem:
+            if agreed:
+                self.announce(server, "The update is on hold for now.")
+            raise
+
+    def run_mod_changes(self, server, job, found, agreed):
+        """Back up, stop, put the changes in, and start. zomboid.py sets the world and the old mods aside while it's off, so if the
+        server doesn't come up with the changes, everything goes back to that moment."""
+        backed_up = time.time() - job["backed_up"] <= 600
+        # The game gets the newest version of its mods whenever it starts, so updates that aren't downloaded yet come along too.
+        fetch = [item["id"] for item in found["items"] if item["on"] and (item["update"] or item["unread"])]
+        newer = [item["id"] for item in found["items"] if item["update"] or item["wait"] == "update"]
+        self.plan(server, job, *["download"] if fetch else [], *[] if backed_up else ["backup"], *["warning"] if agreed else [], "stop", "swap", "starting")
+        if fetch:
+            self.go(job, "download")
+            ask_steam(server["workshop_socket"], {"op": "fetch", "ids": fetch, "game": found["game"]["version"]}, job["steps"][0])
+            now = self.mods(server)["problems"]  # a newer version can need something the old one didn't
+            if now:
+                raise Problem("nothing was restarted. " + ". ".join(p["text"] for p in now[:5]) + ".")
+        if not backed_up:
+            self.back_up(server, job)
+        online = self.need_players(server, agreed)
+        if online:
+            self.go(job, "warning")
+            self.count_down(server, "restarts for an update", "The world is saved first, and it's back in a minute or two.")
+        if restore_running(server) or self.backing_up(server):
+            raise NotNow("a backup or a restore is running, so nothing was restarted. try again when it's done.")
+        self.need_players(server, max(agreed, online))
+        was_on = unit_info(server["unit"]).get("ActiveState") in ("active", "activating")
+        self.go(job, "stop")
+        if was_on and systemctl("stop", server["unit"], 400):
+            raise Problem("the server didn't stop, so nothing was changed. look at the console.")
+        self.go(job, "swap")
+        try:
+            ask_helper(server["options_socket"], {"op": "arm"}, patience=1800)
+        except Problem as problem:
+            with contextlib.suppress(Problem):
+                ask_helper(server["options_socket"], {"op": "back"}, patience=1800)
+            if was_on:
+                systemctl("start", server["unit"], 300)
+            raise problem
+        job["backed_up"] = 0
+        self.go(job, "starting")
+        began = time.time()
+        if not systemctl("start", server["unit"], 300) and self.wait_loaded(server, began):
+            ask_helper(server["options_socket"], {"op": "settled"}, patience=600)
+            self.close(job, "done")
+            said = what_it_said(server, began)
+            job.update(step="done", done="the changes are in and the server is back online." + (" but the game couldn't find " + ", ".join(said["lost"][:5]) + "." if said["lost"] else ""))
+            words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "change": "changed", "order": "changed", "update": "updated"}
+            parts = (["a new version of zomboid"] if found["next"] else []) + [f"{words[c['do']]} {c['name']}" for c in found["pending"]] + \
+                [f"updated {item['name']}" for item in found["items"] if item["update"]]
+            note(server, "the changes went in: " + ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else ""))
+            return
+        said = what_it_said(server, began)
+        reason = " the game said: " + ". ".join(said["why"][:2]) + "." if said["why"] else " the console shows what went wrong."
+        self.close(job, "failed")
+        self.go(job, "undo")
+        note(server, "the server didn't come back with the changes, so they're being undone", True)
+        systemctl("stop", server["unit"], 400)
+        ask_helper(server["options_socket"], {"op": "back"}, patience=1800)
+        kept = "what you added is still in the list, turned off."
+        if newer:  # Steam only gives the newest version of a mod, so the old ones can't come back
+            for item in newer:
+                self.mods(server, {"op": "change", "do": "off", "id": item})
+            ask_helper(server["options_socket"], {"op": "arm"}, patience=1800)
+            names = [item["name"] for item in found["items"] if item["id"] in newer]
+            kept = " and ".join(names[:3] if len(names) < 4 else [*names[:2], f"{len(names) - 2} more"]) + (" is" if len(names) == 1 else " are") + " off now, because steam only gives the newest version."
+        began = time.time()
+        if not systemctl("start", server["unit"], 300) and self.wait_loaded(server, began):
+            ask_helper(server["options_socket"], {"op": "settled"}, patience=600)
+            self.close(job, "done")
+            raise Problem("the server didn't come back with the changes, so i put everything back how it was. it's online again, and " + kept + reason)
+        raise Problem("the server didn't come back with the changes. i put the old ones back, but it still isn't online. look at the console." + reason)
+
+    def wait_loaded(self, server, began):
+        """Zomboid stays running when it can't load its world, so its console says if that happened."""
+        while time.time() - began < server.get("mods_seconds", 900):
+            info = unit_info(server["unit"])
+            if info.get("ActiveState") not in ("active", "activating", "reloading") or what_it_said(server, began)["over"]:
+                return False
+            if self.status(server, info)["status"] == "online":
+                return True
+            time.sleep(server.get("poll_seconds", 2))
+        return False
+
     def update(self, ident, body):
         server = self.server(ident)
+        if "workshop" in abilities(server):
+            return self.change_mods(server, body)
         if not server.get("updates_socket"):
             raise Problem("this server has no update checker", 404)
         op = body.get("op")
@@ -3049,6 +3286,15 @@ def changed(found):
     return ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else "")
 
 
+def what_it_said(server, began):
+    """What Zomboid's log says about a start: if it gave up, why, and which mods it couldn't find."""
+    out = run("journalctl", f"_SYSTEMD_UNIT={server['unit']}", f"--since=@{int(began)}", "-o", "cat", "--no-pager", "-q").stdout
+    why = re.findall(r"^\s*(?:java|zombie)[\w.$]*(?:Exception|Error): (.+?)(?: at [\w$.]+\(.*)?$", out, re.M)
+    dull = re.compile(r"/|World loading could not proceed|Exception Thrown", re.I)  # it can't find some folder in almost every mod
+    return {"over": "> Server Terminated." in out, "why": [w.strip(" .")[:200] for w in dict.fromkeys(why) if not dull.search(w)],
+            "lost": list(dict.fromkeys(re.findall(r'required mod "([^"]{1,100})" not found', out)))}
+
+
 def joined_since(server, began):
     """Has anyone joined since then, even if they've left again? Chat that says so only costs an extra backup."""
     out = run("journalctl", f"_SYSTEMD_UNIT={server['unit']}", f"--since=@{int(began)}", "-o", "cat", "--no-pager", "-q").stdout
@@ -3543,6 +3789,17 @@ class Handler(BaseHTTPRequestHandler):
         if skin and player:
             self.need_session()
             return self.reply(200, self.panel.skin(skin[1], player[1], bool(player[3]), bool(player[2])), "image/png", cache="private, max-age=" + ("86400" if self.panel.server(skin[1]).get("updates_socket") else "120"))
+        picture = re.fullmatch(r"/api/([a-z0-9]+)/picture", url.path)
+        shown = re.fullmatch(r"id=([0-9]{6,20})", url.query)
+        if picture:
+            self.need_session(owner=True)
+            server = self.panel.server(picture[1])
+            if not shown or "workshop" not in abilities(server):
+                raise Problem("not found", 404)
+            found = ask_steam(server["workshop_socket"], {"op": "picture", "id": shown[1]})
+            if found["kind"] not in ("image/png", "image/jpeg", "image/gif"):
+                raise Problem("not found", 404)
+            return self.reply(200, base64.b64decode(found["data"]), found["kind"], cache="private, max-age=86400")
         raise Problem("not found", 404)
 
     def send_backup(self, ident, wanted):

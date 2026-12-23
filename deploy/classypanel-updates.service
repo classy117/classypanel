@@ -1,5 +1,5 @@
 [Unit]
-Description=classypanel update checker and downloader, the only part that goes online
+Description=classypanel update checker and downloader, for Minecraft and its mods
 Requires=classypanel-updates.socket
 
 [Service]

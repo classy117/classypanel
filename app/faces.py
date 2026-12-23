@@ -373,6 +373,11 @@ def portrait(media, pictures, look, player, turned=False, whole=False):
         raise ValueError("no pictures yet")
     skin = (skin[0], skin[1], bytearray(skin[2]))
     parts, covered, hats, dressed = [], [], set(), False
+    for one in look.get("stubble") or ():
+        what = clothing(media, one)
+        printed = what and what["prints"] and picture(what["prints"][0])
+        if printed and not turned:
+            print_on(skin, printed, (255, 255, 255))
     for worn in look.get("worn") or ():
         what = clothing(media, worn["item"])
         if not what:

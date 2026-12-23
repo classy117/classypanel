@@ -6,7 +6,7 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minut
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 let wasOffline = null;
-let current = recently().server || '', cursor = '', last = null, timer = 0, asking = null, later = null, shown = '', busy = false, turn = 0;
+let current = localStorage.getItem('server') || '', cursor = '', last = null, timer = 0, asking = null, later = null, shown = '', busy = false, turn = 0;
 
 // Where you were when you left, if that's only just now.
 function recently() {
@@ -257,7 +257,8 @@ function addLines(lines, kind, older) {
 
 // ---------- the chat ----------
 
-const ids = {}, faceless = [];  // who has which skin, and the faces that wait for that
+let ids = {};
+const faceless = [];  // who has which skin, and the faces that wait for that
 let talking = null, chatDay = '', looking = false;
 
 // The console and the chat share one place. The chat counts what you miss while the console is showing.
@@ -384,8 +385,10 @@ async function findFaces() {
   const id = current;
   try {
     const found = await files({ op: 'players' });
-    for (const p of found.players) ids[p.name] = p.id;
-    if (id === current) colors = found.colors || {};
+    if (id === current) {
+      for (const p of found.players) ids[p.name] = p.id;
+      colors = found.colors || {};
+    }
   } catch (error) { /* they keep their letter */ }
   looking = false;
   for (const nick of $('chat').querySelectorAll('.nick')) tint(nick);
@@ -662,8 +665,14 @@ function draw(data) {
     localStorage.setItem('version', data.version);
     if (before && before !== data.version) toast('updated to version ' + data.version, 'new');
   }
+  if (!last || last.id !== data.id) {  // someone can have the same name in both games, with another face
+    ids = {};
+    colors = {};
+    faceless.length = looked = 0;
+  }
   last = data;
   current = data.id;
+  localStorage.setItem('server', current);  // it opens on this one again, however long it was closed
   setText('host', data.host);
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
   drawLocks(data);
@@ -2290,10 +2299,11 @@ $('lookHow').hidden = $('lookPick').hidden = !folders;
 $('lookElse').hidden = folders;
 $('lookButton').onclick = () => { $('lookFiles').value = ''; $('lookFiles').click(); };
 // Its name in the game's own lists: from the textures folder on, in small letters. The body's are known by just their name.
-function pictureName(file, wanted) {
+function pictureNames(file, wanted) {
   const path = ('/' + (file.webkitRelativePath || file.name)).replace(/\.png$/i, ''), from = path.toLowerCase().indexOf('/textures/');
   const long = path.slice(from < 0 ? 1 : from + 10).toLowerCase(), short = path.split('/').pop();
-  return wanted.has(long) ? long : wanted.has(short) ? short : '';
+  // Another folder can have a picture with the same name, so only these two places count.
+  return [wanted.has(long) && long, wanted.has(short) && [short, 'body/' + short].includes(long.replace(/[^/]+$/, short)) && short].filter(Boolean);
 }
 $('lookFiles').onchange = () => {
   const id = current, chosen = [...$('lookFiles').files], send = (request) => api('/api/' + id + '/options', request);
@@ -2302,8 +2312,7 @@ $('lookFiles').onchange = () => {
     try {
       const { pictures, needed } = await send({ op: 'wanted' }), wanted = new Set(pictures), found = new Map();
       for (const file of chosen) {
-        const name = /\.png$/i.test(file.name) && file.size < 1.5e6 && pictureName(file, wanted);
-        if (name && !found.has(name)) found.set(name, file);
+        if (/\.png$/i.test(file.name) && file.size < 1.5e6) for (const name of pictureNames(file, wanted)) found.set(name, file);
       }
       const without = needed.filter((name) => !found.has(name));
       if (without.length) return showProblem(found.size ? 'that folder has some of the pictures, but not ' + without.slice(0, 3).join(', ') + (without.length > 3 ? ' and ' + (without.length - 3) + ' more' : '') + '. pick the whole textures folder.' : 'the game\'s pictures aren\'t in that folder. pick media, then textures, in the folder of project zomboid.');

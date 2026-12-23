@@ -1,5 +1,10 @@
 # Patch notes
 
+## 1.41.1: Same name, new face (2026-12-22)
+- Added: the panel opens on the server you were last on, on each device. Everything else still starts folded up on the overview.
+- Added: stubble shows on zomboid players.
+- Fixed: a player with the same name in both games had the wrong picture in the chat.
+
 ## 1.41.0: Dressed to survive (2026-12-22)
 - Added: zomboid players show up in what they're wearing: clothes, hats, glasses and bags. It comes from the save, so it's a few minutes behind while they play, and it stays the way they left. Pick the game's textures folder on the players page once more to add the clothes.
 - Added: the whole character on each zomboid player's page, from head to toe. It can be poked too.

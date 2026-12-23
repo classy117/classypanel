@@ -414,6 +414,9 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   assert.equal(dirty(), false); assert.match($('worldNote').textContent, /restart the server/);
   // Zomboid's players: other names, other words, and reactions of their own.
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players'], chat: [{ time: 1, level: 'INFO', text: '', chat: { who: '', text: 'Big Al-2 left the game', about: 'Big Al-2' } }] });
+  // The same name in both games is two faces, and the app opens on the server it was on.
+  Object.assign(state, { id: 'minecraft', files: true, players: { online: 1, max: 20, names: ['Boss'], ids: { Boss: 'c'.repeat(32) } } }); await refresh(); assert.deepEqual([ids.Boss, localStorage.getItem('server')], ['c'.repeat(32), 'minecraft']);
+  Object.assign(state, { id: 'zomboid', files: false, players: { online: 0, max: 8, names: [], ids: {} } }); await refresh(); assert.deepEqual([ids.Boss, localStorage.getItem('server')], [undefined, 'zomboid']);
   crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
   await refresh(); openPage('players'); await settle();
   assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);

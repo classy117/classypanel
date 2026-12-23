@@ -2944,7 +2944,7 @@ PZ_LUA = """SandboxVars = {
 """
 
 
-def rest_of_character(worn, hours, killed):
+def rest_of_character(worn, hours, killed, body=()):
     """What the game writes in a character's save after their hair: what they carry, and which of that they wear."""
     text = lambda words: struct.pack(">h", len(words)) + words.encode()  # noqa: E731
 
@@ -2954,7 +2954,7 @@ def rest_of_character(worn, hours, killed):
 
     def visual(name, tint=(), choice=None):
         return bytes([bool(tint) | (4 if choice is not None else 0)]) + text("Base." + name) + text("") + text(name) + bytes(tint) + (bytes([choice]) if choice is not None else b"") + b"\2\0\0" + bytes(5)
-    out = bytes(4) + text("") + b"\0" + text("none") + b"\1" + struct.pack(">h", len(worn) + 1) + item(b"", 3) + b"".join(item(visual(name, **more)) for name, more in worn)
+    out = bytes(3) + bytes([len(body)]) + b"".join(visual(name) for name in body) + text("") + b"\0" + text("none") + b"\1" + struct.pack(">h", len(worn) + 1) + item(b"", 3) + b"".join(item(visual(name, **more)) for name, more in worn)
     out += b"\1" + struct.pack(">i", 50) + b"skills \1\0\x08base:x" + bytes(20) + struct.pack(">di", hours, killed) + bytes([len(worn)])  # with something that only looks like it
     return out + b"".join(text("base:hat") + struct.pack(">h", 3 + n) for n in range(len(worn))) + bytes(30)
 
@@ -3198,6 +3198,12 @@ class ZomboidSettingsTest(unittest.TestCase):
             self.assertTrue(any(green > 60 and not red * 2 > green for red, green, blue in seen))  # the shirt, in its own color
             self.assertFalse(any(red > 60 and not green and not blue for red, green, blue in seen))
         self.assertEqual(len(os.listdir(f"{self.dir}/pz/panel-files/faces")), 4)
+
+    def test_stubble(self):
+        """It's kept with the wounds, and printed on the skin."""
+        start = self.character()
+        look = zomboid.look_of(start[:start.index(b"\0\3Bob") + 5] + rest_of_character([("Shirt", {})], 5, 6, ["Wound_Neck", "M_Beard_Stubble"]))
+        self.assertEqual((look["stubble"], look["worn"], look["killed"]), (["M_Beard_Stubble"], [{"item": "Shirt"}], 6))
 
     def test_a_save_that_changed(self):
         """After an update of the game the last part may be somewhere else. The face is still right then."""

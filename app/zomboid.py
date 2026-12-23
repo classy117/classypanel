@@ -482,8 +482,9 @@ def look_of(data):
         with contextlib.suppress(struct.error, ValueError):
             for _ in range(3):  # blood, dirt and holes
                 skip(take("B"))
-            for _ in range(take("B")):  # wounds and bandages
-                visual()
+            stubble = [one["item"] for one in [visual() for _ in range(take("B"))] if one["item"].endswith("_Stubble")]  # the rest are wounds and bandages
+            if stubble:
+                look["stubble"] = stubble
             text()
             flags = take("B")
             colors(flags & 1), colors(flags & 2)
@@ -514,7 +515,7 @@ def portrait(player, turned, whole):
         have = sorted((one.name, one.stat().st_mtime_ns) for one in os.scandir(PICTURES))  # a folder changes when something is added to it
     except FileNotFoundError:
         raise Problem("the game's pictures aren't here yet", 404)
-    path = os.path.join(FACES, hashlib.sha256(json.dumps([2, player[:4], look, turned, whole, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
+    path = os.path.join(FACES, hashlib.sha256(json.dumps([3, player[:4], look, turned, whole, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
     with drawing:
         if not os.path.exists(path):
             try:

@@ -238,7 +238,7 @@
           <div><dt>time played</dt><dd id="personPlayed"></dd></div>
           <div><dt>first visit</dt><dd id="personFirst"></dd></div>
           <div><dt>deaths</dt><dd id="personDeaths"></dd></div>
-          <div><dt>distance travelled</dt><dd id="personFar"></dd></div>
+          <div><dt id="personFarWhat">distance travelled</dt><dd id="personFar"></dd></div>
         </dl>
         <section id="visitsBox" hidden>
           <h3>visits</h3>
@@ -252,15 +252,26 @@
             <button id="bannedMore" class="plain fold" aria-expanded="false" aria-controls="banned" hidden></button>
             <div id="banned" hidden></div>
           </div>
+          <section id="lookBox" class="owner-only" hidden>
+            <div class="row"><h2>faces</h2></div>
+            <div class="glass box">
+              <p>show everyone the way they look in the game. the panel draws their faces with zomboid's own pictures, so it needs them from your copy of the game, once.</p>
+              <p id="lookHow">in steam, right-click project zomboid and choose manage, then browse local files. the folder to pick here is <b>media</b>, then <b>textures</b>. your browser may ask if you want to upload everything in it, but only 27 small pictures are sent, and only to your own server.</p>
+              <p id="lookElse" hidden>open the panel on the computer that has zomboid to add them.</p>
+              <div id="lookPick" class="pad"><button id="lookButton" class="btn small turns" type="button">choose the folder</button></div>
+              <input id="lookFiles" type="file" webkitdirectory multiple hidden>
+            </div>
+          </section>
         </section>
         <section class="half">
           <div class="row"><h2>whitelist</h2></div>
           <div class="glass box">
             <label class="setting"><span><span>only let these players in</span><small id="listText"></small></span><input id="listToggle" type="checkbox" role="switch" class="switch-box" aria-label="only let these players in" aria-describedby="listText"></label>
             <form id="allowForm">
-              <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="16" required>
+              <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="50" required>
               <button id="allow" class="btn small" type="submit">add player</button>
             </form>
+            <p id="allowNote" hidden>new players pick their own password the first time they join, so nobody else can use their name after that.</p>
             <div id="listed"></div>
           </div>
         </section>

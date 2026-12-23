@@ -6,6 +6,7 @@ KINDS at the bottom, and its "players" in servers.json.
 
 Python standard library only, like the panel.
 """
+import hashlib
 import json
 import re
 import socket
@@ -20,6 +21,7 @@ class Game:
     #   tell        the panel can send everyone a message
     #   rules       game rules and server settings in the panel
     #   players     the players page: who has played, whitelist, operators, bans
+    #   log         what Minecraft's log has to say: its warnings, and what happened before
     #   revive      start it again after a crash that looks like a normal stop
     #   notice      tell players why it's off, on its port, while it's off
     #   schedule    planned restarts, which wait until nobody is online
@@ -37,6 +39,15 @@ class Game:
     def tell_command(self, text, who=None):
         """The console command that shows text to everyone, or to who."""
         return None
+
+    # What the players page can do, as console commands. The game does it, and its answer is shown.
+    commands = {}
+    name = re.compile(r"(?!)")  # what a player can be called
+    name_rule = ""
+
+    def arrived(self, reply):
+        """Did everyone get that message? Its answer says so."""
+        return not reply
 
 
 def recv_exact(sock, count):
@@ -89,7 +100,11 @@ def minecraft_players(port):
 
 class Minecraft(Game):
     kind = "minecraft"
-    can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace", "schedule"})
+    can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace", "schedule", "log"})
+    commands = {"kick": "kick {}", "ban": "ban {}", "unban": "pardon {}", "op": "op {}", "deop": "deop {}",
+                "allow": "whitelist add {}", "disallow": "whitelist remove {}", "whitelist-on": "whitelist on", "whitelist-off": "whitelist off"}
+    name = re.compile(r"[A-Za-z0-9_]{1,16}")
+    name_rule = "they have up to 16 letters, numbers and underscores."
     stop_command = re.compile(r"\s*/?((minecraft:)?execute\b.*\brun\s+)?(minecraft:)?stop\s*", re.S)
     lag_line = r"[/ ]WARN\]: Can't keep up"  # Paper writes "[12:00:01 WARN]: "
 
@@ -105,7 +120,12 @@ class Minecraft(Game):
 class Zomboid(Game):
     """Project Zomboid's dedicated server. Its RCON is set in servertest.ini, and stays off until it has a password."""
     kind = "zomboid"
-    can = frozenset({"tell", "schedule"})
+    can = frozenset({"chat", "tell", "schedule", "players"})
+    # The whitelist itself is a setting, so the panel turns it on and off there. Without a password, a player picks one the first time.
+    commands = {"kick": 'kickuser "{}"', "ban": 'banuser "{}"', "unban": 'unbanuser "{}"', "op": 'setaccesslevel "{}" admin', "deop": 'setaccesslevel "{}" user',
+                "allow": 'adduser "{}"', "disallow": 'removeuserfromwhitelist "{}"'}
+    name = re.compile(r"""(?! )[^;@$,/\\.'?"\x00-\x1f\x7f]{2,50}(?<! )""")  # as the game has it. no quotes, so it can't end the command early
+    name_rule = "they have at least two letters, and no quotes, commas, dots or question marks."
     stop_command = re.compile(r"\s*/?quit\s*", re.I)
     reload_command = "reloadoptions"
     needs_restart = re.compile(r"MaxPlayers|Public(Name|Description)?|Password|Voice\w+|Discord\w+|WebhookAddress|SteamVAC|DoLuaChecksum|LoginQueue\w+|"
@@ -118,13 +138,21 @@ class Zomboid(Game):
         if not found:
             raise ValueError("unexpected reply")
         names = [line[1:].strip() for line in reply.splitlines() if line.startswith("-")][:20]
-        return {"online": int(found[1]), "max": server.get("max_players", 0), "names": names, "ids": {}}
+        return {"online": int(found[1]), "max": server.get("max_players", 0), "names": names, "ids": {name: self.ident(name) for name in names}}
+
+    @staticmethod
+    def ident(name):
+        """The page knows a player by 32 letters, for every game. Zomboid only has names, so it's made of that."""
+        return hashlib.sha256(name.lower().encode()).hexdigest()[:32]
 
     def tell_command(self, text, who=None):
         """A message across the top of everyone's screen. It can't go to one player, so then it says nothing."""
         if who:
             return None
         return 'servermsg "' + text.replace('"', "'") + '"'
+
+    def arrived(self, reply):
+        return "sent" in reply.lower()
 
 
 KINDS = {game.kind: game for game in (Minecraft(), Zomboid())}

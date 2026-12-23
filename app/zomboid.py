@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The panel's helper for Zomboid's settings. It runs as the zomboid user, has no network, and only the panel can reach its socket.
+"""The panel's helper for Zomboid: its settings, its players and its chat. It runs as the zomboid user, has no network, and only the
+panel can reach its socket.
 
 Zomboid keeps its settings in two files, in data/Server: NAME.ini for the server, and NAME_SandboxVars.lua for the world. It
 writes what each one means above it, with the lowest, highest and usual value, and the choices of a menu. So nothing of that
@@ -8,18 +9,36 @@ comes with classypanel: the page shows what this server's own files say, also ab
 A change only touches its own line, so the rest of a file stays exactly as it was. The versions from before are kept in
 /opt/zomboid/panel-files/versions, only for repairs by hand.
 
+Who may join, who is banned and everyone's role are in the game's own database, and it writes the chat and who came and went in its
+Logs folder. All of that is only read here. Changing it goes through the game's console.
+
 Python standard library only, like the panel.
 """
+import base64
+import contextlib
+import hashlib
 import json
 import os
 import re
 import socket
+import sqlite3
+import struct
 import sys
 import threading
 import time
+from urllib.parse import quote
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import faces
+import games
 
 BASE = os.environ.get("PZ_BASE", "/opt/zomboid")
 STORE = os.path.join(BASE, "panel-files", "versions")
+PICTURES = os.path.join(BASE, "panel-files", "pictures")  # the game's own, which the owner added
+FACES = os.path.join(BASE, "panel-files", "faces")  # what was drawn with them
+MEDIA = os.path.join(BASE, "server", "media")
+ident = games.Zomboid.ident
+drawing = threading.Lock()  # one face at a time, so the game keeps its processor
 PRESETS = os.path.join(BASE, "server", "media", "lua", "shared", "Sandbox")
 MAX_FILE = 2_000_000
 MAX_TEXT = 2000
@@ -45,8 +64,7 @@ class Problem(Exception):
         self.status = status
 
 
-def files():
-    """The two files, and what the page calls them."""
+def server_name():
     try:
         with open(os.path.join(BASE, "name")) as f:
             name = re.sub(r"[^a-z0-9_-]", "", f.read())
@@ -54,6 +72,12 @@ def files():
         name = ""
     if not name:
         raise Problem("this zomboid server has no name yet. run install-zomboid.sh again.", 500)
+    return name
+
+
+def files():
+    """The two files, and what the page calls them."""
+    name = server_name()
     folder = os.path.join(BASE, "data", "Server")
     return {"game": os.path.join(folder, name + ".ini"), "world": os.path.join(folder, name + "_SandboxVars.lua")}
 
@@ -271,8 +295,270 @@ def save(which, changes):
     return {"before": before}
 
 
+# ---------- players ----------
+
+ROLES = {"moderator", "admin", "gm", "observer"}  # the game's own roles that can do more than play
+
+
+def rows(path, question, *values):
+    """An answer from one of the game's databases, which it may be writing to. None if it isn't there yet."""
+    if not os.path.exists(path):
+        return None
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=3)) as base:
+            base.row_factory = sqlite3.Row
+            return [dict(row) for row in base.execute(question, values)]
+    except sqlite3.Error as error:
+        print(f"{os.path.basename(path)}: {error}", file=sys.stderr, flush=True)
+        raise Problem("the game's list of players can't be read right now. try again in a moment.", 503)
+
+
+def databases():
+    name = server_name()
+    return os.path.join(BASE, "data", "db", name + ".db"), os.path.join(BASE, "data", "Saves", "Multiplayer", name, "players.db")
+
+
+def players():
+    """Everyone with an account, and everyone with a character. An account is what the whitelist looks at."""
+    accounts, world = databases()
+    roles = {row["id"]: row["name"] for row in rows(accounts, "SELECT id, name FROM role") or []}
+    people = {}
+    for row in rows(accounts, "SELECT username, role FROM whitelist") or []:
+        role = roles.get(row["role"], "user")
+        people[row["username"].lower()] = {"name": row["username"], "listed": True, "op": role in ROLES, "role": role, "banned": role == "banned"}
+    for row in rows(world, "SELECT username, isDead FROM networkPlayers") or []:
+        one = people.setdefault(row["username"].lower(), {"name": row["username"], "listed": False, "op": False, "role": "user", "banned": False})
+        one["played"] = True
+    # Why, as the game wrote it down the last time.
+    for row in rows(accounts, "SELECT username, text FROM userlog WHERE type = 'Banned' ORDER BY id") or []:
+        one = people.get(str(row["username"]).lower())
+        if one and one["banned"]:
+            one["reason"] = str(row["text"] or "")[:200]
+    # The game's own account, for its console, isn't somebody.
+    own = people.get("admin")
+    if own and not own.get("played"):
+        own["own"] = True
+    closed = next((item["value"] != "true" for item in read_game(load(files()["game"]) or "") if item["key"] == "Open"), True)
+    return {"players": [{"id": ident(one["name"]), "seen": None, "reason": "", "played": False, **one} for one in people.values()], "whitelist": closed,
+            "pictures": {"wanted": sorted(faces.WANTED), "missing": sorted(name for name in faces.NEEDED if not os.path.exists(os.path.join(PICTURES, name + ".png")))}}
+
+
+def look_of(data):
+    """How a character looks, out of its place in the save. IsoPlayer.save writes it near the start: where they are, who they are, and
+    then their looks. None if it isn't as expected, for example after an update of the game."""
+    at = 0
+
+    def take(shape):
+        nonlocal at
+        found = struct.unpack_from(">" + shape, data, at)
+        at += struct.calcsize(">" + shape)
+        return found[0] if len(found) == 1 else found
+
+    def text():
+        nonlocal at
+        size = take("h")
+        if not 0 <= size <= 500 or at + size > len(data):
+            raise ValueError("no text here")
+        at += size
+        return data[at - size:at].decode()
+
+    def table(deep=0):
+        for _ in range(take("i")):
+            for part in range(2):  # the key and the value
+                kind = take("b")
+                if kind == 0:
+                    text()
+                elif kind == 1:
+                    take("d")
+                elif kind == 2 and part and deep < 20:
+                    table(deep + 1)
+                elif kind == 3:
+                    take("b")
+                else:
+                    raise ValueError("no table here")
+    try:
+        take("bb5fi")  # what it is, where, and which way they look
+        if take("b"):
+            table()
+        if not take("b"):
+            return None
+        take("i")
+        text(), text(), text()
+        woman = take("i") == 1
+        text()
+        if take("i"):
+            for _ in range(take("i")):
+                text()
+        flags = take("B")
+        look = {"woman": woman}
+        for flag, what in ((4, "hair"), (2, "beard"), (8, "skin")):
+            if flags & flag:
+                look[what + "_color"] = list(take("BBB"))
+        take("b")
+        look["tone"] = take("b")
+        take("b")
+        for flag, what in ((64, "skin"), (16, "beard"), (32, "hair")):
+            if flags & flag:
+                look[what] = text()
+        if not all(re.fullmatch(r"\w{0,60}", look.get(what, "")) for what in ("skin", "beard", "hair")):
+            return None
+        return look
+    except (struct.error, ValueError):
+        return None
+
+
+def person(player):
+    """What the save knows about one player."""
+    accounts, world = databases()
+    for row in rows(world, "SELECT username, isDead, data FROM networkPlayers ORDER BY id DESC") or []:
+        if ident(row["username"]) == player:
+            return {"character": True, "dead": bool(row["isDead"]), "look": look_of(row["data"] or b""), "survived": survived(row["username"])}
+    return {"character": False, "dead": False, "look": None, "survived": None}
+
+
+def portrait(player, turned):
+    """Their face as a png, drawn once for each way they looked. Who died is a zombie now, as it goes, until they start again."""
+    found = person(player)
+    look, turned = found["look"], turned or found["dead"]
+    if not look:
+        raise Problem("there's no character of them", 404)
+    try:
+        have = sorted((one.name, one.stat().st_mtime_ns) for one in os.scandir(PICTURES))
+    except FileNotFoundError:
+        raise Problem("the game's pictures aren't here yet", 404)
+    path = os.path.join(FACES, hashlib.sha256(json.dumps([1, player[:4], look, turned, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
+    with drawing:
+        if not os.path.exists(path):
+            try:
+                drawn = faces.face(MEDIA, PICTURES, look, player, turned)
+            except (OSError, ValueError, KeyError, IndexError, StopIteration, RuntimeError) as error:
+                print(f"face: {error!r}", file=sys.stderr, flush=True)
+                raise Problem("this face can't be drawn", 404)
+            os.makedirs(FACES, exist_ok=True)
+            for old in sorted(os.scandir(FACES), key=lambda one: one.stat().st_mtime)[:-200]:
+                os.unlink(old.path)
+            write_whole(path, drawn)
+        with open(path, "rb") as f:
+            return {"png": base64.b64encode(f.read()).decode()}
+
+
+def write_whole(path, data):
+    with open(path + ".new", "wb") as f:
+        f.write(data)
+    os.replace(path + ".new", path)
+
+
+def add_picture(name, data):
+    """One of the game's pictures, from the owner's own copy of the game."""
+    if name not in faces.WANTED:
+        raise Problem("that picture isn't needed", 400)
+    try:
+        data = base64.b64decode(data, validate=True)
+        faces.read_png(data)
+    except (TypeError, ValueError):
+        raise Problem(f"{name}.png isn't a picture from the game", 400)
+    os.makedirs(PICTURES, exist_ok=True)
+    write_whole(os.path.join(PICTURES, name + ".png"), data)
+    return {"ok": True}
+
+
+# ---------- what it writes in Logs ----------
+
+LINE = re.compile(r"\[(\d\d)-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d{3})\](?:\[\w+\])? (.*)", re.S)
+SAID = re.compile(r"Got message:ChatMessage\{chat=([^,]*), author='(.*?)', text='(.*)'\}\.?", re.S)
+CAME = re.compile(r'\S+ "(.+)" (fully connected|disconnected player) .*')
+DIED = re.compile(r"user (.+) died at .*")
+OPEN = {"General", "Local"}  # what anyone nearby can hear. What's said in private, or in a faction or a safehouse, stays there
+TAIL = 512_000  # bytes at the end of a log that are looked at
+
+
+def logs(kind, since=0):
+    """The newest of the game's logs of this kind, oldest first. At each start it puts the earlier ones in a folder of their own."""
+    base, found = os.path.join(BASE, "data", "Logs"), []
+    with contextlib.suppress(OSError):
+        for one in os.scandir(base):
+            inside = os.scandir(one.path) if one.is_dir(follow_symlinks=False) and one.name.startswith("logs_") else [one]
+            if inside != [one] and since and one.stat().st_mtime * 1000 < since - 86_400_000:
+                continue
+            for file in inside:
+                if file.name.endswith(f"_{kind}.txt") and file.is_file(follow_symlinks=False):
+                    changed = file.stat().st_mtime * 1000
+                    if changed >= since - 2000:
+                        found.append((changed, file.path))
+    return [path for _, path in sorted(found)[-30:]]
+
+
+def lines(kind, since=0):
+    """[when, text] for every line after that moment. A message can have more lines than one."""
+    for path in logs(kind, since):
+        with contextlib.suppress(OSError):
+            with open(path, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                f.seek(max(0, size - TAIL))
+                text = f.read().decode("utf-8", "replace")
+            item = None
+            for line in text.splitlines():
+                match = LINE.fullmatch(line)
+                if match:
+                    if item and item[0] > since:
+                        yield item
+                    day, month, year, hour, minute, second, part = (int(n) for n in match.groups()[:7])
+                    item = [int(time.mktime((2000 + year, month, day, hour, minute, second, 0, 0, -1))) * 1000 + part, match[8]]
+                elif item and len(item[1]) < 4000:
+                    item[1] += " " + line
+            if item and item[0] > since:
+                yield item
+
+
+def happened(since):
+    """Who came, left and died: [when, who, what], oldest first."""
+    found = []
+    for when, text in lines("user", since):
+        came, died = CAME.fullmatch(text), DIED.fullmatch(text)
+        if came:
+            found.append([when, came[1], "joined" if came[2] == "fully connected" else "left"])
+        elif died:
+            found.append([when, died[1], "died"])
+    return sorted(found, key=lambda e: e[0])
+
+
+def talk(since, most=300):
+    """The chat, and what happened to players, as the page shows it."""
+    found = []
+    for when, text in lines("chat", since):
+        match = SAID.fullmatch(text)
+        if match and match[1] in OPEN and match[2]:
+            found.append({"time": when, "who": match[2][:64], "text": plain(match[3])[:1000], "kind": "says"})
+    words = {"joined": "joined the game", "left": "left the game", "died": "died"}
+    found += [{"time": when, "who": "", "about": who[:64], "text": f"{who[:64]} {words[what]}"} for when, who, what in happened(since)]
+    return sorted((one for one in found if one["text"]), key=lambda one: one["time"])[-most:]
+
+
+def survived(name):
+    """How long their character lives already, in hours of the game's own time. It writes that down when they come and when they die."""
+    best = None
+    for when, text in lines("PerkLog"):
+        match = re.match(r"\[[^\]]*\]\[(.+?)\]\[[^\]]*\]\[.*\]\[Hours Survived: (\d+)\]", text)
+        if match and match[1].lower() == name.lower():
+            best = int(match[2])
+    return best
+
+
 def handle(request):
     op = request.get("op")
+    if op == "players":
+        return players()
+    if op == "person":
+        return person(str(request.get("id")))
+    if op == "face":
+        return portrait(str(request.get("id")), bool(request.get("turned")))
+    if op == "picture":
+        return add_picture(request.get("name"), request.get("data"))
+    if op in ("talk", "happened"):
+        since = request.get("since")
+        if not isinstance(since, int) or since < 0:
+            raise Problem("bad request", 400)
+        return {"events": happened(since)} if op == "happened" else {"lines": talk(since)}
     if op == "read":
         return settings()
     if op == "preset":

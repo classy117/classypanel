@@ -1,5 +1,6 @@
 """Runs the real panel against fake systemctl, journalctl and Minecraft. Touches nothing real."""
 import base64
+import contextlib
 import hashlib
 import hmac
 import html
@@ -24,8 +25,10 @@ import threading
 import time
 import unittest
 import unittest.mock
+import urllib.request
 import zipfile
-from urllib.parse import urlencode
+import zlib
+from urllib.parse import quote, urlencode
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa, utils
@@ -36,6 +39,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "app"))
 import compat  # noqa: E402
 import doorman  # noqa: E402
+import faces  # noqa: E402
 import panel  # noqa: E402
 import passkey  # noqa: E402
 import push  # noqa: E402
@@ -3046,6 +3050,128 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.sign_in()
         self.assertEqual(self.ask("/api/zomboid/options", {"op": "read"})[1]["world"], [])
         self.assertEqual(self.save("world", Zombies="1")[0], 409)
+
+    # Its players, its chat and their faces.
+
+    def people(self):
+        """Made-up accounts and characters, the way the game keeps them."""
+        import sqlite3
+        base = f"{self.dir}/pz/data"
+        with open(self.ini, "a") as f:
+            f.write("\nOpen=false\n")
+        for folder in ("db", "Saves/Multiplayer/knox", "Logs/logs_old"):
+            os.makedirs(f"{base}/{folder}")
+        for path, lines in ((f"{base}/db/knox.db", ["CREATE TABLE role (id INTEGER, name TEXT)", "INSERT INTO role VALUES (1, 'banned'), (2, 'user'), (7, 'admin')",
+                             "CREATE TABLE whitelist (username TEXT, role INTEGER)", "INSERT INTO whitelist VALUES ('admin', 7), ('Zo\u00eb', 2), ('Greg', 1), ('Boss Lady', 7)",
+                             "CREATE TABLE userlog (id INTEGER, username TEXT, type TEXT, text TEXT)", "INSERT INTO userlog VALUES (1, 'Greg', 'Banned', 'loud')"]),
+                            (f"{base}/Saves/Multiplayer/knox/players.db", ["CREATE TABLE networkPlayers (id INTEGER PRIMARY KEY, username TEXT, isDead BOOLEAN, data BLOB)"])):
+            with contextlib.closing(sqlite3.connect(path)) as db:
+                for line in lines:
+                    db.execute(line)
+                if "players.db" in path:
+                    db.executemany("INSERT INTO networkPlayers (username, isDead, data) VALUES (?, ?, ?)", [("Zo\u00eb", 0, self.character()), ("wan-derer", 1, b"\1\1not like that")])
+                db.commit()
+
+    @staticmethod
+    def character():
+        text = lambda words: struct.pack(">h", len(words)) + words.encode()  # noqa: E731
+        return (struct.pack(">bb5fi", 1, 1, 0, 0, 0, 0, 0, 1) + b"\1" + struct.pack(">i", 1) + b"\0" + text("key") + b"\1" + struct.pack(">d", 1) + b"\1" + struct.pack(">i", 1) +
+                text("Kate") + text("Smith") + text("x") + struct.pack(">i", 1) + text("nurse") + struct.pack(">i", 0) + bytes([4 | 64 | 32, 200, 100, 50]) +
+                struct.pack(">bbb", 0, 2, 0) + text("FemaleBody03") + text("Bob") + b"\0" * 50)
+
+    def log(self, name, *lines):
+        with open(f"{self.dir}/pz/data/Logs/{name}", "a", encoding="utf-8") as f:
+            for ago, text in lines:
+                f.write(time.strftime("[%d-%m-%y %H:%M:%S.000]", time.localtime(time.time() - ago)) + text + "\n")
+
+    def test_players(self):
+        self.people()
+        self.sign_in()
+        self.assertIn("players", self.ask("/api/state")[1]["can"])
+        self.log("a_user.txt", (7200, '[info] 7 "Zo\u00eb" fully connected (1,2,0).'), (3600, " user Zo\u00eb died at (1,2,0) (non pvp)."), (1800, ' 7 "Zo\u00eb" disconnected player (1,2,0).'))
+        self.log("a_PerkLog.txt", (1900, "[info] [7][Zo\u00eb][1,2,0][Login][Hours Survived: 93]."))
+        found = self.ask("/api/zomboid/files", {"op": "players"})[1]
+        people = {one["name"]: one for one in found["players"]}
+        self.assertEqual(set(people), {"Zo\u00eb", "Greg", "Boss Lady", "wan-derer"})  # not the game's own account
+        self.assertEqual([(people[n]["listed"], people[n]["op"], people[n]["banned"], people[n]["played"]) for n in ("Zo\u00eb", "Greg", "Boss Lady", "wan-derer")],
+                         [(True, False, False, True), (True, False, True, False), (True, True, False, False), (False, False, False, True)])
+        self.assertEqual((people["Greg"]["reason"], found["whitelist"]), ("loud", True))
+        self.assertAlmostEqual(people["Zo\u00eb"]["seen"] / 1000, time.time() - 1800, delta=5)
+        status, one = self.ask(f"/api/zomboid/person?player={people['Zo\u00eb']['id']}&name=Zo%C3%AB")
+        self.assertEqual((status, one["played"], one["deaths"], one["survived"], one["character"], len(one["visits"])), (200, 5400, 1, 93, True, 1))
+        self.assertEqual(one["look"], {"woman": True, "hair_color": [200, 100, 50], "tone": 2, "skin": "FemaleBody03", "hair": "Bob"})
+        self.assertIsNone(self.ask(f"/api/zomboid/person?player={people['wan-derer']['id']}&name=wan-derer")[1]["look"])
+
+    def test_player_actions(self):
+        self.people()
+        self.sign_in()
+        self.game.commands.clear()
+        act = lambda do, name=None: self.ask("/api/zomboid/player", {"do": do, "name": name})[0]  # noqa: E731
+        self.assertEqual([act(do, "Boss Lady") for do in ("allow", "op", "deop", "kick", "ban", "unban", "disallow")], [200] * 7)
+        self.assertEqual(self.game.commands, ['adduser "Boss Lady"', 'setaccesslevel "Boss Lady" admin', 'setaccesslevel "Boss Lady" user', 'kickuser "Boss Lady"', 'banuser "Boss Lady"',
+                                              'unbanuser "Boss Lady"', 'removeuserfromwhitelist "Boss Lady"'])
+        self.game.commands.clear()
+        self.assertEqual({act("allow", bad) for bad in ('a" "b', "@a", "x", " a b", "a\nb", "a.b", "a" * 51, None, ["ab"])}, {400})
+        self.assertEqual(self.game.commands, [])
+        self.assertEqual(act("whitelist-off"), 200)
+        self.assertIn("Open=true", self.read(self.ini))
+        self.assertFalse(self.ask("/api/zomboid/files", {"op": "players"})[1]["whitelist"])
+        self.assertEqual(self.ask("/api/zomboid/files", {"op": "read", "path": "x"})[0], 404)
+
+    def test_chat(self):
+        self.people()
+        self.log("logs_old/a_chat.txt", (90, "[info] Got message:ChatMessage{chat=General, author='Zo\u00eb', text='it's quiet'}."))
+        self.log("b_chat.txt", *[(60, f"[info] Got message:ChatMessage{{chat={kind}, author='Greg', text='secret'}}.") for kind in ("Private", "Faction", "Safehouse", "Admin chat", "Radio", "Server")])
+        self.log("b_user.txt", (50, '[info] 7 "Boss Lady" fully connected (1,2,0).'))
+        self.sign_in()
+        state = self.ask("/api/state")[1]
+        said = [line for line in state["chat"] + state["log"]["lines"] if line.get("chat")]
+        self.assertEqual([(line["chat"]["who"], line["chat"]["text"]) for line in said if line["chat"]["text"] in ("it's quiet", "Boss Lady joined the game")], [("Zo\u00eb", "it's quiet"), ("", "Boss Lady joined the game")])
+        self.assertNotIn("secret", json.dumps(state))
+        self.log("b_chat.txt", (-2, "[info] Got message:ChatMessage{chat=Local, author='Greg', text='hello'}."))
+        more = self.ask("/api/state?server=zomboid&cursor=" + quote(state["log"]["cursor"]))[1]
+        self.assertIn("hello", json.dumps(more["log"]["lines"]))
+
+    def test_faces(self):
+        self.people()
+        media = f"{self.dir}/pz/server/media"
+        os.makedirs(f"{media}/hairStyles")
+        shape = "Mesh Body {\n 4;\n -1.0;0.0;0.0;,\n 1.0;0.0;0.0;,\n 1.0;2.0;0.0;,\n -1.0;2.0;0.0;;\n 1;\n 4;0,1,2,3;;\n MeshNormals {\n 1;\n 0.0;0.0;-1.0;;\n 1;\n 4;0,0,0,0;;\n }\n" \
+                " MeshTextureCoords {\n 4;\n 0.0;1.0;,\n 1.0;1.0;,\n 1.0;0.0;,\n 0.0;0.0;;\n }\n SkinWeights {\n \"Bip01_Head\";\n 4;\n 0,1,2,3;\n 1.0,1.0,1.0,1.0;\n }\n}\n"
+        for path in ("FemaleBody.x", "Hair/Kate_Hair_Bob.x"):
+            os.makedirs(os.path.dirname(f"{media}/models_X/Skinned/{path}"), exist_ok=True)
+            with open(f"{media}/models_X/Skinned/{path}", "w") as f:
+                f.write(shape)
+        for name, text in (("hairStyles", "<female><name>Bob</name><model>skinned\\hair\\f_hair_bob</model><texture>F_Hair_White</texture></female>"), ("beardStyles", "")):
+            with open(f"{media}/hairStyles/{name}.xml", "w") as f:
+                f.write(text)
+        self.sign_in()
+        people = self.ask("/api/zomboid/files", {"op": "players"})[1]
+        face = f"/api/zomboid/skin?player={next(one['id'] for one in people['players'] if one['name'] == 'Zo\u00eb')}"
+        self.assertEqual(self.ask(face)[0], 404)  # no pictures yet
+        picture = base64.b64encode(faces.write_png(8, bytes((200, 150, 120, 255)) * 64)).decode()
+        add = lambda name, data: self.ask("/api/zomboid/options", {"op": "picture", "name": name, "data": data})[0]  # noqa: E731
+        self.assertEqual({add("../name", picture), add("Cow", picture), add("F_Hair_White", "bm90IG9uZQ=="), add("F_Hair_White", None), add("F_Hair_White", picture[:60])}, {400})
+        self.assertEqual({add(name, picture) for name in people["pictures"]["missing"]}, {200})
+        self.assertEqual(self.ask("/api/zomboid/files", {"op": "players"})[1]["pictures"]["missing"], [])
+        for path in (face, face + "&turned=1"):
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers={"Cookie": self.cookie})
+            with urllib.request.urlopen(request) as reply:
+                width, height, pixels = faces.read_png(reply.read())
+            self.assertEqual((width, height), (160, 160))
+            self.assertGreater(sum(pixels[3::4]), 0)
+        self.assertEqual(len(os.listdir(f"{self.dir}/pz/panel-files/faces")), 2)
+
+    def test_pictures_of_every_kind(self):
+        def png(color, step, way=0, more=b""):
+            chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
+            rows = b"".join(bytes([way]) + bytes([5 * (n + 1) for n in range(step)]) + bytes(step) for _ in range(2))
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, color, 0, 0, 0)) + more + chunk(b"IDAT", zlib.compress(rows))
+        self.assertEqual(faces.read_png(png(6, 4, 1))[2], bytes((5, 10, 15, 20)) * 4)
+        self.assertEqual(faces.read_png(png(2, 3, 2))[2], bytes((5, 10, 15, 255, 0, 0, 0, 255, 10, 20, 30, 255, 0, 0, 0, 255)))
+        self.assertEqual(faces.read_png(png(0, 1))[2][:4], bytes((5, 5, 5, 255)))
+        for bad in (b"", b"GIF89a", png(6, 4)[:-20], png(3, 1), png(6, 3)):
+            self.assertRaises(ValueError, faces.read_png, bad)
 
     def test_restarts_can_be_planned(self):
         self.sign_in()

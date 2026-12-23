@@ -107,7 +107,7 @@ document.activeElement = document.body;
 // A small server behind it
 const asked = [];
 let refuse = null, away = 0;
-const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: [],
+const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: ['rules'],
   players: { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }, memory: { used: 1e9, limit: 5e9 }, disk: { used: 1e9, total: 9e9 }, log: { reset: true, cursor: 'c', lines: [{ time: Date.now(), level: 'INFO', text: 'hello' }] }, chat: [], problems: [], files: true, console: true,
   locked: [], unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
 const amount = (key, value, low, high) => ({ key, value, kind: 'number', low, high, usual: value, whole: Number.isInteger(high) && !String(value).includes('.'), about: '' });
@@ -121,10 +121,11 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
   if (end === 'options' && request.op === 'save') for (const [key, value] of Object.entries(request.set)) options[request.which].find((one) => one.key === key).value = value;
   const answer = { options, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper' }, { time: 1, level: 'WARN', text: 'a creeper' }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
-    person: { played: 5400, first: 1, deaths: 2, travelled: 1500, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
+    person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { wanted: ['x'], missing: ['x'] } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
 };
+let crew = null;  // zomboid's players
 const broken = [];
 process.on('unhandledRejection', (error) => broken.push(error));
 const settle = () => new Promise((done) => setTimeout(done, 20));
@@ -410,7 +411,17 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   $('worldEditor').requestSubmit(); await new Promise((done) => setTimeout(done, 750));
   assert.deepEqual(asked.filter(([end, r]) => end === 'options' && r.op === 'save').map(([, r]) => r.set), [{ Zombies: '1', 'ZombieConfig.PopulationMultiplier': '2.5' }]);
   assert.equal(dirty(), false); assert.match($('worldNote').textContent, /restart the server/);
-  Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: [], unapplied: [] }); closeEditor(); openPage('main'); await refresh();
+  // Zomboid's players: other names, other words, and reactions of their own.
+  Object.assign(state, { can: ['options', 'schedule', 'chat', 'players'], chat: [{ time: 1, level: 'INFO', text: '', chat: { who: '', text: 'Big Al-2 left the game', about: 'Big Al-2' } }] });
+  crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
+  await refresh(); openPage('players'); await settle();
+  assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);
+  openPerson('Big Al-2'); await settle(); assert.deepEqual([$('personName').textContent, $('personFarWhat').textContent, $('personFar').textContent], ['Big Al-2', 'character survived', '3 days']);
+  const kinds = new Set(); for (let i = 1; i <= 60; i++) { $('personFace').onclick(); if (i % 5 === 0) kinds.add(mood); }
+  assert.ok(kinds.has('turned') && kinds.has('love') && !kinds.has('hissing'));
+  assert.equal(readable(encodeURIComponent('Big Al-2')), 'Big Al-2'); assert.equal(readable('%'), '');
+  leavePerson(); crew = null; roster = null;
+  Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: ['rules'], unapplied: [] }); closeEditor(); openPage('main'); await refresh();
   // Minecraft's two pages have the same search box.
   const inView = (box) => $(box).querySelectorAll('.setting').filter((one) => !one.hidden && !one.parentNode.parentNode.hidden).length, seek = (which, words) => { $(which + 'Find').value = words; $(which + 'Find').oninput(); };
   const every = inView('settings');

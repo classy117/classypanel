@@ -47,8 +47,9 @@ const square = (pen, x, y, size, color) => { pen.fillStyle = color; pen.fillRect
 const EMBER = ['255,216,120', '255,138,42', '226,70,30'];
 
 // Land made of blocks, as high as "high" blocks, with trees on it. "draw" puts it on the bottom of the page, with the light on its edges.
-function terrain(w, u, high, trees = 0) {
+function terrain(w, u, high, trees = 0, even = 0) {  // "even" is how far it's flat around the middle
   const a = some(0, 6), b = some(0, 6), tops = many(Math.ceil(w / u) + 1, (i) => Math.max(1, Math.round(high * (.6 + .27 * Math.sin(i * .1 + a) + .13 * Math.sin(i * .31 + b)))));
+  tops.forEach((_, i) => { if (Math.abs((i + .5) * u - w / 2) < even) tops[i] = 2; });
   const woods = many(trees, (i) => ({ at: Math.min(tops.length - 1, Math.floor((i + some(.15, .85)) / trees * tops.length)), tall: Math.floor(some(3, 6)) }));
   const top = (x) => tops[Math.max(0, Math.min(tops.length - 1, Math.floor(x / u)))] * u;
   const shape = (pen, h, off) => {
@@ -214,6 +215,40 @@ const SPARKS = {
   heart: () => many(48, (i) => { const a = i / 48 * 6.283; return [Math.sin(a) ** 3, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16, 1]; }),
 };
 
+// Someone made of snow: two blocks and a pumpkin. Each lands at its own time, and the pumpkin brings it to life. x and y are where it stands, u is a
+// sixteenth of a block, "slide" how fast it goes (-1 to 1) and "wave" how high its arm is.
+const LANDS = [1.3, 2.3, 3.3], ALIVE = 3.7;
+function golem(pen, x, y, u, t, slide, wave, all) {
+  const awake = ease((t - ALIVE) / .25), jump = t > ALIVE && t < ALIVE + .45 ? Math.sin((t - ALIVE) / .45 * Math.PI) : 0, turn = slide * 1.6, give = LANDS.reduce((sum, at) => sum + (t > at && t < at + .22 ? Math.sin((t - at) / .22 * Math.PI) * .07 : 0), 0);
+  const part = (a, b, wide, tall, color) => { pen.fillStyle = color; pen.fillRect(a - wide / 2, b, wide, tall); };
+  pen.save();
+  pen.translate(x, y - jump * u * 7);
+  pen.scale(u * (1 + give), u * (1 - give));
+  pen.rotate(slide * .13);
+  // An arm grows out on each side once it's awake
+  if (awake) for (const side of [-1, 1]) {
+    pen.save(); pen.translate(side * 5.5, -20); pen.rotate(side * (-.35 - (side > 0 ? wave : 0) - jump * .7 - Math.abs(slide) * .3));
+    pen.fillStyle = '#c98a4a'; pen.fillRect(side > 0 ? 0 : -9 * awake, -.5, 9 * awake, 1.6); pen.fillStyle = '#4a2f1a'; pen.fillRect(side > 0 ? 0 : -9 * awake, .1, 9 * awake, 1.5);
+    pen.restore();
+  }
+  [[14, 12.5, 0], [12, 11, 12.5], [10.5, 10.5, 23.5]].forEach(([wide, tall, up], i) => {
+    const fall = Math.min(1, (t - LANDS[i] + .45) / .45);
+    if (fall <= 0) return;
+    const b = -up - tall - (1 - fall * fall) * 90;
+    if (i < 2) { part(0, b, wide, tall, '#c3cbe0'); part(-.7, b, wide - 1.4, tall - 1.4, '#eef1f8'); part(-wide * .22, b + tall * .3, 2, 1.4, '#d5dbeb'); part(wide * .16, b + tall * .62, 2.6, 1.4, '#d5dbeb'); return; }
+    part(0, b, wide, tall, '#a44c10'); part(-.4, b, wide - .8, tall - 1, '#ef7f22');
+    for (const line of [-3.2, 0, 3.2]) part(line, b, .6, tall - 1, '#cf6516');
+    part(-.4, b - 1.5, 2, 1.6, '#5d6b2a');
+    const face = awake ? 'rgb(255,' + Math.round(200 + 30 * Math.sin(t * 8)) + ',110)' : '#3a1a06', blink = t > 5.2 && t < 5.32 ? .4 : 2.1;
+    for (const eye of [-2.5, 2.5]) part(eye + turn, b + 3 + (2.1 - blink) / 2, 2.1, blink, face);
+    for (const [at, low] of [[-2.8, 0], [-1.4, .8], [0, 0], [1.4, .8], [2.8, 0]]) part(at + turn, b + 6.4 + low, 1.5, 1.2, face);
+  });
+  pen.restore();
+  if (awake) glow(pen, x + slide * u * 5, y - u * 29, u * 13, '255,170,70,' + .3 * awake);
+  LANDS.forEach((at, i) => { const since = t - at; if (since > 0 && since < .7) for (const [a, b, own] of all.slice(i * 12, i * 12 + 12)) square(pen, x + a * u * 7 * (1 + since * 2.2), y - [0, 12.5, 23.5][i] * u - Math.abs(b) * since * u * 34 * own + since * since * u * 50, u * 1.6 * own * (1 - since / .7), i > 1 ? '#ffb066' : '#eef1f8'); });
+  if (t > ALIVE && t < ALIVE + .8) for (const [a, b, own] of all) { const since = (t - ALIVE) / .8; square(pen, x + a * u * 26 * ease(since), y - u * 18 + b * u * 22 * ease(since), u * 1.4 * own * (1 - since), 'rgba(255,214,130,' + (1 - since) + ')'); }
+}
+
 SHOWS.minecraft = {
   rain: { time: 5, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), all: drops(Math.min(420, w * h / 2600)), sky: cloudy(Math.round(4 + w / 300)) }),
     draw(pen, w, h, t, { u, ground, all, sky }) {
@@ -221,11 +256,16 @@ SHOWS.minecraft = {
       clouds(pen, w, h, u, sky, 'rgba(70,74,86,.82)', (one) => one.at * w * 1.1 - w * .1 + t * 14 * one.pace);
       sticks(pen, w, h, t, all, .5); ground.draw(pen, h); splashes(pen, w, h, t, all, ground.top);
     } },
-  snow: { time: 6.6, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 220)), all: drops(Math.min(420, w * h / 2600)), sky: cloudy(Math.round(4 + w / 300)) }),
-    draw(pen, w, h, t, { u, ground, all, sky }) {
+  snow: { time: 8, set: (w, h) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 220), Math.min(w * .5, 330)), bits: smoky(36), all: drops(Math.min(420, w * h / 2600)), sky: cloudy(Math.round(4 + w / 300)) }),
+    draw(pen, w, h, t, { u, ground, all, sky, bits }) {
+      const deep = ease((t - .8) / 4.6) * u * .75, big = Math.min(5.4, h * .0062), wide = Math.min(250, w / 2 - big * 15), p = Math.max(0, Math.min(1, (t - 4.3) / 2.7)), at = Math.sin(p * Math.PI * 1.5) * wide, floor = h - ground.top(w / 2) - deep * .4;
       shade(pen, w, h, .5); dusk(pen, w, h, h * .22, .45);
       clouds(pen, w, h, u, sky, 'rgba(104,108,122,.8)', (one) => one.at * w * 1.1 - w * .1 + t * 9 * one.pace);
-      ground.draw(pen, h); ground.white(pen, h, ease((t - .8) / 4.6) * u * .75); snow(pen, w, h, t, all);
+      ground.draw(pen, h); ground.white(pen, h, deep);
+      // It goes to the right, all the way to the left, and leaves snow wherever it has been. And then it waves.
+      if (p) { const left = w / 2 + (p > 1 / 3 ? Math.min(0, at) : 0) - big * 7, right = w / 2 + (p > 1 / 3 ? wide : at) + big * 7; pen.fillStyle = '#fff'; for (let x = left, i = 0; x < right; x += big * 2, i++) pen.fillRect(x, floor - big * (i % 3 ? 1.2 : 1.9), Math.min(big * 2 + .5, right - x), big * 2.4); }
+      golem(pen, w / 2 + at, floor, big, t, p > 0 && p < 1 ? Math.cos(p * Math.PI * 1.5) : 0, t > 7 ? .5 + .35 * Math.sin((t - 7) * 14) : 0, bits);
+      snow(pen, w, h, t, all);
     } },
   storm: { time: 6.4, bang: [1, 3.1, 4.9], set(w, h) { const u = blockSize(w), ground = terrain(w, u, 4, Math.round(w / 260)); return { u, ground, all: drops(Math.min(520, w * h / 2100)), sky: cloudy(Math.round(5 + w / 220)), bolts: [.2, .8, .52].map((at) => steps(w * at, h - u * some(4, 9), u)) }; },
     draw(pen, w, h, t, { u, ground, all, sky, bolts }) {

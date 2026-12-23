@@ -1,6 +1,6 @@
 'use strict';
 // The settings of both games. They look and work the same: sections in the list, the basics first, one search over all of them, one bar
-// to save with, a window with what you changed, and the files as text. What there is to set is in minecraft.js and zomboid.js, and
+// to save with, a box that unfolds with what you changed, and the files as text. What there is to set is in minecraft.js and zomboid.js, and
 // app.js has the rest of the page.
 //
 // Every setting is an item: { id, key, which, name, about, kind, usual, value }. "which" is where it lives: "file" is server.properties,
@@ -71,8 +71,8 @@ const numberRule = (item) => 'use a ' + (item.whole ? 'whole ' : '') + 'number '
 const fitsNumber = (item, value) => (item.whole ? /^-?\d{1,10}$/ : /^-?\d{1,10}(\.\d{1,6})?$/).test(value) && Number(value) >= item.low && Number(value) <= item.high;
 let rowCount = 0;
 
-// "area" is where it's drawn, so that place can be drawn again without the others. In a search and in the window it also says where it
-// lives, and in the window there's a button to put it back.
+// "area" is where it's drawn, so that place can be drawn again without the others. In a search and in the box with changes it also says where it
+// lives, and in that box there's a button to put it back.
 function settingRow(id, area) {
   const item = book.items.get(id), { key, kind, name } = item, row = make('label', 'setting'), text = make('span'), problem = make('small', 'bad'), notes = [], one = { id, area, row };
   const control = make(kind === 'menu' ? 'select' : kind === 'text' || kind === 'line' ? 'textarea' : 'input');
@@ -158,7 +158,7 @@ function settingRow(id, area) {
     row.append(text, both);
   } else row.append(text, control);
   if (LOCKS.includes(key)) addLock(one, key, name, text, control);
-  if (area === 'window') {
+  if (area === 'changed') {
     one.put = make('button', 'plain words put');
     one.put.type = 'button';
     one.put.textContent = item.kind === 'secret' || item.usual === '' ? 'empty it' : 'put it back to ' + said(item, item.usual);
@@ -289,7 +289,7 @@ function drawState() {
   $('groupServer').closest('section').hidden = !game && $('backupsBox').hidden;
   $('setBox').hidden = $('setSeek').hidden = $('editRaw').hidden = !game || early;
   $('setEarly').hidden = !early;
-  if (!game) { $('glance').hidden = true; return; }
+  if (!game) { $('glanceBox').hidden = true; return; }
   if ($('setList').children.length !== sections.length || $('setList').dataset.game !== game) {
     $('setList').dataset.game = game;
     $('setList').replaceChildren(...sections.map(({ id, name, line }) => {
@@ -317,14 +317,14 @@ function drawState() {
 }
 
 function drawGlance() {
-  const n = changedOnes().length, box = $('glance');
+  const n = changedOnes().length, box = $('glanceBox'), open = !$('glanceRest').hidden;
   box.hidden = !book || Boolean(book.early) || (Boolean(partShown) && !wide.matches);
-  box.disabled = !n;
+  $('glance').disabled = !n && !open;
   box.classList.toggle('calm', !n);
   setText('glanceCount', String(n));
   setText('glanceTitle', n ? (n === 1 ? 'setting' : 'settings') + ' changed from normal' : 'nothing changed yet');
-  setText('glanceText', n ? 'a quick look at what you\'ve changed so far.' : 'every setting is how the game comes.');
-  $('glanceLook').hidden = !n;
+  setText('glanceText', n ? (open ? 'each one also has its own place in the settings.' : 'a quick look at what you\'ve changed so far.') : 'every setting is how the game comes.');
+  if (open) growGlance();
 }
 
 let settling = false;  // just saved: the bar stays where it is until its tick has been seen
@@ -343,19 +343,22 @@ function drawBar(n) {
 
 // ---------- what you changed ----------
 
-function openGlance() {
-  clearArea('window');
-  $('changedRows').replaceChildren(settingCard(changedOnes(), 'window'));
-  $('changedWindow').append($('saveBar'));  // so it can be pressed while the window is over the page
-  $('changedWindow').showModal();
-  $('changedWindow').scrollTop = 0;
-  feel();
-}
-function closedGlance() {
-  clearArea('window');
-  $('configPage').append($('saveBar'));
-  $('changedRows').replaceChildren();
+// It unfolds under the box. What you put back stays in there until it's closed, so nothing moves away under your finger.
+function openGlance(on) {
+  clearArea('changed');
+  $('changedRows').replaceChildren(...(on ? changedOnes().map((id) => settingRow(id, 'changed')) : []));
+  $('glanceRest').hidden = !on;
+  $('glance').setAttribute('aria-expanded', String(on));
+  if (on) feel();
   if (book) drawState();
+}
+// Something changed further down while it's open. It's added, and the page moves along, so what you're using stays where it is.
+function growGlance() {
+  const fresh = changedOnes().filter((id) => !drawn.some((one) => one.area === 'changed' && one.id === id)), tall = $('glanceBox').offsetHeight;
+  if (!fresh.length) return;
+  $('changedRows').append(...fresh.map((id) => settingRow(id, 'changed')));
+  feel();
+  if (view === 'config') scrollBy(0, $('glanceBox').offsetHeight - tall);
 }
 
 // ---------- getting them ----------
@@ -371,17 +374,18 @@ async function loadSettings() {
 }
 // They're here, or here again. Only what's different is drawn again when the same settings are on the page.
 function showSettings(fresh) {
+  if (fresh && !$('glanceRest').hidden) openGlance(true);  // these are other rows now
   if (fresh || !drawn.some((one) => one.area === 'page')) { drawState(); if (isSection(partShown) && partShown !== 'text') drawSection(partShown); if (partShown === 'text') openText(); if (sought) drawSearch(); }
   else { for (const one of drawn) if (!book.wrong.has(one.id)) one.show(nowOf(one.id)); drawState(); }
 }
 function closeSettings() {
-  if ($('changedWindow').open) $('changedWindow').close();
   book = null;
+  openGlance(false);
   drawn = [];
   seek('');
   $('setBody').replaceChildren();
   $('editText').value = '';
-  $('saveBar').hidden = $('presetBox').hidden = $('glance').hidden = true;
+  $('saveBar').hidden = $('presetBox').hidden = $('glanceBox').hidden = true;
   editProblem('');
 }
 
@@ -567,10 +571,8 @@ function typedText() {
 function startSettings() {
   $('setFind').oninput = () => seek($('setFind').value);
   $('setFind').onkeydown = (event) => { if (event.key === 'Escape' && $('setFind').value) { event.stopPropagation(); seek(''); } };
-  $('glance').onclick = openGlance;
-  $('changedClose').onclick = () => $('changedWindow').close();
-  $('changedWindow').onclick = (event) => { if (event.target === $('changedWindow')) $('changedWindow').close(); };
-  $('changedWindow').addEventListener('close', closedGlance);
+  $('glance').onclick = () => openGlance($('glanceRest').hidden);
+  folded.push(() => openGlance(false));
   $('editSave').onclick = saveSettings;
   $('editDiscard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', discardSettings, true);
   $('editRaw').onclick = () => openPart('text');

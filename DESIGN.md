@@ -49,7 +49,8 @@ Before something ships:
 - Every setting the game has is there. What has no name yet, or is from a mod, is in "other".
 - A name makes sense without its neighbors, because the search shows it on its own: "id of the resource pack", not "its id".
 - The line under it says what it does, or what off or 0 means. It only says what's normal if the control doesn't show that.
-- "settings changed" floats above the list in orange. It's a look at the settings, not a section of them.
+- "settings changed" floats above the list in orange, and unfolds. It's a look at the settings, not a section of them.
+- What belongs to a line unfolds under it, with an arrow. A window is only for a question, or for something that needs all your attention.
 - "edit as text" is a small link at the bottom, for who's used to the files.
 - Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. A switch that works
   right away, like the whitelist on the players page, doesn't use the bar.

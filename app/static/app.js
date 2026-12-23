@@ -1963,6 +1963,7 @@ function showView(name) {
   bar.place();
   hold();
   if (sought) seek('');
+  if (!$('glanceRest').hidden) openGlance(false);
   if (partShown || name === 'config') showPart('');
   if (person) showPerson('');
   toTop(name);

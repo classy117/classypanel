@@ -310,8 +310,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job.failed #ring,.job.failed .no{stroke:var(--red)!important}
 .notice.ready,.notice.done{border-color:rgb(255 255 255/.11)}
 #jobStep{display:block;color:var(--ink)}
-#jobShort[aria-expanded]::after,.fold::after,.alert::after,.folder::after{content:"";flex:none;width:9px;height:9px;margin:0 4px 4px auto;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
-#jobShort[aria-expanded=true]::after,.fold[aria-expanded=true]::after,.alert[aria-expanded=true]::after,.folder[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
+#jobShort[aria-expanded]::after,#glance::after,.fold::after,.alert::after,.folder::after{content:"";flex:none;width:9px;height:9px;margin:0 4px 4px auto;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
+#jobShort[aria-expanded=true]::after,#glance[aria-expanded=true]::after,.fold[aria-expanded=true]::after,.alert[aria-expanded=true]::after,.folder[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
 #ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .9s linear}
 #jobShort svg.turning{animation:spin 1.2s linear infinite}
 .fold{display:flex;align-items:center;gap:12px;width:100%;color:var(--soft);text-align:left}
@@ -343,7 +343,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 @keyframes show{to{opacity:1}}
 .spin{display:block;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
-@media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
+@media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,#glance::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
 /* one control with the current page filled in, so it's clear these belong together and where you are. it stays up under the header */
 .views{position:sticky;top:calc(80px + env(safe-area-inset-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 32px;padding:4px;border-radius:999px;touch-action:pan-y}
 .views button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:0 20px;border-radius:999px}
@@ -624,7 +624,7 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 @media(max-width:360px){#pending>.btn,.save-bar>.btn{padding:0 12px}}
 .intro{margin-bottom:20px}
 .intro p{margin:0;font-size:14px;color:var(--dim)}
-/* what isn't saved yet looks like the waiting changes on the game page, and stays in view, also over the window with what you changed */
+/* what isn't saved yet looks like the waiting changes on the game page, and stays in view, also under the box with what you changed */
 .save-bar{position:sticky;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%;max-width:720px;margin:0 auto;padding:14px 14px 14px var(--pad);border:1px solid rgb(255 138 42/.6);border-radius:20px;background:linear-gradient(rgb(255 138 42/.06),rgb(255 138 42/.06)),#181716;box-shadow:0 12px 40px rgb(0 0 0/.7)}
 .save-bar>span{flex:1 1 200px}
 .save-bar b{display:block;font:600 16px/1.45 var(--head)}
@@ -632,27 +632,27 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .save-bar .bad{flex:1 1 100%;margin:0;font-size:14px;color:#ff8a8d;overflow-wrap:anywhere;text-transform:none}
 @media(max-width:640px){.save-bar{padding:14px}.save-bar>span{flex-basis:100%}.save-bar>.btn{flex:1 1 0}}
 /* not a setting itself, so it doesn't look like one: it floats a little above the page, in the colour of what you changed */
-.glance{display:flex;align-items:center;gap:16px;width:100%;margin-bottom:32px;padding:14px 16px 14px 20px;border-color:rgb(255 138 42/.5);background:linear-gradient(120deg,rgb(255 138 42/.2),rgb(255 138 42/.05) 60%),#131110;box-shadow:0 18px 44px -10px #000,0 0 44px -14px rgb(255 138 42/.45);text-align:left;cursor:pointer;transition:translate .2s var(--out),border-color .2s}
-.glance:hover:enabled{translate:0 -2px;border-color:var(--brand)}
-.glance>b{flex:none;min-width:46px;padding:0 12px;border-radius:999px;background:var(--brand);color:#111;font:600 20px/46px var(--head);text-align:center}
-.glance>span:not(.btn){flex:1;min-width:0}
-.glance strong{display:block;font:600 17px/1.4 var(--head)}
-.glance small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
-.glance>.btn{display:inline-flex;align-items:center;flex:none;pointer-events:none}
-.glance.calm{border-color:var(--line);background:rgb(255 255 255/.03);box-shadow:0 18px 44px -10px #000;cursor:default}
-.glance.calm>b{background:rgb(255 255 255/.12);color:var(--ink)}
-@media(max-width:480px){.glance{gap:12px;padding:12px 14px}.glance strong{font-size:16px}.glance>.btn{padding:0 14px}.glance:not(.calm) small{display:none}}
 .raw{margin:44px 0 0;text-align:center}
 .raw button{min-height:44px;padding:0 12px;font-size:14px;color:var(--faint)}
 .raw u{color:var(--dim);text-underline-offset:4px}
-#changedWindow{width:min(720px,calc(100% - 28px));padding:20px;border-color:rgb(255 138 42/.5)}
-#changedWindow>p{margin-bottom:16px;font-size:14px;color:var(--dim)}
-#changedWindow h2{margin:0}
-#changedWindow>.row{position:sticky;top:-20px;z-index:3;margin:-20px -20px 0;padding:14px 14px 8px 20px;background:rgb(34 34 33)}
-#changedWindow .save-bar{bottom:-6px;margin-top:16px}
-#changedWindow .setting{flex-wrap:wrap}
-#changedWindow .setting>span:first-child{flex:1 1 45%}
-#changedWindow .setting.wide>span:first-child{flex-basis:100%}
+.glance{margin-bottom:32px;border-color:rgb(255 138 42/.5);background:#131110;box-shadow:0 18px 44px -10px #000,0 0 44px -14px rgb(255 138 42/.45);transition:border-color .2s}
+#configPage{overflow-anchor:none}
+#glance{display:flex;align-items:center;gap:16px;width:100%;padding:14px var(--pad) 14px 20px;border-radius:19px;background:linear-gradient(120deg,rgb(255 138 42/.2),rgb(255 138 42/.05) 60%);text-align:left;opacity:1}
+#glance[aria-expanded=true]{border-radius:19px 19px 0 0}
+.glance:has(#glance:hover:enabled){border-color:var(--brand)}
+#glance>b{flex:none;min-width:46px;padding:0 12px;border-radius:999px;background:var(--brand);color:#111;font:600 20px/46px var(--head);text-align:center}
+#glance>span{flex:1;min-width:0}
+#glance strong{display:block;font:600 17px/1.4 var(--head);color:var(--ink)}
+#glance small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
+@media(max-width:480px){#glance{gap:12px;padding:12px var(--pad) 12px 14px}#glance strong{font-size:16px}.glance:not(.calm) #glance[aria-expanded=false] small{display:none}}
+#changedRows>.setting{margin-top:0;flex-wrap:wrap}
+#changedRows>.setting:last-child{border-radius:0 0 19px 19px}
+#changedRows .setting>span:first-child{flex:1 1 45%}
+#changedRows .setting.wide>span:first-child{flex-basis:100%}
+.glance.calm{border-color:var(--line);background:rgb(255 255 255/.03);box-shadow:0 18px 44px -10px #000}
+.glance.calm #glance{background:none}
+.glance.calm #glance>b{background:rgb(255 255 255/.12);color:var(--ink)}
+#glance:disabled::after{display:none}
 .put{flex:0 0 auto;pointer-events:auto;scroll-margin:90px;min-height:32px;margin-right:auto;padding:0;font-size:14px;color:var(--brand)}
 .setting:has(.put)>.put{order:9}
 .setting:has(.put)::after{content:"";flex:1 1 100%;order:8}
@@ -773,7 +773,7 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 /* it grows a little, from the dots it belongs to, and leaves faster than it came */
 .menu{transition:opacity .16s var(--out),scale .16s var(--out)}
 .menu[hidden]{opacity:0;scale:.97;pointer-events:none;transition:opacity .1s,scale .1s,display .1s allow-discrete}
-:is(#jobShort,.fold,.alert,.folder)::after{transition:transform .16s var(--out)}
+:is(#jobShort,#glance,.fold,.alert,.folder)::after{transition:transform .16s var(--out)}
 /* the shackle swings open softly. it shuts a little faster, and the whole lock gives way for a moment as it clicks */
 .setting>span>span:first-child,.setting select{transition:color .2s,background-color .2s,border-color .2s}
 .lock svg{transition:transform .12s var(--out)}

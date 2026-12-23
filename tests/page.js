@@ -71,7 +71,7 @@ for (const name of ['hidden', 'disabled', 'checked', 'open', 'inert']) Object.de
 const phone = process.argv[2], buzzes = [];
 if (phone === 'iphone') Node.prototype.switch = false;
 const window = globalThis, document = new Node('document');
-Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, fire: Target.prototype.fire, scrollTo() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
+Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, fire: Target.prototype.fire, scrollTo() {}, scrollBy() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
   MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, back() {}, pushState() {} } });
 window.window = window;
 let frames = 1;
@@ -428,9 +428,10 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   put('player limit', 'input', '8'); assert.deepEqual([$('editSave').disabled, book.edits.size], [false, 2], 'back to what it was');
   $('setFind').value = 'zombies many'; $('setFind').oninput(); assert.deepEqual([$('setFound').textContent.endsWith(' settings') || $('setFound').textContent === '1 setting', field('how many zombies', 'select', 'setHits').value], [true, '1']);
   $('setFind').value = 'nonsense'; $('setFind').oninput(); assert.match($('setFound').textContent, /nothing by that name/); $('setFind').value = ''; $('setFind').oninput(); assert.equal($('setHits').children.length, 0);
-  $('glance').click(); assert.ok($('changedWindow').open); assert.equal(field('how many zombies', 'select', 'changedRows').value, '1'); assert.equal($('saveBar').closest('#changedWindow'), $('changedWindow'), 'it can be saved from there');
+  $('glance').click(); assert.deepEqual([$('glanceRest').hidden, $('glance').getAttribute('aria-expanded')], [false, 'true']); assert.equal(field('how many zombies', 'select', 'changedRows').value, '1');
   row('how many zombies', 'changedRows').querySelector('.put').onclick({ preventDefault() {} }); assert.equal(book.edits.size, 0, 'put back'); put('how many zombies', 'select', '1', 'changedRows');
-  $('changedWindow').close(); assert.equal($('saveBar').closest('#configPage'), $('configPage'));
+  put('player limit', 'input', '9'); assert.equal(field('player limit', 'input', 'changedRows').value, '9', 'what changes while it\'s open is added'); put('player limit', 'input', '8', 'changedRows'); assert.equal(field('player limit', 'input').value, '8');
+  $('glance').click(); assert.deepEqual([$('glanceRest').hidden, $('changedRows').children.length, book.edits.size], [true, 0, 2]);
   openPart('text'); await settle(); assert.match($('editText').value, /PVP=true/); $('textFiles').children[1].onclick(); await settle();
   assert.match($('editText').value, /Zombies = 1,[^]*PopulationMultiplier = 2\.5,/);
   const typed = (from, to) => { $('editText').value = $('editText').value.replace(from, to); $('editText').oninput(); return $('editProblem').textContent; }, whole = $('editText').value;

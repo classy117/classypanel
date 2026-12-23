@@ -456,6 +456,19 @@ class PanelTest(unittest.TestCase):
         self.assertGreater(pace.measure(str(spin.pid)), 0.4)
         self.assertIsNone(pace.measure(str(os.getpid())))  # another run of the server
         self.assertIsNone(pace.measure("0"))
+        # Zomboid runs under a script, and it's the first thread there that does the work.
+        script = subprocess.Popen(["bash", "-c", f"{sys.executable} -c 'x = b\"x\" * 60_000_000\nwhile True: pass' & echo $!; wait"], stdout=subprocess.PIPE, text=True)
+        game = int(script.stdout.readline())
+        self.addCleanup(script.communicate)
+        self.addCleanup(os.kill, game, 9)
+        time.sleep(0.5)
+        self.assertEqual(panel.game_process(str(script.pid)), str(game))
+        self.assertGreater(panel.process_memory(str(script.pid))[0], 50_000_000)
+        pace = panel.Pace(None)
+        self.assertIsNone(pace.measure(str(script.pid)))
+        time.sleep(0.4)
+        self.assertGreater(pace.measure(str(script.pid)), 0.4)
+        self.assertIsNone(pace.measure("0"))
         for load, behind, word in ((None, False, None), (0.1, False, "smooth"), (0.8, False, "busy"), (0.97, False, "slow"), (0.1, True, "slow")):
             self.assertEqual(panel.pace_word(load, behind), word)
 
@@ -719,6 +732,11 @@ class PanelTest(unittest.TestCase):
         self.put("chat", "".join(line(f"[09:32:17] [Server thread/INFO]: hello {i}", i + 1) for i in range(300)))
         found = self.ask("/api/minecraft/search?q=hello")[1]
         self.assertEqual((len(found["lines"]), found["more"], found["lines"][0]["text"]), (200, True, "hello 299"))
+        # The same words, only in the chat.
+        self.put("chat", line("[09:32:17] [Server thread/INFO]: <Bea> Hello you", 5) + line("[09:32:18] [Server thread/INFO]: hello from the game", 6) + line("[09:32:18] [Server thread/INFO]: <Bea> bye", 7) +
+                 line("[09:32:19] [Server thread/INFO]: System chat: Bea joined the game", 8))
+        hits = lambda words: [e["chat"]["text"] for e in self.ask("/api/minecraft/search?in=chat&q=" + words)[1]["lines"]]  # noqa: E731
+        self.assertEqual((hits("hello"), hits("bea"), hits("thread")), (["Hello you"], ["Bea joined the game", "bye", "Hello you"], []))
 
     def test_who_came_and_went(self):
         line = lambda text, at, **more: json.dumps({"__REALTIME_TIMESTAMP": str(at * 1_000_000), "MESSAGE": text, **more}) + "\n"  # noqa: E731
@@ -3149,6 +3167,8 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.log("b_chat.txt", (-2, "[info] Got message:ChatMessage{chat=Local, author='Greg', text='hello'}."))
         more = self.ask("/api/state?server=zomboid&cursor=" + quote(state["log"]["cursor"]))[1]
         self.assertIn("hello", json.dumps(more["log"]["lines"]))
+        found = lambda words: [(line["chat"]["who"], line["chat"]["text"]) for line in self.ask("/api/zomboid/search?in=chat&q=" + words)[1]["lines"]]  # noqa: E731
+        self.assertEqual((found("QUIET"), found("boss"), found("secret")), ([("Zo\u00eb", "it's quiet")], [("", "Boss Lady joined the game")], []))
 
     def test_faces(self):
         self.people()

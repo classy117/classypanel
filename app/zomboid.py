@@ -570,7 +570,7 @@ OPEN = {"General", "Local"}  # what anyone nearby can hear. What's said in priva
 TAIL = 512_000  # bytes at the end of a log that are looked at
 
 
-def logs(kind, since=0):
+def logs(kind, since=0, most=30):
     """The newest of the game's logs of this kind, oldest first. At each start it puts the earlier ones in a folder of their own."""
     base, found = os.path.join(BASE, "data", "Logs"), []
     with contextlib.suppress(OSError):
@@ -583,12 +583,12 @@ def logs(kind, since=0):
                     changed = file.stat().st_mtime * 1000
                     if changed >= since - 2000:
                         found.append((changed, file.path))
-    return [path for _, path in sorted(found)[-30:]]
+    return [path for _, path in sorted(found)[-most:]]
 
 
-def lines(kind, since=0):
+def lines(kind, since=0, most=30):
     """[when, text] for every line after that moment. A message can have more lines than one."""
-    for path in logs(kind, since):
+    for path in logs(kind, since, most):
         with contextlib.suppress(OSError):
             with open(path, "rb") as f:
                 size = f.seek(0, os.SEEK_END)
@@ -608,10 +608,10 @@ def lines(kind, since=0):
                 yield item
 
 
-def happened(since):
+def happened(since, files=30):
     """Who came, left and died: [when, who, what], oldest first."""
     found = []
-    for when, text in lines("user", since):
+    for when, text in lines("user", since, files):
         came, died = CAME.fullmatch(text), DIED.fullmatch(text)
         if came:
             found.append([when, came[1], "joined" if came[2] == "fully connected" else "left"])
@@ -620,16 +620,16 @@ def happened(since):
     return sorted(found, key=lambda e: e[0])
 
 
-def talk(since, most=300):
-    """The chat, and what happened to players, as the page shows it."""
-    found = []
-    for when, text in lines("chat", since):
+def talk(since, most=300, find=""):
+    """The chat, and what happened to players, as the page shows it. With find it's only what has those words in it."""
+    found, files = [], 300 if find else 30
+    for when, text in lines("chat", since, files):
         match = SAID.fullmatch(text)
         if match and match[1] in OPEN and match[2]:
             found.append({"time": when, "who": match[2][:64], "text": plain(match[3])[:1000], "kind": "says"})
     words = {"joined": "joined the game", "left": "left the game", "died": "died"}
-    found += [{"time": when, "who": "", "about": who[:64], "text": f"{who[:64]} {words[what]}"} for when, who, what in happened(since)]
-    return sorted((one for one in found if one["text"]), key=lambda one: one["time"])[-most:]
+    found += [{"time": when, "who": "", "about": who[:64], "text": f"{who[:64]} {words[what]}"} for when, who, what in happened(since, files)]
+    return sorted((one for one in found if one["text"] and find.lower() in f"{one['who']}: {one['text']}".lower()), key=lambda one: one["time"])[-most:]
 
 
 def survived(name):
@@ -658,7 +658,7 @@ def handle(request):
         since = request.get("since")
         if not isinstance(since, int) or since < 0:
             raise Problem("bad request", 400)
-        return {"events": happened(since)} if op == "happened" else {"lines": talk(since)}
+        return {"events": happened(since)} if op == "happened" else {"lines": talk(since, find=str(request.get("find") or ""))}
     if op == "read":
         return settings()
     if op == "preset":

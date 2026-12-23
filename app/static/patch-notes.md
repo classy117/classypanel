@@ -1,9 +1,11 @@
 # Patch notes
 
-## 1.41.1: Same name, new face (2026-12-22)
+## 1.42.0: Found him (2026-12-22)
+- Added: the chat has a search too, for both games: the magnifying glass above it looks through the last 90 days.
 - Added: the panel opens on the server you were last on, on each device. Everything else still starts folded up on the overview.
 - Added: stubble shows on zomboid players.
 - Fixed: zomboid players had no hair or beard and a plain shirt. Now it's their own hair, beard, skin and clothes, and how many zombies they've killed shows too.
+- Fixed: zomboid's overview was measuring forever. It shows how busy the game is now, and the memory it really uses.
 - Fixed: a player with the same name in both games had the wrong picture in the chat.
 
 ## 1.41.0: Dressed to survive (2026-12-22)

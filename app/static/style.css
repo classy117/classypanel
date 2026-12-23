@@ -21,7 +21,7 @@ button,input{font:inherit;color:inherit}
 button{cursor:pointer;text-transform:lowercase;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-#log,#foundLines,#chat,#logs,dialog{outline-offset:-2px}
+#log,#foundLines,#chat,#chatHits,#logs,dialog{outline-offset:-2px}
 
 /* the logo, far out of focus, as the light behind the glass. it's blurred in the picture itself: blurring something this big here
    is slow on a phone */
@@ -95,8 +95,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -219,12 +219,12 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* searching the console: what was found takes the place of the live lines */
 .seek{display:flex;gap:10px;padding:10px;border-bottom:1px solid var(--line)}
 .seek input::-webkit-search-cancel-button{display:none}
-#found{display:flex;flex-direction:column}
-#found[hidden]{display:none}
+:is(#found,#chatFound){display:flex;flex-direction:column}
+:is(#found,#chatFound)[hidden]{display:none}
 .found-note{padding:12px 20px 0;color:var(--dim);font-size:14px;text-transform:lowercase}
 #foundLines{height:348px;overflow-wrap:anywhere}
-:is(#foundLines,#logs) mark{border-radius:3px;background:rgb(247 107 21/.38);color:var(--ink)}
-.big #foundLines{flex:1;height:auto;min-height:0}
+:is(#foundLines,#logs,#chatHits) mark{border-radius:3px;background:rgb(247 107 21/.38);color:var(--ink)}
+.big :is(#foundLines,#chatHits){flex:1;height:auto;min-height:0}
 .hints{position:absolute;left:10px;bottom:calc(100% + 6px);z-index:3;min-width:min(340px,100% - 20px);max-width:calc(100% - 20px);padding:6px;border:1px solid rgb(255 255 255/.18);border-radius:20px;background:rgb(36 36 35/.98);box-shadow:inset 0 1px 0 rgb(255 255 255/.16),0 10px 30px rgb(0 0 0/.5);font:400 14px/1.4 var(--mono)}
 .hint{display:flex;align-items:center;gap:18px;min-height:36px;padding:0 12px;border-radius:var(--in);color:var(--ink);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .hint span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -259,19 +259,20 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
   box-shadow:inset 0 1.5px 1px rgb(255 255 255/.6),inset 0 -1px 1px rgb(255 255 255/.28),inset 5px 0 9px -6px rgb(255 255 255/.5),inset -5px 0 9px -6px rgb(255 255 255/.5),0 6px 20px rgb(0 0 0/.4)}
 .held .slider::before{opacity:0}
 .held .slider::after{opacity:1}
-#chat{height:380px;overflow-y:auto;padding:16px 20px;color:var(--ink);font-size:15px;line-height:1.45}
+:is(#chat,#chatHits){height:380px;overflow-y:auto;padding:16px 20px;color:var(--ink);font-size:15px;line-height:1.45}
+#chatHits{height:348px}
 #chat:empty::before{content:"nothing yet. what players say in the game shows up here.";color:var(--faint)}
-#chat p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
-#chat time{margin-left:8px;text-transform:lowercase;font-size:12px;font-weight:350;color:var(--faint);white-space:nowrap}
+:is(#chat,#chatHits) p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+:is(#chat,#chatHits) time{margin-left:8px;text-transform:lowercase;font-size:12px;font-weight:350;color:var(--faint);white-space:nowrap}
 /* one face and name for everything someone says in a row. the rest of the chat lines up with their words */
-#chat .said{display:flex;gap:12px;margin-top:16px}
-#chat .said>div{flex:1;min-width:0}
-#chat .said p+p{margin-top:4px}
-#chat .by{font-weight:600;color:var(--ink)}
+:is(#chat,#chatHits) .said{display:flex;gap:12px;margin-top:16px}
+:is(#chat,#chatHits) .said>div{flex:1;min-width:0}
+:is(#chat,#chatHits) .said p+p{margin-top:4px}
+:is(#chat,#chatHits) .by{font-weight:600;color:var(--ink)}
 /* the game's own colors. the darkest ones are lighter here, because you couldn't read them on black */
 .c-red{color:#f55}
-#chat .us{color:var(--brand)}  /* [Server] is the panel talking, in its own orange */
-#chat .came,.c-yellow{color:#ff5}
+:is(#chat,#chatHits) .us{color:var(--brand)}  /* [Server] is the panel talking, in its own orange */
+:is(#chat,#chatHits) .came,.c-yellow{color:#ff5}
 .c-gold{color:#fa0}
 .c-green{color:#5f5}
 .c-aqua{color:#5ff}
@@ -286,20 +287,20 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .c-dark_purple{color:#cc4ccc}
 .c-dark_gray{color:#8a8a8a}
 .c-black{color:#7a7a7a}
-#chat .face{width:32px;height:32px;margin-top:3px;border-radius:6px;font-size:15px}
-#chat .face img{width:20px}
-#chat .does{font-style:italic}
-#chat .news,#chat .day{margin-top:12px;font-size:14px}
-#chat .news{display:flex;gap:16px;padding-left:4px}
-#chat .news+.news{margin-top:8px}
-#chat .news p{flex:1;min-width:0;margin-top:2px}
-#chat .news p:first-child{margin-left:40px}
-#chat .news .face{width:24px;height:24px;margin:0;border-radius:5px;font-size:12px}
-#chat .unsure .face{visibility:hidden}
-#chat .died .face{filter:grayscale(1)}
-#chat .day{text-transform:lowercase;color:var(--faint);text-align:center}
-#chat>:first-child{margin-top:0}
-#chatText,#searchText,#logsText{flex:1;min-width:0;min-height:44px;padding:0 16px;font-size:15px}
+:is(#chat,#chatHits) .face{width:32px;height:32px;margin-top:3px;border-radius:6px;font-size:15px}
+:is(#chat,#chatHits) .face img{width:20px}
+:is(#chat,#chatHits) .does{font-style:italic}
+:is(#chat,#chatHits) .news,:is(#chat,#chatHits) .day{margin-top:12px;font-size:14px}
+:is(#chat,#chatHits) .news{display:flex;gap:16px;padding-left:4px}
+:is(#chat,#chatHits) .news+.news{margin-top:8px}
+:is(#chat,#chatHits) .news p{flex:1;min-width:0;margin-top:2px}
+:is(#chat,#chatHits) .news p:first-child{margin-left:40px}
+:is(#chat,#chatHits) .news .face{width:24px;height:24px;margin:0;border-radius:5px;font-size:12px}
+:is(#chat,#chatHits) .unsure .face{visibility:hidden}
+:is(#chat,#chatHits) .died .face{filter:grayscale(1)}
+:is(#chat,#chatHits) .day{text-transform:lowercase;color:var(--faint);text-align:center}
+:is(#chat,#chatHits)>:first-child{margin-top:0}
+#chatText,#searchText,#chatFind,#logsText{flex:1;min-width:0;min-height:44px;padding:0 16px;font-size:15px}
 .job{display:block}
 #jobShort{display:flex;align-items:center;gap:16px;width:100%;min-height:44px;text-align:left}
 #jobShort svg{flex:none;width:40px;height:40px;transform:rotate(-90deg)}
@@ -480,7 +481,7 @@ dialog h2{margin-bottom:8px;line-height:1.25;overflow-wrap:anywhere}
 dialog p{margin-bottom:24px;color:var(--soft);overflow-wrap:anywhere}
 dialog>.actions .btn{flex:1 1 auto}
 .face{flex:none;display:grid;place-items:center;width:40px;height:40px;overflow:hidden;border-radius:8px;background:rgb(255 255 255/.1);color:var(--dim);font:600 18px/1 var(--head);text-transform:uppercase}
-.face .whole,#chat .face .whole{display:block;width:100%;height:100%}
+.face .whole,:is(#chat,#chatHits) .face .whole{display:block;width:100%;height:100%}
 .face canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
 #names .who{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:2px 8px 0 -6px;padding:4px 8px 4px 6px;border-radius:10px;font:inherit;color:inherit;text-transform:none}
 #names .who:is(:hover,[aria-expanded=true]){background:rgb(255 255 255/.08);color:var(--ink)}
@@ -705,7 +706,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#logsText,.find input,#chatText,#editText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass

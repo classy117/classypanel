@@ -124,7 +124,7 @@ RULES = ("keep_inventory", "natural_health_regeneration", "pvp", "fall_damage", 
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 LOCKS = ("difficulty", "gamemode")  # settings the page can lock, so nobody changes them by accident. the game doesn't know about it
 INTERNAL = ("arm", "setup", "have", "progress", "person")  # only the panel itself asks files.py for these
-MAX_FOUND = 200  # lines that a search in the console shows
+MAX_FOUND = 200  # lines that a search in the console or the chat shows
 MAX_VISITS = 100  # that are kept for each player
 VISITS_SECONDS = 3600  # how often the panel writes down who came and went, before the journal forgets
 ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plugins only on a Paper server
@@ -338,6 +338,12 @@ def read_chat(text):
             "kind": "does" if match["does"] else "server" if match["says"] == "Rcon" else "says"}
 
 
+def chat_line(one):
+    """What Zomboid's helper found in the chat, as a line of the console."""
+    return {"time": one["time"], "level": "INFO", "text": f"{one['who']}: {one['text']}" if one["who"] else one["text"],
+            "chat": {key: one[key] for key in ("who", "text", "kind", "about") if key in one}}
+
+
 def older_chat(server):
     """The last of the chat, also from before the log that's shown, because the rest of the log can push it out."""
     out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", CHAT_SEARCH + rf"|^said {server['id']}: |^\[Server\] ",
@@ -466,10 +472,10 @@ def read_log(server, cursor=None, lines=200):
     return {"cursor": last, "lines": entries[-1000:], "reset": cursor is None}
 
 
-def search_log(server, wanted, seen=lambda text: text):
+def search_log(server, wanted, seen=lambda text: text, chat=False):
     """The lines of the console that have these words in them, from the last 90 days, newest first. "seen" is how a line looks to who asks:
-    only what they can see counts, so nobody can find out what's hidden by trying."""
-    args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "2000", "--since=-90d", "--case-sensitive=false", "--grep", re.escape(wanted),
+    only what they can see counts, so nobody can find out what's hidden by trying. chat only looks through what's in the chat."""
+    args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "20000" if chat else "2000", "--since=-90d", "--case-sensitive=false", "--grep", re.escape(wanted),
             f"_SYSTEMD_UNIT={server['unit']}", "+", f"UNIT={server['unit']}"]
     if "chat" in games.of(server).can:
         args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}"]
@@ -481,12 +487,24 @@ def search_log(server, wanted, seen=lambda text: text):
         line = read_line(raw, server)
         if not line or line["text"] is None or hide and hide.search(line["text"]):
             continue
+        if chat:
+            if "chat" in line and has_words(line, wanted, seen):
+                found.append({key: line[key] for key in ("time", "level", "text", "chat")})
+                if len(found) > MAX_FOUND:
+                    break
+            continue
         text = seen(line["text"])
         if wanted.lower() in text.lower():
             found.append({"time": line["time"], "level": "ERROR" if line["level"] == "MORE" else line["level"], "text": text})
             if len(found) > MAX_FOUND:
                 break
     return {"lines": found[:MAX_FOUND], "more": len(found) > MAX_FOUND}
+
+
+def has_words(line, wanted, seen):
+    """Whether these words are in a line of the chat. It's made the way it looks to who asks first."""
+    line["text"], line["chat"]["text"] = seen(line["text"]), seen(line["chat"]["text"])
+    return wanted.lower() in f"{line['chat']['who']}: {line['chat']['text']}".lower()
 
 
 # Who came and went. The journal only goes back so far, so the panel keeps this itself, in visits.json.
@@ -531,11 +549,28 @@ def add_visits(people, events):
                 del people[name]
 
 
+def game_process(pid):
+    """The game itself. Zomboid's own start script stays around and runs the game under it, so that's the biggest of them."""
+    def size(one):
+        try:
+            with open(f"/proc/{one}/statm") as f:
+                return int(f.read().split()[1])
+        except (OSError, ValueError, IndexError):
+            return 0
+    family = [pid]
+    for one in family:  # it grows on the way
+        with contextlib.suppress(OSError):
+            with open(f"/proc/{one}/task/{one}/children") as f:
+                family += f.read().split()
+    return max(family, key=size)
+
+
 def process_memory(pid):
     """Memory the process really uses, and its Java limit, both in bytes."""
     used = limit = None
     if pid in ("", "0"):
         return used, limit
+    pid = game_process(pid)
     try:
         with open(f"/proc/{pid}/status") as f:
             match = re.search(r"VmRSS:\s+(\d+) kB", f.read())
@@ -551,19 +586,24 @@ def process_memory(pid):
 
 class Pace:
     """How busy the game is, from 0 to 1. Minecraft does nearly everything in one thread, 20 times a second, so when that thread is
-    working all the time, the game can't keep up. Asking the game itself would leave lines in its log every time."""
+    working all the time, the game can't keep up. Asking the game itself would leave lines in its log every time. Zomboid is the same,
+    10 times a second, in the first thread of its process, so that one has no name here."""
 
-    def __init__(self):
+    def __init__(self, name="Server thread"):
+        self.name = name
         self.pid = self.thread = self.before = None
 
     def measure(self, pid):
         """The average since the last time. None if there's nothing to compare with."""
         try:
+            there = pid not in (None, "", "0")
+            if there and not self.name:
+                pid = game_process(pid)
             if pid != self.pid or not self.thread:
-                self.pid, self.thread, self.before = pid, None, None
-                for ident in os.listdir(f"/proc/{pid}/task") if pid not in (None, "", "0") else []:
+                self.pid, self.thread, self.before = pid, None if self.name or not there else pid, None
+                for ident in os.listdir(f"/proc/{pid}/task") if there and self.name else []:
                     with open(f"/proc/{pid}/task/{ident}/comm") as f:
-                        if f.read().strip() == "Server thread":
+                        if f.read().strip() == self.name:
                             self.thread = ident
             if not self.thread:
                 return None
@@ -1316,9 +1356,10 @@ class Panel:
             # Only what the log doesn't have. The page picks the chat out of the log itself.
             first = log["lines"][0]["time"] if log["lines"] else float("inf")
             result["chat"], result["problems"] = ([line for line in found.result() if line["time"] < first] for found in older) if older else ([], [])
-            result["pace"] = self.paces.get(server["id"]) if result["status"] == "online" else None
         elif talks:
             result["chat"], result["problems"] = log.pop("older", []), []
+        if "pace" in games.of(server).can:
+            result["pace"] = self.paces.get(server["id"]) if result["status"] == "online" else None
         result["files"] = bool(server.get("files_socket"))
         result["locked"] = self.locked(server)
         now, held, wish = run_id(info), self.unapplied.get(server["id"]), self.wishes.get(server["id"])
@@ -1757,7 +1798,7 @@ class Panel:
         """How busy the game is, for the overview, and once in a while a point for the graphs."""
         ident, info = server["id"], unit_info(server["unit"])
         pid, status = info.get("MainPID", "0"), self.status(server, info)
-        load = self.meters.setdefault(ident, Pace()).measure(pid)
+        load = self.meters.setdefault(ident, Pace(games.of(server).thread)).measure(pid)
         # Right after a start it's always busy.
         lag = games.of(server).lag_line
         behind = bool(lag) and (status["uptime"] or 0) > 300 and bool(run("journalctl", "-o", "cat", "--no-pager", "-q", "-n", "1", "--since=-2min", "--grep", lag,
@@ -2071,7 +2112,7 @@ class Panel:
             found["visits"] = visits[::-1]
         return found
 
-    def search(self, ident, wanted, me):
+    def search(self, ident, wanted, me, chat=False):
         server = self.server(ident)
         wanted = " ".join(wanted.split())
         if not server.get("unit") or not 2 <= len(wanted) <= 100 or not wanted.isprintable():
@@ -2079,7 +2120,13 @@ class Panel:
         if not self.searching.acquire(timeout=10):  # one at a time, because it reads a lot
             raise Problem("another search is still going. try again in a moment.", 503)
         try:
-            return search_log(server, wanted, hide_addresses if me["role"] != "owner" else str)
+            seen = hide_addresses if me["role"] != "owner" else str
+            found = search_log(server, wanted, seen, chat)
+            if chat and server.get("options_socket"):  # Zomboid writes its chat in files of its own
+                said = [chat_line(one) for one in ask_helper(server["options_socket"], {"op": "talk", "since": int(time.time() - 90 * 86400) * 1000, "find": wanted})["lines"]]
+                lines = sorted(found["lines"] + [line for line in said if has_words(line, wanted, seen)], key=lambda line: -line["time"])
+                found = {"lines": lines[:MAX_FOUND], "more": found["more"] or len(lines) > MAX_FOUND}
+            return found
         except subprocess.TimeoutExpired:
             raise Problem("that took too long. try a longer word.", 503)
         finally:
@@ -2917,8 +2964,7 @@ class Panel:
             said = ask_helper(server["options_socket"], {"op": "talk", "since": since})["lines"] if server.get("options_socket") else []
         except Problem:
             said = []  # its settings page says what's wrong
-        lines = [{"time": one["time"], "level": "INFO", "text": f"{one['who']}: {one['text']}" if one["who"] else one["text"],
-                  "chat": {key: one[key] for key in ("who", "text", "kind", "about") if key in one}} for one in said]
+        lines = [chat_line(one) for one in said]
         since = max([since] + [line["time"] for line in lines])
         if log["reset"]:  # what's from before the console's lines only goes in the chat
             first = log["lines"][0]["time"] if log["lines"] else float("inf")
@@ -3480,7 +3526,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_backup(download[1], parse_qs(url.query).get("backup", [""])[0])
         search = re.fullmatch(r"/api/([a-z0-9]+)/search", url.path)
         if search:
-            return self.reply(200, self.panel.search(search[1], parse_qs(url.query).get("q", [""])[0], self.need_session()))
+            query = parse_qs(url.query)
+            return self.reply(200, self.panel.search(search[1], query.get("q", [""])[0], self.need_session(), query.get("in") == ["chat"]))
         person = re.fullmatch(r"/api/([a-z0-9]+)/person", url.path)
         if person:
             me, query = self.need_session(), {k: v[0] for k, v in parse_qs(url.query).items()}

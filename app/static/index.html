@@ -190,6 +190,8 @@
           </form>
         </div>
         <div id="chatBox" class="glass dark" hidden>
+          <form id="chatSeek" class="seek" role="search" hidden><input id="chatFind" type="search" aria-label="Search the chat" placeholder="search the last 90 days" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="100"><button id="chatDone" class="btn small" type="button">done</button></form>
+          <div id="chatFound" class="feed" hidden><p id="chatNote" class="found-note" role="status"></p><div id="chatHits" tabindex="0" role="region" aria-label="What was found, newest at the bottom"></div></div>
           <div class="feed"><div id="chat" tabindex="0" role="log" aria-label="Game chat"></div><button id="chatJump" class="btn small jump" type="button" hidden>jump to newest</button></div>
           <form id="chatForm">
             <input id="chatText" aria-label="Message to everyone in the game" placeholder="say something to everyone" autocomplete="off" enterkeyhint="send" maxlength="250">

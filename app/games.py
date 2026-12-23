@@ -25,12 +25,13 @@ class Game:
     #   revive      start it again after a crash that looks like a normal stop
     #   notice      tell players why it's off, on its port, while it's off
     #   schedule    planned restarts, which wait until nobody is online
-    #   pace        how hard it's working, from its own log
+    #   pace        how hard it's working, from how busy its main thread is
     can = frozenset()
     stop_command = None  # a console command that would stop it without a warning, so the panel sends people to the button
     reload_command = None  # a console command that makes it read its settings again
     needs_restart = None  # which of those it only reads when it starts, all the same
     lag_line = None  # a log line that says it can't keep up
+    thread = None  # the name of the thread that does the work, if it isn't the first one
 
     def players(self, server, console):
         """{"online", "max", "names", "ids"} or None. console(commands) asks over RCON."""
@@ -106,6 +107,7 @@ class Minecraft(Game):
     name = re.compile(r"[A-Za-z0-9_]{1,16}")
     name_rule = "they have up to 16 letters, numbers and underscores."
     stop_command = re.compile(r"\s*/?((minecraft:)?execute\b.*\brun\s+)?(minecraft:)?stop\s*", re.S)
+    thread = "Server thread"
     lag_line = r"[/ ]WARN\]: Can't keep up"  # Paper writes "[12:00:01 WARN]: "
 
     def players(self, server, console):
@@ -120,7 +122,7 @@ class Minecraft(Game):
 class Zomboid(Game):
     """Project Zomboid's dedicated server. Its RCON is set in servertest.ini, and stays off until it has a password."""
     kind = "zomboid"
-    can = frozenset({"chat", "tell", "schedule", "players"})
+    can = frozenset({"chat", "tell", "schedule", "players", "pace"})
     # The whitelist itself is a setting, so the panel turns it on and off there. Without a password, a player picks one the first time.
     commands = {"kick": 'kickuser "{}"', "ban": 'banuser "{}"', "unban": 'unbanuser "{}"', "op": 'setaccesslevel "{}" admin', "deop": 'setaccesslevel "{}" user',
                 "allow": 'adduser "{}"', "disallow": 'removeuserfromwhitelist "{}"'}

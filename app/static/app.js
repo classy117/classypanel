@@ -264,11 +264,14 @@ let talking = null, chatDay = '', looking = false;
 // The console and the chat share one place. The chat counts what you miss while the console is showing.
 let feed = localStorage.getItem('feed') === 'chat' ? 'chat' : 'log', missed = 0;
 function showFeed(name) {
+  if (name !== feed && !SEEK[feed].form.hidden) search(false);
   feed = name;
   if (name === 'chat') missed = 0;
   $('logBox').hidden = name !== 'log';
   $('chatBox').hidden = name !== 'chat';
-  $('onlyBad').hidden = $('searchLog').hidden = name !== 'log';
+  $('onlyBad').hidden = name !== 'log';
+  $('searchLog').title = name === 'chat' ? 'search the chat' : 'search the console';
+  $('searchLog').setAttribute('aria-label', $('searchLog').title);
   $('showLog').setAttribute('aria-pressed', String(name === 'log'));
   $('showChat').setAttribute('aria-pressed', String(name === 'chat'));
   countMissed();
@@ -291,18 +294,23 @@ $('onlyBad').onclick = () => {
   $('log').scrollTop = $('log').scrollHeight;
 };
 
-// Search: the console's last 90 days, also what has scrolled out of it. The answers take the place of the live lines until you're done.
+// Search: the last 90 days of the console or the chat, also what has scrolled out of it. The answers take the place of the live lines
+// until you're done.
+const SEEK = { log: { form: $('searchForm'), text: $('searchText'), done: $('searchClose'), found: $('found'), note: $('foundNote'), lines: $('foundLines') },
+  chat: { form: $('chatSeek'), text: $('chatFind'), done: $('chatDone'), found: $('chatFound'), note: $('chatNote'), lines: $('chatHits') } };
 let searchTurn = 0, searchSoon = 0;
 function search(on) {
+  const seek = SEEK[feed], box = $(feed);
   clearTimeout(searchSoon);
   searchTurn++;
-  if (on === $('searchForm').hidden) $('searchLog').classList.add('moves');
-  $('searchForm').hidden = !on;
+  if (on === seek.form.hidden) $('searchLog').classList.add('moves');
+  seek.form.hidden = !on;
   $('searchLog').setAttribute('aria-pressed', String(on));
-  if (on && $('logBox').classList.contains('only-bad')) $('onlyBad').click();
-  $('found').hidden = true;
-  $('log').parentNode.hidden = false;
-  if (on) { $('searchText').value = ''; $('searchText').focus(); } else $('log').scrollTop = $('log').scrollHeight;
+  if (on && feed === 'log' && $('logBox').classList.contains('only-bad')) $('onlyBad').click();
+  seek.found.hidden = true;
+  seek.lines.replaceChildren();
+  box.parentNode.hidden = false;
+  if (on) { seek.text.value = ''; seek.text.focus(); } else box.scrollTop = box.scrollHeight;
 }
 // The words that were looked for stand out.
 function marked(text, low) {
@@ -311,34 +319,51 @@ function marked(text, low) {
 }
 async function find() {
   clearTimeout(searchSoon);
-  const words = $('searchText').value.trim(), mine = ++searchTurn, id = current;
-  $('found').hidden = words.length < 2;
-  $('log').parentNode.hidden = words.length >= 2;
+  const where = feed, seek = SEEK[where], words = seek.text.value.trim(), mine = ++searchTurn, id = current;
+  seek.found.hidden = words.length < 2;
+  $(where).parentNode.hidden = words.length >= 2;
   if (words.length < 2) return;
-  if (!$('foundLines').childElementCount) setText('foundNote', 'searching…');
+  if (!seek.lines.childElementCount) setText(seek.note.id, 'searching…');
   let answer = { lines: [] }, note = '';
-  try { answer = await api('/api/' + id + '/search?q=' + encodeURIComponent(words)); } catch (error) {
+  try { answer = await api('/api/' + id + '/search?q=' + encodeURIComponent(words) + (where === 'chat' ? '&in=chat' : '')); } catch (error) {
     if (error.status === 401) return showLogin();
     note = error.message;
   }
   if (mine !== searchTurn || id !== current) return;
-  const n = answer.lines.length, low = words.replace(/\s+/g, ' ').toLowerCase();
-  setText('foundNote', note || (!n ? 'nothing found in the last 90 days.' : answer.more ? 'the newest ' + n + ' lines. a longer search finds fewer.' : n + (n === 1 ? ' line' : ' lines') + ' found.'));
-  let date = '';
-  $('foundLines').replaceChildren(...answer.lines.reverse().flatMap((line) => {
-    const row = make('div', line.level), text = make('span'), name = day(line.time), head = name === date ? [] : [make('div', 'day', name)];
-    date = name;
-    text.append(...marked(line.text, low));
-    row.append(make('time', '', new Date(line.time).toTimeString().slice(0, 8)), text);
-    return [...head, row];
-  }));
-  $('foundLines').scrollTop = $('foundLines').scrollHeight;
+  const n = answer.lines.length, low = words.replace(/\s+/g, ' ').toLowerCase(), one = where === 'chat' ? ' message' : ' line';
+  setText(seek.note.id, note || (!n ? 'nothing found in the last 90 days.' : answer.more ? 'the newest ' + n + one + 's. a longer search finds fewer.' : n + one + (n === 1 ? '' : 's') + ' found.'));
+  answer.lines.reverse();
+  if (where === 'chat') showHits(answer.lines, low);
+  else {
+    let date = '';
+    seek.lines.replaceChildren(...answer.lines.flatMap((line) => {
+      const row = make('div', line.level), text = make('span'), name = day(line.time), head = name === date ? [] : [make('div', 'day', name)];
+      date = name;
+      text.append(...marked(line.text, low));
+      row.append(make('time', '', new Date(line.time).toTimeString().slice(0, 8)), text);
+      return [...head, row];
+    }));
+  }
+  seek.lines.scrollTop = seek.lines.scrollHeight;
 }
-$('searchLog').onclick = () => search($('searchForm').hidden);
-$('searchClose').onclick = () => { search(false); $('searchLog').focus(); };
-$('searchText').oninput = () => { clearTimeout(searchSoon); searchSoon = setTimeout(find, 350); };
-$('searchText').onkeydown = (event) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); $('searchClose').click(); } };
-$('searchForm').onsubmit = (event) => { event.preventDefault(); find(); };
+// They look like they do in the chat.
+function showHits(lines, low) {
+  const live = [talking, chatDay], box = $('chatHits');
+  talking = null;
+  chatDay = '-';  // so the first one says which day it was too
+  box.replaceChildren();
+  putChat(box, lines);
+  [talking, chatDay] = live;
+  for (const words of box.querySelectorAll('p,.nick')) words.replaceChildren(...[...words.childNodes].flatMap((part) => (part.nodeType === 3 ? marked(part.textContent, low) : [part])));
+  findFaces();
+}
+$('searchLog').onclick = () => search(SEEK[feed].form.hidden);
+for (const seek of Object.values(SEEK)) {
+  seek.done.onclick = () => { search(false); $('searchLog').focus(); };
+  seek.text.oninput = () => { clearTimeout(searchSoon); searchSoon = setTimeout(find, 350); };
+  seek.text.onkeydown = (event) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); seek.done.click(); } };
+  seek.form.onsubmit = (event) => { event.preventDefault(); find(); };
+}
 $('showAll').onclick = () => { $('onlyBad').click(); $('onlyBad').focus(); };
 
 // In the chat, a player's face and name open their page. Only once it's sure that it is a player: a zombie has a name there too.
@@ -351,7 +376,7 @@ function chatFace(name) {
   tile.classList.toggle('opens', isPlayer(name));
   return tile;
 }
-$('chat').addEventListener('click', (event) => {
+for (const box of [$('chat'), $('chatHits')]) box.addEventListener('click', (event) => {
   const one = event.target.closest && event.target.closest('.opens');
   if (one) openPerson(one.dataset.name || one.textContent);
 });
@@ -379,7 +404,7 @@ function newsLine(text, about) {
 
 // The game tells who's online. Who already left is in the players list.
 async function findFaces() {
-  if (looking || !hasPlayers(last) || !$('chat').childElementCount || (!faceless.length && Date.now() - looked < 300000)) return;
+  if (looking || !hasPlayers(last) || !($('chat').childElementCount || faceless.length) || (!faceless.length && Date.now() - looked < 300000)) return;
   looking = true;
   looked = Date.now();  // the game saves name colors every few minutes, so asking more often is no use
   const id = current;
@@ -391,7 +416,7 @@ async function findFaces() {
     }
   } catch (error) { /* they keep their letter */ }
   looking = false;
-  for (const nick of $('chat').querySelectorAll('.nick')) tint(nick);
+  for (const nick of [...$('chat').querySelectorAll('.nick'), ...$('chatHits').querySelectorAll('.nick')]) tint(nick);
   for (const { name, tile } of faceless.splice(0)) {
     if (!ids[name]) continue;
     tile.parentNode?.classList.remove('unsure');
@@ -402,6 +427,12 @@ async function findFaces() {
 function addChat(lines) {
   if (!lines.some((line) => line.chat)) return findFaces();
   const box = $('chat'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  putChat(box, lines);
+  while (box.childElementCount > 500) box.firstElementChild.remove();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+  findFaces();
+}
+function putChat(box, lines) {
   for (const { time, chat } of lines) {
     if (!chat) continue;
     const date = new Date(time).toDateString(), text = chat.text.replace(/\u00a7./g, '');
@@ -441,9 +472,6 @@ function addChat(lines) {
     }
     talking.words.append(make('p', chat.kind === 'does' ? 'does' : '', text));
   }
-  while (box.childElementCount > 500) box.firstElementChild.remove();
-  if (atEnd) box.scrollTop = box.scrollHeight;
-  findFaces();
 }
 
 // The text starts with a question, which becomes the heading. Red is for what can't be taken back.
@@ -2173,7 +2201,7 @@ function graph(box, points, every, { top, steps, say, sum }) {
 
 const PACE = { smooth: ['on', 'running smoothly'], busy: ['wait', 'working hard'], slow: ['bad', 'struggling'] };
 function drawPace(data) {
-  const pace = data.status === 'online' && data.pace, [color, text] = pace ? PACE[pace.word] : ['off', data.status === 'online' ? 'measuring' : 'not running'];
+  const pace = data.status === 'online' && data.pace, [color, text] = pace ? PACE[pace.word] : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
   if ($('pace').textContent !== text) $('pace').replaceChildren(make('i', 'dot ' + color), text);
   setText('paceMore', !pace ? '' : pace.word === 'slow' ? 'the game can\'t keep up, so players may notice lag.' : pace.load === null ? '' : 'busy ' + Math.round(pace.load * 100) + '% of the time.');
 }

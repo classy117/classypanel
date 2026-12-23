@@ -24,6 +24,7 @@ class Target {
 }
 const camel = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 class Node extends Target {
+  get nodeType() { return this.tagName === '#TEXT' ? 3 : 1; }
   constructor(tag) { super(); Object.assign(this, { tagName: tag.toUpperCase(), childNodes: [], attributes: {}, parentNode: null, data: '', value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, offsetHeight: 0, offsetWidth: 0 });
     this.style = { setProperty() {}, removeProperty() {} };
     this.dataset = new Proxy({}, { get: (_, k) => this.attributes['data-' + k], set: (_, k, v) => { this.attributes['data-' + k] = String(v); return true; } });
@@ -121,7 +122,7 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
   if (end === 'options' && request.op === 'save') for (const [key, value] of Object.entries(request.set)) options[request.which].find((one) => one.key === key).value = value;
   if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
-  const answer = { options, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper' }, { time: 1, level: 'WARN', text: 'a creeper' }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  const answer = { options, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
@@ -344,6 +345,11 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   $('searchLog').click(); assert.equal($('searchForm').hidden, false); assert.ok($('searchLog').classList.contains('moves')); $('searchText').value = 'creeper'; $('searchForm').fire('submit'); await settle();
   assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('foundNote').textContent, $('foundLines').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 lines found.', ['creeper', 'Creeper']]);
   $('searchClose').click(); assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('searchForm').hidden], [true, false, true]);
+  // The same in the chat, and going back to the console ends it.
+  showFeed('chat'); assert.equal($('searchLog').title, 'search the chat'); $('searchLog').click(); $('chatFind').value = 'creeper'; asked.length = 0; $('chatSeek').fire('submit'); await settle();
+  assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatNote').textContent, $('chatHits').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 messages found.', ['creeper', 'Creeper']]);
+  assert.equal($('chatHits').querySelectorAll('.nick')[0].textContent, 'CaveDave');
+  showFeed('log'); assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatSeek').hidden, $('found').hidden], [true, false, true, true]);
   // A planned restart.
   drawPlan(null); assert.equal($('planAt').hidden, true); $('planDay').value = 'day'; $('planHour').value = '5'; await $('planDay').onchange();
   assert.deepEqual([asked.at(-1), $('planAt').hidden], [['schedule', { on: true, day: null, hour: 5 }], false]); last.restarts_at = null; openPage('config'); await settle();

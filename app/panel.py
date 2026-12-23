@@ -74,6 +74,7 @@ FILES = {
     "/zomboid.js": ("zomboid.js", "text/javascript; charset=utf-8"),
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/events.js": ("events.js", "text/javascript; charset=utf-8"),
+    "/blocks.js": ("blocks.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
@@ -646,7 +647,7 @@ def abilities(server):
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and (server.get("files_socket") or server.get("options_socket")), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
             "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
             "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
-            "events": "events" in can and server.get("rcon_port") and server.get("options_socket"), "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
+            "events": "events" in can and server.get("rcon_port") and (server.get("files_socket") or server.get("options_socket")), "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
     return [name for name, there in have.items() if there] if server.get("unit") else []
 
 
@@ -3204,19 +3205,21 @@ class Panel:
         who, what, amount = body.get("who"), body.get("what"), body.get("amount", 1)
         if "{who}" in command and not (isinstance(who, str) and game.name.fullmatch(who)):
             raise Problem("pick a player first.", 400)
-        if "{what}" in command and not (isinstance(what, str) and re.fullmatch(r"[\w-]{1,60}\.[\w-]{1,100}", what)):
+        if "{what}" in command and not (isinstance(what, str) and game.thing.fullmatch(what)):
             raise Problem("pick something first.", 400)
-        if "{amount}" in command and not (type(amount) is int and 1 <= amount <= most):
+        if most and not (type(amount) is int and 1 <= amount <= most):
             raise Problem(f"that has to be a number from 1 to {most}.", 400)
         if do not in game.alone and self.online_players(server) == 0:
             raise Problem("nobody is online for that.")
-        reply = self.command(server, command.format(who=who, what=what, amount=amount))
+        reply = game.happen(lambda commands: self.ask_console(server, commands), do, who, what, amount)
         if not re.search(rf"\b{worked}\b", reply, re.I):
-            if re.search(r"no such user|not found", reply, re.I):
+            if re.search(r"no such user|not found|no (player|entity) was found", reply, re.I):
                 raise Problem(f"{who} isn't online any more.")
             if "invalid position" in reply.lower():
-                raise Problem(f"there's no room for it where {who} is. it needs an open spot outside.")
-            raise Problem(f"zomboid said: {reply[:200]}" if reply else "zomboid didn't say if that worked.")
+                raise Problem(f"there's no room for it where {who} is. it needs an open spot{'' if game.kind == 'minecraft' else ' outside'}.")
+            if reply == "Peaceful":
+                raise Problem("there are no monsters on peaceful. change the difficulty in the settings first.")
+            raise Problem(f"{game.kind} said: {reply[:200]}" if reply else f"{game.kind} didn't say if that worked.")
         note(server, words.format(who=who, what=what, amount=amount))
         return {"ok": True}
 

@@ -158,6 +158,10 @@ def free_port(tries=random.SystemRandom()):
 # What Zomboid says to what the events window sends
 EVENT_SAYS = {"startrain": "Rain started", "startstorm": "Thunderstorm started", "stopweather": "Weather stopped", "chopper": "Chopper launched", "gunshot": "Gunshot fired", "lightning": "Lightning triggered",
               "createhorde": "Horde spawned.", "additem": "Item Base.Axe Added in classy117's inventory.", "addvehicle": "ERROR: I can not spawn the vehicle. Invalid position. Try to change position."}
+# And Minecraft. An "execute" that worked says how often, and one that didn't says nothing.
+BLOCK_SAYS = (("execute if entity @a[name=classy117]", "Test passed. Count: 1"), ("execute if entity", "Test failed"), ("weather ", "Set the weather to rain"), ("time set", "Set minecraft:overworld to 18000 tick(s)"),
+              ("execute as classy117", "Played sound minecraft:entity.creeper.primed to classy117"), ("effect give classy117", "Applied effect Darkness to classy117"), ("give classy117 minecraft:nothing", "Unknown item 'minecraft:nothing'"),
+              ("give classy117", "Gave 5 [Diamond] to classy117"), ("difficulty", "The difficulty is Peaceful"))
 
 
 class FakeGame:
@@ -165,6 +169,7 @@ class FakeGame:
 
     def __init__(self):
         self.then = None  # what else a command does
+        self.room = []  # for each monster that's summoned, from last to first: is there room for it?
         self.rules = {"keep_inventory": "false", "pvp": "true", "random_tick_speed": "3"}
         self.commands, self.online, self.silent = [], 1, 0  # silent: how many questions to ignore
         self.status = self.listen(self.on_status)
@@ -225,6 +230,10 @@ class FakeGame:
                     send(ident, 0, ("Players connected (%d): \n" % self.online + "-classy117\n" * self.online).encode())
                 elif text.startswith("servermsg "):
                     send(ident, 0, b"Message sent.")
+                elif " summon " in text:
+                    send(ident, 0, b"Summoned new Firework Rocket" if " run summon " in text else b"Test passed. Count: 1" if self.room and self.room.pop() else b"")
+                elif any(text.startswith(start) for start, _ in BLOCK_SAYS):
+                    send(ident, 0, next(says for start, says in BLOCK_SAYS if text.startswith(start)).encode())
                 elif text.split()[0] in EVENT_SAYS:
                     send(ident, 0, EVENT_SAYS[text.split()[0]].encode() if "Nobody" not in text else b"No such user")
                 elif text == "long":
@@ -800,6 +809,37 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/minecraft/command", {"command": "say hi"})[0], 409)
         for text in ("<a> b", "* a b", "[Not Secure] [Rcon] b", "System chat: a left the game"):
             self.assertRegex("[12:00:00] [Server thread/INFO]: " + text, panel.CHAT_SEARCH)
+
+    def test_events_of_minecraft(self):
+        send = lambda **body: self.ask("/api/minecraft/event", body)  # noqa: E731
+        self.assertEqual(send(do="rain")[0], 401)
+        self.sign_in()
+        self.assertIn("events", self.ask("/api/state")[1]["can"])
+        for do, command in (("rain", "weather rain"), ("storm", "weather thunder"), ("clear", "weather clear"), ("sunrise", "time set 23500"), ("sunset", "time set 12500"), ("midnight", "time set 18000")):
+            self.assertEqual((send(do=do), self.game.commands[-1]), ((200, {"ok": True}), command))
+        me = {"who": "classy117"}
+        for body, command in (({"do": "hiss", **me}, "execute as classy117 at @s run playsound "), ({"do": "dark", **me}, "effect give classy117 minecraft:darkness 15"),
+                              ({"do": "item", **me, "what": "diamond", "amount": 5}, "give classy117 minecraft:diamond 5")):
+            self.assertEqual(send(**body), (200, {"ok": True}))
+            self.assertTrue(self.game.commands[-1].startswith(command), self.game.commands[-1])
+        self.game.room = [True]
+        self.assertEqual(send(do="lightning", **me)[0], 200)
+        self.assertEqual(send(do="fireworks", **me)[0], 200)
+        self.assertEqual(sum("firework_rocket" in line for line in self.game.commands), 5)
+        # Where there's no room for a monster, it tries another place, and it stops once there are enough
+        before, self.game.room = len(self.game.commands), [True, False, True, False, True]
+        self.assertEqual(send(do="monsters", what="zombie", amount=3, **me)[0], 200)
+        summons = [line for line in self.game.commands[before:] if "summon minecraft:zombie" in line]
+        self.assertEqual((len(summons), len(set(summons)), self.game.room), (5, 5, []))
+        self.assertIn("peaceful", send(do="monsters", what="zombie", amount=3, **me)[1]["error"])
+        self.assertIn("isn't online", send(do="monsters", who="Nobody", what="zombie", amount=3)[1]["error"])
+        self.assertIn("minecraft said: Unknown item", send(do="item", what="nothing", amount=1, **me)[1]["error"])
+        self.assertIn("no such", send(do="monsters", what="warden", amount=1, **me)[1]["error"].lower())
+        before = len(self.game.commands)
+        for body in ({"do": "monsters", "what": "zombie", "amount": 21, **me}, {"do": "item", "what": "diamond[x=1]", "amount": 1, **me}, {"do": "item", "what": "a b", "amount": 1, **me}, {"do": "dark"}, {"do": "dark", "who": "@a"}):
+            self.assertEqual(send(**body)[0], 400, body)
+        self.assertEqual(send(do="helicopter")[0], 404)
+        self.assertEqual(before, len(self.game.commands))
 
     def test_events(self):
         self.assertEqual(self.ask("/api/minecraft/events")[0], 401)

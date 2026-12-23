@@ -552,6 +552,8 @@ footer .words{margin:0;color:var(--dim)}
 #eventStep .back{margin:12px 0 4px}
 #eventFind{display:block;width:100%;min-height:48px;margin:16px 0 12px;padding:0 20px;font-size:16px}
 .picks-of{display:flex;flex-wrap:wrap;gap:8px}
+#eventFind[hidden]{display:none}
+#eventFind[hidden]+#eventWhat{margin-top:14px}
 #eventWhat small{flex:1 1 100%}
 .picks-of .one{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left}
 #eventWhat i{font-style:normal;font-weight:350;color:var(--dim)}

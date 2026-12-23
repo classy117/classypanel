@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.47.0: What was that sound (2026-12-23)
+- Added: events for minecraft, behind the same button as zomboid's. Change the weather or the time of day, let someone hear a creeper, turn off their lights, send monsters, give them an item or light some fireworks.
+- Added: minecraft's events have their own animations, all made of blocks. Now and then the rain comes out as snow.
+
 ## 1.46.0: Something's out there (2026-12-23)
 - Added: events for zomboid. Make it rain, call in a helicopter, send a horde after a friend, or drop them a katana. The button is at the top of the overview, and only you as the owner have it. You'll see it happen in the panel too.
 - Added: zomboid's backups can be downloaded, from the menu next to each one, like minecraft's.

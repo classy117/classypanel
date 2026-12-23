@@ -514,7 +514,7 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
 
   // The events window: only for the owner, and only while the game that has them is on.
   const does = (id) => $('eventsList').querySelector('[data-event="' + id + '"]'), did = () => asked.filter(([end]) => end === 'event').at(-1)?.[1], step = async (button) => { button.click(); await new Promise((done) => setTimeout(done, 700)); };
-  assert.equal($('eventsOpen').hidden, true, 'minecraft has none');
+  assert.equal($('eventsOpen').hidden, true, 'not without its console');
   await other('zomboid'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 0, max: 20, names: [], ids: {} } }); await refresh();
   assert.equal($('eventsOpen').hidden, false); $('eventsOpen').click();
   assert.deepEqual([$('events').open, does('rain').disabled, does('horde').disabled], [true, false, true], 'the weather needs nobody');
@@ -526,11 +526,21 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
   does('item').click(); await settle(); $('eventWho').children[0].click(); $('eventFind').value = 'axe tool'; $('eventFind').oninput();
   assert.deepEqual($('eventWhat').children.map((one) => one.textContent), ['Pickaxe', 'Firefighter Axe']); $('eventWhat').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() });
   assert.deepEqual([did(), $('eventsSaid').textContent], [{ do: 'item', who: 'BlockyBea', what: 'Base.Axe', amount: 1 }, 'BlockyBea has it now.']);
-  for (const [name, show] of Object.entries(SHOWS)) { const kept = show.set(800, 600, { amount: 50, name: 'x' }); for (let t = 0; t < show.time; t += .1) show.draw(document.createElement('canvas').getContext('2d'), 800, 600, t, kept, { back: name === 'leave' }); }
+  for (const [name, show] of [...Object.entries(SHOWS.zomboid), ...Object.entries(SHOWS.minecraft)]) { const kept = show.set(800, 600, { amount: 50, name: 'x', what: 'spider' }); for (let t = 0; t < show.time; t += .1) show.draw(document.createElement('canvas').getContext('2d'), 800, 600, t, kept, { back: name === 'leave' }); }
   does('horde').click(); state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); assert.equal($('eventGo').disabled, true, 'they left');
   state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
   state.status = 'offline'; await refresh(); assert.equal($('eventsOpen').hidden, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
-  await other('minecraft');
+  // Minecraft has its own, in the same window
+  await other('minecraft'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 1, max: 20, names: ['BlockyBea'], ids: {} } }); await refresh(); $('eventsOpen').click();
+  assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); assert.deepEqual([did(), hour, $('eventsSaid').textContent], [{ do: 'midnight' }, 'midnight', 'it\'s the middle of the night.']);
+  // Now and then the rain looks like snow here. The game gets the same command.
+  const luck = Math.random; Math.random = () => .1; does('rain').click(); await new Promise((done) => setTimeout(done, 700)); assert.deepEqual([did(), sky], [{ do: 'rain' }, 'snow']);
+  Math.random = () => .3; await step(does('rain')); assert.deepEqual([sky, $('eventsSaid').textContent], ['rain', 'it\'s raining on everyone\'s roof.']); Math.random = luck;
+  does('monsters').click(); await settle(); assert.deepEqual([$('eventFind').hidden, $('eventWhat').children.length, $('eventGo').disabled], [true, 7, true]); $('eventWhat').children[3].click();
+  await step({ click: () => $('eventStep').requestSubmit() }); assert.deepEqual(did(), { do: 'monsters', who: 'BlockyBea', what: 'creeper', amount: 5 });
+  globalThis.GAME_NAMES = { item: 'diamond golden_apple stone' }; does('item').click(); await settle(); assert.deepEqual([$('eventFind').hidden, $('eventWhat').children.map((one) => one.textContent)], [false, ['diamond', 'golden apple']]);
+  $('eventFind').value = 'sto'; $('eventFind').oninput(); assert.deepEqual($('eventWhat').children.map((one) => one.textContent), ['stone']); delete globalThis.GAME_NAMES;
+  $('events').close(); state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; state.can = state.can.filter((one) => one !== 'events'); await refresh();
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

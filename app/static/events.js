@@ -1,11 +1,13 @@
 'use strict';
 // The events window: the owner makes something happen in the world, like rain or a horde. It opens from the overview, and only for a game that
-// has a list in here. The panel sends it to the game (see "events" in games.py). app.js has the rest of the page.
+// has a list in EVENTS. The panel sends it to the game (see "events" in games.py). This has the window, and the list and the drawings of Zomboid;
+// blocks.js has those of Minecraft. app.js has the rest of the page.
 //
 // Everything that moves is drawn here, with shapes of our own. While something plays there's one canvas over the whole page, for a few
 // seconds, and it's gone again after. The window has a small view of the world, which only moves while it's open.
 //
-// An event: id, name, about, "said" (what the window says once it happened) and "show" (what plays). With "levels", "who" or "what" it asks first.
+// An event: id, name, about and "said" (what the window says once it happened). With "levels", "who" or "what" it asks first. "sometimes" is another
+// look for the same event, which plays one time in so many.
 const EVENTS = {
   zomboid: [
     { name: 'weather', about: 'rain stays until you clear the sky. a storm lasts about a day in the game.', wide: 3, list: [
@@ -22,10 +24,12 @@ const EVENTS = {
       { id: 'vehicle', name: 'vehicle', about: 'next to someone, outside.', said: 'it\'s parked next to {who}.', who: true, what: 'vehicles', go: 'park it there' }] }],
 };
 const LEAVE = { id: 'leave', name: 'send it away', about: 'the helicopter turns around.', said: 'it\'s turning around.' };
-// What's shown before you search: what people ask for, and one of each kind of car.
-const WANTED = { items: ['Axe', 'Sledgehammer', 'Katana', 'Pistol', 'Bullets9mmBox', 'Shotgun', 'ShotgunShellsBox', 'Bag_ALICEpack', 'FirstAidKit', 'TinnedBeans', 'PetrolCan', 'Generator'],
-  vehicles: ['CarNormal', 'SmallCar', 'SUV', 'OffRoad', 'SportsCar', 'PickUpTruck', 'Van', 'VanAmbulance', 'CarLightsPolice', 'VanSpiffo'] };
-const KINDS = { CarNormal: 'sedan', SmallCar: 'compact', SUV: 'suv', OffRoad: 'off-road', SportsCar: 'sports car', PickUpTruck: 'pickup', Van: 'van' };  // for who doesn't know the game's brands
+// What there is to give, of each kind: "all" gets the list, as [id, name, about], "first" is what's shown before you search (nothing means all of it,
+// without searching), and "called" is another name for some. "of" keeps the list, so it's asked for once.
+const GIVE = { zomboid: {
+  items: { find: 'search all items', all: async (id) => (await allThings(id)).items, first: ['Axe', 'Sledgehammer', 'Katana', 'Pistol', 'Bullets9mmBox', 'Shotgun', 'ShotgunShellsBox', 'Bag_ALICEpack', 'FirstAidKit', 'TinnedBeans', 'PetrolCan', 'Generator'].map((name) => 'Base.' + name) },
+  vehicles: { find: 'search all vehicles', all: async (id) => (await allThings(id)).vehicles, first: ['CarNormal', 'SmallCar', 'SUV', 'OffRoad', 'SportsCar', 'PickUpTruck', 'Van', 'VanAmbulance', 'CarLightsPolice', 'VanSpiffo'].map((name) => 'Base.' + name),
+    called: { 'Base.CarNormal': 'sedan', 'Base.SmallCar': 'compact', 'Base.SUV': 'suv', 'Base.OffRoad': 'off-road', 'Base.SportsCar': 'sports car', 'Base.PickUpTruck': 'pickup', 'Base.Van': 'van' } } } };  // for who doesn't know the game's brands
 const DRAWN = {
   rain: 'M7.2 13.6a4.1 4.1 0 0 1-.5-8.2A5.4 5.4 0 0 1 17 6.6a3.6 3.6 0 0 1 .3 7zM8.4 15.4l-1.3 3.4M12.4 15.4l-1.9 5M16.4 15.4l-1.3 3.4',
   storm: 'M7.2 12.6a4.1 4.1 0 0 1-.5-8.2A5.4 5.4 0 0 1 17 5.6a3.6 3.6 0 0 1 .3 7zM12.8 13.4l-3 4.2h3.4l-2 4',
@@ -41,7 +45,7 @@ const DRAWN = {
 
 const eventful = () => Boolean(last && EVENTS[gameOf()] && last.can?.includes('events') && owner() && last.status === 'online');
 const gameOf = () => (last.can?.includes('options') ? 'zomboid' : 'minecraft');
-let picked = null, things = null, helicopters = {};  // the event that's asking: { event, who, what, level }, what there is to give, and until when one is flying
+let picked = null, things = {}, helicopters = {};  // the event that's asking: { event, who, what, level }, what there is to give on each server, and until when one is flying
 
 function drawEvents() {
   $('eventsOpen').hidden = !eventful();
@@ -82,7 +86,7 @@ function wireEvents() {
   $('eventsClose').onclick = () => $('events').close();
   $('events').onclose = () => { picked = null; };
   $('eventBack').onclick = () => { backToEvents(); drawEvents(); };
-  $('eventFind').oninput = () => { if (picked && things && things.of === current) drawWhat(); };
+  $('eventFind').oninput = () => { if (picked && picked.all) drawWhat(); };
   $('eventStep').onsubmit = (submit) => {
     submit.preventDefault();
     if (!$('eventGo').disabled && !$('eventGo').hidden) happen($('eventGo'), picked.event, { who: picked.event.who && picked.who, what: picked.what, amount: picked.level });
@@ -91,7 +95,7 @@ function wireEvents() {
 function openEvents() {
   if (!eventful()) return;
   $('eventsSaid').textContent = '';
-  $('eventsList').dataset.key = sky = '';
+  $('eventsList').dataset.key = sky = hour = '';
   backToEvents();
   $('events').showModal();
   drawEvents();
@@ -159,31 +163,33 @@ function drawWho() {
   ready2go();
 }
 
+const allThings = async (id) => things[id] ||= await api('/api/' + id + '/options', { op: 'things' });
 async function askWhat(kind) {
+  const give = GIVE[gameOf()][kind], id = current, asking = picked;
   $('eventFind').value = '';
-  $('eventFind').placeholder = kind === 'items' ? 'search all items' : 'search all vehicles';
+  $('eventFind').hidden = !give.find;
+  $('eventFind').placeholder = give.find || '';
   $('eventFind').setAttribute('aria-label', $('eventFind').placeholder);
   $('eventWhat').replaceChildren(make('small', '', 'one moment…'));
-  const id = current;
   try {
-    if (!things || things.of !== id) things = { of: id, ...await api('/api/' + id + '/options', { op: 'things' }) };
-    if (picked && picked.event.what === kind && id === current) drawWhat();
-  } catch (error) { if (picked) eventFailed(error); }
+    asking.all = await give.all(id);
+    if (picked === asking && id === current) drawWhat();
+  } catch (error) { if (picked === asking) eventFailed(error); }
 }
 const few = () => (small.matches ? 6 : 12);
 function drawWhat() {
-  const kind = picked.event.what, all = things[kind], words = $('eventFind').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  let found = words.length ? all.filter(([id, name, about]) => words.every((word) => (name + ' ' + about + ' ' + (KINDS[about ? '' : id.slice(5)] || '')).toLowerCase().includes(word))) : WANTED[kind].map((name) => all.find(([id]) => id === 'Base.' + name)).filter(Boolean);
+  const { find, first, called = {} } = GIVE[gameOf()][picked.event.what], all = picked.all, words = $('eventFind').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let found = words.length ? all.filter(([id, name, about]) => words.every((word) => (name + ' ' + about + ' ' + (called[id] || '')).toLowerCase().includes(word))) : first ? first.map((name) => all.find(([id]) => id === name)).filter(Boolean) : all;
   // A name that starts with it comes first
   if (words.length) found.sort((a, b) => b[1].toLowerCase().startsWith(words[0]) - a[1].toLowerCase().startsWith(words[0]) || a[1].length - b[1].length);
   const more = words.length ? found.length - few() : 0;
-  found = found.slice(0, few());
+  if (find) found = found.slice(0, few());
   if (picked.what && !found.includes(picked.what)) found.unshift(picked.what);  // what you picked stays in sight
   $('eventWhat').replaceChildren(...found.map((one) => {
     const button = make('button', 'btn small one', one[1]);
     button.type = 'button';
     if (one[2]) button.title = one[2].toLowerCase();
-    if (kind === 'vehicles' && KINDS[one[0].slice(5)]) button.append(make('i', '', KINDS[one[0].slice(5)]));
+    if (called[one[0]]) button.append(make('i', '', called[one[0]]));
     button.setAttribute('aria-pressed', String(one === picked.what));
     button.onclick = () => {
       picked.what = one;
@@ -216,12 +222,14 @@ function happen(button, event, { who, what, amount }) {
       if (id !== current || !$('events').open) return;
       if (event.id === 'helicopter') helicopters[id] = Date.now() + 600000;
       if (event.id === 'leave') delete helicopters[id];
-      if (['rain', 'storm', 'clear'].includes(event.id)) sky = event.id;
-      saying(event.said.replace('{who}', who || ''));
+      const now = event.sometimes && Math.random() < 1 / event.sometimes.in ? { ...event, ...event.sometimes } : event;
+      if (['rain', 'storm', 'clear'].includes(event.id)) sky = now.id;
+      if (event.hour) { hour = event.id; lookOutside(); }
+      saying(now.said.replace('{who}', who || ''));
       if (picked) backToEvents();
       drawEvents();
       $('events').scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
-      play(event.id, { amount: amount || 1, name: what ? (amount > 1 ? amount + ' × ' : '') + what[1] : '' });
+      play(now.id, { amount: amount || 1, what: what && what[0], name: what ? (amount > 1 ? amount + ' × ' : '') + what[1] : '' });
     } catch (error) { eventFailed(error); }
   });
 }
@@ -408,7 +416,7 @@ function title(pen, name, w, y, rise) {
 }
 
 // What plays for each event: how long, what it needs to remember, and how a moment looks. "bang" is when the window shakes.
-const SHOWS = {
+const SHOWS = { zomboid: {
   rain: { time: 5, set: (w, h, { amount }) => ({ all: drops(Math.min(420, w * h / 2600) * (.25 + amount / 100)), hard: amount / 100 }),
     draw(pen, w, h, t, { all, hard }) { shade(pen, w, h, .2 + hard * .22); rain(pen, w, h, t, all, hard); } },
   storm: { time: 6.4, bang: [1, 3.1, 4.9], set: (w, h) => ({ all: drops(Math.min(520, w * h / 2100)), bolts: [[.24, .16], [.78, .86], [.5, .58]].map(([a, b]) => bolt(w * a, -20, w * b, h * some(.6, .86), Math.min(1, w / 900))) }),
@@ -539,13 +547,13 @@ const SHOWS = {
         title(pen, name, w, ground - (92 + rise * 14) * size, rise);
       }
     } },
-};
-SHOWS.leave = SHOWS.helicopter;
+} };
+SHOWS.zomboid.leave = SHOWS.zomboid.helicopter;
 
 // One canvas over everything, also over the window. It can't be pressed, and it goes away by itself.
 let playing = 0;
 function play(name, more) {
-  const show = SHOWS[name], stage = $('eventsStage'), pen = stage.getContext('2d');
+  const show = SHOWS[gameOf()][name], stage = $('eventsStage'), pen = stage.getContext('2d');
   cancelAnimationFrame(playing);
   if (calm.matches || !show || document.hidden) return;
   if (stage.showPopover) { if (stage.matches(':popover-open')) stage.hidePopover(); stage.showPopover(); } else stage.classList.add('on');
@@ -579,44 +587,53 @@ function endShow() {
   stage.width = stage.height = 1;  // gives its memory back
 }
 
-// The view from the window: a road out of town, one of them on it, and the weather you made.
-let sky = '', gazing = 0;
+// The view from the window. "set" draws what stands still, once, and "draw" what moves over it, with the weather and the time you made.
+let sky = '', hour = '', gazing = 0;
+const VIEWS = { zomboid: {  // a road out of town, one of them on it
+  set(town, w, h) {
+    const ground = h - 16;
+    const air = town.createLinearGradient(0, 0, 0, h);
+    for (const [at, color] of [[0, '#0e0b0a'], [.45, '#3a1f12'], [.78, '#a4501c'], [.88, '#ff8a2a'], [1, '#1a100a']]) air.addColorStop(at, color);
+    town.fillStyle = air; town.fillRect(0, 0, w, h);
+    glow(town, w * .72, ground - 6, 90, '255,196,120,.75');
+    town.fillStyle = '#4a2612'; town.beginPath(); town.moveTo(0, h);  // the woods, far away
+    for (let x = 0; x <= w; x += 5) town.lineTo(x, ground - 13 - Math.abs(Math.sin(x * .7) * 5 + Math.sin(x * .13) * 7) - (x % 10 ? 4 : 0));
+    town.lineTo(w, h); town.fill();
+    town.fillStyle = '#120c08';
+    const house = (x, wide, tall, roof) => { town.fillRect(x, ground - tall, wide, tall + 2); town.beginPath(); town.moveTo(x - 5, ground - tall); town.lineTo(x + wide / 2, ground - tall - roof); town.lineTo(x + wide + 5, ground - tall); town.fill(); };
+    house(w * .05, 52, 26, 19); house(w * .05 + 62, 30, 19, 0); house(w * .3, 42, 23, 16); house(w * .87, 48, 27, 20);
+    town.fillRect(w * .05 + 38, ground - 46, 7, 14);
+    town.fillRect(w * .55, ground - 58, 26, 20); town.beginPath(); town.moveTo(w * .55 - 3, ground - 58); town.lineTo(w * .55 + 13, ground - 68); town.lineTo(w * .55 + 29, ground - 58); town.fill();  // the water tower
+    for (const leg of [2, 12, 22]) town.fillRect(w * .55 + leg, ground - 40, 2.4, 40);
+    town.fillStyle = '#ffc070'; town.fillRect(w * .3 + 9, ground - 16, 7, 8);  // someone's still home
+    town.strokeStyle = '#120c08'; town.lineWidth = 1;
+    for (let x = w * .02, step = w / 4.2; x < w + step; x += step) { town.fillStyle = '#120c08'; town.fillRect(x, ground - 62, 2.6, 64); town.fillRect(x - 9, ground - 58, 21, 2.2); town.beginPath(); for (const side of [-8, 10]) { town.moveTo(x + side, ground - 58); town.quadraticCurveTo(x + step / 2 + side, ground - 43, x + step + side, ground - 58); } town.stroke(); }
+    town.fillStyle = '#0b0807'; town.fillRect(0, ground, w, 20);
+    town.fillStyle = 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
+    return { ground, all: drops(90) };
+  },
+  draw(pen, w, h, t, { ground, all }) {
+    const way = Math.floor(t / 60) % 2 ? -1 : 1, along = (t % 60) / 60;
+    if (sky && sky !== 'clear') { shade(pen, w, h, .44); if (sky === 'storm') { const strong = flash(t % 5.3); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .35 + ')'; pen.fillRect(0, 0, w, h); } } }
+    if (sky === 'clear') glow(pen, w * .72, h * .3, 120, '255,220,150,.5');
+    walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: (way > 0 ? along : 1 - along) * (w + 60) - 30, y: ground + 6, step: t * 3, way });
+    if (sky && sky !== 'clear') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
+  } } };
 function lookOutside() {
-  const view = $('eventsView'), pen = view.getContext('2d'), w = view.clientWidth || 500, h = view.clientHeight || 130, sharp = Math.min(2, window.devicePixelRatio || 1), still = document.createElement('canvas');
+  const view = $('eventsView'), pen = view.getContext('2d'), w = view.clientWidth || 500, h = view.clientHeight || 130, sharp = Math.min(2, window.devicePixelRatio || 1), still = document.createElement('canvas'), scene = VIEWS[gameOf()];
   view.width = still.width = w * sharp;
   view.height = still.height = h * sharp;
-  const town = still.getContext('2d'), ground = h - 16, all = drops(90), loner = { tall: 34, lean: .24, reach: .7, hair: 2 };
-  town.scale(sharp, sharp);
-  const air = town.createLinearGradient(0, 0, 0, h);
-  for (const [at, color] of [[0, '#0e0b0a'], [.45, '#3a1f12'], [.78, '#a4501c'], [.88, '#ff8a2a'], [1, '#1a100a']]) air.addColorStop(at, color);
-  town.fillStyle = air; town.fillRect(0, 0, w, h);
-  glow(town, w * .72, ground - 6, 90, '255,196,120,.75');
-  town.fillStyle = '#4a2612'; town.beginPath(); town.moveTo(0, h);  // the woods, far away
-  for (let x = 0; x <= w; x += 5) town.lineTo(x, ground - 13 - Math.abs(Math.sin(x * .7) * 5 + Math.sin(x * .13) * 7) - (x % 10 ? 4 : 0));
-  town.lineTo(w, h); town.fill();
-  town.fillStyle = '#120c08';
-  const house = (x, wide, tall, roof) => { town.fillRect(x, ground - tall, wide, tall + 2); town.beginPath(); town.moveTo(x - 5, ground - tall); town.lineTo(x + wide / 2, ground - tall - roof); town.lineTo(x + wide + 5, ground - tall); town.fill(); };
-  house(w * .05, 52, 26, 19); house(w * .05 + 62, 30, 19, 0); house(w * .3, 42, 23, 16); house(w * .87, 48, 27, 20);
-  town.fillRect(w * .05 + 38, ground - 46, 7, 14);
-  town.fillRect(w * .55, ground - 58, 26, 20); town.beginPath(); town.moveTo(w * .55 - 3, ground - 58); town.lineTo(w * .55 + 13, ground - 68); town.lineTo(w * .55 + 29, ground - 58); town.fill();  // the water tower
-  for (const leg of [2, 12, 22]) town.fillRect(w * .55 + leg, ground - 40, 2.4, 40);
-  town.fillStyle = '#ffc070'; town.fillRect(w * .3 + 9, ground - 16, 7, 8);  // someone's still home
-  town.strokeStyle = '#120c08'; town.lineWidth = 1;
-  for (let x = w * .02, step = w / 4.2; x < w + step; x += step) { town.fillStyle = '#120c08'; town.fillRect(x, ground - 62, 2.6, 64); town.fillRect(x - 9, ground - 58, 21, 2.2); town.beginPath(); for (const side of [-8, 10]) { town.moveTo(x + side, ground - 58); town.quadraticCurveTo(x + step / 2 + side, ground - 43, x + step + side, ground - 58); } town.stroke(); }
-  town.fillStyle = '#0b0807'; town.fillRect(0, ground, w, 20);
-  town.fillStyle = 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
+  const first = still.getContext('2d');
+  first.scale(sharp, sharp);
+  const kept = scene.set(first, w, h);
   cancelAnimationFrame(gazing);
   const frame = (now) => {
     if (!$('events').open) { gazing = 0; return; }
-    const t = now / 1000, way = Math.floor(t / 60) % 2 ? -1 : 1, along = (t % 60) / 60;
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.globalAlpha = 1;
     pen.drawImage(still, 0, 0);
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
-    if (sky && sky !== 'clear') { shade(pen, w, h, .44); if (sky === 'storm') { const strong = flash(t % 5.3); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .35 + ')'; pen.fillRect(0, 0, w, h); } } }
-    if (sky === 'clear') glow(pen, w * .72, h * .3, 120, '255,220,150,.5');
-    walker(pen, { ...loner, x: (way > 0 ? along : 1 - along) * (w + 60) - 30, y: ground + 6, step: t * 3, way });
-    if (sky && sky !== 'clear') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
+    scene.draw(pen, w, h, now / 1000, kept);
     if (!calm.matches) gazing = requestAnimationFrame(frame);
   };
   frame(calm.matches ? 25000 : performance.now());

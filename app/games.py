@@ -8,6 +8,7 @@ Python standard library only, like the panel.
 """
 import hashlib
 import json
+import random
 import re
 import socket
 import struct
@@ -51,6 +52,11 @@ class Game:
     name_rule = ""
 
     alone = frozenset()  # the events that also work with nobody online
+    thing = re.compile(r"(?!)")  # what {what} can look like
+
+    def happen(self, ask, do, who, what, amount):
+        """Do one of the events, and give what the game said. ask(commands) goes to its console."""
+        return ask([self.events[do][0].format(who=who, what=what, amount=amount)])[0]
 
     def arrived(self, reply):
         """Did everyone get that message? Its answer says so."""
@@ -107,7 +113,20 @@ def minecraft_players(port):
 
 class Minecraft(Game):
     kind = "minecraft"
-    can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace", "schedule", "log"})
+    can = frozenset({"chat", "tell", "rules", "players", "revive", "notice", "pace", "schedule", "log", "events"})
+    alone = frozenset({"rain", "storm", "clear", "sunrise", "sunset", "midnight"})
+    # Most of these go through happen(), which looks if the player is there and finds places around them. A summon that ends in "if entity @s"
+    # isn't told to every operator, so it stays a surprise.
+    events = {"rain": ("weather rain", "set", "made it rain", 0), "storm": ("weather thunder", "set", "started a thunderstorm", 0), "clear": ("weather clear", "set", "cleared the sky", 0),
+              "sunrise": ("time set 23500", "set", "made it morning", 0), "sunset": ("time set 12500", "set", "made it evening", 0), "midnight": ("time set 18000", "set", "made it midnight", 0),
+              "lightning": ("execute at {who} positioned ~6 ~ ~4 summon minecraft:lightning_bolt if entity @s", "passed", "let lightning strike near {who}", 0),
+              "hiss": ("execute as {who} at @s run playsound minecraft:entity.creeper.primed hostile @s ^ ^ ^-2", "played", "made {who} hear a creeper", 0),
+              "dark": ("effect give {who} minecraft:darkness 15 0 true", "applied", "turned the lights out for {who}", 0),
+              "monsters": ("execute at {who} positioned ~{x} ~{y} ~{z} if block ~ ~ ~ #minecraft:replaceable if block ~ ~1 ~ #minecraft:air summon minecraft:{what} if entity @s", "passed", "sent {amount} × {what} to {who}", 20),
+              "item": ("give {who} minecraft:{what} {amount}", "gave", "gave {who} {amount} × {what}", 100),
+              "fireworks": ("execute at {who} run summon minecraft:firework_rocket ~{x} ~1 ~{z} {rocket}", "summoned", "lit fireworks around {who}", 0)}
+    thing = re.compile(r"[a-z0-9_]{1,80}")
+    monsters = frozenset({"zombie", "skeleton", "spider", "creeper", "witch", "pillager", "slime"})
     commands = {"kick": "kick {}", "ban": "ban {}", "unban": "pardon {}", "op": "op {}", "deop": "deop {}",
                 "allow": "whitelist add {}", "disallow": "whitelist remove {}", "whitelist-on": "whitelist on", "whitelist-off": "whitelist off"}
     name = re.compile(r"[A-Za-z0-9_]{1,16}")
@@ -118,6 +137,38 @@ class Minecraft(Game):
 
     def players(self, server, console):
         return minecraft_players(server["game_port"])
+
+    def happen(self, ask, do, who, what, amount):
+        shape = self.events[do][0]
+        if "{who}" not in shape:
+            return ask([shape])[0]
+        if "passed" not in ask([f"execute if entity @a[name={who}]"])[0].lower():
+            return "No player was found"
+        if do == "monsters":
+            if what not in self.monsters:
+                return "No such monster"
+            # Somewhere around them where there's room for one, also in a cave
+            spots = [(x, y, z) for x in range(-8, 9) for z in range(-8, 9) for y in (0, 1, -1, 2, -2) if 16 <= x * x + z * z <= 64]
+            random.shuffle(spots)
+            spots.sort(key=lambda spot: abs(spot[1]))
+            done = 0
+            while done < amount and spots:
+                now, spots = spots[:amount - done], spots[amount - done:]
+                replies = ask([shape.format(who=who, what=what, x=x, y=y, z=z) for x, y, z in now])
+                done += sum("passed" in reply.lower() for reply in replies)
+                if done == 0 and len(spots) < 500:
+                    break
+            if done:
+                return f"Passed: {done}"
+            return "Peaceful" if "peaceful" in ask(["difficulty"])[0].lower() else "Invalid position"
+        if do == "fireworks":
+            def rocket():
+                colors = ",".join(str(color) for color in random.sample([0xFF8A2A, 0xEFEEEA, 0x4AA8FF, 0xFF4D5E, 0x7EE787, 0xFFD84D], 2))
+                kind = random.choice(["large_ball", "star", "burst"])
+                return ('{LifeTime:%d,FireworksItem:{id:"minecraft:firework_rocket",count:1,components:{"minecraft:fireworks":{flight_duration:1,explosions:[{shape:"%s",colors:[I;%s],has_trail:true,has_twinkle:true}]}}}}'
+                        % (random.randint(18, 40), kind, colors))
+            return ask([shape.format(who=who, x=x, z=z, rocket=rocket()) for x, z in ((4, 0), (-4, 2), (0, 5), (2, -5), (-3, -4))])[-1]
+        return ask([shape.format(who=who, what=what, amount=amount)])[0]
 
     def tell_command(self, text, who=None):
         """A chat message from [Server], in classypanel orange."""
@@ -138,6 +189,7 @@ class Zomboid(Game):
               "horde": ('createhorde {amount} "{who}"', "spawned", "sent {amount} zombies to {who}", 500),
               "item": ('additem "{who}" "{what}" {amount}', "added", "gave {who} {amount} × {what}", 100),
               "vehicle": ('addvehicle "{what}" "{who}"', "spawned", "put a {what} next to {who}", 0)}
+    thing = re.compile(r"[\w-]{1,60}\.[\w-]{1,100}")
     # The whitelist itself is a setting, so the panel turns it on and off there. Without a password, a player picks one the first time.
     commands = {"kick": 'kickuser "{}"', "ban": 'banuser "{}"', "unban": 'unbanuser "{}"', "op": 'setaccesslevel "{}" admin', "deop": 'setaccesslevel "{}" user',
                 "allow": 'adduser "{}"', "disallow": 'removeuserfromwhitelist "{}"'}

@@ -78,6 +78,8 @@ restore() {
 if [ -z "$now" ]; then
   rm -f "$keys" "$conf"
 else
+  # The SSH server runs send-backup.sh through this user's own shell, so it needs a real one. The rules below still let nothing else in.
+  case "$(getent passwd "$MC_USER" | cut -d: -f7)" in */nologin | */false) usermod -s /bin/bash "$MC_USER" ;; esac
   awk '{print "restrict", $2, $3, $1}' <<<"$now" > "$keys.new"
   chmod 644 "$keys.new"
   mv "$keys.new" "$keys"

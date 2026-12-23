@@ -9,10 +9,13 @@
 # is deleted only after a new one has been downloaded and matches the server's SHA-256, and a copy is checked again
 # before it moves up, and once a week. Files outside those three folders are never touched.
 #
+# With more than one game on the server, each has its own copies: Minecraft's are right in the folder, Zomboid's in "zomboid".
+#
 # Its own files are in ~/.classypanel-copies: settings, the key, and log.txt, which says what each run did.
 # Get this script from the panel (settings, backups), so the server's address is filled in.
 set -uo pipefail
 APP="$HOME/.classypanel-copies"
+GAME=''
 SERVER_DEFAULT='@SERVER@'  # the panel fills these in when you download it
 USER_DEFAULT='@USER@'
 NAME_PATTERN='^server-[0-9]{4}(-[0-9]{2}){4}\.tar\.gz$'
@@ -20,8 +23,8 @@ WEEKLY_DAYS=7 MONTHLY_DAYS=30
 RESERVE=${COPIES_RESERVE:-5368709120}  # free space to leave on this computer, in bytes
 LABEL=net.classypanel.copies
 
-say() { local line; line="$(date '+%Y-%m-%d %H:%M:%S')  $*"; echo "$line" >> "$APP/log.txt"; echo "$line"; }
-fail() { say "ERROR: $*"; [ -n "${SERVER:-}" ] && server failed >/dev/null 2>&1; exit 1; }
+say() { local line; line="$(date '+%Y-%m-%d %H:%M:%S')  ${GAME:+${GAME# }: }$*"; echo "$line" >> "$APP/log.txt"; echo "$line"; }
+fail() { say "ERROR: $*"; [ -n "${SERVER:-}" ] && server failed$GAME >/dev/null 2>&1; exit 1; }
 hash_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 size_of() { wc -c < "$1" | tr -d ' '; }
 # The time in a backup's name, as seconds. date reads it differently on a Mac and on Linux.
@@ -34,7 +37,7 @@ load() {
   # shellcheck disable=SC1091
   . "$APP/settings"
 }
-# One command on the server. The key can only do these: newest, get NAME, done NAME COUNT, failed.
+# One command on the server. The key can only do these: games, newest, get NAME, done NAME COUNT, failed. A game's name can follow.
 server() {
   ssh -n -i "$APP/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
     -o UserKnownHostsFile="$APP/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
@@ -60,21 +63,38 @@ move_up() {
   say "$(basename "$1") is now the $2 copy"
 }
 
+# Every game the server has backups of. A server from before 1.51.0 doesn't know the question, and only has Minecraft's.
 copy() {
   load
-  local slot f damaged=0
+  local games game bad=0
+  games=$(server games 2>/dev/null) || games=minecraft
+  for game in ${games:-minecraft}; do
+    case "$game" in
+      minecraft) (copy_game "" "$games") || bad=1 ;;
+      zomboid) (FOLDER="$FOLDER/zomboid"; copy_game " zomboid" "$games") || bad=1 ;;
+    esac
+  done
+  return $bad
+}
+copy_game() {
+  GAME=$1  # what goes after a command, so the server knows which game it's about
+  local slot f damaged=0 recheck="$APP/last-recheck${1:+-${1# }}"
   for slot in daily weekly monthly; do mkdir -p "$FOLDER/$slot" || fail "can't make $FOLDER/$slot"; done
   # Once a week, read every saved copy again to be sure it is still good.
-  if [ -z "$(find "$APP/last-recheck" -mtime -7 2>/dev/null)" ]; then
+  if [ -z "$(find "$recheck" -mtime -7 2>/dev/null)" ]; then
     for slot in daily weekly monthly; do
       while IFS= read -r f; do check "$f" || damaged=$((damaged + 1)); done < <(copies "$slot")
     done
-    touch "$APP/last-recheck"
+    touch "$recheck"
     say "Rechecked the saved copies. Damaged: $damaged"
   fi
 
   local reply name size hash
-  reply=$(server newest 2>&1) || fail "the server said: $reply"
+  if ! reply=$(server newest$GAME 2>&1); then
+    # With two games, one that was never played has nothing to copy.
+    [[ $reply == *"no checked backup yet"* && $2 == *$'\n'* ]] && { say "There's no backup yet"; return 0; }
+    fail "the server said: $reply"
+  fi
   read -r name size hash <<<"$reply"
   [[ $name =~ $NAME_PATTERN && $size =~ ^[0-9]+$ && $hash =~ ^[0-9a-f]{64}$ ]] || fail "the server sent something unexpected"
   local target="$FOLDER/daily/$name"
@@ -86,7 +106,7 @@ copy() {
     local part="$FOLDER/download.part" good=no try
     for try in 1 2 3; do
       say "Downloading $name, try $try"
-      server get "$name" > "$part"
+      server get "$name$GAME" > "$part"
       [ "$(size_of "$part")" = "$size" ] && [ "$(hash_of "$part")" = "$hash" ] && { good=yes; break; }
       say "The download did not match the original."
     done
@@ -112,7 +132,7 @@ copy() {
     rm -f "$FOLDER/$slot"/server-*.tar.gz.damaged
     count=$((count + $(copies "$slot" | wc -l)))
   done
-  server done "$name" "$count" >/dev/null || say "The copy is fine, but the server didn't hear about it. It will next time."
+  server done "$name" "$count$GAME" >/dev/null || say "The copy is fine, but the server didn't hear about it. It will next time."
 }
 
 # Twice a day, in case this computer is off or asleep at the first. The second does nothing if the copy is made.

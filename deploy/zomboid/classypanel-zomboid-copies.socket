@@ -1,0 +1,13 @@
+[Unit]
+Description=Socket for the computers that keep copies of Zomboid's backups
+
+[Socket]
+ListenStream=/run/classypanel-zomboid-copies.sock
+# Only the user that the copy keys sign in as can connect (see send-backup.sh). units.sh fills in another name if Minecraft's user has one.
+SocketUser=minecraft
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

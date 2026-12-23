@@ -627,7 +627,7 @@ function drawBackups(data) {
   setText('backupProblem', data.problem ? 'the last backup failed. ' + data.problem : '');
   $('backupTest').hidden = !data.untested || (data.items.length > 0 && data.items[0].id > data.untested);  // a newer one takes its place
   // Each computer that keeps copies, and when it last made one. Panels before 1.29.0 only say "copy".
-  const copies = data.copies || (data.copy ? [{ name: data.copy_to, ...data.copy }] : []), late = (c) => !c.time || Date.now() - c.time > 3 * 86400000;
+  const copies = (data.copies || (data.copy ? [{ name: data.copy_to, ...data.copy }] : [])).filter((c) => !c.again), late = (c) => !c.time || Date.now() - c.time > 3 * 86400000;
   $('copy').hidden = !copies.length;
   $('copy').className = copies.some((c) => late(c) || c.failed) ? 'bad' : '';
   // One computer reads as a sentence. More read as a list: "last copies: laptop today, 3:57 am; macbook yesterday, 4:02 am."
@@ -1124,7 +1124,7 @@ function drawCopies(data) {
   $('copyList').replaceChildren(...list.map((c) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const late = c.time && Date.now() - c.time > 3 * 86400000;
-    text.append(make('div', 'title name', c.name), make('small', c.failed || late ? 'warn' : '', (c.time ? 'last copy ' + day(c.time) + ', ' + clock(c.time) + (c.kept ? ', keeps ' + c.kept : '') : 'no copy yet') +
+    text.append(make('div', 'title name', c.name), make('small', c.failed || late ? 'warn' : '', (c.time ? 'last copy ' + day(c.time) + ', ' + clock(c.time) + (c.kept ? ', keeps ' + c.kept : '') : c.again ? 'no copies of this game yet. press "add a computer", and run the new script there once.' : 'no copy yet') +
       (c.failed ? '. its latest try failed: log.txt there says why.' : late ? '. has it been off?' : '')));
     const more = dots('Options for ' + c.name, () => [link('remove', 'Remove ' + c.name, () => ask('stop ' + c.name + ' from downloading backups? the copies it has stay on it.', 'remove', async () => {
       if (await spin(more, async () => { try { drawCopies(await api('/api/' + current + '/copies', { do: 'remove', name: c.name })); return true; } catch (error) { failed(error); } })) toast(c.name + ' removed');

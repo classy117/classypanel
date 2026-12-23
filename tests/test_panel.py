@@ -16,6 +16,7 @@ import random
 import re
 import shutil
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
@@ -72,6 +73,7 @@ case "$*" in
   *--grep*) tac "$FAKE/chat" 2>/dev/null;;  # newest first, like the real one
   *--since=*) cat "$FAKE/joined" 2>/dev/null; rm -f "$FAKE/joined";;
   *"-t mc-offsite"*) cat "$FAKE/copies" 2>/dev/null;;
+  *"-t pz-offsite"*) ;;
   *"-t backup-copies"*) cat "$FAKE/copies-said" 2>/dev/null;;
   *"-t mc-backup"*) cat "$FAKE/lastbackup";;
   *--after-cursor=gone*) exit 1;;
@@ -3000,7 +3002,7 @@ class ZomboidTest(unittest.TestCase):
     def settings(self, config):
         zomboid = config["servers"][0]
         zomboid.update(id="zomboid", tab="zomboid", name="knoxtown", players="zomboid", max_players=16, log_tags=[], hide_lines=None)
-        for key in ("files_socket", "updates_socket", "download_socket", "test_unit", "copy_tag", "copy_to"):  # copies to another computer are Minecraft's only
+        for key in ("files_socket", "updates_socket", "download_socket", "test_unit", "copy_tag", "copy_to"):
             zomboid.pop(key, None)
         del config["servers"][1:]
 
@@ -3995,11 +3997,12 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(get("2026-12-18-09-26")[0], 403)
 
     def test_zomboids_units_are_the_same(self):
-        for ours, theirs in (("classypanel-download@.service", "classypanel-zomboid-download@.service"), ("classypanel-download.socket", "classypanel-zomboid-download.socket")):
+        for ours, theirs in (("classypanel-download@.service", "classypanel-zomboid-download@.service"), ("classypanel-download.socket", "classypanel-zomboid-download.socket"),
+                             ("zomboid/classypanel-zomboid-download@.service", "classypanel-zomboid-copies@.service"), ("zomboid/classypanel-zomboid-download.socket", "classypanel-zomboid-copies.socket")):
             lines = []
             for path in (f"{ROOT}/deploy/{ours}", f"{ROOT}/deploy/zomboid/{theirs}"):
                 with open(path) as f:
-                    lines.append([line for line in f if not line.startswith(("#", "Description=", "Environment=", "User=", "InaccessiblePaths=", "ListenStream="))])
+                    lines.append([line for line in f if not line.startswith(("#", "Description=", "Environment=", "User=", "InaccessiblePaths=", "ListenStream=", "ExecStart=/opt/classypanel/", "SocketUser="))])
             self.assertEqual(*lines)
 
     def test_never_at_the_friends_door(self):
@@ -4883,6 +4886,98 @@ class CopiesTest(unittest.TestCase):
         os.remove(f"{base}/backups/server-2026-02-13-12-00.tar.gz.sha256")
         self.assertIn("DAMAGED: server-2026-01-09-12-00.tar.gz in weekly", copy().stdout)
         self.assertEqual(held()["weekly"], [])
+
+    def zomboid_side(self, base):
+        """What classypanel-zomboid-copies@.service does: the same script as the zomboid user, one run for each connection."""
+        class Side(socketserver.StreamRequestHandler):
+            def handle(self):
+                subprocess.run(["bash", f"{ROOT}/deploy/send-backup.sh"], stdin=self.request, stdout=self.request, stderr=subprocess.DEVNULL,
+                               env={"PATH": "/usr/bin:/bin", "MC_BASE": base, "COPIES_SIDE": "zomboid"})
+        side = socketserver.ThreadingUnixStreamServer(f"{self.dir}/zside.sock", Side)
+        threading.Thread(target=side.serve_forever, daemon=True).start()
+        self.addCleanup(side.server_close)
+        self.addCleanup(side.shutdown)
+
+    def test_copies_of_both_games(self):
+        d, home, bases = self.dir, f"{self.dir}/home", {"mc": f"{self.dir}/mc", "pz": f"{self.dir}/pz"}
+        for base in bases.values():
+            os.makedirs(f"{base}/backups")
+        os.makedirs(f"{home}/.classypanel-copies")
+        key, = self.keys("laptop")
+        self.put("copy-keys", f"restrict {' '.join(key.split()[:2])} laptop\n")
+        self.put("auth", f"publickey {' '.join(key.split()[:2])}\n")
+        self.put("logger", f'#!/bin/bash\necho "$*" >> {d}/logged')
+        self.put("ssh", f'#!/bin/bash\nexport SSH_ORIGINAL_COMMAND="${{@: -1}}" SSH_USER_AUTH={d}/auth MC_BASE={bases["mc"]} COPIES_KEYS={d}/copy-keys COPIES_ZOMBOID={d}/zside.sock\n'
+                        f'exec bash {ROOT}/deploy/send-backup.sh')
+        for tool in ("logger", "ssh"):
+            os.chmod(f"{d}/{tool}", 0o755)
+        with open(f"{home}/.classypanel-copies/settings", "w") as f:
+            f.write(f"SERVER=192.168.1.20\nSERVER_USER=minecraft\nFOLDER={home}/copies\nNAME=laptop\n")
+        env = {"PATH": f"{d}:/usr/bin:/bin", "HOME": home, "COPIES_RESERVE": "0"}
+
+        def backup(game, stamp, size=100):
+            made = f"{game} {stamp}".encode() * size
+            with open(f"{bases[game]}/backups/server-{stamp}.tar.gz", "wb") as f:
+                f.write(made)
+            with open(f"{bases[game]}/backups/server-{stamp}.tar.gz.sha256", "w") as f:
+                f.write(f"{hashlib.sha256(made).hexdigest()}  server-{stamp}.tar.gz\n")
+            return made
+
+        def copy():
+            ran = subprocess.run(["bash", f"{ROOT}/mac-linux/classypanel-copies.sh", "copy"], capture_output=True, text=True, env=env)
+            with open(f"{d}/logged") as f:
+                logged = f.read().splitlines()
+            os.remove(f"{d}/logged")
+            return ran, logged
+
+        def ssh(command):
+            return subprocess.run([f"{d}/ssh", command], capture_output=True, env=env)
+        backup("mc", "2026-01-01-12-00")
+        self.assertEqual(ssh("games").stdout, b"minecraft\n")
+        self.zomboid_side(bases["pz"])
+        self.assertEqual(ssh("games").stdout, b"minecraft\nzomboid\n")
+        ran, logged = copy()  # a zomboid world that was never played
+        self.assertEqual((ran.returncode, logged), (0, ["-t mc-offsite OK: laptop has a verified copy of server-2026-01-01-12-00.tar.gz (1 kept)"]), ran.stdout + ran.stderr)
+        self.assertIn("zomboid: There's no backup yet", ran.stdout)
+        made = backup("pz", "2026-01-01-12-00", 200000)
+        ran, logged = copy()
+        self.assertEqual((ran.returncode, logged[-1]), (0, "-t pz-offsite OK: laptop has a verified copy of server-2026-01-01-12-00.tar.gz (1 kept)"), ran.stdout + ran.stderr)
+        with open(f"{home}/copies/zomboid/daily/server-2026-01-01-12-00.tar.gz", "rb") as f:
+            self.assertEqual(f.read(), made)
+        self.assertEqual(os.listdir(f"{home}/copies/weekly"), [])
+        # One game that goes wrong doesn't stop the other.
+        backup("mc", "2026-01-02-12-00")
+        self.put("mc/backups/server-2026-01-02-12-00.tar.gz.sha256", "0" * 64 + "\n")
+        backup("pz", "2026-01-02-12-00")
+        ran, logged = copy()
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertEqual([line.split(":")[0] for line in logged], ["-t mc-offsite ERROR", "-t pz-offsite OK"])
+        # The key can't do anything else, on either side.
+        for bad in ("get ../rcon.pass zomboid", "get server-2030-01-01-00-00.tar.gz zomboid", "newest zomboid zomboid", "id zomboid", "zomboid", "newest x", "done x 1 zomboid"):
+            self.assertNotEqual(ssh(bad).returncode, 0, bad)
+            self.assertEqual(ssh(bad).stdout, b"", bad)
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(f"{d}/zside.sock")
+            s.sendall(b"done server-2026-01-01-12-00.tar.gz 3\n")
+            self.assertEqual(s.recv(100), b"")
+
+    def test_both_games_have_the_same_computers(self):
+        self.stop()
+        with open(f"{self.dir}/config") as f:
+            config = json.load(f)
+        mine = config["servers"][0]
+        config["servers"] = [mine, {**mine, "id": "zomboid", "tab": "zomboid", "copy_tag": "pz-offsite"}]
+        for key in ("user", "copy_to"):
+            config["servers"][1].pop(key, None)
+        self.put("config", json.dumps(config))
+        self.launch()
+        self.sign_in()
+        key, = self.keys("deskpc")
+        self.put("copy-keys", f"restrict {' '.join(key.split()[:2])} classypanel-backup\n")
+        self.put("copies", json.dumps({"MESSAGE": "OK: deskpc has a verified copy of server-2026-01-01-12-00.tar.gz (3 kept)", "__REALTIME_TIMESTAMP": str(int(time.time() * 1e6))}))
+        listed = {game: self.ask(f"/api/{game}/copies", {"do": "list"})[1] for game in ("minecraft", "zomboid")}
+        self.assertEqual([(one["user"], one["copies"][0]["name"], bool(one["copies"][0]["time"]), one["copies"][0]["again"]) for one in listed.values()],
+                         [("minecraft", "deskpc", True, False), ("minecraft", "deskpc", False, True)])  # its script is from before zomboid's went along
 
 
 class HelpersTest(unittest.TestCase):

@@ -1,4 +1,4 @@
-# Copies the newest checked Minecraft backup from the classypanel server to this PC.
+# Copies the newest checked backup of each game from the classypanel server to this PC.
 # Windows runs it every day. To run it yourself, right-click it and choose "Run with PowerShell".
 #
 # It keeps three copies of different ages, each in its own folder:
@@ -7,19 +7,24 @@
 #   monthly  replaced by the outgoing weekly copy once it is 30 days old
 # So right after a swap the monthly copy is already about a week old, and never brand new.
 #
+# With more than one game on the server, each has its own copies: Minecraft's are right in the folder,
+# Zomboid's in "zomboid".
+#
 # An old copy is deleted only after a new one has been downloaded and checked, and a copy is
 # checked again before it moves up. Files outside those three folders are never touched.
 $ErrorActionPreference = 'Stop'
 $App = $PSScriptRoot
 $Settings = Get-Content -LiteralPath "$App\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-$Folder = [string]$Settings.folder
+$Main = [string]$Settings.folder
+$Label = ''  # what goes before each line in the log, for a game that isn't Minecraft
+$Folder = $Main  # where the copies of the game it's busy with go
 $User = if ($Settings.user) { [string]$Settings.user } else { 'minecraft' }  # who Minecraft runs as on the server
 $WeeklyDays = 7
 $MonthlyDays = 30
 $NamePattern = '^server-\d{4}(-\d\d){4}\.tar\.gz$'
 
 function Say([string]$Text) {
-    $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $Text
+    $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $Label + $Text
     Add-Content -LiteralPath "$App\log.txt" -Value $line -Encoding UTF8
     Write-Host $line
 }
@@ -82,12 +87,13 @@ function Move-Copy($Copy, [string]$Slot) {
     Say ($Copy.Name + ' is now the ' + $Slot + ' copy')
 }
 
-try {
+# One game. The suffix goes after each command, so the server knows which game it's about.
+function Copy-Game([string]$Suffix, [bool]$Several) {
     $Slots = 'daily', 'weekly', 'monthly'
     foreach ($slot in $Slots) { New-Item -ItemType Directory -Path (Join-Path $Folder $slot) -Force | Out-Null }
 
     # Once a week, read every saved copy again to be sure it is still good.
-    $marker = "$App\last-recheck.txt"
+    $marker = "$App\last-recheck" + ($Suffix -replace ' ', '-') + ".txt"
     $due = (-not (Test-Path -LiteralPath $marker)) -or ((Get-Item -LiteralPath $marker).LastWriteTime -lt (Get-Date).AddDays(-7))
     $damaged = 0
     if ($due) {
@@ -98,7 +104,14 @@ try {
         Say ('Rechecked the saved copies. Damaged: ' + $damaged)
     }
 
-    $name, $size, $hash = (Invoke-Server 'newest').Split(' ')
+    try {
+        $answer = Invoke-Server ('newest' + $Suffix)
+    } catch {
+        # With two games, one that was never played has nothing to copy.
+        if ($Several -and $_.Exception.Message -match 'no checked backup yet') { Say "There's no backup yet"; return }
+        throw
+    }
+    $name, $size, $hash = $answer.Split(' ')
     if ($name -notmatch $NamePattern -or $size -notmatch '^\d+$' -or $hash -notmatch '^[0-9a-f]{64}$') {
         throw 'The server sent something unexpected'
     }
@@ -113,7 +126,7 @@ try {
         $good = $false
         foreach ($try in 1..3) {
             Say ('Downloading ' + $name + ', try ' + $try)
-            Invoke-Server ('get ' + $name) $part | Out-Null
+            Invoke-Server ('get ' + $name + $Suffix) $part | Out-Null
             if ((Get-Item -LiteralPath $part).Length -eq [long]$size -and (Get-Hash $part) -eq $hash) { $good = $true; break }
             Say 'The download did not match the original.'
         }
@@ -148,10 +161,23 @@ try {
         $count += @(Get-Copies $slot).Count
     }
 
-    Invoke-Server ('done ' + $name + ' ' + $count) | Out-Null
-    exit 0
-} catch {
-    Say ('ERROR: ' + $_.Exception.Message)
-    try { Invoke-Server 'failed' | Out-Null } catch { }
-    exit 1
+    Invoke-Server ('done ' + $name + ' ' + $count + $Suffix) | Out-Null
 }
+
+# Every game the server has backups of. A server from before 1.51.0 doesn't know the question, and only has Minecraft's.
+try { $games = @((Invoke-Server 'games') -split '\s+' | Where-Object { $_ }) } catch { $games = @('minecraft') }
+if (-not $games) { $games = @('minecraft') }
+$code = 0
+foreach ($game in $games) {
+    if ($game -eq 'minecraft') { $suffix = ''; $Label = ''; $Folder = $Main }
+    elseif ($game -eq 'zomboid') { $suffix = ' zomboid'; $Label = 'zomboid: '; $Folder = Join-Path $Main 'zomboid' }
+    else { continue }
+    try {
+        Copy-Game $suffix ($games.Count -gt 1)
+    } catch {
+        Say ('ERROR: ' + $_.Exception.Message)
+        try { Invoke-Server ('failed' + $suffix) | Out-Null } catch { }
+        $code = 1
+    }
+}
+exit $code

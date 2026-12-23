@@ -408,7 +408,8 @@ SCRIPTS = {"mc-backup": ("backup made", "the backup failed"), "mc-offsite": ("ba
            "mc-restore": ("an earlier backup was put back", "putting a backup back failed"), "mc-delete": ("backup deleted", "a backup couldn't be deleted"),
            "mc-check": ("the backup test passed", "the backup test failed"), "mc-test": ("the test start worked", "the test start failed"),
            "pz-backup": ("backup made", "the backup failed"), "pz-restore": ("an earlier backup was put back", "putting a backup back failed"),
-           "pz-delete": ("backup deleted", "a backup couldn't be deleted")}
+           "pz-delete": ("backup deleted", "a backup couldn't be deleted"), "pz-check": ("the backup test passed", "the backup test failed"),
+           "pz-offsite": ("backup copied to {there}", "the copy to {there} failed")}
 
 
 def note(server, text, bad=False):
@@ -802,6 +803,12 @@ class Panel:
         self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"} | self.public_hosts | self.tailnet_hosts
         self.pairing = None  # the one code that signs in a new device, and until when
         self.servers = {s["id"]: s for s in config["servers"]}
+        # The computers that keep copies are the same for every game: they sign in as one user, and the first one's name is written once.
+        self.copies_user = next((s["user"] for s in self.servers.values() if s.get("copy_tag") and s.get("user")), "minecraft")
+        first = next((s["copy_to"] for s in self.servers.values() if s.get("copy_to")), None)
+        for one in self.servers.values():
+            if first and one.get("copy_tag"):
+                one.setdefault("copy_to", first)
         self.sessions = load_sessions()
         self.helpers = {i: h for i, h in load_state("helpers.json").items()
                         if isinstance(h, dict) and isinstance(h.get("name"), str) and h.get("role") in HELPER_ACTIONS}
@@ -1466,9 +1473,9 @@ class Panel:
         key = info.get("ActiveState"), info.get("InactiveExitTimestampMonotonic")
         old = self.logged.get(server["id"])
         if not old or old[0] != key or time.monotonic() - old[1] >= server.get("log_seconds", 30):
-            copies = last_copies(server)
+            copies = self.copies(server)
             # "copy" and "copy_to": the one that's furthest behind, for apps from before there could be more than one.
-            worst = min(copies, key=lambda c: (not c["failed"], c["time"] or 0), default=None)
+            worst = min([c for c in copies if not c["again"]], key=lambda c: (not c["failed"], c["time"] or 0), default=None)
             old = key, time.monotonic(), {"problem": last_problem(server.get("backup_tag")), "copies": copies,
                                           "copy": worst and {"time": worst["time"], "failed": worst["failed"]}, "copy_to": worst["name"] if worst else
                                           server.get("copy_to", "the other computer"), "untested": failed_test(server.get("check_tag"))}
@@ -1508,6 +1515,11 @@ class Panel:
         note(server, f"pressed build, for minecraft {'(newest)' if version == 'latest' else version}, {kind}, {memory} gb")
         return {"ok": True}
 
+    def copies(self, server):
+        """The computers that keep copies of this server's backups. "again" is one that only has another game's: its script is from before this one's went along."""
+        others = {c["name"] for s in self.servers.values() if s is not server and s.get("copy_tag") for c in last_copies(s) if c["time"]}
+        return [{**c, "again": not c["time"] and not c["failed"] and c["name"] in others} for c in last_copies(server)]
+
     def manage_copies(self, server, body):
         """The computers that keep backup copies. Adding or removing one goes to classypanel-copies.service, which checks it again as root."""
         if not server.get("copy_tag"):
@@ -1528,18 +1540,18 @@ class Panel:
             if systemctl("start", COPIES_UNIT, 60):
                 said = (last_problem("backup-copies") or "").removeprefix("ERROR").strip(": .")
                 raise Problem((said[:1].lower() + said[1:] + "." if said else "that didn't work. try again in a moment."), 422 if said else 500)
-            self.logged.pop(server["id"], None)  # so the list is read again
+            self.logged.clear()  # so the lists are read again
             note(server, f"let {name} keep backup copies" if do == "add" else f"stopped {name} from keeping backup copies")
         elif do != "list":
             raise Problem("unknown action", 404)
-        return {"copies": last_copies(server), "address": own_address(), "user": server.get("user", "minecraft")}
+        return {"copies": self.copies(server), "address": own_address(), "user": self.copies_user}
 
     def copy_script(self, ident, kind):
         """The script another computer runs to keep copies, with this computer's address filled in."""
         server = self.server(ident)
         if not server.get("copy_tag"):
             raise Problem("not found", 404)
-        fill = {"@SERVER@": own_address() or "", "@USER@": server.get("user", "minecraft")}
+        fill = {"@SERVER@": own_address() or "", "@USER@": self.copies_user}
 
         def read(name):
             with open(os.path.join(CLIENTS, name), encoding="utf-8") as f:
@@ -1980,7 +1992,7 @@ class Panel:
             for copy in news["copies"]:
                 ago, there = (time.time() - copy["time"] / 1000) / 86400 if copy["time"] else None, copy["name"]
                 # One that never made a copy gets a few days from when it was let in.
-                late = ago > days if ago is not None else bool(copy["since"]) and time.time() - copy["since"] / 1000 > days * 86400
+                late = ago > days if ago is not None else not copy["again"] and bool(copy["since"]) and time.time() - copy["since"] / 1000 > days * 86400
                 found["copy" + ("" if copy["first"] else "-" + there)] = (f"{there} hasn't copied a backup", (f"The last copy is from {ago:.0f} days ago. " if ago else
                                                                            "None of its tries worked yet. ") + f"Is {there} off or asleep when it should copy?") if late else False
             found["test"] = ("A backup didn't pass its test", f"{name}: the newest backup may not be usable. Make a new one with \"back up now\".") if bad else False

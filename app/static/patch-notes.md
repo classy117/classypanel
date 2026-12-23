@@ -1,5 +1,10 @@
 # Patch notes
 
+## 1.51.0: Two worlds, two homes (2026-12-23)
+- Added: zomboid's backups can be copied to your other computers too, like minecraft's. It's the same list of computers for both games. One that already keeps copies needs the new script once: press "add a computer" under backups, download it there and run it.
+- Fixed: on a server the panel built itself, computers couldn't fetch their copies.
+- Improved: the logs say how zomboid's monthly backup test went.
+
 ## 1.50.1: Just an arrow (2026-12-23)
 - Improved: the live view on the overview has a small arrow in its corner instead of the word "actions". Tap anywhere on it to open them.
 

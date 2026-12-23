@@ -17,15 +17,23 @@ install -m 644 zomboid.service zomboid-backup.service zomboid-backup.timer zombo
   zomboid-backup-list.service zomboid-backup-list.path classypanel-zomboid.socket classypanel-zomboid.service \
   classypanel-workshop.socket classypanel-workshop.service classypanel-zomboid-download.socket classypanel-zomboid-download@.service \
   zomboid-check.service zomboid-check.timer /etc/systemd/system/
+# Copies on other computers go through the user that Minecraft's copy keys sign in as. Without that user there are none.
+copies=""
+copies_user=$(. /opt/classypanel/minecraft.env 2>/dev/null; echo "${MC_USER:-minecraft}")
+if id "$copies_user" >/dev/null 2>&1; then
+  copies=pz-offsite
+  sed "s/^SocketUser=.*/SocketUser=$copies_user/" classypanel-zomboid-copies.socket > /etc/systemd/system/classypanel-zomboid-copies.socket
+  install -m 644 classypanel-zomboid-copies@.service /etc/systemd/system/
+fi
 install -d -m 755 /etc/systemd/system/minecraft.service.d /etc/systemd/system/classypanel.service.d
 install -m 644 minecraft-one-at-a-time.conf /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf
 install -m 644 classypanel-zomboid.conf /etc/systemd/system/classypanel.service.d/zomboid.conf
 install -m 644 49-classypanel-zomboid.rules /etc/polkit-1/rules.d/
 
 # The panel's Zomboid tab, in its own servers.json. Settings you changed there stay.
-python3 -I - /etc/classypanel/servers.json "$RCON_PORT" <<'PY'
+python3 -I - /etc/classypanel/servers.json "$RCON_PORT" "$copies" <<'PY'
 import json, sys
-path, port = sys.argv[1], int(sys.argv[2])
+path, port, copies = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 with open(path) as f:
     config = json.load(f)
 entry = next((s for s in config["servers"] if s.get("id") == "zomboid"), None)
@@ -36,9 +44,13 @@ entry.update(unit="zomboid.service", players="zomboid", rcon_port=port, rcon_cre
              backup_unit="zomboid-backup.service", backup_tag="pz-backup", backup_list="/var/lib/classypanel/zomboid-backups",
              restore_unit="zomboid-restore@.service", delete_unit="zomboid-delete@.service", options_socket="/run/classypanel-zomboid.sock",
              workshop_socket="/run/classypanel-workshop.sock", download_socket="/run/classypanel-zomboid-download.sock", check_tag="pz-check")
+if copies:
+    entry["copy_tag"] = copies
+else:
+    entry.pop("copy_tag", None)
 for key, value in (("game_port", 16261), ("max_players", 8), ("backup_hours", [0, 12])):
     entry.setdefault(key, value)
-entry["log_tags"] = entry.get("log_tags", []) + [t for t in ("pz-backup", "pz-restore", "pz-delete", "pz-check") if t not in entry.get("log_tags", [])]
+entry["log_tags"] = entry.get("log_tags", []) + [t for t in ("pz-backup", "pz-restore", "pz-delete", "pz-check", "pz-offsite") if t not in entry.get("log_tags", [])]
 with open(path + ".new", "w") as f:
     json.dump(config, f, indent=2)
     f.write("\n")
@@ -56,3 +68,7 @@ systemctl enable -q zomboid-backup-list.path zomboid-backup-list.service classyp
 systemctl enable -q --now zomboid-check.timer
 systemctl stop classypanel-zomboid.service classypanel-workshop.service
 systemctl restart classypanel-zomboid.socket classypanel-workshop.socket classypanel-zomboid-download.socket
+if [ -n "$copies" ]; then
+  systemctl enable -q classypanel-zomboid-copies.socket
+  systemctl restart classypanel-zomboid-copies.socket
+fi

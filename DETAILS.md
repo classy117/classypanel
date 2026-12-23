@@ -339,7 +339,7 @@ A world can't go back to an older version. The backup from before a version or m
 
 ## copies on another computer
 
-Up to ten computers can keep their own copies of the Minecraft backups: a Windows PC, a Mac or another Linux
+Up to ten computers can keep their own copies of the backups, of Minecraft and Zomboid: a Windows PC, a Mac or another Linux
 computer. Each one runs its copy script at 12:30 and 18:30, or when it's next on. The script downloads the newest
 checked backup over SSH, compares its SHA-256 with the original, and keeps three copies in their own folders:
 `daily` (the newest), `weekly` (0 to 7 days old) and `monthly` (about 7 to 37 days old). Saved copies are
@@ -356,6 +356,10 @@ rechecked weekly, and before they move up. Put a copy you want to keep forever i
 - From a terminal instead: `sudo /opt/classypanel/allow-copies.sh 'ssh-ed25519 AAAA... laptop'`.
 - What happened: `log.txt` in the copy folder on that computer (`%LOCALAPPDATA%\classypanel-copies` on
   Windows, `~/.classypanel-copies` on a Mac or Linux). The 7 and 30 days are at the top of the script.
+- Zomboid's copies are in a folder `zomboid` next to `daily`, `weekly` and `monthly`, with the same three in it. The computers
+  are the same for both games. One that was added before 1.51.0 only copies Minecraft's until you download the script again
+  and run it there; its key and its copies stay. On the server, `classypanel-zomboid-copies.socket` hands Zomboid's backups
+  to the key's user, who can't read them otherwise.
 - Remove a computer: "remove" next to it on the panel stops the server letting it in. Then on the computer,
   delete the "classypanel backup copy" task in Task Scheduler and that folder, or run
   `bash classypanel-copies.sh remove` on a Mac or Linux.

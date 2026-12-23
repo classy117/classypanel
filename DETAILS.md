@@ -377,9 +377,12 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   picks a password the first time. In the console, with a password of your own: `adduser "name" "password"`.
 - Players and chat: from the game's own database, saves and `Logs` folder, which are only read. The chat shows what's said to
   everyone and to people nearby. Private, faction, safehouse, admin and radio messages stay out of the panel.
-- Faces: drawn on this computer (`faces.py`) from the hair, beard, skin and colors in the save. The models come with the server.
+- Looks: drawn on this computer (`faces.py`) from the hair, beard, skin, colors and worn items in the save, as a face and from
+  head to toe. The game saves a player every 3 minutes and when they leave, so that's how old it can be. The models come with the server.
   The pictures on them only come with the full game and aren't part of classypanel, so the owner picks the game's `media/textures`
-  folder once, on the players page. The 27 that are needed go to `/opt/zomboid/panel-files/pictures`.
+  folder once, on the players page. What characters look like and wear (about 25 MB) goes to `/opt/zomboid/panel-files/pictures`,
+  and what's drawn to `faces` next to it. Clothes from mods aren't drawn. If the save can't be read as far as the clothes, for
+  example after an update of the game, players show up in a plain shirt.
 - Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
   world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`

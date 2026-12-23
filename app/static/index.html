@@ -234,16 +234,22 @@
       <section id="person" class="inside" aria-labelledby="personName" hidden>
         <button id="personBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg><span id="personFrom">players</span></button>
         <div class="hello"><span id="personFace"></span><div><h2 id="personName" tabindex="-1"></h2><small id="personFacts"></small></div><span id="personMore"></span></div>
+        <div class="about">
+        <button id="personWhole" class="plain glass" type="button" aria-label="How they look in the game" hidden></button>
+        <div>
         <dl class="stats glass">
           <div><dt>time played</dt><dd id="personPlayed"></dd></div>
           <div><dt>first visit</dt><dd id="personFirst"></dd></div>
           <div><dt>deaths</dt><dd id="personDeaths"></dd></div>
           <div><dt id="personFarWhat">distance travelled</dt><dd id="personFar"></dd></div>
+          <div id="personKillsBox" hidden><dt>zombies killed</dt><dd id="personKills"></dd></div>
         </dl>
         <section id="visitsBox" hidden>
           <h3>visits</h3>
           <div class="glass box"><div id="visits"></div><div id="visitsRest" hidden></div><button id="visitsMore" class="plain fold" aria-expanded="false" aria-controls="visitsRest" hidden></button></div>
         </section>
+        </div>
+        </div>
       </section>
       <div id="playersHome" class="columns">
         <section class="half">
@@ -253,10 +259,10 @@
             <div id="banned" hidden></div>
           </div>
           <section id="lookBox" class="owner-only" hidden>
-            <div class="row"><h2>faces</h2></div>
+            <div class="row"><h2 id="lookTitle">faces</h2></div>
             <div class="glass box">
-              <p>show everyone the way they look in the game. the panel draws their faces with zomboid's own pictures, so it needs them from your copy of the game, once.</p>
-              <p id="lookHow">in steam, right-click project zomboid and choose manage, then browse local files. the folder to pick here is <b>media</b>, then <b>textures</b>. your browser may ask if you want to upload everything in it, but only 27 small pictures are sent, and only to your own server.</p>
+              <p id="lookWhat"></p>
+              <p id="lookHow">in steam, right-click project zomboid and choose manage, then browse local files. the folder to pick here is <b>media</b>, then <b>textures</b>. your browser may ask if you want to upload everything in it, but only what characters look like and wear is sent, and only to your own server. that's about 25 mb.</p>
               <p id="lookElse" hidden>open the panel on the computer that has zomboid to add them.</p>
               <div id="lookPick" class="pad"><button id="lookButton" class="btn small turns" type="button">choose the folder</button></div>
               <input id="lookFiles" type="file" webkitdirectory multiple hidden>
@@ -271,7 +277,8 @@
               <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="50" required>
               <button id="allow" class="btn small" type="submit">add player</button>
             </form>
-            <p id="allowNote" hidden>new players pick their own password the first time they join, so nobody else can use their name after that.</p>
+            <p id="allowNote" hidden>the name is up to you: it's the username you type in zomboid when you join, not your steam name. the first time, you pick a password with it, and nobody else can use that name after that.</p>
+            <p id="joinNote" hidden></p>
             <div id="listed"></div>
           </div>
         </section>

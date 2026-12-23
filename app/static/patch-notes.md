@@ -1,5 +1,11 @@
 # Patch notes
 
+## 1.41.0: Dressed to survive (2026-12-22)
+- Added: zomboid players show up in what they're wearing: clothes, hats, glasses and bags. It comes from the save, so it's a few minutes behind while they play, and it stays the way they left. Pick the game's textures folder on the players page once more to add the clothes.
+- Added: the whole character on each zomboid player's page, from head to toe. It can be poked too.
+- Added: how many zombies each player has killed.
+- Improved: zomboid's players page explains which name goes on the whitelist, and how to join.
+
 ## 1.40.0: Survivors (2026-12-22)
 - Added: zomboid has a players page, like minecraft's: who's on, who has played, the whitelist, admins and bans. Add a name, and they pick their own password the first time they join.
 - Added: a page for each zomboid player: time played, first visit, deaths, how long their character has survived, and when they were on.

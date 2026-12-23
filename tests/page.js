@@ -120,8 +120,9 @@ window.fetch = async (where, { body } = {}) => {
   asked.push([end, request]);
   if (end === 'command' && refuse) return { ok: false, status: 502, json: async () => ({ error: refuse }) };
   if (end === 'options' && request.op === 'save') for (const [key, value] of Object.entries(request.set)) options[request.which].find((one) => one.key === key).value = value;
+  if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
   const answer = { options, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper' }, { time: 1, level: 'WARN', text: 'a creeper' }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
-    person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { wanted: ['x'], missing: ['x'] } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
+    person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, files: request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
 };
@@ -416,7 +417,14 @@ const settle = () => new Promise((done) => setTimeout(done, 20));
   crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
   await refresh(); openPage('players'); await settle();
   assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);
-  openPerson('Big Al-2'); await settle(); assert.deepEqual([$('personName').textContent, $('personFarWhat').textContent, $('personFar').textContent], ['Big Al-2', 'character survived', '3 days']);
+  assert.match($('joinNote').textContent, /192\.0\.2\.7.*port 16261.*leave the server password empty/);
+  // Only what's needed goes out of the folder, by its place in it. The body's pictures are known by their name.
+  const file = (path) => ({ name: path.split('/').pop(), size: 3, webkitRelativePath: path, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
+  $('lookFiles').files = [file('textures/Cow.png'), file('textures/Clothes/Hat/Red.png'), file('textures/other/Red.png')]; asked.length = 0; await $('lookFiles').onchange();
+  assert.match($('problem').textContent, /not Skin/); assert.ok(!asked.some(([, r]) => r && r.op === 'pictures'));
+  $('lookFiles').files = [...$('lookFiles').files, file('textures/Body/Skin.png')]; await $('lookFiles').onchange();
+  assert.deepEqual(asked.filter(([, r]) => r && r.op === 'pictures').map(([, r]) => r), [{ op: 'pictures', pictures: { 'clothes/hat/red': 'AQID', Skin: 'AQID' }, last: true }]);
+  openPerson('Big Al-2'); await settle(); assert.deepEqual([$('personName').textContent, $('personFarWhat').textContent, $('personFar').textContent, $('personKills').textContent], ['Big Al-2', 'character survived', '3 days', '1,204']);
   const kinds = new Set(); for (let i = 1; i <= 60; i++) { $('personFace').onclick(); if (i % 5 === 0) kinds.add(mood); }
   assert.ok(kinds.has('turned') && kinds.has('love') && !kinds.has('hissing'));
   assert.equal(readable(encodeURIComponent('Big Al-2')), 'Big Al-2'); assert.equal(readable('%'), '');

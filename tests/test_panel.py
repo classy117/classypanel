@@ -2944,6 +2944,21 @@ PZ_LUA = """SandboxVars = {
 """
 
 
+def rest_of_character(worn, hours, killed):
+    """What the game writes in a character's save after their hair: what they carry, and which of that they wear."""
+    text = lambda words: struct.pack(">h", len(words)) + words.encode()  # noqa: E731
+
+    def item(look, copies=1):
+        data = struct.pack(">hbi", 7, 1, 99) + bytes([4 | (8 if look else 0)]) + b"\x0a" + look + b"more"
+        return struct.pack(">ii", copies, len(data)) + data + (struct.pack(">i", 1) * copies if copies > 1 else b"")
+
+    def visual(name, tint=(), choice=None):
+        return bytes([bool(tint) | (4 if choice is not None else 0)]) + text("Base." + name) + text("") + text(name) + bytes(tint) + (bytes([choice]) if choice is not None else b"") + b"\2\0\0" + bytes(5)
+    out = bytes(4) + text("") + b"\0" + text("none") + b"\1" + struct.pack(">h", len(worn) + 1) + item(b"", 3) + b"".join(item(visual(name, **more)) for name, more in worn)
+    out += b"\1" + struct.pack(">i", 50) + b"skills \1\0\x08base:x" + bytes(20) + struct.pack(">di", hours, killed) + bytes([len(worn)])  # with something that only looks like it
+    return out + b"".join(text("base:hat") + struct.pack(">h", 3 + n) for n in range(len(worn))) + bytes(30)
+
+
 class ZomboidSettingsTest(unittest.TestCase):
     """The settings pages: the real panel and the real zomboid.py, with files like the game's."""
 
@@ -3077,7 +3092,7 @@ class ZomboidSettingsTest(unittest.TestCase):
         text = lambda words: struct.pack(">h", len(words)) + words.encode()  # noqa: E731
         return (struct.pack(">bb5fi", 1, 1, 0, 0, 0, 0, 0, 1) + b"\1" + struct.pack(">i", 1) + b"\0" + text("key") + b"\1" + struct.pack(">d", 1) + b"\1" + struct.pack(">i", 1) +
                 text("Kate") + text("Smith") + text("x") + struct.pack(">i", 1) + text("nurse") + struct.pack(">i", 0) + bytes([4 | 64 | 32, 200, 100, 50]) +
-                struct.pack(">bbb", 0, 2, 0) + text("FemaleBody03") + text("Bob") + b"\0" * 50)
+                struct.pack(">bbb", 0, 2, 0) + text("FemaleBody03") + text("Bob") + rest_of_character([("Hat_Cap", {"choice": 1}), ("Shirt", {"tint": (10, 200, 30)})], 93.5, 1204))
 
     def log(self, name, *lines):
         with open(f"{self.dir}/pz/data/Logs/{name}", "a", encoding="utf-8") as f:
@@ -3099,7 +3114,9 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertAlmostEqual(people["Zo\u00eb"]["seen"] / 1000, time.time() - 1800, delta=5)
         status, one = self.ask(f"/api/zomboid/person?player={people['Zo\u00eb']['id']}&name=Zo%C3%AB")
         self.assertEqual((status, one["played"], one["deaths"], one["survived"], one["character"], len(one["visits"])), (200, 5400, 1, 93, True, 1))
-        self.assertEqual(one["look"], {"woman": True, "hair_color": [200, 100, 50], "tone": 2, "skin": "FemaleBody03", "hair": "Bob"})
+        self.assertEqual(one["look"], {"woman": True, "hair_color": [200, 100, 50], "tone": 2, "skin": "FemaleBody03", "hair": "Bob",
+                                       "worn": [{"item": "Hat_Cap", "choice": 1}, {"item": "Shirt", "tint": [10, 200, 30]}]})
+        self.assertEqual((one["killed"], found["join"]["port"], found["join"]["password"]), (1204, "16261", False))
         self.assertIsNone(self.ask(f"/api/zomboid/person?player={people['wan-derer']['id']}&name=wan-derer")[1]["look"])
 
     def test_player_actions(self):
@@ -3134,33 +3151,63 @@ class ZomboidSettingsTest(unittest.TestCase):
 
     def test_faces(self):
         self.people()
-        media = f"{self.dir}/pz/server/media"
-        os.makedirs(f"{media}/hairStyles")
-        shape = "Mesh Body {\n 4;\n -1.0;0.0;0.0;,\n 1.0;0.0;0.0;,\n 1.0;2.0;0.0;,\n -1.0;2.0;0.0;;\n 1;\n 4;0,1,2,3;;\n MeshNormals {\n 1;\n 0.0;0.0;-1.0;;\n 1;\n 4;0,0,0,0;;\n }\n" \
-                " MeshTextureCoords {\n 4;\n 0.0;1.0;,\n 1.0;1.0;,\n 1.0;0.0;,\n 0.0;0.0;;\n }\n SkinWeights {\n \"Bip01_Head\";\n 4;\n 0,1,2,3;\n 1.0,1.0,1.0,1.0;\n }\n}\n"
-        for path in ("FemaleBody.x", "Hair/Kate_Hair_Bob.x"):
-            os.makedirs(os.path.dirname(f"{media}/models_X/Skinned/{path}"), exist_ok=True)
-            with open(f"{media}/models_X/Skinned/{path}", "w") as f:
-                f.write(shape)
-        for name, text in (("hairStyles", "<female><name>Bob</name><model>skinned\\hair\\f_hair_bob</model><texture>F_Hair_White</texture></female>"), ("beardStyles", "")):
-            with open(f"{media}/hairStyles/{name}.xml", "w") as f:
+        media, same = f"{self.dir}/pz/server/media", "1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1"
+        shape = lambda left, right, low, top: "template Mesh {\n}\nFrame Bip01_Head {\n FrameTransformMatrix {\n " + same + ";;\n }\n Mesh Body {\n 4;\n " + \
+            f"{left};{low};0.0;,\n {right};{low};0.0;,\n {right};{top};0.0;,\n {left};{top};0.0;;\n 1;\n 4;0,1,2,3;;\n" + \
+            " MeshNormals {\n 1;\n 0.0;0.0;-1.0;;\n 1;\n 4;0,0,0,0;;\n }\n MeshTextureCoords {\n 4;\n 0.0;1.0;,\n 1.0;1.0;,\n 1.0;0.0;,\n 0.0;0.0;;\n }\n" + \
+            " SkinWeights {\n \"Bip01_Head\";\n 4;\n 0,1,2,3;\n 1.0,1.0,1.0,1.0;\n " + same + ";;\n }\n }\n}\n"  # noqa: E731
+        for path, text in (("models_X/Skinned/FemaleBody.x", shape(-1.0, 1.0, 0.0, 2.0)), ("models_X/Skinned/Hair/F_Hair_Bob.x", shape(-1.0, 1.0, 0.0, 2.0)),
+                           ("models_X/Static/Clothes/F_Cap.x", shape(-1.0, 1.0, 1.8, 2.4)), ("anims_X/Bob/Bob_Idle.x", "AnimationSet Idle {\n}\n"),
+                           ("hairStyles/hairStyles.xml", "<female><name>Bob</name><model>skinned\\hair\\f_hair_bob</model><texture>F_Hair_White</texture></female>"), ("hairStyles/beardStyles.xml", ""),
+                           ("clothing/clothingItems/Hat_Cap.xml", "<m_FemaleModel>static\\clothes\\f_cap</m_FemaleModel><m_AttachBone>Bip01_Head</m_AttachBone><m_HatCategory>nohair</m_HatCategory>"
+                                                                  "<textureChoices>clothes\\hat\\Red</textureChoices><textureChoices>clothes\\hat\\Blue</textureChoices>"),
+                           ("clothing/clothingItems/Shirt.xml", "<m_BaseTextures>clothes\\Shirt</m_BaseTextures>"),
+                           ("clothing/clothingItems/Strange.xml", "<textureChoices>../../x</textureChoices><textureChoices>bodydmg\\wound</textureChoices>")):
+            os.makedirs(os.path.dirname(f"{media}/{path}"), exist_ok=True)
+            with open(f"{media}/{path}", "w") as f:
                 f.write(text)
         self.sign_in()
-        people = self.ask("/api/zomboid/files", {"op": "players"})[1]
-        face = f"/api/zomboid/skin?player={next(one['id'] for one in people['players'] if one['name'] == 'Zo\u00eb')}"
-        self.assertEqual(self.ask(face)[0], 404)  # no pictures yet
-        picture = base64.b64encode(faces.write_png(8, bytes((200, 150, 120, 255)) * 64)).decode()
-        add = lambda name, data: self.ask("/api/zomboid/options", {"op": "picture", "name": name, "data": data})[0]  # noqa: E731
-        self.assertEqual({add("../name", picture), add("Cow", picture), add("F_Hair_White", "bm90IG9uZQ=="), add("F_Hair_White", None), add("F_Hair_White", picture[:60])}, {400})
-        self.assertEqual({add(name, picture) for name in people["pictures"]["missing"]}, {200})
-        self.assertEqual(self.ask("/api/zomboid/files", {"op": "players"})[1]["pictures"]["missing"], [])
-        for path in (face, face + "&turned=1"):
+        look = lambda: self.ask("/api/zomboid/files", {"op": "players"})[1]  # noqa: E731
+        zoe = next(one["id"] for one in look()["players"] if one["name"] == "Zo\u00eb")
+        face = f"/api/zomboid/skin?player={zoe}"
+
+        def drawn(path):
             request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", headers={"Cookie": self.cookie})
             with urllib.request.urlopen(request) as reply:
-                width, height, pixels = faces.read_png(reply.read())
-            self.assertEqual((width, height), (160, 160))
-            self.assertGreater(sum(pixels[3::4]), 0)
-        self.assertEqual(len(os.listdir(f"{self.dir}/pz/panel-files/faces")), 2)
+                return faces.read_png(reply.read())
+        self.assertEqual(self.ask(face)[0], 404)  # no pictures yet
+        self.assertEqual(look()["pictures"], {"faces": False, "clothes": False})
+        wanted = self.ask("/api/zomboid/options", {"op": "wanted"})[1]
+        self.assertLess({"clothes/hat/red", "clothes/hat/blue", "clothes/shirt", "body/masks/chest", "F_Hair_White", "FemaleBody03"}, set(wanted["pictures"]))
+        self.assertFalse([name for name in wanted["pictures"] if ".." in name or "wound" in name])
+        plain = lambda *color: base64.b64encode(faces.write_png(8, 8, bytes((*color, 255)) * 64)).decode()  # noqa: E731
+        add = lambda pictures, last=False: self.ask("/api/zomboid/options", {"op": "pictures", "pictures": pictures, "last": last})[0]  # noqa: E731
+        skin = plain(200, 150, 120)
+        self.assertEqual({add(bad) for bad in ({"../name": skin}, {"Cow": skin}, {"F_Hair_White": "bm90IG9uZQ=="}, {"F_Hair_White": None}, {"F_Hair_White": skin[:60]}, ["F_Hair_White"], None)}, {400})
+        self.assertEqual(add({name: skin for name in wanted["needed"]}), 200)
+        self.assertEqual(look()["pictures"], {"faces": True, "clothes": False})
+        bare = drawn(face)
+        self.assertEqual(bare[:2], faces.FACE)
+        self.assertEqual(add({"clothes/hat/red": plain(255, 0, 0), "clothes/hat/blue": plain(0, 0, 255), "clothes/shirt": plain(255, 255, 255)}, True), 200)
+        self.assertEqual(look()["pictures"], {"faces": True, "clothes": True})
+        whole = drawn(face + "&whole=1")
+        self.assertEqual(whole[:2], faces.WHOLE)
+        for wide, high, pixels in (whole, drawn(face), drawn(face + "&turned=1")):
+            seen = {tuple(pixels[at:at + 3]) for at in range(0, len(pixels), 4) if pixels[at + 3] == 255}
+            self.assertTrue(any(blue > 60 and not red and not green for red, green, blue in seen))  # the second cap of the two
+            self.assertTrue(any(green > 60 and not red * 2 > green for red, green, blue in seen))  # the shirt, in its own color
+            self.assertFalse(any(red > 60 and not green and not blue for red, green, blue in seen))
+        self.assertEqual(len(os.listdir(f"{self.dir}/pz/panel-files/faces")), 4)
+
+    def test_a_save_that_changed(self):
+        """After an update of the game the last part may be somewhere else. The face is still right then."""
+        whole = self.character()
+        self.assertEqual((zomboid.look_of(whole)["killed"], zomboid.look_of(whole)["hours"]), (1204, 93))
+        for end in range(len(whole)):
+            look = zomboid.look_of(whole[:end])
+            self.assertTrue(look is None or look["hair"] == "Bob")
+        self.assertNotIn("worn", zomboid.look_of(whole.replace(b"base:hat", b"base-hat")))
+        self.assertNotIn("worn", zomboid.look_of(whole.replace(b"base:hat\0\3", b"base:hat\0\x63")))
 
     def test_pictures_of_every_kind(self):
         def png(color, step, way=0, more=b""):
@@ -3170,6 +3217,11 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual(faces.read_png(png(6, 4, 1))[2], bytes((5, 10, 15, 20)) * 4)
         self.assertEqual(faces.read_png(png(2, 3, 2))[2], bytes((5, 10, 15, 255, 0, 0, 0, 255, 10, 20, 30, 255, 0, 0, 0, 255)))
         self.assertEqual(faces.read_png(png(0, 1))[2][:4], bytes((5, 5, 5, 255)))
+        # Some have few colors: two or four dots in one byte.
+        chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
+        for depth, row in ((1, 0b01000000), (2, 0b00010000), (4, 0b00000001)):
+            small = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, depth, 3, 0, 0, 0)) + chunk(b"PLTE", bytes((1, 2, 3, 4, 5, 6))) + chunk(b"IDAT", zlib.compress(bytes((0, row))))
+            self.assertEqual(faces.read_png(small)[2], bytes((1, 2, 3, 255, 4, 5, 6, 255)))
         for bad in (b"", b"GIF89a", png(6, 4)[:-20], png(3, 1), png(6, 3)):
             self.assertRaises(ValueError, faces.read_png, bad)
 

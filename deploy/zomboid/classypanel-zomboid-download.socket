@@ -1,0 +1,13 @@
+[Unit]
+Description=Socket for downloading a Zomboid backup in the panel
+
+[Socket]
+ListenStream=/run/classypanel-zomboid-download.sock
+# Only the panel can connect. Each download gets its own classypanel-zomboid-download@.service.
+SocketUser=classypanel
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

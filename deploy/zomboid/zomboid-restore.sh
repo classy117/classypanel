@@ -4,6 +4,7 @@
 # Progress: journalctl -t pz-restore
 # To only test a backup, without stopping or changing anything:
 #   sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00
+# zomboid-check.timer does that every month with "newest".
 #
 # The backup is checked and unpacked before the server is stopped. The current world is
 # renamed to data-before-restore-<time>, never deleted. If the swap fails, it is put back.
@@ -15,6 +16,12 @@ as_zomboid() { if [ "$(id -u)" = 0 ]; then runuser -u "$RUNAS" -- "$@"; else "$@
 check=no
 if [ "${1:-}" = --check ]; then check=yes; shift; fi
 id=${1:-}
+if [ "$check$id" = yesnewest ]; then
+  id=$(find "$BASE/backups" -maxdepth 1 -name 'server-*.tar.gz.sha256' -printf '%f\n' | sort | tail -n 1)
+  [ -n "$id" ] || { echo "There's no backup to test yet."; exit 0; }
+  id=${id#server-}
+  id=${id%.tar.gz.sha256}
+fi
 [[ $id =~ ^[0-9]{4}(-[0-9]{2}){4}$ ]] || { echo "ERROR: not a backup name: $id"; exit 1; }
 name="server-$id.tar.gz"
 world=$(cat "$BASE/name")

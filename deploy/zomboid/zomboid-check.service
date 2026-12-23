@@ -1,0 +1,12 @@
+[Unit]
+Description=Test the newest Zomboid backup by unpacking all of it. Changes nothing.
+
+[Service]
+Type=oneshot
+ExecStart=/opt/classypanel/zomboid-restore.sh --check newest
+SyslogIdentifier=pz-check
+TimeoutStartSec=1h
+# The games always go first.
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle

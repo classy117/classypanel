@@ -5,7 +5,7 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo."; exit 1; }
 systemctl stop zomboid.service 2>/dev/null || true
-systemctl disable -q --now zomboid-backup.timer zomboid-backup-list.path zomboid-backup-list.service classypanel-zomboid.socket classypanel-workshop.socket 2>/dev/null || true
+systemctl disable -q --now zomboid-backup.timer zomboid-check.timer zomboid-backup-list.path zomboid-backup-list.service classypanel-zomboid.socket classypanel-workshop.socket classypanel-zomboid-download.socket 2>/dev/null || true
 systemctl stop classypanel-zomboid.service classypanel-workshop.service 2>/dev/null || true
 rm -f /etc/systemd/system/zomboid.service /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf \
       /etc/systemd/system/classypanel.service.d/zomboid.conf /etc/polkit-1/rules.d/49-classypanel-zomboid.rules \
@@ -14,6 +14,8 @@ rm -f /etc/systemd/system/zomboid.service /etc/systemd/system/minecraft.service.
       /opt/classypanel/zomboid-start.sh /opt/classypanel/zomboid-stop.py /opt/classypanel/zomboid-backup.sh /opt/classypanel/zomboid-restore.sh \
       /etc/systemd/system/classypanel-zomboid.socket /etc/systemd/system/classypanel-zomboid.service \
       /etc/systemd/system/classypanel-workshop.socket /etc/systemd/system/classypanel-workshop.service \
+      /etc/systemd/system/classypanel-zomboid-download.socket /etc/systemd/system/classypanel-zomboid-download@.service \
+      /etc/systemd/system/zomboid-check.service /etc/systemd/system/zomboid-check.timer \
       /opt/classypanel/rcon.py /var/lib/classypanel/zomboid-backups \
       /etc/systemd/system/zomboid-backup.timer.d/classypanel-times.conf
 rmdir --ignore-fail-on-non-empty /etc/systemd/system/zomboid-backup.timer.d 2>/dev/null || true
@@ -27,7 +29,7 @@ with open(path) as f:
 for server in config["servers"]:
     if server.get("id") == "zomboid":
         server["unit"] = None
-        for key in ("backup_unit", "restore_unit", "delete_unit", "options_socket", "workshop_socket"):
+        for key in ("backup_unit", "restore_unit", "delete_unit", "options_socket", "workshop_socket", "download_socket", "check_tag"):
             server.pop(key, None)
 with open(path + ".new", "w") as f:
     json.dump(config, f, indent=2)

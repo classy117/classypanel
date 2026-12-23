@@ -211,7 +211,7 @@ hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/cla
 "Download" in a backup's menu sends the file to the browser. The panel itself can't read the backups:
 `classypanel-download.socket` starts `download-backup.sh` as the `minecraft` user for each one, which can read the two backup folders
 and change nothing. The whole world is in a backup, so only the owner can do this, never a helper and never at the friends' address.
-The logs say when it happened. Zomboid's backups can't be downloaded yet.
+The logs say when it happened. Zomboid's work the same way, with `classypanel-zomboid-download.socket`.
 
 Planned restarts are under "backups and restarts" too. The panel does those by itself, without a timer: at that hour it does the same
 as "restart when empty". It skips one if the server is off, or was restarted less than six hours before.
@@ -404,7 +404,8 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`
 - Restores: from the zomboid tab. The backup is checked and unpacked first, anyone playing gets a 30 second countdown,
   and the world from before is set aside in `/opt/zomboid/data-before-restore-<time>`, never deleted.
-  To only test one: `sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00`
+  To only test one: `sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00`. `zomboid-check.timer` does that with the
+  newest one on the first of every month, at 5 AM.
 - Mods and maps: from the Steam Workshop, on the game page. `classypanel-workshop.service` (`workshop.py`) asks Steam about them
   and downloads them with steamcmd, without an account. It can only write in `/opt/zomboid/steam`, and can't see the world or the
   passwords. Changes wait until you press "back up and restart". Then the server is stopped, `zomboid.py` sets the world and the old

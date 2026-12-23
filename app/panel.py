@@ -3825,7 +3825,7 @@ class Handler(BaseHTTPRequestHandler):
         with sock, stream:
             self.send_response(200)
             for name, value in (("Content-Type", "application/gzip"), ("Content-Length", str(size)), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
-                                ("Content-Disposition", f'attachment; filename="server-{wanted}.tar.gz"')):
+                                ("Content-Disposition", f'attachment; filename="{"" if ident == "minecraft" else ident + "-"}server-{wanted}.tar.gz"')):
                 self.send_header(name, value)
             self.end_headers()
             if self.command == "HEAD":

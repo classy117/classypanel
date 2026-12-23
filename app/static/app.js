@@ -614,7 +614,7 @@ folds($('devicesMore'), $('devices'));
 function download(item) {
   const file = make('a');
   file.href = '/api/' + current + '/download?backup=' + item.id;
-  file.download = 'server-' + item.id + '.tar.gz';
+  file.download = (current === 'minecraft' ? '' : current + '-') + 'server-' + item.id + '.tar.gz';
   document.body.append(file);
   file.click();
   file.remove();

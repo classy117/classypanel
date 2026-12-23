@@ -3813,6 +3813,14 @@ class DownloadTest(unittest.TestCase):
         self.cookie = self.headers["Set-Cookie"].split(";")[0]
         self.assertEqual(get("2026-12-18-09-26")[0], 403)
 
+    def test_zomboids_units_are_the_same(self):
+        for ours, theirs in (("classypanel-download@.service", "classypanel-zomboid-download@.service"), ("classypanel-download.socket", "classypanel-zomboid-download.socket")):
+            lines = []
+            for path in (f"{ROOT}/deploy/{ours}", f"{ROOT}/deploy/zomboid/{theirs}"):
+                with open(path) as f:
+                    lines.append([line for line in f if not line.startswith(("#", "Description=", "Environment=", "User=", "InaccessiblePaths=", "ListenStream="))])
+            self.assertEqual(*lines)
+
     def test_never_at_the_friends_door(self):
         self.assertIsNone(panel.DOOR_GETS.fullmatch("/api/minecraft/download"))
 
@@ -4260,6 +4268,22 @@ esac""")
         self.assertLess(ran_lines.index("stop zomboid.service"), ran_lines.index("start zomboid.service"))
         self.assertEqual(self.read("state"), "active\n")
         self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore-")])
+
+    def test_the_monthly_test_takes_the_newest_and_changes_nothing(self):
+        check = lambda: self.run_script(f"{ROOT}/deploy/zomboid/zomboid-restore.sh", "--check", "newest")  # noqa: E731
+        self.write("backups/.lock", "")
+        ran = check()
+        self.assertEqual((ran.returncode, ran.stdout), (0, "There's no backup to test yet.\n"))
+        name = self.backup()[0]
+        shutil.copy(f"{self.base}/backups/{name}", f"{self.base}/backups/server-2000-01-01-00-00.tar.gz")
+        self.write("backups/server-2000-01-01-00-00.tar.gz.sha256", "not this one")
+        ran = check()
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn(f"OK: {name} is intact", ran.stdout)
+        self.assertNotIn("stop zomboid.service", self.read("ran") if os.path.exists(f"{self.base}/ran") else "")
+        self.write(f"backups/{name}", "broken")
+        ran = check()
+        self.assertEqual((ran.returncode, f"ERROR: {name} didn't pass its test" in ran.stdout), (1, True), ran.stdout)
 
     def test_a_backup_without_this_world_changes_nothing(self):
         name = self.backup()[0]

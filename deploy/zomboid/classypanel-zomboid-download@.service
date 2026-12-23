@@ -1,0 +1,33 @@
+[Unit]
+Description=Send a Zomboid backup to the panel, for a download
+CollectMode=inactive-or-failed
+
+[Service]
+# The same script as Minecraft's, pointed at Zomboid's backups.
+Environment=MC_BASE=/opt/zomboid
+User=zomboid
+ExecStart=/opt/classypanel/download-backup.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=12h
+# The game goes first.
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle
+CapabilityBoundingSet=
+NoNewPrivileges=true
+# It can read the backups and change nothing. The world and the passwords are out of reach.
+ProtectSystem=strict
+InaccessiblePaths=-/opt/zomboid/data -/opt/zomboid/server -/opt/zomboid/panel-files -/opt/zomboid/steam -/opt/zomboid/rcon.pass -/opt/zomboid/admin.pass
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX

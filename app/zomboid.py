@@ -35,6 +35,7 @@ import games
 BASE = os.environ.get("PZ_BASE", "/opt/zomboid")
 STORE = os.path.join(BASE, "panel-files", "versions")
 PICTURES = os.path.join(BASE, "panel-files", "pictures")  # the game's own, which the owner added
+CLOTHES = os.path.join(PICTURES, "clothes-too")  # is there once the clothes were added as well
 FACES = os.path.join(BASE, "panel-files", "faces")  # what was drawn with them
 MEDIA = os.path.join(BASE, "server", "media")
 ident = games.Zomboid.ident
@@ -338,14 +339,17 @@ def players():
     own = people.get("admin")
     if own and not own.get("played"):
         own["own"] = True
-    closed = next((item["value"] != "true" for item in read_game(load(files()["game"]) or "") if item["key"] == "Open"), True)
-    return {"players": [{"id": ident(one["name"]), "seen": None, "reason": "", "played": False, **one} for one in people.values()], "whitelist": closed,
-            "pictures": {"wanted": sorted(faces.WANTED), "missing": sorted(name for name in faces.NEEDED if not os.path.exists(os.path.join(PICTURES, name + ".png")))}}
+    game = {item["key"]: item["value"] for item in read_game(load(files()["game"]) or "")}
+    return {"port": game.get("DefaultPort", "16261"), "password": bool(game.get("Password")),  # what somebody needs to join
+            "players": [{"id": ident(one["name"]), "seen": None, "reason": "", "played": False, **one} for one in people.values()], "whitelist": game.get("Open") != "true",
+            "pictures": {"faces": all(os.path.exists(os.path.join(PICTURES, name + ".png")) for name in faces.NEEDED), "clothes": os.path.exists(CLOTHES)}}
 
 
 def look_of(data):
     """How a character looks, out of its place in the save. IsoPlayer.save writes it near the start: where they are, who they are, and
-    then their looks. None if it isn't as expected, for example after an update of the game."""
+    then their looks. After that comes what they have with them, and much later what of that they wear, with how long they live and how
+    many zombies they killed. None if it isn't as expected, for example after an update of the game. If only the last part isn't, the
+    look is there without it."""
     at = 0
 
     def take(shape):
@@ -376,6 +380,79 @@ def look_of(data):
                     take("b")
                 else:
                     raise ValueError("no table here")
+
+    def colors(flags):
+        return list(take("BBB")) if flags else None
+
+    def visual():
+        """One item's looks: which of the game's clothes it is, its color, and which of the pictures it has."""
+        flags = take("B")
+        text(), text()
+        one = {"item": text(), "tint": colors(flags & 1)}
+        for flag, what in ((2, "base"), (4, "choice")):
+            if flags & flag:
+                one[what] = max(0, take("b"))
+        if flags & 8:
+            take("f")
+        if flags & 16:
+            text()
+        for _ in range(6):  # blood, dirt, holes and three kinds of patches
+            skip(take("B"))
+        return {key: value for key, value in one.items() if value is not None}
+
+    def skip(count):
+        nonlocal at
+        if count < 0 or at + count > len(data):
+            raise ValueError("cut off")
+        at += count
+
+    def carried():
+        """Everything they have with them, in the order the save counts it: the looks of each, or None."""
+        nonlocal at
+        text()
+        take("b")
+        items = []
+        for _ in range(take("h")):
+            count, size = take("i"), take("i")
+            end = at + size
+            if not (0 < count < 100_000 and 0 < size and end <= len(data)):
+                raise ValueError("no items here")
+            take("hbi")
+            flags = take("B")
+            if flags & 1:
+                take("i")
+            if flags & 4:
+                take("b")
+            looks = visual() if flags & 8 else None
+            at = end
+            if count > 1:
+                skip(4 * count)
+            items += [looks] * count
+        return items
+
+    def wearing(items):
+        """Where the save says what's worn: a number, and then that many times a place on the body and which item. Nothing else looks
+        like that, so it's found without reading what's in between."""
+        nonlocal at
+        for match in re.finditer(rb"[\x01-\x7f](?=\0[\x03-\x50][a-z0-9_]+:[a-z0-9_]+)", data[at:]):
+            start = at + match.start()
+            if start - 12 < at:
+                continue
+            before, at, found = at, start + 1, []
+            with contextlib.suppress(struct.error, ValueError, IndexError):
+                for _ in range(data[start]):
+                    if not re.fullmatch(r"\w+:\w+", text()):
+                        raise ValueError("not a place")
+                    number = take("h")
+                    if not 0 <= number < len(items):
+                        raise ValueError("not an item")
+                    if items[number]:
+                        found.append(items[number])
+                hours, killed = struct.unpack_from(">di", data, start - 12)
+                if 0 <= hours < 1e7 and 0 <= killed < 10_000_000:
+                    return {"worn": found, "hours": int(hours), "killed": killed}
+            at = before
+        return {}
     try:
         take("bb5fi")  # what it is, where, and which way they look
         if take("b"):
@@ -402,6 +479,15 @@ def look_of(data):
                 look[what] = text()
         if not all(re.fullmatch(r"\w{0,60}", look.get(what, "")) for what in ("skin", "beard", "hair")):
             return None
+        with contextlib.suppress(struct.error, ValueError):
+            for _ in range(3):  # blood, dirt and holes
+                skip(take("B"))
+            for _ in range(take("B")):  # wounds and bandages
+                visual()
+            text()
+            flags = take("B")
+            colors(flags & 1), colors(flags & 2)
+            look.update(wearing(carried()))
         return look
     except (struct.error, ValueError):
         return None
@@ -412,25 +498,27 @@ def person(player):
     accounts, world = databases()
     for row in rows(world, "SELECT username, isDead, data FROM networkPlayers ORDER BY id DESC") or []:
         if ident(row["username"]) == player:
-            return {"character": True, "dead": bool(row["isDead"]), "look": look_of(row["data"] or b""), "survived": survived(row["username"])}
-    return {"character": False, "dead": False, "look": None, "survived": None}
+            look = look_of(row["data"] or b"") or {}
+            return {"character": True, "dead": bool(row["isDead"]), "look": look or None, "killed": look.pop("killed", None),
+                    "survived": look.pop("hours", None) or survived(row["username"])}
+    return {"character": False, "dead": False, "look": None, "survived": None, "killed": None}
 
 
-def portrait(player, turned):
-    """Their face as a png, drawn once for each way they looked. Who died is a zombie now, as it goes, until they start again."""
+def portrait(player, turned, whole):
+    """Their face as a png, or all of them, drawn once for each way they looked. Who died is a zombie now, as it goes, until they start again."""
     found = person(player)
     look, turned = found["look"], turned or found["dead"]
     if not look:
         raise Problem("there's no character of them", 404)
     try:
-        have = sorted((one.name, one.stat().st_mtime_ns) for one in os.scandir(PICTURES))
+        have = sorted((one.name, one.stat().st_mtime_ns) for one in os.scandir(PICTURES))  # a folder changes when something is added to it
     except FileNotFoundError:
         raise Problem("the game's pictures aren't here yet", 404)
-    path = os.path.join(FACES, hashlib.sha256(json.dumps([1, player[:4], look, turned, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
+    path = os.path.join(FACES, hashlib.sha256(json.dumps([2, player[:4], look, turned, whole, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
     with drawing:
         if not os.path.exists(path):
             try:
-                drawn = faces.face(MEDIA, PICTURES, look, player, turned)
+                drawn = faces.portrait(MEDIA, PICTURES, look, player, turned, whole)
             except (OSError, ValueError, KeyError, IndexError, StopIteration, RuntimeError) as error:
                 print(f"face: {error!r}", file=sys.stderr, flush=True)
                 raise Problem("this face can't be drawn", 404)
@@ -448,17 +536,23 @@ def write_whole(path, data):
     os.replace(path + ".new", path)
 
 
-def add_picture(name, data):
-    """One of the game's pictures, from the owner's own copy of the game."""
-    if name not in faces.WANTED:
+def add_pictures(pictures, last):
+    """Some of the game's pictures, from the owner's own copy of the game. last says that these were all of them."""
+    wanted = faces.WANTED | faces.wardrobe(MEDIA)
+    if not isinstance(pictures, dict) or not wanted.issuperset(pictures):
         raise Problem("that picture isn't needed", 400)
-    try:
-        data = base64.b64decode(data, validate=True)
-        faces.read_png(data)
-    except (TypeError, ValueError):
-        raise Problem(f"{name}.png isn't a picture from the game", 400)
-    os.makedirs(PICTURES, exist_ok=True)
-    write_whole(os.path.join(PICTURES, name + ".png"), data)
+    for name, data in pictures.items():
+        try:
+            data = base64.b64decode(data, validate=True)
+        except (TypeError, ValueError):
+            data = b""
+        if not faces.looks_right(data):
+            raise Problem(f"{name}.png isn't a picture from the game", 400)
+        path = os.path.join(PICTURES, name + ".png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_whole(path, data)
+    if last:
+        write_whole(CLOTHES, b"")
     return {"ok": True}
 
 
@@ -551,9 +645,11 @@ def handle(request):
     if op == "person":
         return person(str(request.get("id")))
     if op == "face":
-        return portrait(str(request.get("id")), bool(request.get("turned")))
-    if op == "picture":
-        return add_picture(request.get("name"), request.get("data"))
+        return portrait(str(request.get("id")), bool(request.get("turned")), bool(request.get("whole")))
+    if op == "pictures":
+        return add_pictures(request.get("pictures"), bool(request.get("last")))
+    if op == "wanted":
+        return {"pictures": sorted(faces.WANTED | faces.wardrobe(MEDIA)), "needed": sorted(faces.NEEDED)}
     if op in ("talk", "happened"):
         since = request.get("since")
         if not isinstance(since, int) or since < 0:

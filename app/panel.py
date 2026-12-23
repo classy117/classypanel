@@ -636,6 +636,14 @@ def ask_updates(path, request):
     return reply, sock, stream
 
 
+def home_address():
+    """This computer's address on the network at home. Nothing is sent: it only asks which way it would go."""
+    with contextlib.suppress(OSError), contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as way:
+        way.connect(("192.0.2.1", 9))
+        return way.getsockname()[0]
+    return None
+
+
 def ask_helper(path, request, body=None, size=0):
     """Send one request to files.py, with an optional upload, and return its answer."""
     try:
@@ -1647,8 +1655,8 @@ class Panel:
         op, ident, game = body.get("op"), server["id"], games.of(server)
         if op == "preset":
             return ask_helper(server["options_socket"], {"op": "preset", "name": body.get("name")})
-        if op == "picture":
-            return ask_helper(server["options_socket"], {"op": "picture", "name": body.get("name"), "data": body.get("data")})
+        if op in ("wanted", "pictures"):
+            return ask_helper(server["options_socket"], {"op": op, "pictures": body.get("pictures"), "last": body.get("last")})
         if op == "save":
             self.need_quiet(server)
             which, changes = body.get("which"), body.get("set")
@@ -2897,7 +2905,8 @@ class Panel:
             if one["id"] in gone and not (one["op"] or one["listed"] or one["banned"]) and (last or 0) <= gone[one["id"]]:
                 continue
             people.append(one)
-        return {"players": people, "whitelist": found["whitelist"], "pictures": found["pictures"], "colors": {}}
+        return {"players": people, "whitelist": found["whitelist"], "pictures": found["pictures"], "colors": {},
+                "join": {"address": home_address(), "port": found["port"], "password": found["password"]}}
 
     def read_talk(self, server, cursor):
         """The console, with Zomboid's chat in it, which it writes in a file of its own. How far that was read goes along in the cursor."""
@@ -2954,11 +2963,11 @@ class Panel:
         if text != now["text"]:
             self.helper(server, {"op": "write", "path": "server.properties", "text": text, "mark": now["mark"]})
 
-    def skin(self, ident, player, turned=False):
+    def skin(self, ident, player, turned=False, whole=False):
         """A player's skin. Mojang is asked once a day, and the last one is kept in case it doesn't answer."""
         server = self.server(ident)
         if server.get("options_socket") and "players" in abilities(server):  # Zomboid's are drawn on this computer
-            return base64.b64decode(ask_helper(server["options_socket"], {"op": "face", "id": player, "turned": turned})["png"])
+            return base64.b64decode(ask_helper(server["options_socket"], {"op": "face", "id": player, "turned": turned, "whole": whole})["png"])
         if not server.get("updates_socket"):
             raise Problem("not found", 404)
 
@@ -3483,10 +3492,10 @@ class Handler(BaseHTTPRequestHandler):
             self.need_session()
             return self.reply(200, {"points": self.panel.history.get(self.panel.server(history[1])["id"], []), "every": 300})
         skin = re.fullmatch(r"/api/([a-z0-9]+)/skin", url.path)
-        player = re.fullmatch(r"player=([0-9a-f]{32})(&turned=1)?", url.query)
+        player = re.fullmatch(r"player=([0-9a-f]{32})(&whole=1)?(&turned=1)?", url.query)
         if skin and player:
             self.need_session()
-            return self.reply(200, self.panel.skin(skin[1], player[1], bool(player[2])), "image/png", cache="private, max-age=" + ("86400" if self.panel.server(skin[1]).get("updates_socket") else "600"))
+            return self.reply(200, self.panel.skin(skin[1], player[1], bool(player[3]), bool(player[2])), "image/png", cache="private, max-age=" + ("86400" if self.panel.server(skin[1]).get("updates_socket") else "120"))
         raise Problem("not found", 404)
 
     def send_backup(self, ident, wanted):
@@ -3515,7 +3524,7 @@ class Handler(BaseHTTPRequestHandler):
         files = re.fullmatch(r"/api/([a-z0-9]+)/(files|upload|options)", path)
         # Only someone who is signed in may send anything big.
         big = files and self.headers.get("X-Classypanel") == "1" and (self.panel.me(self.token(), self.door) or {}).get("role") == "owner"
-        limit = {"upload": 100_000_000, "files": 4_000_000, "options": 200_000}[files[2]] if big else 8192
+        limit = {"upload": 100_000_000, "files": 4_000_000, "options": 3_000_000}[files[2]] if big else 8192
         if files and files[2] == "options":
             files = None  # an action like the others, only bigger
         if not 0 <= size <= limit:

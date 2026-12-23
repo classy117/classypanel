@@ -1,4 +1,4 @@
-"""Draws a Zomboid player's face the way the game does: with the game's own models and pictures.
+"""Draws a Zomboid player the way the game does: with the game's own models and pictures, in what they're wearing.
 
 The models come with the server. The pictures only come with the full game, so none are in classypanel: the owner adds them from
 their own copy, on the players page. zomboid.py uses this, and keeps what's drawn.
@@ -11,13 +11,16 @@ import re
 import struct
 import zlib
 
-SIZE, FINE = 160, 2  # pixels across, and how many dots go into one of them each way
+FINE = 2  # how many dots go into one pixel each way
+FACE, WHOLE = (160, 160), (280, 520)
 TURN = 3.45  # a little to the side
 LIGHT = [part / math.hypot(-.35, .6, .75) for part in (-.35, .6, .75)]
 HAIR = "F_Hair_White"
 NEEDED = {f"{kind}Body0{n}" for kind in ("Male", "Female") for n in range(1, 6)} | {HAIR} \
     | {f"{kind}_ZedBody0{n}_level2" for kind in "MF" for n in range(1, 5)}
 WANTED = NEEDED | {f"MaleBody0{n}a" for n in range(1, 6)} | {"F_Hair_Braids", "F_HairCurly_Long", "F_HairCurly_Short"}
+PARTS = {2: "Pelvis", 3: "LeftArm", 4: "LeftHand", 5: "RightArm", 6: "RightHand", 7: "LeftLeg", 8: "LeftFoot", 9: "RightLeg", 10: "RightFoot", 11: "Dress",
+         12: "Chest", 13: "Waist", 14: "Belt", 15: "Crotch", 0: "Head"}  # of the body, as the game numbers them, for what clothes cover
 SHIRTS = ((64, 84, 102), (112, 58, 48), (76, 90, 56), (128, 107, 51), (92, 74, 104), (56, 96, 92), (120, 116, 106))
 
 
@@ -43,9 +46,9 @@ def read_png(data):
             at += 12 + size
         width, height, depth, color, _, _, woven = head
         step = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
-        if depth != 8 or woven or not 0 < width <= 1024 or not 0 < height <= 1024:
+        if (depth != 8 and not (color in (0, 3) and depth in (1, 2, 4))) or woven or not 0 < width <= 1024 or not 0 < height <= 1024:
             raise ValueError("another kind of png")
-        line = width * step
+        line = (width * step * depth + 7) // 8
         raw = zlib.decompressobj().decompress(b"".join(parts), (line + 1) * height)
         if len(raw) != (line + 1) * height:
             raise ValueError("cut off")
@@ -67,10 +70,14 @@ def read_png(data):
                 guess = left if a <= b and a <= c else up if b <= c else corner
             row[x] = (row[x] + guess) & 255
         above = row
+        if depth < 8:  # several pixels in a byte
+            row = [row[x * depth // 8] >> 8 - depth - x * depth % 8 & (1 << depth) - 1 for x in range(width)]
+            if color == 0:
+                row = [n * 255 // ((1 << depth) - 1) for n in row]
         if color == 6:
             out += row
         else:
-            for x in range(0, line, step):
+            for x in range(0, width * step, step):
                 if color == 3:
                     n = row[x]
                     if n * 3 + 3 > len(palette):
@@ -83,11 +90,16 @@ def read_png(data):
     return width, height, bytes(out)
 
 
-def write_png(size, pixels):
+def looks_right(data):
+    """Whether it could be one of the game's pictures, without reading all of it."""
+    return data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR" and b"IEND" in data[-1000:] and all(0 < side <= 1024 for side in struct.unpack_from(">II", data, 16))
+
+
+def write_png(wide, high, pixels):
     def part(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    rows = b"".join(b"\0" + pixels[y * size * 4:(y + 1) * size * 4] for y in range(size))
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows, 9)) + part(b"IEND", b"")
+    rows = b"".join(b"\0" + pixels[y * wide * 4:(y + 1) * wide * 4] for y in range(high))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", wide, high, 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows, 9)) + part(b"IEND", b"")
 
 
 # ---------- models ----------
@@ -110,11 +122,36 @@ class Model:
         self.looks, self.look_of = self.triples(take), self.lists(take)
         take = self.numbers(text, text.index("{", text.index("MeshTextureCoords", mesh.end())))
         self.spots = [(take(), take()) for _ in range(int(take()))]
-        self.bones = {}
+        self.bones, self.rest = {}, {}  # which corners follow a bone and how much, and where that bone was when the model was made
         for name, inside in re.findall(r'SkinWeights\s*\{\s*"(\w+)";(.*?)\}', text, re.S):
             values = [float(n) for n in NUMBER.findall(inside)]
             count = int(values[0])
-            self.bones.setdefault(name, set()).update(int(values[1 + i]) for i in range(count) if values[1 + count + i] > .3)
+            self.rest[name] = values[-16:]
+            for corner, much in zip(values[1:1 + count], values[1 + count:]):
+                self.bones.setdefault(int(corner), []).append((name, much))
+
+    def follows(self, names):
+        """The corners that mostly go with one of these bones."""
+        return {corner for corner, pulls in self.bones.items() if sum(much for name, much in pulls if name in names) > .3}
+
+    def pose(self, bones, bone=None):
+        """Put every corner where its bones are. What isn't bendable, like a hat, sits on one bone."""
+        ways = {name: times(rest, bones[name]) for name, rest in self.rest.items() if name in bones}
+        used = {}
+        for face, shine in zip(self.faces, self.look_of):
+            for corner, look in zip(face, shine):
+                used.setdefault(look, corner)
+
+        def moved(spot, corner, shift):
+            pulls = [(ways[name], much) for name, much in self.bones.get(corner, ()) if name in ways] or ([(bones[bone], 1)] if bone else [])
+            whole = sum(much for _, much in pulls)
+            if not whole:
+                return spot
+            x, y, z = spot
+            return tuple(sum((x * way[k] + y * way[4 + k] + z * way[8 + k] + shift * way[12 + k]) * much for way, much in pulls) / whole for k in range(3))
+        self.corners = [moved(spot, corner, 1) for corner, spot in enumerate(self.corners)]
+        self.looks = [moved(look, used.get(number), 0) for number, look in enumerate(self.looks)]
+        return self
 
     @staticmethod
     def numbers(text, at):
@@ -130,14 +167,44 @@ class Model:
         return [[int(take()) for _ in range(int(take()))] for _ in range(int(take()))]
 
 
+def times(a, b):
+    return [sum(a[row * 4 + k] * b[k * 4 + column] for k in range(4)) for row in range(4) for column in range(4)]
+
+
+def standing(body, animation):
+    """Where every bone is, at the start of one of the game's animations."""
+    with open(animation, encoding="latin-1") as f:
+        text = f.read(20_000_000)
+    turned = {}
+    for name, inside in re.findall(r"Animation\s*\{\s*\{\s*(\w+)\s*\}(.*?)\n \}", text, re.S):
+        first = {int(kind): [float(n) for n in values.split(",")] for kind, values in re.findall(r"AnimationKey\s*\w*\s*\{\s*(\d);\s*\d+;\s*\d+;\d;([^;]*);", inside)}
+        if len(first.get(0, ())) == 4 and len(first.get(2, ())) == 3:
+            w, x, y, z = first[0]
+            turned[name] = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 0, 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 0,
+                            2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y), 0, *first[2], 1]
+    with open(body, encoding="latin-1") as f:
+        text = f.read(5_000_000)
+    start = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    bones, inside = {}, []
+    for match in re.finditer(r"Frame\s+(\w+)\s*\{|FrameTransformMatrix\s*\{([^}]*)\}|\{|\}", text[text.rfind("template "):]):
+        if match[1] or match[0] == "{":
+            inside.append([match[1], inside[-1][1] if inside else start])
+        elif match[2] is not None and inside:
+            name, before = inside[-1]
+            inside[-1][1] = bones[name] = times(turned.get(name) or [float(n) for n in NUMBER.findall(match[2])], before)
+        elif inside:
+            inside.pop()
+    return bones
+
+
 def styles(media, file, tag):
-    """The hairstyles, or the beards, as {name: (model, picture)}. For hair, tag is male or female."""
+    """The hairstyles, or the beards, as {name: (model, picture, {kind of hat: the style under it})}. For hair, tag is male or female."""
     with open(os.path.join(media, "hairStyles", file), encoding="utf-8-sig") as f:
         text = f.read(2_000_000)
     found = {}
     for part in re.findall(rf"<{tag}>(.*?)</{tag}>", text, re.S):
         name, model, picture = ((re.search(rf"<{what}>\s*(.*?)\s*</{what}>", part, re.S) or ["", ""])[1] for what in ("name", "model", "texture"))
-        found[name.lower()] = (re.split(r"[/\\]", model)[-1].lower(), picture)
+        found[name.lower()] = (re.split(r"[/\\]", model)[-1].lower(), picture, {kind.lower(): style.lower() for kind, style in re.findall(r'<alternate\s+category="(\w+)"\s+style="(\w+)"', part)})
     return found
 
 
@@ -151,16 +218,88 @@ def model_file(media, folder, name):
     return None
 
 
+# ---------- clothes ----------
+
+def plain(path):
+    """A picture's name in the game's lists: small letters, and one kind of slash."""
+    path = path.strip().replace("\\", "/").lower()
+    return path.removeprefix("media/").removeprefix("textures/").removesuffix(".png")
+
+
+def clothing(media, name):
+    """What one of the game's clothes looks like, from its own file. None if there's no such thing."""
+    folder = os.path.join(media, "clothing", "clothingItems")
+    file = next((one for one in os.listdir(folder) if one.lower() == name.lower() + ".xml"), None)
+    if not file:
+        return None
+    with open(os.path.join(folder, file), encoding="utf-8-sig", errors="replace") as f:
+        text = f.read(200_000)
+
+    def every(what):
+        return [one.strip() for one in re.findall(rf"<{what}>(.*?)</{what}>", text, re.S) if one.strip().lower() not in ("", "null", "none")]
+    return {"Male": every("m_MaleModel"), "Female": every("m_FemaleModel"), "bone": every("m_AttachBone"), "hat": [one.lower() for one in every("m_HatCategory")],
+            "covers": [int(n) for n in every("m_Masks") if n.isdigit()], "masks": plain((every("m_MasksFolder") or ["body/masks"])[0]),
+            "pictures": [plain(one) for one in every("textureChoices")], "prints": [plain(one) for one in every("m_BaseTextures")]}
+
+
+def wardrobe(media):
+    """The names of all the pictures clothes can need. Wounds and other things that aren't worn stay out."""
+    found, folder = set(), os.path.join(media, "clothing", "clothingItems")
+    for file in os.listdir(folder):
+        with open(os.path.join(folder, file), encoding="utf-8-sig", errors="replace") as f:
+            text = f.read(200_000)
+        found.update(plain(one) for one in re.findall(r"<(?:textureChoices|m_BaseTextures)>(.*?)<", text))
+        found.update(f"{plain(one)}/{part.lower()}" for one in [*re.findall(r"<m_MasksFolder>(.*?)<", text), "body/masks"] if one.strip().lower() not in ("", "none", "null") for part in PARTS.values())
+    return {name for name in found if re.fullmatch(r"[a-z0-9_ ./-]{1,120}", name) and ".." not in name and not name.startswith("/")
+            and not re.match(r"bodydmg|bk/|body/.*zed", name)}
+
+
+def model_path(media, name):
+    """The file for a model that's named like static\\clothes\\m_beret, or with the whole path."""
+    at = os.path.join(media, "models_X")
+    for part in re.sub(r"^models_x/|\.x$", "", name.strip().replace("\\", "/").lower().removeprefix("media/")).split("/"):
+        one = next((one for one in (os.listdir(at) if os.path.isdir(at) else ()) if one.lower() in (part, part + ".x")), None)
+        if not one:
+            return None
+        at = os.path.join(at, one)
+    return at if os.path.isfile(at) else None
+
+
+def print_on(skin, over, tint):
+    """Clothes without a model are printed on the body. Both pictures are laid out the same way."""
+    wide, high, under = skin
+    w, h, top = over
+    for y in range(high):
+        for x in range(wide):
+            there = (y * h // high * w + x * w // wide) * 4
+            solid = top[there + 3]
+            if solid:
+                here = (y * wide + x) * 4
+                for i in range(3):
+                    under[here + i] = (top[there + i] * tint[i] // 255 * solid + under[here + i] * (255 - solid)) // 255
+
+
+def cover(skin, mask):
+    """The body under a jacket isn't drawn, or it would show through it."""
+    wide, high, under = skin
+    w, h, top = mask
+    for y in range(high):
+        for x in range(wide):
+            if top[(y * h // high * w + x * w // wide) * 4 + 3] > 127:
+                under[(y * wide + x) * 4 + 3] = 0
+
+
 # ---------- drawing ----------
 
-def draw(parts, middle, across):
-    """parts: [model, faces, color, picture]. What's nearest wins, and every dot gets its light."""
-    wide, turn, side = SIZE * FINE, math.cos(TURN), math.sin(TURN)
-    depth, dots = [-1e9] * (wide * wide), [None] * (wide * wide)
-    zoom, half = wide / across, wide / 2
+def draw(parts, size, middle, tall):
+    """parts: [model, faces, color, picture]. What's nearest wins, and every dot gets its light. middle is what's in the middle of the
+    picture, and tall is how much of the world fits in it from top to bottom."""
+    wide, high, turn, side = size[0] * FINE, size[1] * FINE, math.cos(TURN), math.sin(TURN)
+    depth, dots = [-1e9] * (wide * high), [None] * (wide * high)
+    zoom, half, low_half = high / tall, wide / 2, high / 2
     lx, ly, lz = LIGHT
     for model, faces, (red, green, blue), picture in parts:
-        points = [((x * turn + z * side) * zoom + half, half - (y - middle) * zoom, z * turn - x * side) for x, y, z in model.corners]
+        points = [((x * turn + z * side - middle[0]) * zoom + half, low_half - (y - middle[1]) * zoom, z * turn - x * side) for x, y, z in model.corners]
         light = []
         for x, y, z in model.looks:
             x, z = x * turn + z * side, z * turn - x * side
@@ -172,7 +311,7 @@ def draw(parts, middle, across):
             for k in range(1, len(face) - 1):
                 (ax, ay, az), (bx, by, bz), (cx, cy, cz) = points[face[0]], points[face[k]], points[face[k + 1]]
                 area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-                left, right, top, low = max(0, math.ceil(min(ax, bx, cx))), min(wide - 1, math.floor(max(ax, bx, cx))), max(0, math.ceil(min(ay, by, cy))), min(wide - 1, math.floor(max(ay, by, cy)))
+                left, right, top, low = max(0, math.ceil(min(ax, bx, cx))), min(wide - 1, math.floor(max(ax, bx, cx))), max(0, math.ceil(min(ay, by, cy))), min(high - 1, math.floor(max(ay, by, cy)))
                 if not area or left > right or top > low:
                     continue
                 la, lb, lc = light[shine[0]], light[shine[k]], light[shine[k + 1]]
@@ -205,7 +344,7 @@ def draw(parts, middle, across):
                             continue
                         depth[at], dots[at] = near, (r * red * g / 255, gr * green * g / 255, b * blue * g / 255)
     out, all_of_it = bytearray(), FINE * FINE
-    for y in range(0, wide, FINE):
+    for y in range(0, high, FINE):
         for x in range(0, wide, FINE):
             inside = [dot for j in range(FINE) for dot in dots[(y + j) * wide + x:(y + j) * wide + x + FINE] if dot]
             count = len(inside) or 1
@@ -213,32 +352,79 @@ def draw(parts, middle, across):
     return bytes(out)
 
 
-def face(media, pictures, look, player, turned=False):
-    """The face as a png, or what's left of it once they turned into a zombie. pictures is the folder with the game's pictures, look is from zomboid.py's look_of()."""
+def portrait(media, pictures, look, player, turned=False, whole=False):
+    """The face as a png, or all of them from head to toe. pictures is the folder with the game's pictures, look is from zomboid.py's
+    look_of(). turned is what's left of them as a zombie."""
     kind = "Female" if look.get("woman") else "Male"
 
     def picture(*names):
         for name in names:
             path = os.path.join(pictures, name + ".png")
-            if name in WANTED and os.path.exists(path):
+            if name and ".." not in name and os.path.exists(path):
                 with open(path, "rb") as f:
-                    return read_png(f.read(2_000_000))
+                    return read_png(f.read(4_000_000))
         return None
-    body = Model(os.path.join(media, "models_X", "Skinned", kind + "Body.x"))
-    head = body.bones["Bip01_Head"]
-    skin = head | body.bones.get("Bip01_Neck", set())
-    tall = [body.corners[i][1] for i in head]
-    bare = [n for n, face in enumerate(body.faces) if skin.issuperset(face)]
-    rest = sorted(set(range(len(body.faces))) - set(bare))
-    skin_picture = picture(f"{kind[0]}_ZedBody0{look.get('tone', 0) % 4 + 1}_level2") if turned else picture(look.get("skin", ""), f"{kind}Body0{look.get('tone', 0) % 5 + 1}", kind + "Body01")
-    if not skin_picture:
+    shape = os.path.join(media, "models_X", "Skinned", kind + "Body.x")
+    bones = standing(shape, os.path.join(media, "anims_X", "Bob", "Bob_Idle.x"))
+    body = Model(shape).pose(bones)
+    skin = picture(f"{kind[0]}_ZedBody0{look.get('tone', 0) % 4 + 1}_level2") if turned else picture(
+        look.get("skin", "") if look.get("skin", "") in WANTED else "", f"{kind}Body0{look.get('tone', 0) % 5 + 1}", kind + "Body01")
+    if not skin:
         raise ValueError("no pictures yet")
-    parts = [(body, bare, (255, 255, 255), skin_picture),
-             (body, rest, SHIRTS[int(player[:4], 16) % len(SHIRTS)], None)]
+    skin = (skin[0], skin[1], bytearray(skin[2]))
+    parts, covered, hats, dressed = [], [], set(), False
+    for worn in look.get("worn") or ():
+        what = clothing(media, worn["item"])
+        if not what:
+            continue
+        tint, models = worn.get("tint") or (255, 255, 255), what[kind]
+        if not models:
+            printed = what["prints"] and picture(what["prints"][worn.get("base", 0) % len(what["prints"])])
+            if printed:
+                print_on(skin, printed, tint)
+                dressed = True
+            continue
+        path, choices = model_path(media, models[0]), what["pictures"] or what["prints"]
+        surface = choices and picture(choices[worn.get("choice", 0) % len(choices)])
+        if not path or not surface:
+            continue
+        try:
+            model = Model(path).pose(bones, (what["bone"] or [None])[0])
+        except (ValueError, StopIteration, KeyError, IndexError):
+            continue  # a model of another kind, for example from a mod
+        parts.append((model, range(len(model.faces)), tint, surface))
+        hats.update(what["hat"])
+        dressed = True
+        covered += [f"{what['masks']}/{PARTS[n].lower()}" for n in what["covers"] if n in PARTS]
+    for name in covered:
+        mask = picture(name, "body/masks/" + name.split("/")[-1])
+        if mask:
+            cover(skin, mask)
+    head = body.follows({"Bip01_Head"})
+    bare = range(len(body.faces))
+    if not dressed:  # what they wear isn't known, so it's something plain
+        naked = body.follows({"Bip01_Head", "Bip01_Neck"})
+        bare = [n for n in bare if naked.issuperset(body.faces[n])]
+        parts.append((body, sorted(set(range(len(body.faces))) - set(bare)), SHIRTS[int(player[:4], 16) % len(SHIRTS)], None))
+    parts.append((body, bare, (255, 255, 255), skin))
     for what, file, tag, folder in (("hair", "hairStyles.xml", kind.lower(), "Hair"), ("beard", "beardStyles.xml", "style", "Beards")):
-        name, texture = styles(media, file, tag).get(look.get(what, "").lower(), ("", ""))
+        if any("no" + what in hat for hat in hats):
+            continue
+        every, style = styles(media, file, tag), look.get(what, "").lower()
+        for hat in hats:  # hair goes flat under one
+            style = every.get(style, ("", "", {}))[2].get(hat, style)
+        name, texture, _ = every.get(style, ("", "", {}))
         path = name and model_file(media, folder, name)
         if path:
-            model = Model(path)
+            model = Model(path).pose(bones, "Bip01_Head")
             parts.append((model, range(len(model.faces)), look.get(what + "_color") or look.get("hair_color") or (90, 66, 45), picture(texture, HAIR)))
-    return write_png(SIZE, draw(parts, (min(tall) + max(tall)) / 2, (max(tall) - min(tall)) * 1.22))
+    turn, side = math.cos(TURN), math.sin(TURN)
+    spots = [body.corners[i] for i in head]
+    across, tall = [x * turn + z * side for x, _, z in spots], [y for _, y, _ in spots]
+    middle, room = [(min(across) + max(across)) / 2, (min(tall) + max(tall)) / 2], (max(tall) - min(tall)) * 1.22
+    if not whole:
+        top = max([max(tall)] + [y for model, *_ in parts for x, y, z in model.corners if y > max(tall)])
+        more = max(0, min(top, max(tall) + room * .5) - middle[1] - room * .47)  # a tall hat has to fit too
+        return write_png(*FACE, draw(parts, FACE, (middle[0], middle[1] + more / 2), room + more))
+    everything = [y for model, *_ in parts for _, y, _ in model.corners]
+    return write_png(*WHOLE, draw(parts, WHOLE, (0, (min(everything) + max(everything)) / 2), (max(everything) - min(everything)) * 1.04))

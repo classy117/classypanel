@@ -48,7 +48,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/restart` | power | the same |
 | `POST /api/ID/cancel` | power | stops that countdown |
 | `POST /api/ID/whenempty` | power, count | `{"on"}`: restart once nobody is online |
-| `POST /api/ID/options` | options | `{"op": "read"}` gives Zomboid's settings as `game` and `world`, with what each can be. `{"op": "save", "which", "set": {key: value}}` changes some, every value as text, and answers like read. `later` ones and all of the world's wait for a restart. `{"op": "preset", "name"}` gives the values of one of the game's presets. `{"op": "picture", "name", "data"}` adds one of the game's own pictures (a png in base64) for the faces. Owner only |
+| `POST /api/ID/options` | options | `{"op": "read"}` gives Zomboid's settings as `game` and `world`, with what each can be. `{"op": "save", "which", "set": {key: value}}` changes some, every value as text, and answers like read. `later` ones and all of the world's wait for a restart. `{"op": "preset", "name"}` gives the values of one of the game's presets. `{"op": "wanted"}` lists the game's own `pictures` that faces and clothes are drawn with, and which are `needed`. `{"op": "pictures", "pictures": {name: png in base64}, "last"}` adds some, up to 3 MB at a time, with `last` true on the last ones. Owner only |
 | `POST /api/ID/schedule` | schedule | `{"on", "day", "hour"}`: restart every week on that day (0 is monday), or every day with null, once nobody is online. `restarts_at` in the state says what it is now. Owner only |
 | `GET /api/ID/search?q=WORDS` | console | lines of the console from the last 90 days, newest first, at most 200: `{"lines": [{"time", "level", "text"}], "more"}` |
 | `GET /api/ID/history` | power | memory and players over the last 24 hours |
@@ -57,8 +57,8 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/rules` | rules | the game rules |
 | `POST /api/ID/rule` | rules | `{"rule", "on"}` |
 | `POST /api/ID/player` | players | `{"do", "name"}`: kick, ban, unban, op, deop, allow, disallow, whitelist-on, whitelist-off |
-| `GET /api/ID/person?player=UUID&name=NAME` | players | `{"played" (seconds), "first", "deaths", "travelled" (blocks), "visits"}`. `visits` are `[from, to]`, newest first, with null for who is still on. A viewer doesn't get those. For Zomboid it's `"character"`, `"dead"` and `"survived"` (hours of the game's own time) instead of `travelled`, and UUID is the `id` from the players list |
-| `GET /api/ID/skin?player=UUID` | players | a picture: Minecraft's whole skin, or for Zomboid a drawn face. 404 if there's none |
+| `GET /api/ID/person?player=UUID&name=NAME` | players | `{"played" (seconds), "first", "deaths", "travelled" (blocks), "visits"}`. `visits` are `[from, to]`, newest first, with null for who is still on. A viewer doesn't get those. For Zomboid it's `"character"`, `"dead"`, `"killed"` (zombies) and `"survived"` (hours of the game's own time) instead of `travelled`, and UUID is the `id` from the players list |
+| `GET /api/ID/skin?player=UUID` | players | a picture: Minecraft's whole skin, or for Zomboid a drawn face, or all of them with `&whole=1`. 404 if there's none |
 | `POST /api/ID/backup` | backups | |
 | `GET /api/ID/download?backup=ID` | download | the backup itself, a `.tar.gz` of a few GB. Owner only, and not at the friends' address |
 | `POST /api/ID/restore` | restore | `{"backup"}` |

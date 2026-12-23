@@ -489,6 +489,13 @@ dialog>.actions .btn{flex:1 1 auto}
 .hello>div{flex:1;min-width:0}
 .hello h2{margin:0;outline:0;text-transform:none;overflow-wrap:anywhere}
 .hello small{color:var(--dim);font-size:14px;line-height:1.5}
+#person .about{display:flex;gap:32px;align-items:flex-start}
+#person .about>div{flex:1;min-width:0}
+#person #personWhole{position:relative;flex:none;width:252px;padding:16px;border:1px solid rgb(255 255 255/.11);background:radial-gradient(ellipse 75% 60% at 50% 55%,rgb(255 255 255/.2),rgb(255 255 255/.05));cursor:pointer;-webkit-tap-highlight-color:transparent}
+#person #personWhole[hidden]{display:none}
+#personWhole .bit{top:44px;font-size:26px}
+#personWhole img{display:block;width:100%;height:auto}
+@media(max-width:960px){#person .about{display:block}#person #personWhole{width:100%;margin-bottom:20px}#personWhole img{width:auto;height:300px;margin:0 auto}}
 #personFace{position:relative;flex:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .nick.opens{cursor:pointer}
 @media(hover:hover){.nick.opens:hover{text-decoration:underline;text-underline-offset:3px}}

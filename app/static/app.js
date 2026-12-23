@@ -2289,28 +2289,53 @@ const folders = 'webkitdirectory' in $('lookFiles') && !matchMedia('(pointer:coa
 $('lookHow').hidden = $('lookPick').hidden = !folders;
 $('lookElse').hidden = folders;
 $('lookButton').onclick = () => { $('lookFiles').value = ''; $('lookFiles').click(); };
+// Its name in the game's own lists: from the textures folder on, in small letters. The body's are known by just their name.
+function pictureName(file, wanted) {
+  const path = ('/' + (file.webkitRelativePath || file.name)).replace(/\.png$/i, ''), from = path.toLowerCase().indexOf('/textures/');
+  const long = path.slice(from < 0 ? 1 : from + 10).toLowerCase(), short = path.split('/').pop();
+  return wanted.has(long) ? long : wanted.has(short) ? short : '';
+}
 $('lookFiles').onchange = () => {
-  const { wanted, missing } = roster.pictures, found = new Map(), id = current;
-  for (const file of $('lookFiles').files) {
-    const name = file.name.replace(/\.png$/i, '');
-    if (name !== file.name && wanted.includes(name) && file.size < 140000) found.set(name, file);
-  }
-  const without = missing.filter((name) => !found.has(name));
-  if (without.length) return showProblem(found.size ? 'that folder has some of the pictures, but not ' + without.slice(0, 3).join(', ') + (without.length > 3 ? ' and ' + (without.length - 3) + ' more' : '') + '. pick the whole textures folder.' : 'the game\'s pictures aren\'t in that folder. pick media, then textures, in the folder of project zomboid.');
+  const id = current, chosen = [...$('lookFiles').files], send = (request) => api('/api/' + id + '/options', request);
   showProblem('');
   return spin($('lookButton'), async () => {
     try {
-      for (const [name, file] of found) {
-        let data = '';
-        for (const byte of new Uint8Array(await file.arrayBuffer())) data += String.fromCharCode(byte);
-        await api('/api/' + id + '/options', { op: 'picture', name, data: btoa(data) });
+      const { pictures, needed } = await send({ op: 'wanted' }), wanted = new Set(pictures), found = new Map();
+      for (const file of chosen) {
+        const name = /\.png$/i.test(file.name) && file.size < 1.5e6 && pictureName(file, wanted);
+        if (name && !found.has(name)) found.set(name, file);
       }
+      const without = needed.filter((name) => !found.has(name));
+      if (without.length) return showProblem(found.size ? 'that folder has some of the pictures, but not ' + without.slice(0, 3).join(', ') + (without.length > 3 ? ' and ' + (without.length - 3) + ' more' : '') + '. pick the whole textures folder.' : 'the game\'s pictures aren\'t in that folder. pick media, then textures, in the folder of project zomboid.');
+      let pack = {}, size = 0, done = 0;
+      for (const [name, file] of found) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let data = '';
+        for (let at = 0; at < bytes.length; at += 8192) data += String.fromCharCode(...bytes.subarray(at, at + 8192));
+        data = btoa(data);
+        if (size && size + data.length > 2e6) { await send({ op: 'pictures', pictures: pack }); pack = {}; size = 0; }
+        pack[name] = data;
+        size += data.length + name.length + 10;
+        if (++done % 25 === 0) $('lookButton').textContent = 'adding ' + done + ' of ' + found.size;
+      }
+      await send({ op: 'pictures', pictures: pack, last: true });
       faces.clear();
-      toast('faces added');
+      personAsked = '';
+      toast('pictures added');
       if (id === current) await loadPeople();
-    } catch (error) { failed(error); }
+    } catch (error) { failed(error); } finally { $('lookButton').textContent = 'choose the folder'; }
   });
 };
+// They change clothes now and then. The game writes that down every few minutes, so that's how often their pictures are looked at again.
+setInterval(() => {
+  if (document.hidden || !last || last.files) return;
+  faces.clear();
+  for (const picture of document.querySelectorAll('img.whole')) {
+    const next = new Image(), was = picture.src;
+    next.onload = () => { if (picture.src === was) picture.src = next.src; };
+    next.src = was.replace(/&t=\d+$/, '') + '&t=' + Date.now();
+  }
+}, 120000);
 
 async function loadPeople() {
   const id = current;
@@ -2386,14 +2411,32 @@ function showPerson(name) {
   pats = 0;
   moods = [];
   toTop('players');
-  for (const id of ['personPlayed', 'personFirst', 'personDeaths', 'personFar']) setText(id, '…');
+  for (const id of ['personPlayed', 'personFirst', 'personDeaths', 'personFar', 'personKills']) setText(id, '…');
   $('visitsBox').hidden = $('visitsRest').hidden = true;
   $('personFace').replaceChildren();
+  $('personWhole').replaceChildren();
+  $('personWhole').hidden = true;
+  $('personWhole').dataset.id = '';
   drawPerson();
   $('personName').focus({ preventScroll: true });
 }
 const lasting = (s) => { const m = Math.round(s / 60), h = Math.floor(m / 60); return m < 1 ? 'under a minute' : h < 1 ? m + ' min' : h < 100 && m % 60 ? h + ' h ' + m % 60 + ' min' : h.toLocaleString() + ' h'; };
 let personAsked = '';
+// All of them, from head to toe, in what they're wearing.
+function drawWhole(id) {
+  if ($('personWhole').dataset.id === id) return;
+  const picture = make('img', 'whole');
+  picture.alt = '';
+  picture.onload = () => {
+    if (!person || personOf(person).id !== id) return;
+    $('personWhole').dataset.id = id;
+    $('personWhole').replaceChildren(picture);
+    $('personWhole').hidden = false;
+    moves(picture, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 320);
+    new Image().src = picture.src + '&turned=1';  // so it's there in time
+  };
+  picture.src = '/api/' + current + '/skin?player=' + id + '&whole=1';
+}
 async function drawPerson() {
   const p = personOf(person), here = Boolean(last.players && last.players.names.includes(p.name)), name = person, id = current;
   setText('personName', p.name);
@@ -2407,6 +2450,8 @@ async function drawPerson() {
   if (!p.id || personAsked === p.id) return;
   personAsked = p.id;
   try {
+    $('personKillsBox').hidden = last.files;
+    if (!last.files) drawWhole(p.id);
     setText('personFarWhat', last.files ? 'distance travelled' : 'character survived');
     const found = await api('/api/' + id + '/person?player=' + p.id + '&name=' + encodeURIComponent(p.name));
     if (person !== name || id !== current) return;
@@ -2415,6 +2460,7 @@ async function drawPerson() {
     setText('personDeaths', found.deaths === null ? 'none' : found.deaths.toLocaleString());
     if (!last.files) setText('personFar', found.dead ? 'died' : !found.character ? 'no character yet' : typeof found.survived !== 'number' ? 'unknown' : found.survived < 48 ? found.survived + ' h' : Math.floor(found.survived / 24) + ' days');
     else setText('personFar', found.travelled === null ? 'nowhere yet' : found.travelled < 1000 ? found.travelled + ' blocks' : (found.travelled / 1000).toLocaleString([], { maximumFractionDigits: found.travelled < 1e5 ? 1 : 0 }) + ' km');
+    setText('personKills', typeof found.killed === 'number' ? found.killed.toLocaleString() : 'unknown');
     drawVisits(found.visits);
   } catch (error) { if (person === name) failed(error); } finally { personAsked = ''; }
 }
@@ -2480,10 +2526,10 @@ function turning(home, time) {
   const own = home.querySelector('.whole'), zombie = new Image(), was = own && own.src;
   if (!own) return;
   zombie.onload = () => { own.src = zombie.src; setTimeout(() => { own.src = was; }, time); };
-  zombie.src = '/api/' + current + '/skin?player=' + home.dataset.id + '&turned=1';
+  zombie.src = was.replace(/&t=\d+$/, '') + '&turned=1';
 }
-function react(name) {
-  const { bits, color, count, face: frames, time, apart = 0, after = 0, falls } = theirs()[mood = name], home = $('personFace');
+function react(name, home = $('personFace')) {
+  const { bits, color, count, face: frames, time, apart = 0, after = 0, falls } = theirs()[mood = name];
   if (frames && home.firstChild) moves(home.firstChild, frames, time, null, 'linear');
   if (name === 'turned') turning(home, time);
   for (let i = 0; i < count; i++) {
@@ -2496,21 +2542,30 @@ function react(name) {
     }, after + i * apart);
   }
 }
-$('personFace').onclick = () => {
-  moves($('personFace'), [{ transform: 'none' }, { transform: 'translateY(4px) scale(1.05,.9)' }, { transform: 'translateY(-7px)' }, { transform: 'none' }], 260);
+const poke = (home) => () => {
+  moves(home, [{ transform: 'none' }, { transform: 'translateY(4px) scale(1.05,.9)' }, { transform: 'translateY(-7px)' }, { transform: 'none' }], 260);
   if (++pats % 5) return;
   buzz([10, 60, 10]);
-  if (pats === 5) return react('love');
-  if (!last.files && pats % 30 === 0) return react('turned');  // you had to keep going
+  if (pats === 5) return react('love', home);
+  if (!last.files && pats % 30 === 0) return react('turned', home);  // you had to keep going
   if (!moods.length) moods = Object.keys(theirs()).filter((name) => name !== mood && name !== 'turned').sort(() => Math.random() - .5);
-  react(moods.pop());
+  react(moods.pop(), home);
 };
+$('personFace').onclick = poke($('personFace'));
+$('personWhole').onclick = poke($('personWhole'));
 
 function drawPeople(data) {
   roster = { ...data, id: current };
   if (person) drawPerson();
   $('allowNote').hidden = Boolean(last.files);
-  $('lookBox').hidden = !data.pictures || !data.pictures.missing.length;
+  $('joinNote').hidden = !data.join;
+  if (data.join) setText('joinNote', 'to join, add a server in zomboid with ' + (data.join.address ? 'the address ' + data.join.address + ' (at home)' : 'the address of this computer') + ' and port ' + data.join.port + '. type your username and password there. ' +
+    (data.join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
+  const looks = data.pictures || { faces: true, clothes: true };
+  $('lookBox').hidden = looks.faces && looks.clothes;
+  setText('lookTitle', looks.faces ? 'clothes' : 'faces and clothes');
+  setText('lookWhat', looks.faces ? 'see what everyone is wearing too: their clothes, hats, glasses and bags. the panel needs the game\'s pictures of those once, from the same folder as before.' :
+    'show everyone the way they look in the game, and what they\'re wearing. the panel draws them with zomboid\'s own pictures, so it needs those from your copy of the game, once.');
   const on = last.status === 'online', here = on && last.players ? last.players : { names: [], ids: {} };
   const people = data.players.map((p) => ({ ...p, here: here.names.includes(p.name) }));
   for (const name of here.names) if (!people.some((p) => p.name === name)) people.push({ name, id: here.ids[name], here: true });

@@ -104,7 +104,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   Minecraft, zombies for Zomboid.
 - What only the owner uses now and then gets no page of its own. It's a button where you'd look for it, that opens a window. The events are one: the same
   window for each game, with weather first, then trouble, then gifts. A new game brings its own list, drawings and view (Zomboid's are in `events.js`,
-  Minecraft's in `blocks.js`).
+  Minecraft's in `blocks.js`, and the items of both in `gifts.js`).
 - An event plays over the whole page for at most eight seconds, in black shapes with a light behind them, on one canvas that can't be pressed. The
   shapes are our own and fit the game: Minecraft's are all squares. There
   are never more than two flashes in a second, because fast ones are dangerous for some people.

@@ -556,6 +556,8 @@ footer .words{margin:0;color:var(--dim)}
 #eventFind[hidden]+#eventWhat{margin-top:14px}
 #eventWhat small{flex:1 1 100%}
 .picks-of .one{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left}
+.one:has(.gift){gap:6px;padding:0 14px 0 9px}
+.gift{flex:none;width:26px;height:26px}
 #eventWhat i{font-style:normal;font-weight:350;color:var(--dim)}
 #eventWho .one{padding-left:10px;text-transform:none}
 #eventWho .face{width:24px;height:24px;border-radius:5px;font-size:13px}

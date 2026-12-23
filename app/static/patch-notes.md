@@ -1,5 +1,9 @@
 # Patch notes
 
+## 1.48.0: Look what's in the box (2026-12-23)
+- Added: giving someone one of the items the events window starts with shows that item, and what it does. For both games. The list has small pictures of them too.
+- Improved: "clear sky" is calmer. The rays are gone, and what's under it stays readable.
+
 ## 1.47.0: What was that sound (2026-12-23)
 - Added: events for minecraft, behind the same button as zomboid's. Change the weather or the time of day, let someone hear a creeper, turn off their lights, send monsters, give them an item or light some fireworks.
 - Added: minecraft's events have their own animations, all made of blocks. Now and then the rain comes out as snow, and then it's worth watching until the end.

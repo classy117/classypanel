@@ -89,8 +89,8 @@ function cabin(pen, x, y, u, lamp, rim = '#b85f22', color = DARK) {
 const starry = (count) => many(count, () => [Math.random(), Math.random() * .75, some(1.6, 3.4), some(0, 6)]);
 function stars(pen, w, h, t, all, strong) { for (const [x, y, size, own] of all) square(pen, x * w, y * h, size, 'rgba(239,238,234,' + strong * (.5 + .5 * Math.sin(t * 1.4 + own)) + ')'); }
 // The sun and the moon are square here.
-function sun(pen, x, y, size, strong = 1) {
-  glow(pen, x, y, size * 4.5, '255,170,80,' + .5 * strong);
+function sun(pen, x, y, size, strong = 1, warm = .5) {
+  glow(pen, x, y, size * 4.5, '255,170,80,' + warm * strong);
   for (const [big, alpha] of [[2.3, .1], [1.75, .16], [1.35, .26]]) square(pen, x, y, size * big, 'rgba(255,190,100,' + alpha * strong + ')');
   square(pen, x, y, size, 'rgba(255,238,196,' + strong + ')');
 }
@@ -274,17 +274,13 @@ SHOWS.minecraft = {
       clouds(pen, w, h, u, sky, 'rgba(38,40,50,.94)', (one) => one.at * w * 1.1 - w * .1 + t * 24 * one.pace);
       sticks(pen, w, h, t, all, 1); ground.draw(pen, h, '#7d8db8'); splashes(pen, w, h, t, all, ground.top);
     } },
-  clear: { time: 5, set: (w) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), sky: cloudy(Math.round(5 + w / 220)), wide: Math.max(w, 700) }),
-    draw(pen, w, h, t, { u, ground, sky, wide }) {
-      const up = ease((t - .3) / 1.6), x = w * .7, y = h * .24, size = u * 4.4;
+  clear: { time: 5, set: (w) => ({ u: blockSize(w), ground: terrain(w, blockSize(w), 4, Math.round(w / 260)), sky: cloudy(Math.round(5 + w / 220)) }),
+    draw(pen, w, h, t, { u, ground, sky }) {
+      const up = ease((t - .3) / 1.6), x = w * .7, y = h * .24, size = u * 3.8;
       shade(pen, w, h, .4 * (1 - up));
-      const light = pen.createRadialGradient(x, y, 0, x, y, Math.hypot(w, h) * .9);
-      light.addColorStop(0, 'rgba(255,214,140,' + .5 * up + ')'); light.addColorStop(.3, 'rgba(255,164,74,' + .22 * up + ')'); light.addColorStop(1, 'rgba(255,138,42,0)');
-      pen.fillStyle = light; pen.fillRect(0, 0, w, h);
-      pen.save(); pen.translate(x, y); pen.rotate(t * .05); pen.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 8; i++) { pen.rotate(Math.PI / 4); for (const [from, tall] of [[0, .05], [.25, .1], [.5, .15]]) { pen.fillStyle = 'rgba(255,214,150,' + (.12 - from * .16) * up + ')'; pen.fillRect(size + from * wide, -tall * wide / 2, wide * .25, tall * wide); } }
-      pen.restore();
-      sun(pen, x, y, size, up);
+      // The light is square as well, and gets weaker in steps
+      for (let i = 5; i > 0; i--) square(pen, x, y, size * (1 + i * (1.1 + .06 * Math.sin(t * 1.8 + i))), 'rgba(255,190,100,' + .026 * up + ')');
+      sun(pen, x, y, size, up, .14);
       clouds(pen, w, h, u, sky, 'rgba(150,140,136,' + (.85 - .3 * up) + ')', (one) => { const from = one.at * w * 1.1 - w * .1, away = ease((t - .2) / 2.6) * w * 1.15 * one.pace; return from < x - u * 6 ? from - away : from + away; });
       ground.draw(pen, h, '#ffb45e');
     } },
@@ -361,8 +357,8 @@ SHOWS.minecraft = {
       }
       ground.draw(pen, h, '#8a4719');
     } },
-  item: { time: 5.4, set: (w, h, { name }) => ({ name, orbs: many(30, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]), ground: terrain(w, blockSize(w), 2) }),
-    draw(pen, w, h, t, { name, orbs, ground }) {
+  item: { time: 5.4, set: (w, h, { name, what }) => ({ name, what, time: GIFTS.minecraft[what] ? 7.4 : 0, orbs: many(30, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]), ground: terrain(w, blockSize(w), 2) }),
+    draw(pen, w, h, t, { name, what, orbs, ground, time }) {
       const size = Math.min(150, w * .32), u = size / 14, x = w / 2, rise = ease(t / .7), bounce = t < 1.1 ? Math.sin(Math.min(1, t / 1.1) * Math.PI) * size * .22 : 0, y = h - blockSize(w) * 1.4 + size * 1.2 * (1 - rise) - bounce, open = ease((t - 1.5) / .45), since = t - 1.7;
       shade(pen, w, h, .4); dusk(pen, w, h, h * .26, .8);
       if (open) { pen.save(); pen.globalCompositeOperation = 'lighter'; for (let i = 0; i < 5; i++) { pen.fillStyle = 'rgba(255,206,130,' + (.34 - i * .062) * open + ')'; const wide = size * (.8 + i * .26); pen.fillRect(x - wide / 2, y - size * (.62 + (i + 1) * .5 * open), wide, size * .5 * open + .5); } pen.restore(); glow(pen, x, y - size * .6, size * 1.6, '255,170,80,' + .4 * open); }
@@ -373,7 +369,8 @@ SHOWS.minecraft = {
       ground.draw(pen, h);
       if (since < 0) return;
       for (const [side, high, big, turn] of orbs) { const fade = Math.max(0, 1 - since * .34), up = high * size * 4.4 * since - size * 1.5 * since * since; square(pen, x + side * size * 1.7 * since, y - size * .7 - up, big * fade * (.75 + .25 * Math.sin(since * 9 + turn)), turn > 1.5 ? 'rgba(190,255,90,' + fade + ')' : 'rgba(255,214,120,' + fade + ')'); }
-      title(pen, name, w, y - size * (1.35 + ease(since / .7) * .5), ease(since / .7));
+      gift(pen, what, x, y - size * 1.72, size * .86, since);
+      title(pen, name, w, y - size * (1.35 + ease(since / .7) * (time ? 1.05 : .5)), ease(since / .7));
     } },
   fireworks: { time: 7.6, set(w, h) {
       const colors = ['255,138,42', '239,238,234', '90,176,255', '255,86,110', '126,231,135', '255,216,77'], count = w < 600 ? 5 : 7, kinds = ['ball', 'star', 'ball', 'heart', 'ball', 'star', 'ball'];

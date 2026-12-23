@@ -527,6 +527,9 @@ const until = async (there) => { for (let i = 0; i < 100 && !there(); i++) await
   assert.deepEqual($('eventWhat').children.map((one) => one.textContent), ['Pickaxe', 'Firefighter Axe']); $('eventWhat').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() });
   assert.deepEqual([did(), $('eventsSaid').textContent], [{ do: 'item', who: 'BlockyBea', what: 'Base.Axe', amount: 1 }, 'BlockyBea has it now.']);
   for (const [name, show] of [...Object.entries(SHOWS.zomboid), ...Object.entries(SHOWS.minecraft)]) { const kept = show.set(800, 600, { amount: 50, name: 'x', what: 'spider' }); for (let t = 0; t < show.time; t += .1) show.draw(document.createElement('canvas').getContext('2d'), 800, 600, t, kept, { back: name === 'leave' }); }
+  // The items it starts with each have a drawing, in the list and coming out of the box
+  for (const [game, gifts] of Object.entries(GIFTS)) { assert.deepEqual(Object.keys(gifts).sort(), [...GIVE[game].items.first].sort()); for (const draw of Object.values(gifts)) for (let t = .01; t < 6; t += .1) draw(document.createElement('canvas').getContext('2d'), t); }
+  assert.deepEqual([Boolean(giftIcon('Base.Axe')), giftIcon('Base.Nails'), SHOWS.zomboid.item.set(800, 600, { what: 'Base.Nails' }).time], [true, null, 0]);
   does('horde').click(); state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); assert.equal($('eventGo').disabled, true, 'they left');
   state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
   state.status = 'offline'; await refresh(); assert.equal($('eventsOpen').hidden, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };

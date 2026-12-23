@@ -403,8 +403,8 @@ Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel a
   a gunshot, lightning, a horde, an item or a vehicle. In Minecraft it's the weather, the time of day, the sound of a creeper, darkness, lightning (which
   can start a fire), monsters, an item or fireworks. Monsters only come where there's room, and not on peaceful. Only the owner sees it, and only while the server is on. The panel sends the game's own console commands
   (`startrain`, `createhorde`, `weather rain`, `summon` and so on, in `games.py`), checks what the game answers and writes it in the logs. Zomboid's
-  items and vehicles come from the game's own files on the server, and those of its mods. What moves on the page is drawn by `events.js` and
-  `blocks.js`, for a few seconds. One in four times Minecraft's rain is drawn as snow; in the world it depends on where you are.
+  items and vehicles come from the game's own files on the server, and those of its mods. What moves on the page is drawn by `events.js`,
+  `blocks.js` and `gifts.js`, for a few seconds. One in four times Minecraft's rain is drawn as snow; in the world it depends on where you are.
 - Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
   world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`

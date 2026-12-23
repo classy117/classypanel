@@ -1,7 +1,7 @@
 'use strict';
 // The events window: the owner makes something happen in the world, like rain or a horde. It opens from the overview, and only for a game that
 // has a list in EVENTS. The panel sends it to the game (see "events" in games.py). This has the window, and the list and the drawings of Zomboid;
-// blocks.js has those of Minecraft. app.js has the rest of the page.
+// blocks.js has those of Minecraft, and gifts.js the items that come out of the box. app.js has the rest of the page.
 //
 // Everything that moves is drawn here, with shapes of our own. While something plays there's one canvas over the whole page, for a few
 // seconds, and it's gone again after. The window has a small view of the world, which only moves while it's open.
@@ -186,8 +186,9 @@ function drawWhat() {
   if (find) found = found.slice(0, few());
   if (picked.what && !found.includes(picked.what)) found.unshift(picked.what);  // what you picked stays in sight
   $('eventWhat').replaceChildren(...found.map((one) => {
-    const button = make('button', 'btn small one', one[1]);
+    const button = make('button', 'btn small one'), drawn = giftIcon(one[0]);
     button.type = 'button';
+    button.append(...(drawn ? [drawn] : []), make('span', '', one[1]));
     if (one[2]) button.title = one[2].toLowerCase();
     if (called[one[0]]) button.append(make('i', '', called[one[0]]));
     button.setAttribute('aria-pressed', String(one === picked.what));
@@ -425,15 +426,13 @@ const SHOWS = { zomboid: {
       this.bang.forEach((at, i) => { const strong = flash(t - at); if (strong) { pen.fillStyle = 'rgba(176,196,255,' + strong * .3 + ')'; pen.fillRect(0, 0, w, h); strike(pen, bolts[i], strong); } });
       rain(pen, w, h, t, all, 1, .34);
     } },
-  clear: { time: 5, set: (w) => ({ birds: many(9, (i) => [i * .5 + some(0, .3), some(-26, 26) - Math.abs(i - 4) * 9, some(6, 10), some(9, 12)]), wide: Math.max(w, 700) }),
-    draw(pen, w, h, t, { birds, wide }) {
-      const up = ease(t / 1.8), x = w * .74, y = h * (.42 - .28 * up);
-      const light = pen.createRadialGradient(x, y, 0, x, y, Math.hypot(w, h) * .9);
-      light.addColorStop(0, 'rgba(255,214,140,' + .62 * up + ')'); light.addColorStop(.25, 'rgba(255,164,74,' + .26 * up + ')'); light.addColorStop(1, 'rgba(255,138,42,0)');
+  clear: { time: 5, set: (w) => ({ birds: many(9, (i) => [i * .5 + some(0, .3), some(-26, 26) - Math.abs(i - 4) * 9, some(6, 10), some(9, 12)]) }),
+    draw(pen, w, h, t, { birds }) {
+      const up = ease(t / 1.8), x = w * .74, y = h * (.42 - .28 * up), warm = up * (.9 + .1 * Math.sin(t * 1.6));
+      // Only a faint warm light, so you can still read what's under it
+      const light = pen.createRadialGradient(x, y, 0, x, y, Math.min(620, Math.hypot(w, h) * .6));
+      light.addColorStop(0, 'rgba(255,206,130,' + .34 * warm + ')'); light.addColorStop(.25, 'rgba(255,164,74,' + .13 * warm + ')'); light.addColorStop(1, 'rgba(255,138,42,0)');
       pen.fillStyle = light; pen.fillRect(0, 0, w, h);
-      pen.save(); pen.translate(x, y); pen.rotate(t * .07); pen.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 12; i++) { pen.rotate(Math.PI / 6); const ray = pen.createLinearGradient(0, 0, wide, 0); ray.addColorStop(0, 'rgba(255,220,160,' + (i % 2 ? .2 : .11) * up + ')'); ray.addColorStop(1, 'rgba(255,220,160,0)'); pen.fillStyle = ray; pen.beginPath(); pen.moveTo(40, -5); pen.lineTo(wide, -wide * .07); pen.lineTo(wide, wide * .07); pen.lineTo(40, 5); pen.fill(); }
-      pen.restore();
       pen.fillStyle = 'rgba(255,240,208,' + up + ')'; pen.beginPath(); pen.arc(x, y, 34, 0, 7); pen.fill();
       pen.strokeStyle = 'rgba(20,14,10,.9)'; pen.lineWidth = 2.4; pen.lineCap = 'round'; pen.beginPath();
       for (const [late, high, size, flap] of birds) bird(pen, -90 + (t - .7) * w * .3 - late * 30, h * .34 + high - t * 16, size, t * flap + late * 5);
@@ -504,8 +503,8 @@ const SHOWS = { zomboid: {
       }
       for (let i = 0; i < 6; i++) puff(pen, (i / 5 + Math.sin(t * .3 + i) * .06) * w, h, w * .2 + 60, '60,38,22,.34');  // dust
     } },
-  item: { time: 5.6, set: (w, h, { name }) => ({ name, bits: many(26, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]) }),
-    draw(pen, w, h, t, { name, bits }) {
+  item: { time: 5.6, set: (w, h, { name, what }) => ({ name, what, time: GIFTS.zomboid[what] ? 7.8 : 0, bits: many(26, () => [some(-1, 1), some(.45, 1), some(5, 11), some(0, 3)]) }),
+    draw(pen, w, h, t, { name, what, bits, time }) {
       const land = 1.9, p = Math.min(1, t / land), size = Math.min(120, w * .24), x = w / 2 + Math.sin(t * 2.2) * 46 * (1 - p), ground = h - 26, y = -190 + (ground + 190) * (1 - (1 - p) ** 1.5), sway = Math.sin(t * 2.2) * .13 * (1 - p), since = t - land;
       shade(pen, w, h, .34); dusk(pen, w, h, h * .24, .8);
       const drop = 1 - ease(since / .9);
@@ -531,7 +530,8 @@ const SHOWS = { zomboid: {
         const fade = Math.max(0, 1 - later * .42), up = high * size * 5.4 * later - size * 2.2 * later * later, s = big * fade * (.6 + .4 * Math.sin(later * 9 + turn)), px = x + side * size * 1.9 * later, py = y - size * .8 - up;
         pen.fillStyle = turn > 1.5 ? 'rgba(255,214,140,' + fade + ')' : 'rgba(239,238,234,' + fade + ')'; pen.beginPath(); for (let i = 0; i < 8; i++) { const r = i % 2 ? s * .28 : s, d = i * Math.PI / 4 + turn; pen[i ? 'lineTo' : 'moveTo'](px + Math.cos(d) * r, py + Math.sin(d) * r); } pen.fill();
       }
-      title(pen, name, w, y - size * (1.1 + ease(later / .7) * .75), ease(later / .7));
+      gift(pen, what, x, y - size * 2, size * 1.35, later);
+      title(pen, name, w, y - size * (1.1 + ease(later / .7) * (time ? 1.95 : .75)), ease(later / .7));
     } },
   vehicle: { time: 5.8, set: (w, h, { name }) => ({ name }),
     draw(pen, w, h, t, { name }) {
@@ -560,15 +560,15 @@ function play(name, more) {
   const w = innerWidth, h = innerHeight, sharp = Math.min(1.5, window.devicePixelRatio || 1);  // sharper isn't seen while it moves, and this is easy on phones
   stage.width = w * sharp;
   stage.height = h * sharp;
-  const kept = show.set(w, h, more), bangs = [...(show.bang || [])], options = { ...more, back: name === 'leave' };
+  const kept = show.set(w, h, more), time = kept.time || show.time, bangs = [...(show.bang || [])], options = { ...more, back: name === 'leave' };
   let began = 0;
   const frame = (now) => {
     began ||= now;
     const t = (now - began) / 1000;
-    if (t >= show.time) return endShow();
+    if (t >= time) return endShow();
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     pen.clearRect(0, 0, w, h);
-    stage.style.opacity = Math.min(1, t / .3, (show.time - t) / .7);
+    stage.style.opacity = Math.min(1, t / .3, (time - t) / .7);
     show.draw(pen, w, h, t, kept, options);
     if (bangs.length && t >= bangs[0]) {
       bangs.shift();

@@ -3,6 +3,7 @@
 ## 1.41.1: Same name, new face (2026-12-22)
 - Added: the panel opens on the server you were last on, on each device. Everything else still starts folded up on the overview.
 - Added: stubble shows on zomboid players.
+- Fixed: zomboid players had no hair or beard and a plain shirt. Now it's their own hair, beard, skin and clothes, and how many zombies they've killed shows too.
 - Fixed: a player with the same name in both games had the wrong picture in the chat.
 
 ## 1.41.0: Dressed to survive (2026-12-22)

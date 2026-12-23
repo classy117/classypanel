@@ -466,6 +466,9 @@ def look_of(data):
         if take("i"):
             for _ in range(take("i")):
                 text()
+        for _ in range(take("i")):  # the skills they started with
+            text(), take("i")
+        text(), take("f"), take("i")  # their voice
         flags = take("B")
         look = {"woman": woman}
         for flag, what in ((4, "hair"), (2, "beard"), (8, "skin")):
@@ -487,7 +490,7 @@ def look_of(data):
                 look["stubble"] = stubble
             text()
             flags = take("B")
-            colors(flags & 1), colors(flags & 2)
+            colors(flags & 4), colors(flags & 2)  # their hair's and beard's own
             look.update(wearing(carried()))
         return look
     except (struct.error, ValueError):

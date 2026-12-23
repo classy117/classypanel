@@ -2954,7 +2954,7 @@ def rest_of_character(worn, hours, killed, body=()):
 
     def visual(name, tint=(), choice=None):
         return bytes([bool(tint) | (4 if choice is not None else 0)]) + text("Base." + name) + text("") + text(name) + bytes(tint) + (bytes([choice]) if choice is not None else b"") + b"\2\0\0" + bytes(5)
-    out = bytes(3) + bytes([len(body)]) + b"".join(visual(name) for name in body) + text("") + b"\0" + text("none") + b"\1" + struct.pack(">h", len(worn) + 1) + item(b"", 3) + b"".join(item(visual(name, **more)) for name, more in worn)
+    out = bytes(3) + bytes([len(body)]) + b"".join(visual(name) for name in body) + text("") + bytes([4 | 2, 90, 60, 40, 90, 60, 40]) + text("none") + b"\1" + struct.pack(">h", len(worn) + 1) + item(b"", 3) + b"".join(item(visual(name, **more)) for name, more in worn)
     out += b"\1" + struct.pack(">i", 50) + b"skills \1\0\x08base:x" + bytes(20) + struct.pack(">di", hours, killed) + bytes([len(worn)])  # with something that only looks like it
     return out + b"".join(text("base:hat") + struct.pack(">h", 3 + n) for n in range(len(worn))) + bytes(30)
 
@@ -3091,7 +3091,8 @@ class ZomboidSettingsTest(unittest.TestCase):
     def character():
         text = lambda words: struct.pack(">h", len(words)) + words.encode()  # noqa: E731
         return (struct.pack(">bb5fi", 1, 1, 0, 0, 0, 0, 0, 1) + b"\1" + struct.pack(">i", 1) + b"\0" + text("key") + b"\1" + struct.pack(">d", 1) + b"\1" + struct.pack(">i", 1) +
-                text("Kate") + text("Smith") + text("x") + struct.pack(">i", 1) + text("nurse") + struct.pack(">i", 0) + bytes([4 | 64 | 32, 200, 100, 50]) +
+                text("Kate") + text("Smith") + text("x") + struct.pack(">i", 1) + text("nurse") + struct.pack(">ii", 0, 1) + text("Fitness") + struct.pack(">i", 3) +
+                text("VoiceFemale") + struct.pack(">fi", 0, 1) + bytes([4 | 64 | 32, 200, 100, 50]) +
                 struct.pack(">bbb", 0, 2, 0) + text("FemaleBody03") + text("Bob") + rest_of_character([("Hat_Cap", {"choice": 1}), ("Shirt", {"tint": (10, 200, 30)})], 93.5, 1204))
 
     def log(self, name, *lines):

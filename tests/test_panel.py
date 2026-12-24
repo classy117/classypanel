@@ -139,7 +139,7 @@ def named_twice(script):
 def add_clients(d):
     """The copy scripts, where install.sh puts them for the panel to hand out."""
     os.makedirs(f"{d}/clients", exist_ok=True)
-    for name in ("windows/install-copies.ps1", "windows/copy-backups.ps1", "mac-linux/classypanel-copies.sh"):
+    for name in ("windows/set-up-copies.cmd", "windows/copy-backups.ps1", "mac-linux/classypanel-copies.sh"):
         shutil.copy(f"{ROOT}/{name}", f"{d}/clients/")
 
 
@@ -4943,8 +4943,14 @@ class CopiesTest(unittest.TestCase):
         self.assertNotIn(b"@SERVER@", script)
         status, packed = self.ask("/api/minecraft/copies/windows")
         with zipfile.ZipFile(io.BytesIO(packed)) as z:
-            self.assertEqual(sorted(z.namelist()), ["classypanel-copies/copy-backups.ps1", "classypanel-copies/install-copies.ps1"])
-            self.assertIn(b"\r\n", z.read("classypanel-copies/install-copies.ps1"))
+            self.assertEqual(z.namelist(), ["set-up-copies.cmd"])  # one file, so nobody has to unpack it first
+            script = z.read("set-up-copies.cmd")
+        self.assertTrue(script.startswith(b"<# :\r\n@echo off\r\n"), script[:40])
+        self.assertIn(b"function Copy-Game", script)
+        self.assertEqual(script.count(b"\r\n'@\r\n"), 1)  # what's in the middle can't end it early
+        for left in (b"@SERVER@", b"@USER@", b"@COPIER@"):
+            self.assertNotIn(left, script)
+        script.decode("ascii")  # Windows would read anything else its own way
         self.cookie = ""
         self.assertEqual(self.ask("/api/minecraft/copies/windows")[0], 401)
 

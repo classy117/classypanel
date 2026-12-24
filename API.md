@@ -76,5 +76,5 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/apply` | files or workshop, backups | back up, test (Minecraft only) and restart |
 | `POST /api/ID/lock` | files or options | `{"key", "on"}`: difficulty and gamemode for Minecraft, Zombies and ZombieLore.Speed for Zomboid |
 | `POST /api/ID/copies` | copies | `{"do"}`: list, add or remove. add takes `{"key", "name"}`, remove takes `{"name"}`. Answers `{"copies", "address", "user"}`. Owner only |
-| `GET /api/ID/copies/windows` | copies | a zip of the Windows copy scripts, with this computer's address in them. Owner only |
+| `GET /api/ID/copies/windows` | copies | a zip with the Windows copy script, with this computer's address in them. Owner only |
 | `GET /api/ID/copies/mac-linux` | copies | the Mac and Linux copy script, the same way. Owner only |

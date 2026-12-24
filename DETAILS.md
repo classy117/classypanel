@@ -349,10 +349,11 @@ checked backup over SSH, compares its SHA-256 with the original, and keeps three
 `daily` (the newest), `weekly` (0 to 7 days old) and `monthly` (about 7 to 37 days old). Saved copies are
 rechecked weekly, and before they move up. Put a copy you want to keep forever in any other folder.
 
-- Set up: open "backups" on the settings page, press "add a computer" and download the script for that computer. It
-  comes with this computer's address already in it. Run it there, and paste the key it prints into the panel.
-  - Windows: unzip it, then right-click `install-copies.ps1` and choose "Run with PowerShell". Copies go in
-    `%USERPROFILE%\classypanel-backups`.
+- Set up: open "backups" on the settings page, press "add a computer" and download the script on that computer. It
+  comes with this computer's address already in it. Run it there, paste the line it shows into the panel, and press Enter
+  in the script. Running it again is fine: it skips what's done.
+  - Windows: open the zip and double-click `set-up-copies.cmd`. Copies go in `%USERPROFILE%\classypanel-backups`. For
+    another folder, run it in a terminal the first time: `.\set-up-copies.cmd -Folder D:\backups`.
   - Mac or Linux: `bash classypanel-copies.sh` in a terminal. Copies go in `~/classypanel-backups`. A Mac uses
     a LaunchAgent; Linux a systemd user timer, or cron where there's no systemd.
 - Each computer has a key of its own, named after it, and that key can only fetch backups. The panel lists every

@@ -620,7 +620,14 @@ function download(item) {
   document.body.append(file);
   file.click();
   file.remove();
-  toast('downloading ' + big(item.size));
+  toast('downloading ' + big(item.size) + (inApp() ? '' : '. your browser shows when it\'s done'), 'wait');
+}
+// Only the Windows app calls this, because a page can't see how its own download ends. "how" is saved, stopped or broken.
+function downloaded(name, how) {
+  const what = /server-/.test(name) ? 'the backup' : /copies/.test(name) ? 'the script' : 'the file';
+  if (how === 'saved') toast(what + ' is in your downloads folder');
+  else toast(how === 'stopped' ? 'download stopped' : what + ' stopped halfway. try it again', how === 'stopped' ? 'off' : 'bad');
+  return true;
 }
 
 // The newest backup is always in view. The rest are folded away under it.
@@ -1148,7 +1155,7 @@ function drawCopies(data) {
     const late = c.time && Date.now() - c.time > 3 * 86400000;
     text.append(make('div', 'title name', c.name), make('small', c.failed || late ? 'warn' : '', (c.time ? 'last copy ' + day(c.time) + ', ' + clock(c.time) + (c.kept ? ', keeps ' + c.kept : '') : c.again ? 'no copies of this game yet. press "add a computer", and run the new script there once.' : 'no copy yet') +
       (c.failed ? '. its latest try failed: log.txt there says why.' : late ? '. has it been off?' : '')));
-    const more = dots('Options for ' + c.name, () => [link('remove', 'Remove ' + c.name, () => ask('stop ' + c.name + ' from downloading backups? the copies it has stay on it.', 'remove', async () => {
+    const more = dots('Options for ' + c.name, () => [link('remove', 'Remove ' + c.name, () => ask('stop ' + c.name + ' from downloading backups' + (last && last.servers.length > 1 ? ', of every game' : '') + '? the copies it has stay on it.', 'remove', async () => {
       if (await spin(more, async () => { try { drawCopies(await api('/api/' + current + '/copies', { do: 'remove', name: c.name })); return true; } catch (error) { failed(error); } })) toast(c.name + ' removed');
     }, true), ' danger')]);
     buttons.append(more);
@@ -1159,21 +1166,30 @@ function drawCopies(data) {
   $('copyMacLinux').href = '/api/' + current + '/copies/mac-linux';
   setText('copyNote', 'its key can only download checked backups, nothing else. it reaches ' + (data.address ? 'this computer at ' + data.address : 'this computer') + ' over ssh, so it has to be on the same network, or on the same tailscale.');
 }
-// A whole pasted line has the computer's name at the end.
+// A whole pasted line has the computer's name at the end. Without one, there's a box for it.
 $('copyKey').oninput = () => {
-  const [, , name] = $('copyKey').value.trim().split(/\s+/);
-  if (name && !$('copyName').value && /^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/.test(name)) $('copyName').value = name;
+  const [, key, name] = $('copyKey').value.trim().split(/\s+/), fine = name && /^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/.test(name);
+  $('copyName').value = fine ? name : '';
+  $('copyName').hidden = !key || fine;
 };
+// The other steps are about the kind of computer it is, so they come after that.
+for (const [button, kind] of [['copyWindows', 'Windows'], ['copyMacLinux', 'MacLinux']]) $(button).addEventListener('click', () => {
+  for (const one of ['Windows', 'MacLinux']) $('copyRun' + one).hidden = one !== kind;
+  $('copyRest').hidden = $('copyForm').hidden = false;
+  toast(inApp() ? 'downloading the script' : 'downloading the script. look in your downloads folder', 'wait');
+});
 $('copyStart').onclick = () => { $('copySteps').hidden = false; $('copyStart').hidden = true; };
-folded.push(() => { $('copySteps').hidden = true; $('copyStart').hidden = false; });
+folded.push(() => { $('copySteps').hidden = $('copyRest').hidden = $('copyForm').hidden = true; $('copyStart').hidden = false; });
 $('copyForm').onsubmit = async (event) => {
   event.preventDefault();
   await spin($('copyAdd'), async () => {
     try {
       const name = $('copyName').value.trim();
+      if (!name) { $('copyName').hidden = false; return $('copyName').focus(); }
       drawCopies(await api('/api/' + current + '/copies', { do: 'add', name, key: $('copyKey').value.trim() }));
       $('copyKey').value = $('copyName').value = '';
-      toast(name + ' can keep copies now');
+      $('copyName').hidden = true;
+      toast(name + ' is let in. now press enter in the script');
     } catch (error) { failed(error); }
   }, 'adding…');
 };
@@ -2828,6 +2844,7 @@ async function getUpdates(hashes, button) {
   }, 'getting started…');
   fetching = true;
   updateButton();
+  toast(hashes.length === 1 ? 'downloading the update' : 'downloading ' + hashes.length + ' updates', 'wait');
   const problems = [], main = button === $('checkUpdates'), id = current;
   let signedOut = false;
   await spin(button, async () => {
@@ -2913,6 +2930,20 @@ function drawJob(data) {
   hold();
   drawSteps();
   if (step !== lastStep) { lastStep = step; if (hasMods(last)) loadExtras(); }
+  sayDownload(step);
+}
+// A job that only downloads, like mods or a new version of the game: orange when it begins, green when it's all there. The others say
+// how they went on their card, and so does a download that went wrong.
+let downloadOf = '';  // the server that's getting something
+function sayDownload(step) {
+  const going = step === 'download' && job.steps.length === 1;
+  if (going && !downloadOf) {
+    downloadOf = current;
+    if (last.now - job.time < 15000) toast('downloading', 'wait');  // not when someone only opens the page halfway
+  } else if (!going && downloadOf === current) {
+    downloadOf = '';
+    if (step === 'ready') toast('download finished');
+  }
 }
 
 const span = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };

@@ -37,6 +37,7 @@ load() {
   # shellcheck disable=SC1091
   . "$APP/settings"
 }
+save() { printf 'SERVER=%q\nSERVER_USER=%q\nFOLDER=%q\nNAME=%q\n' "$SERVER" "$SERVER_USER" "$FOLDER" "$NAME" > "$APP/settings"; }
 # One command on the server. The key can only do these: games, newest, get NAME, done NAME COUNT, failed. A game's name can follow.
 server() {
   ssh -n -i "$APP/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
@@ -191,24 +192,39 @@ setup() {
     local address="" folder name user=minecraft default=""
     [[ $SERVER_DEFAULT =~ ^[A-Za-z0-9.:-]+$ ]] && default=$SERVER_DEFAULT
     [[ $USER_DEFAULT =~ ^[a-z_][a-z0-9_-]*$ ]] && user=$USER_DEFAULT
+    address=$default
     while [ -z "$address" ]; do
-      read -r -p "The address of the computer running classypanel${default:+ [$default]}: " address </dev/tty
-      address=${address:-$default}
+      read -r -p "The address of the computer running classypanel, like 192.168.1.20: " address </dev/tty
     done
     read -r -p "Where should the copies go? [$HOME/classypanel-backups] " folder </dev/tty
     folder=${folder:-$HOME/classypanel-backups}
     name=$(hostname -s 2>/dev/null || hostname); name=$(tr -c 'A-Za-z0-9._\n-' '-' <<<"$name" | sed 's/^[^A-Za-z0-9]*//' | cut -c1-30)
-    printf 'SERVER=%q\nSERVER_USER=%q\nFOLDER=%q\nNAME=%q\n' "$address" "$user" "$folder" "${name:-my-computer}" > "$APP/settings"
+    SERVER=$address SERVER_USER=$user FOLDER=$folder NAME=${name:-my-computer}
+    save
   fi
   load
   [ -f "$APP/key" ] || ssh-keygen -q -t ed25519 -N "" -C "$NAME" -f "$APP/key"
   echo
-  echo "In the panel, open settings, then \"backups\", press \"add a computer\" and paste this:"
-  echo
-  echo "  $(cat "$APP/key.pub")"
-  echo
-  echo "(Or on the server: sudo /opt/classypanel/allow-copies.sh '$(cat "$APP/key.pub")')"
-  read -r -p "When the panel says it's added, come back here and press Enter " _ </dev/tty
+  echo "Looking for the computer running classypanel, at $SERVER..."
+  local said other told=""
+  until said=$(server games 2>&1); do
+    echo
+    if [[ $said == *"Permission denied"* ]]; then
+      if [ -n "$told" ]; then echo "The panel hasn't let this computer in yet. Paste this line there and press add:"
+      else echo "Found it. Now go back to the panel, to \"add a computer\", and paste this line there:"; fi
+      echo
+      echo "  $(cat "$APP/key.pub")"
+      echo
+      read -r -p "Pressed add there? Then press Enter here " _ </dev/tty
+      told=yes
+    else
+      echo "This computer can't reach it. It has to be on the same network as that computer, or on the same Tailscale."
+      echo "(ssh said: $said)"
+      read -r -p "Press Enter to try $SERVER again, or type another address: " other </dev/tty
+      if [ -n "$other" ]; then SERVER=$other; save; fi
+    fi
+  done
+  echo "This computer can download the backups."
   schedule
   echo "Making the first copy now. This can take a few minutes."
   if (copy); then

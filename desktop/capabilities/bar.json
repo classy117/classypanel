@@ -2,5 +2,5 @@
   "identifier": "bar",
   "description": "The title bar: moving the window, its buttons, and opening the list of panels",
   "webviews": ["bar"],
-  "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize", "allow-bar", "allow-window", "allow-menu"]
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize", "allow-bar", "allow-window", "allow-menu", "allow-stop-downloads"]
 }

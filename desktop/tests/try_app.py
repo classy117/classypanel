@@ -12,6 +12,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -58,6 +59,8 @@ class PretendPanel(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(bytes(1_000_000))
                 time.sleep(.005)
             return
+        if path == "/api/minecraft/copies/windows" and "pretend=1" in self.headers.get("Cookie", ""):
+            return self.answer(200, "application/zip", b"pretend zip", [("Content-Disposition", 'attachment; filename="pretend-copies.zip"')])
         if path == "/api/setup":
             return self.answer(200, "application/json", b'{"open": false}')
         if path.startswith("/api/"):
@@ -181,7 +184,8 @@ class Tried:
 
     def start(self, *words):
         began = time.time()
-        self.app = subprocess.Popen([APP, *words])
+        with open(os.path.join(PICTURES, "said.txt"), "a") as said:  # an app with a window only gets this if it's given, and not a pipe: its pages would keep that open
+            self.app = subprocess.Popen([APP, *words], stdout=said, stderr=said)
         self.browser = wait("the app", lambda: self.play.chromium.connect_over_cdp("http://127.0.0.1:9333"))
         self.session = self.browser.new_browser_cdp_session()
         self.session.send("Browser.setDownloadBehavior", {"behavior": "default"})  # playwright would put them in a folder of its own
@@ -281,6 +285,12 @@ def whole():
         if "pretend" in file:
             os.remove(file)
     print("after that:", downloads())
+
+
+def says(app, words, light):
+    """The small message at the top of the panel's page. It stays there after it's gone from sight, so this isn't in a hurry."""
+    page = app.page("http://localhost:8090")
+    wait(words, lambda: (page.inner_text("#toastText"), page.evaluate("document.querySelector('#toast .dot').className")) == (words, light))
 
 
 def bar_answers(app):
@@ -405,13 +415,24 @@ def main():
         wait("the panel it's about", lambda: said(app) == "homebase")
         wait("the part it's about", lambda: app.page("http://localhost:8090").evaluate("location.hash") == "#console-minecraft")
 
+        # something small is there right away, so its folder opens
+        app.page("http://localhost:8090").evaluate("(() => { const file = document.createElement('a'); file.href = '/api/minecraft/copies/windows'; file.download = ''; document.body.append(file); file.click(); file.remove(); })()")
+        folder = wait("the folder it's in", lambda: [w for w in Desktop(backend="win32").windows(class_name="CabinetWClass") if "Downloads" in w.window_text()])[0]
+        time.sleep(5)
+        app.picture("shown-in-its-folder")
+        folder.close()
+        says(app, "the script is in your downloads folder", "dot on")
+        wait("nothing in the title bar", lambda: not app.page("bar").is_visible("#loading"))
+
         # a backup is big, and closing the window would stop it. so that asks first
         download(app.page("http://localhost:8090"))
         asked = time.time()
         wait("the window still answers", lambda: bar_answers(app))
         print(f"the window answers after {time.time() - asked:.1f}s")
+        wait("how far it is", lambda: re.fullmatch(r"downloading, \d+%", app.page("bar").inner_text("#loading")))
         app.picture("download")
         assert BACKUP not in downloads().values(), "too fast to try this"
+        assert "the backup" not in app.page("http://localhost:8090").inner_text("#toastText"), "it isn't there yet"
         app.page("bar").evaluate("void setTimeout(() => ask('window', {button: 'close'}), 100)")
         asked = time.time()
         question = wait("the question", lambda: [w for w in Desktop(backend="win32").windows(class_name="#32770", process=app.app.pid) if w.is_visible()])[0]
@@ -419,7 +440,21 @@ def main():
         app.picture("still-downloading")
         question.type_keys("n")
         whole()
+        says(app, "the backup is in your downloads folder", "dot on")
         app.picture("downloaded")
+
+        # and it can be stopped, but not with one press
+        download(app.page("http://localhost:8090"))
+        app.page("bar").click("#loading")
+        wait("the question", lambda: app.page("bar").inner_text("#loading") == "stop the download?")
+        app.picture("stop-it")
+        app.page("bar").click("#loading")
+        wait("it stops", lambda: not app.page("bar").is_visible("#loading"))
+        says(app, "download stopped", "dot off")
+        try:
+            wait("nothing is left of it", lambda: not [file for file in downloads() if "pretend" in file])
+        finally:
+            print("after stopping:", downloads())
 
         # closed, but keeping watch
         ask_app(app.page("http://localhost:8090"), "closed-on", "closed", True)

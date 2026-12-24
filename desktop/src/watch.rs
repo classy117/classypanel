@@ -146,6 +146,11 @@ pub fn test(app: &AppHandle, panel: &str) {
     show(app, &panel, &Alert { id: "test".into(), title: "It works".into(), text, open: String::new(), server: String::new() }, false);
 }
 
+/// Something about the app itself, like a download that's done.
+pub fn say(app: &AppHandle, panel: &Panel, title: &str, text: String) {
+    show(app, panel, &Alert { id: "app".into(), title: title.into(), text, open: String::new(), server: String::new() }, false);
+}
+
 /// False when notifications are turned off for this app in Windows itself. "Do not disturb" isn't in that.
 pub fn allowed(app: &AppHandle) -> bool {
     notifier(app).and_then(|windows| windows.Setting()).map_or(true, |setting| setting == NotificationSetting::Enabled)

@@ -76,7 +76,8 @@ install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh d
   deploy/build-minecraft.sh deploy/build-zomboid.sh deploy/backup-times.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
 install -m 644 deploy/release-signers /opt/classypanel/release-signers  # the key releases from GitHub must be signed with
 install -d -m 755 /opt/classypanel/copies  # what the panel hands out to computers that keep backup copies
-install -m 644 windows/install-copies.ps1 windows/copy-backups.ps1 mac-linux/classypanel-copies.sh /opt/classypanel/copies/
+rm -f /opt/classypanel/copies/install-copies.ps1  # what it was until 1.55.0
+install -m 644 windows/set-up-copies.cmd windows/copy-backups.ps1 mac-linux/classypanel-copies.sh /opt/classypanel/copies/
 echo "$PWD" > /opt/classypanel/source  # where build-minecraft.sh finds new-minecraft.sh
 # Keep your own settings if you've edited them.
 if [ -e /etc/classypanel/servers.json ]; then

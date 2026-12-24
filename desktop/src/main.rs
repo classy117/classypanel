@@ -72,6 +72,8 @@ struct Now {
     pages: HashSet<String>,
     /// how many downloads each page has going
     downloads: HashMap<String, usize>,
+    /// what the title bar says about them
+    loading: Option<String>,
 }
 
 struct App(Mutex<Now>);
@@ -543,6 +545,7 @@ struct Bar {
     open: Option<String>,
     panels: Vec<Panel>,
     newer: Option<String>,
+    loading: Option<String>,
     version: &'static str,
 }
 
@@ -560,6 +563,7 @@ async fn bar(window: Window, state: State<'_, App>) -> Result<Bar, String> {
         open: open.map(|panel| panel.url.clone()),
         panels: now.kept.panels.clone(),
         newer: now.newer.clone(),
+        loading: now.loading.clone(),
         version: env!("CARGO_PKG_VERSION"),
     })
 }
@@ -573,6 +577,11 @@ async fn window(window: Window, button: String) {
         "close" => window.close(),
         _ => Ok(()),
     };
+}
+
+#[tauri::command]
+async fn stop_downloads(app: AppHandle) {
+    downloads::stop(&app);
 }
 
 #[tauri::command]
@@ -792,7 +801,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .register_uri_scheme_protocol("demo", |_, request| demo::answer(request))
-        .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, choose, add, remove, first, connect, back, help, demo, update])
+        .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, stop_downloads, choose, add, remove, first, connect, back, help, demo, update])
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("panels.json");
             let kept = kept(file);

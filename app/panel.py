@@ -1578,8 +1578,9 @@ class Panel:
             return read("classypanel-copies.sh"), "application/x-sh", "classypanel-copies.sh"
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-            for name in ("install-copies.ps1", "copy-backups.ps1"):
-                z.writestr(f"classypanel-copies/{name}", read(name).replace(b"\n", b"\r\n"))
+            # one file, so it also works for someone who opens it without unpacking the zip first
+            script = read("set-up-copies.cmd").replace(b"@COPIER@", read("copy-backups.ps1").strip())
+            z.writestr("set-up-copies.cmd", script.replace(b"\n", b"\r\n"))
         return out.getvalue(), "application/zip", "classypanel-copies.zip"
 
     def set_times(self, server, body):

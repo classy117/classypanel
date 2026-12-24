@@ -24,6 +24,7 @@ p,h1{margin:0}
 #name[aria-expanded=true] svg{rotate:180deg}
 /* there's a newer version of the app, and the menu says so */
 #name.news::after{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--brand)}
+#loading{flex:none;padding:0 10px;color:var(--dim);font-variant-numeric:tabular-nums}
 .caps{display:flex}
 .caps button{display:grid;place-items:center;width:46px;padding:0}
 .caps svg,#name svg{fill:none;stroke:currentColor}

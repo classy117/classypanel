@@ -455,14 +455,16 @@
             <button id="copyStart" class="btn small" type="button">add a computer</button>
             <div id="copySteps" hidden>
             <div class="steps">
-              <p><b>1</b><span>on that computer, open this panel and download the script for it.</span></p>
+              <p><b>1</b><span>open this panel on the computer that will keep the copies, and download the script there. what is it?</span></p>
               <div class="get"><a id="copyWindows" class="btn small" href="#" download>windows</a><a id="copyMacLinux" class="btn small" href="#" download>mac or linux</a></div>
-              <p><b>2</b><span>run it. on windows, unzip it, right-click install-copies.ps1 and choose "run with powershell". on a mac or linux, in terminal: <code>bash ~/Downloads/classypanel-copies.sh</code></span></p>
-              <p><b>3</b><span>it shows a key line that starts with ssh-ed25519. paste it here, and it makes its first copy.</span></p>
+              <div id="copyRest" hidden>
+              <p><b>2</b><span id="copyRunWindows">open <strong>classypanel-copies.zip</strong> in your downloads folder, and double-click <strong>set-up-copies</strong> in it. if windows says it protected your pc, press "more info" and then "run anyway".</span><span id="copyRunMacLinux">open terminal, paste this and press enter: <code>bash ~/Downloads/classypanel-copies.sh</code></span></p>
+              <p><b>3</b><span>it shows a line that starts with ssh-ed25519. paste that line here and press add. then go back to the script and press enter.</span></p>
+              </div>
             </div>
-            <form id="copyForm" class="add">
+            <form id="copyForm" class="add" hidden>
               <input id="copyKey" aria-label="The key line from the script" placeholder="ssh-ed25519 AAAA…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-              <input id="copyName" aria-label="The computer's name" placeholder="its name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" required>
+              <input id="copyName" aria-label="The computer's name" placeholder="a name for it" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
               <button id="copyAdd" class="btn small" type="submit">add</button>
             </form>
             <p id="copyNote" class="small"></p>

@@ -105,7 +105,9 @@ footer .legal{text-transform:none}
       </li>
       <li class="glass">
         <h3>install classypanel</h3>
-        <p>paste these three lines. nothing here stops anything already running on that computer.</p>
+        <p>paste this line. nothing here stops anything already running on that computer.</p>
+<pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre>
+        <p class="small">it runs <a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">this short script</a>. if it says curl isn't found, type <code>sudo apt install -y curl</code> first. rather do it by hand? these three lines do the same:</p>
 <pre>sudo apt update &amp;&amp; sudo apt install -y git python3-cryptography
 git clone https://github.com/classy117/classypanel.git ~/classypanel
 sudo bash ~/classypanel/install.sh</pre>
@@ -165,7 +167,7 @@ sudo bash ~/classypanel/install.sh</pre>
       <article class="glass"><span class="v">1.52</span><h3>signs of life</h3><p>the overview has a live view of your world, with its weather, its time of day and little things that happen in it.</p></article>
       <article class="glass"><span class="v">zomboid</span><h3>a second game</h3><p>the same pages as minecraft, with mods and maps from the steam workshop, every setting, saves, and players the way they look in the game.</p></article>
       <article class="glass"><span class="v">both games</span><h3>actions</h3><p>make something happen in the world, such as rain, lightning, a horde, or an item for a friend.</p></article>
-      <article class="glass"><span class="v">windows</span><h3>an app of its own</h3><p>your panels in one window, with notifications. there's a demo in it to look around in.</p></article>
+      <article class="glass"><span class="v">windows</span><h3>an app of its own</h3><p>your panels in one window, with notifications. it can start with windows and keep watch by the clock, and a pressed notification opens the server it's about.</p></article>
       <article class="glass"><span class="v">1.37</span><h3>regulars</h3><p>a page for each player, console search, restarts on a schedule, and backups to download.</p></article>
       <article class="glass"><span class="v">1.34</span><h3>friends from anywhere</h3><p>one link lets a friend in with an account of their own, if you turn that on.</p></article>
       <article class="glass"><span class="v">1.32</span><h3>the panel from anywhere</h3><p>tailscale in one script, and a code to scan that signs your phone in.</p></article>
@@ -179,7 +181,7 @@ sudo bash ~/classypanel/install.sh</pre>
       <li class="glass"><h3>see what the panel said</h3>
 <pre>journalctl -u classypanel -n 50</pre></li>
       <li class="glass"><h3>repair or update it</h3><p>running the installer again is always safe. it keeps your settings.</p>
-<pre>cd ~/classypanel &amp;&amp; git pull &amp;&amp; sudo bash install.sh</pre></li>
+<pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre></li>
       <li class="glass"><h3>forgot the password</h3>
 <pre>sudo python3 /opt/classypanel/panel.py set-password</pre></li>
       <li class="glass"><h3>still stuck?</h3><p><a href="https://github.com/classy117/classypanel/issues/new/choose">report it</a>: what you did, what it said, and a screenshot if there is one. leave out passwords, setup codes and your panel's address. you're helping make it better for everyone.</p></li>

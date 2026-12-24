@@ -6,11 +6,12 @@
 
 <br>
 
-<p align="center">
-  <img src="brand/screens/overview.png" alt="the panel on a computer: a server that's online, its players, memory, console and backups" height="380">
-  &nbsp;
-  <img src="brand/screens/phone.png" alt="the same panel on a phone" height="380">
-</p>
+<p align="center"><a href="https://classy117.github.io/classypanel/demo/"><img src="brand/screens/clip.gif" alt="a short look at the panel on a computer and a phone: the live view of a world, sending a horde, and the backups" width="800"></a></p>
+
+<p align="center"><b><a href="https://classy117.github.io/classypanel/demo/">try it in your browser</a></b>, with made-up servers. nothing to install.</p>
+
+> **I'm looking for the first 5 people to try this.** Do you run a Minecraft or Project Zomboid server for friends, or want to? Put classypanel on
+> a spare PC or a virtual machine, and [tell me what was confusing or broken](https://github.com/classy117/classypanel/issues/new/choose). Small things count too.
 
 <br>
 
@@ -26,13 +27,23 @@ New to Linux or to servers? The [guide](BETA.md) explains every step, from an em
 
 ### 1. put the panel on your server
 
-On a computer with **Ubuntu or Debian**, **4 GB of memory** and **10 GB free**, paste these three lines in a terminal:
+On a computer with **Ubuntu or Debian**, **4 GB of memory** and **10 GB free**, paste this line in a terminal:
+
+```
+curl -fsSL https://classy117.github.io/classypanel/get.sh | bash
+```
+
+<details><summary>What does that line do, and how do I do it by hand?</summary>
+
+It runs [this short script](site/get.sh), which does the same as these three lines. "curl not found"? `sudo apt install -y curl` first.
 
 ```
 sudo apt update && sudo apt install -y git python3-cryptography
 git clone https://github.com/classy117/classypanel.git ~/classypanel
 sudo bash ~/classypanel/install.sh
 ```
+
+</details>
 
 - It offers to set up **Tailscale**, which is free for personal use. Press Enter for yes, and sign in with the link it shows. Then your own devices can
   open the panel from anywhere, and nothing is opened to the internet.
@@ -69,6 +80,8 @@ sudo bash ~/classypanel/install.sh
 
 It's made of systemd and small scripts, so if the panel breaks, the servers keep running. It's in beta: Minecraft can be vanilla, Fabric or
 Paper, and [SCOPE.md](SCOPE.md) says what's in and what waits.
+
+classypanel is built with [Claude](https://claude.com/claude-code), which writes the code, and it runs my own servers.
 
 ## if something goes wrong
 

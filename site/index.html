@@ -62,6 +62,8 @@ section{display:flex;flex-direction:column;gap:22px}
 .cap svg:first-child{width:16px;height:13px}
 .cap span{flex:1}
 .cap .three{width:138px;height:10px;fill:none;stroke:currentColor}
+video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000}
+.hero .do{color:var(--dim)}
 .phone{border:1px solid rgb(255 255 255/.16);border-radius:24px;box-shadow:0 30px 80px rgb(0 0 0/.6)}
 details{padding:18px 0;border-top:1px solid rgb(255 255 255/.12)}
 summary{min-height:28px;font-weight:500;font-size:18px;cursor:pointer}
@@ -78,28 +80,29 @@ footer{display:flex;flex-direction:column;gap:8px;padding-top:24px;border-top:1p
 <div class="all">
 <header>
   <a class="logo" href="./"><svg aria-hidden="true"><use href="#mark"/></svg>classypanel</a>
-  <nav><a href="guide/">guide</a><a href="https://github.com/classy117/classypanel/blob/main/SECURITY.md">security</a><a href="https://github.com/classy117/classypanel">github</a></nav>
+  <nav><a href="demo/">demo</a><a href="guide/">guide</a><a href="https://github.com/classy117/classypanel/blob/main/SECURITY.md">security</a><a href="https://github.com/classy117/classypanel">github</a></nav>
 </header>
 <main class="all" style="padding:0;margin:0;max-width:none">
 <div class="words hero">
   <h1>get classypanel</h1>
   <p>your game servers, from your pc and your phone. the panel goes on the linux computer your minecraft and zomboid servers live on. the app opens it from any windows pc, and phones open it in the browser.</p>
+  <div class="do"><a class="btn solid" href="demo/">try it in your browser</a><span>made-up servers, nothing to install.</span></div>
 </div>
+<video class="window" src="brand/screens/clip.mp4" poster="brand/screens/clip.png" width="1920" height="1080" muted loop playsinline controls preload="none" aria-label="a short look at the panel on a computer and a phone"></video>
+<p class="note"><b>i'm looking for the first 5 people to try this.</b> do you run a minecraft or zomboid server for friends, or want to? put it on a spare pc or a virtual machine, and <a href="https://github.com/classy117/classypanel/issues/new/choose">tell me what was confusing or broken</a>. small things count too.</p>
 <section>
   <div class="pair">
     <article>
       <div><h2>on your server</h2><p>the owner does this once.</p></div>
       <dl><div><dt>what</dt><dd>the panel itself. it runs and backs up your servers.</dd></div><div><dt>needs</dt><dd>ubuntu or debian, 4 gb of memory, 10 gb free.</dd></div></dl>
-      <pre id="lines">sudo apt update &amp;&amp; sudo apt install -y git python3-cryptography
-git clone https://github.com/classy117/classypanel.git ~/classypanel
-sudo bash ~/classypanel/install.sh</pre>
-      <div class="do"><button id="copy" class="btn" type="button">copy the commands</button><a href="guide/">step by step</a></div>
+      <pre id="lines">curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre>
+      <div class="do"><button id="copy" class="btn" type="button">copy the line</button><a href="guide/">step by step</a><a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">what does it do?</a></div>
     </article>
     <article>
       <div><h2>on your windows pc</h2><p>on every pc you want to open the panel from.</p></div>
       <dl><div><dt>what</dt><dd>the app. it opens your panel in its own window.</dd></div><div><dt>needs</dt><dd>windows 10 or 11, and a panel to connect to.</dd></div></dl>
       <div class="icon"><img src="app/static/icon-app-256.png" alt="the classypanel app icon" width="116" height="116"></div>
-      <div class="do"><a class="btn solid" href="https://github.com/classy117/classypanel/releases/latest/download/classypanel-setup.exe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>download for windows</a><a href="#windows-says">why the warning?</a></div>
+      <div class="do"><a class="btn" href="https://github.com/classy117/classypanel/releases/latest/download/classypanel-setup.exe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>download for windows</a><a href="#windows-says">why the warning?</a></div>
     </article>
   </div>
   <p class="note"><b>invited to someone's server?</b> open the invite in your browser, on a pc or a phone, or paste it into the app. invites that work from anywhere are new, so tell the owner if yours gives trouble.</p>
@@ -118,20 +121,23 @@ sudo bash ~/classypanel/install.sh</pre>
     <details><summary>can i check what i downloaded?</summary><p>yes. github builds the app from <a href="https://github.com/classy117/classypanel/tree/main/desktop">the public code</a>, and <a href="https://github.com/classy117/classypanel/releases/latest">the release</a> lists the file's fingerprint (sha-256) to compare.</p></details>
     <details><summary>do i need both?</summary><p>you need the panel once, on the linux computer. the app is optional, because any browser or phone can open the panel too.</p></details>
     <details><summary>can windows run the game servers?</summary><p>not with classypanel. the servers run on ubuntu or debian, and the app opens them from windows.</p></details>
-    <details><summary>can i look around first?</summary><p>yes. install the app and press "look around a demo". there's a made-up minecraft server and a made-up zomboid server in it, so you can't break anything.</p></details>
+    <details><summary>can i look around first?</summary><p>yes. <a href="demo/">the demo</a> is the real panel with a made-up minecraft server and a made-up zomboid server, so you can't break anything. it's in the app too.</p></details>
     <details><summary>how do i take the app out again?</summary><p>in windows, open settings, then apps, and uninstall classypanel. your servers and the panel don't notice.</p></details>
   </div>
 </section>
 </main>
-<footer><p>classypanel is free software under the agpl-3.0.</p><p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p><p>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</p></footer>
+<footer><p>classypanel is free software under the agpl-3.0. it's built with <a href="https://claude.com/claude-code">claude</a>, which writes the code, and it runs my own servers.</p><p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p><p>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</p></footer>
 </div>
 <script>
 document.getElementById('copy').onclick = async (event) => {
   const button = event.currentTarget;
   try { await navigator.clipboard.writeText(document.getElementById('lines').textContent); button.textContent = 'copied'; }
   catch { getSelection().selectAllChildren(document.getElementById('lines')); button.textContent = 'press ctrl+c'; }
-  setTimeout(() => { button.textContent = 'copy the commands'; }, 1600);
+  setTimeout(() => { button.textContent = 'copy the line'; }, 1600);
 };
+// the clip plays by itself while it's in view, unless you asked for less movement
+const clip = document.querySelector('video');
+if (!matchMedia('(prefers-reduced-motion:reduce)').matches) new IntersectionObserver(([seen]) => { if (seen.isIntersecting) clip.play().catch(() => {}); else clip.pause(); }, { threshold: .3 }).observe(clip);
 // the link next to the download opens the answer too
 const answer = () => { if (location.hash === '#windows-says') document.getElementById('windows-says').open = true; };
 addEventListener('hashchange', answer);

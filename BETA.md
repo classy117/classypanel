@@ -8,6 +8,8 @@ This puts classypanel on your own computer, builds a Minecraft or Project Zomboi
 your PC and your phone. You don't need to know Linux: every line to type is here. The same guide as a page:
 [classy117.github.io/classypanel/guide](https://classy117.github.io/classypanel/guide/).
 
+**Want to look first?** [Try it in your browser](https://classy117.github.io/classypanel/demo/), with made-up servers.
+
 **Were you invited to a friend's panel?** Then you don't need any of this. Open the invite in your browser, or paste it into the
 [Windows app](https://classy117.github.io/classypanel/).
 
@@ -34,7 +36,13 @@ You can type at the server itself, or from your own computer over SSH, which is 
 
 ### 2. install classypanel
 
-Paste these three lines. Nothing here stops anything already running on that computer.
+Paste this line. Nothing here stops anything already running on that computer. If it says curl isn't found, type `sudo apt install -y curl` first.
+
+```
+curl -fsSL https://classy117.github.io/classypanel/get.sh | bash
+```
+
+It runs [this short script](site/get.sh). Rather do it by hand? These three lines do the same:
 
 ```
 sudo apt update && sudo apt install -y git python3-cryptography
@@ -108,7 +116,7 @@ All in settings:
 - **1.51, copies of both games:** the computers that keep copies of your backups take Zomboid's too.
 - **Actions:** make something happen in the world, such as rain, lightning, a horde, or an item for a friend.
 - **Project Zomboid:** the same pages as Minecraft, with mods and maps from the Steam Workshop, every setting, saves, and players the way they look in the game.
-- **The Windows app:** your panels in a window of their own, with notifications. There's a demo in it to look around in.
+- **The Windows app:** your panels in a window of their own, with notifications. It can start with Windows and keep watch by the clock, and a pressed notification opens the server it's about.
 - **1.37, regulars:** a page for each player, console search, restarts on a schedule, and backups to download.
 - **1.34, friends from anywhere:** one link lets a friend in with an account of their own, if you turn that on.
 - **1.32, the panel from anywhere:** Tailscale in one script, and a code to scan that signs your phone in.
@@ -120,7 +128,7 @@ All of it is in the [patch notes](app/static/patch-notes.md).
 If the panel breaks, the server keeps running, and you can always fix things over SSH.
 
 - What the panel said: `journalctl -u classypanel -n 50`
-- Repair or update it (always safe, and it keeps your settings): `cd ~/classypanel && git pull && sudo bash install.sh`
+- Repair or update it (always safe, and it keeps your settings): paste the line from [install classypanel](#2-install-classypanel) again
 - Forgot the password: `sudo python3 /opt/classypanel/panel.py set-password`
 - Still stuck? [Report it](https://github.com/classy117/classypanel/issues/new/choose): what you did, what it said, and a
   screenshot if there is one. Leave out passwords, setup codes and your panel's address.

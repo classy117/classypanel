@@ -16,6 +16,7 @@ Python standard library only, like the panel.
 """
 import base64
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -638,26 +639,29 @@ def logs(kind, since=0, most=30):
     return [path for _, path in sorted(found)[-most:]]
 
 
+@functools.lru_cache(maxsize=8)
+def parsed(path, changed, size):
+    """[when, text] for every line at the end of a log. The page asks every two seconds, so a log that didn't change isn't read again."""
+    found = []
+    with open(path, "rb") as f:
+        f.seek(max(0, size - TAIL))
+        text = f.read().decode("utf-8", "replace")
+    for line in text.splitlines():
+        match = LINE.fullmatch(line)
+        if match:
+            day, month, year, hour, minute, second, part = (int(n) for n in match.groups()[:7])
+            found.append([int(time.mktime((2000 + year, month, day, hour, minute, second, 0, 0, -1))) * 1000 + part, match[8]])
+        elif found and len(found[-1][1]) < 4000:
+            found[-1][1] += " " + line
+    return tuple(map(tuple, found))
+
+
 def lines(kind, since=0, most=30):
-    """[when, text] for every line after that moment. A message can have more lines than one."""
+    """The same for every log of this kind, after that moment. A message can have more lines than one."""
     for path in logs(kind, since, most):
         with contextlib.suppress(OSError):
-            with open(path, "rb") as f:
-                size = f.seek(0, os.SEEK_END)
-                f.seek(max(0, size - TAIL))
-                text = f.read().decode("utf-8", "replace")
-            item = None
-            for line in text.splitlines():
-                match = LINE.fullmatch(line)
-                if match:
-                    if item and item[0] > since:
-                        yield item
-                    day, month, year, hour, minute, second, part = (int(n) for n in match.groups()[:7])
-                    item = [int(time.mktime((2000 + year, month, day, hour, minute, second, 0, 0, -1))) * 1000 + part, match[8]]
-                elif item and len(item[1]) < 4000:
-                    item[1] += " " + line
-            if item and item[0] > since:
-                yield item
+            now = os.stat(path)
+            yield from (one for one in parsed(path, now.st_mtime_ns, now.st_size) if one[0] > since)
 
 
 def happened(since, files=30):

@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const gb = (n) => { const v = n / 2 ** 30; return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10); };
 const mb = (n) => (n < 1e5 ? Math.max(1, Math.round(n / 1e3)) + ' kb' : n < 1e7 ? Math.round(n / 1e5) / 10 + ' mb' : Math.round(n / 1e6) + ' mb');
+const big = (n) => (n < 2 ** 30 ? mb(n) : gb(n) + ' gb');  // a backup can be a few mb or a few gb
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -583,7 +584,8 @@ function buttons() {
   }
 }
 
-function counted() { return last && last.players && last.players.online ? ' they get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + ' first, and you can still cancel during it.' : ''; }
+const countdown = () => ' they get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + ' first';
+function counted() { return last && last.players && last.players.online ? countdown() + ', and you can still cancel during it.' : ''; }
 
 const reason = () => ({ why: $('why').value.replace(/\p{Cf}/gu, '').trim() });
 
@@ -618,7 +620,7 @@ function download(item) {
   document.body.append(file);
   file.click();
   file.remove();
-  toast('downloading ' + gb(item.size) + ' gb');
+  toast('downloading ' + big(item.size));
 }
 
 // The newest backup is always in view. The rest are folded away under it.
@@ -639,8 +641,8 @@ function drawBackups(data) {
   shown = key;
   const rows = data.items.map((item, i) => {
     const row = make('div', 'item'), text = make('div'), both = make('div', 'buttons'), when = day(item.time) + ', ' + clock(item.time);
-    text.append(make('div', 'title', when), make('small', '', (i ? '' : 'newest, ') + gb(item.size) + ' gb' + (item.kept ? ', kept from before a version or mode change' : '')));
-    const restore = () => ask('restore the backup from ' + when + '? the server stops while it is swapped in. your current world is set aside, not deleted.' + who() + (counted() ? ' they get a countdown in chat first.' : ''), 'restore backup', () => spin(more, () => act('restore', { backup: item.id })));
+    text.append(make('div', 'title', when), make('small', '', (i ? '' : 'newest, ') + big(item.size) + (item.kept ? ', kept from before a version or mode change' : '')));
+    const restore = () => ask('restore the backup from ' + when + '? the server stops while it is swapped in. your current world is set aside, not deleted.' + who() + (counted() ? countdown() + '.' : ''), 'restore backup', () => spin(more, () => act('restore', { backup: item.id })));
     const forget = () => ask('delete the backup from ' + when + '? this can\'t be undone.' + (i ? '' : ' it\'s your newest one.') + (copies.some((c) => c.time) ? ' copies on ' + copies.filter((c) => c.time).map((c) => c.name).join(' and ') + ' stay there.' : ''), 'delete backup', async () => { if (await spin(more, () => act('delete', { backup: item.id }))) toast('backup deleted'); }, true);
     const more = dots('Options for the backup from ' + when, () => [
       last.can?.includes('download') && link('download', 'Download the backup from ' + when, () => download(item)),
@@ -829,6 +831,8 @@ function switchTo(id) {
   closeMenu();
   shrink();
   if (person) showPerson('');
+  showWorldForm(false);
+  closeLink();
   hideOld(true);
   historyAt = 0;
   wasOffline = extras = power = saving = null;
@@ -2066,7 +2070,7 @@ $('releaseCheck').onclick = () => spin($('releaseCheck'), () => loadRelease({ do
 $('releaseGo').onclick = () => {
   if ($('releaseGo').textContent === 'reload') return location.reload();
   const version = $('releaseGo').textContent.replace('update to ', '');
-  ask('update classypanel to ' + version + '? once it\'s in, the panel restarts, which takes a few seconds. minecraft keeps running, and nobody is kicked.', 'update', () =>
+  ask('update classypanel to ' + version + '? once it\'s in, the panel restarts, which takes a few seconds. your games keep running, and nobody is kicked.', 'update', () =>
     spin($('releaseGo'), () => loadRelease({ do: 'install', version })));
 };
 
@@ -2737,14 +2741,13 @@ function drawPeople(data) {
   people.sort((a, b) => b.here - a.here || (b.seen || 0) - (a.seen || 0) || a.name.localeCompare(b.name));
   // One row: the face, the name with what's known under it, and the buttons.
   const draw = (p, facts, choices) => {
-    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
+    const row = make('div', p.id ? 'item opens' : 'item'), text = make('div'), buttons = make('div', 'buttons');
     const name = make(p.id ? 'button' : 'div', p.id ? 'plain title name' : 'title name', p.name);
     if (p.id) { name.type = 'button'; name.onclick = () => openPerson(p.name); }
     text.append(name, make('small', '', facts.filter(Boolean).join(', ')));
     buttons.append(...choices());
     for (const button of buttons.children) button.disabled = !on;
     const tile = face(p.name, p.id);
-    if (p.id) { tile.classList.add('opens'); tile.onclick = () => openPerson(p.name); }  // the name does the same, also from the keyboard
     row.append(tile, text, buttons);
     return row;
   };
@@ -3535,7 +3538,7 @@ for (const name of ['dragenter', 'dragover']) window.addEventListener(name, (eve
   const here = takes(), now = here && canAdd();
   event.dataTransfer.dropEffect = now ? 'copy' : 'none';
   setText('dropTitle', now ? 'drop to add' : 'not right now');
-  setText('dropText', now ? '.jar files go to mods, and .zip files to datapacks. they wait on the game page until you restart.' : 'something else is still running. try again when it\'s done.');
+  setText('dropText', now ? '.jar files go to ' + (isPaper(extras) ? 'plugins' : 'mods') + ', and .zip files to datapacks. they wait on the game page until you restart.' : 'something else is still running. try again when it\'s done.');
   $('drop').hidden = !here;
   clearTimeout(dragged);
   dragged = setTimeout(dropOver, 1500);  // it keeps telling where it is, so when that stops, it's gone

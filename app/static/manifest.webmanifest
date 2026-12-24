@@ -2,7 +2,7 @@
   "id": "/",
   "name": "classypanel",
   "short_name": "classypanel",
-  "description": "your game servers, from your phone",
+  "description": "your game servers, from your pc and your phone",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -349,7 +349,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   const had = []; for (let i = 1; i <= 60; i++) { $('personFace').onclick(); if (i % 5 === 0) had.push(mood); }
   assert.equal(had[0], 'love'); assert.equal(new Set(had.slice(1, 6)).size, 5); assert.ok(!had.slice(1, 6).includes('love')); assert.ok(had.every((m, i) => m !== had[i - 1]));
   await new Promise((done) => setTimeout(done, 1100)); assert.equal($('personFace').querySelectorAll('.bit').length, 0, 'nothing is left behind');
-  $('personBack').click(); $('people').querySelector('.opens').onclick(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
+  $('personBack').click(); $('people').querySelector('.item.opens').querySelector('button').click(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
   openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /make operatorwhitelistkickban/); closeMenu();
   assert.doesNotMatch(text('style.css'), /(^|\n|,)\.(inside )?back\{display:none/, 'only settings can do without a way back');
@@ -482,6 +482,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.match($('worlds').textContent, /Knox.*in use now.*Second Town.*mods that are off now: Lamps/);
   $('worldNew').click(); assert.equal($('worldForm').hidden, false); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
   assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-new', name: 'Third', seed: 'abc' }); await new Promise((done) => setTimeout(done, 900)); assert.equal($('worldForm').hidden, true);
+  assert.deepEqual([big(3.4e6), big(3.6e9), big(12e9)], ['3.4 mb', '3.4 gb', '11 gb']);  // a small backup isn't "0 gb"
   asked.length = 0; $('checkUpdates').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'updates')[1], { op: 'get', ids: ['1000001'] });
   $('maps').querySelectorAll('button').find((b) => b.textContent === '\u2193' && !b.disabled).onclick(); await settle(); assert.deepEqual(asked.filter(([end]) => end === 'files').at(-1)[1], { op: 'change', do: 'maps', order: ['Elm', 'Oak'] });
   shop = { ...shop, next_mode: 'plain', pending: [{ do: 'update', id: '1000001', name: 'Better Lamps' }], items: [{ ...lamp, update: false, wait: 'update' }] }; await loadExtras();
@@ -510,6 +511,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
 
   // Another server opens on the page you're on, also on the same section. Until it's there, nothing of the old one can be pressed.
   const other = async (id) => { switchTo(id); const held = $('playersPage').inert && $('server').classList.contains('coming'); Object.assign(state, id === 'zomboid' ? { id, files: false, can: ['options', 'schedule', 'chat', 'players', 'workshop'] } : { id, files: true, can: ['rules', 'schedule'] }); await settle(); await settle(); assert.deepEqual([held, $('playersPage').inert, $('server').classList.contains('coming')], [true, false, false]); };
+  showWorldForm(true); $('worldName').value = 'left over'; await other('zomboid'); assert.deepEqual([$('worldForm').hidden, $('worldName').value], [true, ''], 'a form belongs to one server'); await other('minecraft');
   openPage('players'); await settle(); await other('zomboid'); assert.deepEqual([view, $('playersPage').hidden, $('mainPage').hidden], ['players', false, true]);
   openPage('config'); await settle(); openPart('loot'); await settle(); await other('minecraft'); assert.deepEqual([view, part, book.of], ['config', 'loot', 'minecraft']);
   openPart('performance'); await settle(); await other('zomboid'); assert.deepEqual([view, part], ['config', ''], 'zomboid has no such section'); openPage('main'); await other('minecraft'); assert.equal(view, 'main');

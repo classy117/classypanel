@@ -95,7 +95,10 @@ function settingRow(id, area) {
   if (notes.length) text.append(make('small', '', notes.join(' ')));
   if (area !== 'page') text.append(make('small', 'where', 'in ' + sectionList().find((section) => section.id === item.section).name));
   text.append(problem);
-  if (kind === 'menu') control.append(...item.choices.map(([value, label]) => new Option(label.toLowerCase(), value)));
+  if (kind === 'menu') {
+    control.append(...item.choices.map(([value, label]) => new Option(label.toLowerCase(), value)));
+    if (item.choices.some(([, label]) => label.length > 16)) row.classList.add('picks');  // on a phone it goes under its name, instead of squeezing it
+  }
   else if (kind === 'number') {
     control.type = item.slide ? 'range' : 'number';
     control.min = item.low;

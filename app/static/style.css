@@ -88,6 +88,10 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .dots{font-weight:700;font-size:18px;line-height:1}
 .dots[aria-expanded=true]{background-color:rgb(255 255 255/.24);color:var(--ink)}
 .round svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+/* a small red button, like the big ones: soft red, full red under the pointer */
+.pill.danger{background-color:rgb(229 72 77/.16);box-shadow:inset 0 0 0 1px rgb(229 72 77/.5);color:#ffa5a7}
+/* links look like the rest of the page, not like the browser's */
+:where(a){color:var(--soft);text-underline-offset:4px;text-decoration-color:#6a6a65}
 /* words in a sentence that do something */
 .words{margin:-10px 0;font-size:inherit;color:var(--soft);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#6a6a65}
 .menu{position:fixed;z-index:25;min-width:190px;max-width:calc(100% - 24px);padding:6px;border-radius:24px}
@@ -102,8 +106,6 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
 :is(.pill,.dots,.round,.choice):hover:not(:disabled){background-color:rgb(255 255 255/.15)}
-/* a small red button, like the big ones: soft red, full red under the pointer */
-.pill.danger{background-color:rgb(229 72 77/.16);box-shadow:inset 0 0 0 1px rgb(229 72 77/.5);color:#ffa5a7}
 .pill.danger:hover:not(:disabled,.busy),html:not(.swiping) .pill.danger:active:not(:disabled){background-color:#cd2b31;box-shadow:inset 0 0 0 1px #dd5257;color:#fff}
 /* in settings, a control can be far from its name: this shows which row it is on */
 :is(.folder,#configPage .setting,#configPage .item):hover{background-color:rgb(255 255 255/.03)}
@@ -186,7 +188,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 :is(#log,#foundLines) div{display:flex;gap:14px}
 :is(#log,#foundLines) time{flex:none;color:var(--faint)}
 :is(#log,#foundLines) span{overflow-wrap:anywhere;white-space:pre-wrap}
-:is(#log,#foundLines) .day{color:var(--faint)}
+:is(#log,#foundLines) .day{color:var(--faint);text-transform:lowercase}
 #log .older,.only-bad #log>:not(.WARN,.ERROR,.FATAL){display:none}
 .only-bad #log .older{display:flex}
 .only-bad #log time[data-day]::before{content:attr(data-day) " "}
@@ -470,7 +472,6 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 /* for who asks their device for less see-through or more contrast */
 @media(prefers-reduced-transparency:reduce){:is(.views,header,.menu,#toast,dialog).glass{background:#1c1c1b!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
-/* always in view while something is waiting */
 /* the waiting changes sit at the end of details, next to the update check */
 #pending{margin:16px;padding:16px;border:1px solid rgb(255 138 42/.5);border-radius:var(--in);background:rgb(255 138 42/.06)}
 #problem{position:fixed;left:50%;bottom:calc(14px + var(--bar) + env(safe-area-inset-bottom));z-index:20;width:min(720px,calc(100% - 28px));max-height:50vh;overflow-y:auto;margin:0;background:rgb(24 16 16/.94);transform:translateX(-50%)}
@@ -528,6 +529,7 @@ dialog>.actions .btn{flex:1 1 auto}
 footer{display:flex;align-items:center;justify-content:center;gap:4px 16px;margin-top:32px;font-size:14px;color:var(--faint)}
 #version{user-select:none;-webkit-user-select:none}
 footer .words{margin:0;color:var(--dim)}
+footer>:not(#whoami){white-space:nowrap}
 #notes{width:min(620px,calc(100% - 28px))}
 #notes .row h2{margin:0}
 #notes section{padding:16px 0;border-top:1px solid var(--line)}
@@ -595,6 +597,12 @@ footer .words{margin:0;color:var(--dim)}
 #notes li{margin-bottom:4px}
 .item .name{text-transform:none;overflow-wrap:anywhere}
 .item button.name{display:block;max-width:100%;min-height:0;padding:0;text-align:left;color:inherit}
+/* the whole row opens the player's page, except the button at its end */
+.item.opens{position:relative}
+.item.opens button.name::after{content:"";position:absolute;inset:0}
+.item.opens .buttons{z-index:1}
+.item.opens>.face{transition:transform .15s}
+@media(hover:hover){.item.opens:hover{background-color:rgb(255 255 255/.03)}.item.opens:hover>.face{transform:scale(1.08)}}
 .item button.name:hover{text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:4px}
 .item .name.off{color:var(--faint)}
 .item .made{margin-left:8px;font-size:14px;font-style:normal;color:var(--faint);white-space:nowrap}

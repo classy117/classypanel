@@ -1,5 +1,15 @@
 # Patch notes
 
+## 1.54.0: Spring cleaning (2026-12-23)
+- Fixed: a password you type in zomboid's console, such as for a new account, no longer shows up in the logs.
+- Improved: on the players page the whole row opens a player, not only the name. That's a lot easier to hit on a phone.
+- Improved: on a phone, a setting with a long menu has it under its name, so nothing gets squeezed.
+- Fixed: the small red buttons are red on a phone too, and small backups say their size in mb instead of "0 gb".
+- Fixed: a half-filled form for a new world or a workshop link no longer comes along to your other server.
+- Fixed: a few messages talked about minecraft or the chat when they were about zomboid, and if you press restart twice, the panel says it's already restarting.
+- Improved: zomboid's chat and players take less work, because the panel only reads the game's logs again when they changed.
+- Improved: the guide covers zomboid and everything that's new, and the front page has new pictures.
+
 ## 1.53.0: Did you see that? (2026-12-23)
 - Added: 33 new little moments in the live view of your world, 17 for zomboid and 16 for minecraft. Many belong to one kind of weather or one time of the day, a few are rare, and some only come on special dates.
 - Improved: the live view remembers what it showed last, so you see the same one again less soon.

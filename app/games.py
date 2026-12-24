@@ -40,6 +40,10 @@ class Game:
         """{"online", "max", "names", "ids"} or None. console(commands) asks over RCON."""
         return None
 
+    def loggable(self, typed):
+        """What the logs may say about a command somebody typed. Helpers read those too, so a password doesn't belong there."""
+        return typed
+
     def tell_command(self, text, who=None):
         """The console command that shows text to everyone, or to who."""
         return None
@@ -217,6 +221,7 @@ class Zomboid(Game):
     name_rule = "they have at least two letters, and no quotes, commas, dots or question marks."
     stop_command = re.compile(r"\s*/?quit\s*", re.I)
     reload_command = "reloadoptions"
+    secret = re.compile(r"password|token|webhook", re.I)  # settings that must not end up in the logs
     needs_restart = re.compile(r"MaxPlayers|Public(Name|Description)?|Password|Voice\w+|Discord\w+|WebhookAddress|SteamVAC|DoLuaChecksum|LoginQueue\w+|"
                                r"SaveWorldEveryMinutes|AntiCheat\w+|Backups\w+|(Bad|Good)WordListFile|MultiplayerStatisticsPeriod|MaxPacketsPerSecond")
 
@@ -244,6 +249,18 @@ class Zomboid(Game):
             memo["asked"] = now
             ask(["save"])
         return {**found, "fresh": not old, "ago": int(now - saved) if now - saved < 720 else 0}  # longer ago means the game stood still
+
+    def loggable(self, typed):
+        # An account's name is fine to log. Everything after it is a password, however it's quoted.
+        account = re.match(r'\W*(adduser|setpassword)\b\s*("[^"]*"|\S+)?\s*(.*)', typed, re.I | re.S)
+        if account:
+            return " ".join(filter(None, (account[1], account[2], account[3] and "(password not shown)")))
+        if re.match(r"\W*changepwd\b", typed, re.I):
+            return "changepwd (passwords not shown)"
+        option = re.match(r'\W*(changeoption)\W+(\w+)(.*)', typed, re.I | re.S)
+        if option and option[3].strip() and self.secret.search(option[2]):
+            return f"{option[1]} {option[2]} (not shown)"
+        return typed
 
     def tell_command(self, text, who=None):
         """A message across the top of everyone's screen. It can't go to one player, so then it says nothing."""

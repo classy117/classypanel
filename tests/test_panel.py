@@ -954,6 +954,7 @@ class PanelTest(unittest.TestCase):
             self.put("calls", "")
             self.ask(f"/api/minecraft/{action}", {})
             self.assertEqual(self.ask("/api/state")[1]["job"]["step"], "warning")
+            self.assertIn({"stop": "already stopping", "restart": "already restarting"}[action], self.ask("/api/minecraft/restart", {})[1]["error"])
             for _ in range(50):
                 if self.ask("/api/minecraft/cancel", {})[0] == 200:
                     break
@@ -3389,6 +3390,32 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual((one["killed"], found["join"]["port"], found["join"]["password"]), (1204, "16261", False))
         self.assertIsNone(self.ask(f"/api/zomboid/person?player={people['wan-derer']['id']}&name=wan-derer")[1]["look"])
 
+    def test_a_log_is_read_again_only_when_it_changed(self):
+        with unittest.mock.patch.dict(sys.modules), unittest.mock.patch.dict(os.environ, {"PZ_BASE": f"{self.dir}/pz"}), unittest.mock.patch.object(sys, "path", [f"{ROOT}/app", *sys.path]):
+            sys.modules.pop("zomboid", None)
+            import zomboid
+        os.makedirs(f"{self.dir}/pz/data/Logs", exist_ok=True)
+        self.log("a_user.txt", (100, ' 7 "Ann" fully connected (1,2,0).'), (50, ' 7 "Ann" disconnected player (1,2,0).'))
+        who = lambda since=0: [(name, what) for _, name, what in zomboid.happened(since)]  # noqa: E731
+        self.assertEqual((who(), who()), ([("Ann", "joined"), ("Ann", "left")],) * 2)
+        self.assertEqual(who((time.time() - 75) * 1000), [("Ann", "left")])
+        self.assertEqual((zomboid.parsed.cache_info().misses, zomboid.parsed.cache_info().hits), (1, 2))
+        self.log("a_user.txt", (10, " user Ann died at (1,2,0) (non pvp)."))
+        self.assertEqual(who()[-1], ("Ann", "died"))
+
+    def test_a_password_stays_out_of_the_logs(self):
+        self.people()
+        self.sign_in()
+        for typed in ('adduser "Ann B" "hunter2"', "/adduser Ann hunter2", 'ADDUSER "Ann" "hunter2', "setpassword Ann hunter2", 'changepwd "hunter2" "hunter2b"', "changeoption Password hunter2",
+                      'changeoption "DiscordToken" "hunter2"', "changeoption RCONPassword hunter2", "changeoption Open true", 'adduser "Cas"'):
+            self.assertEqual(self.ask("/api/zomboid/command", {"command": typed})[0], 200, typed)
+        self.process.terminate()
+        said = self.process.communicate()[1]
+        self.launch()
+        self.assertNotIn("hunter2", said)
+        for kept in ('adduser "Ann B" (password not shown)', "changeoption Open true", "changeoption Password (not shown)", 'typed in the console: adduser "Cas"\n'):
+            self.assertIn(kept, said)
+
     def test_player_actions(self):
         self.people()
         self.sign_in()
@@ -4020,6 +4047,19 @@ class NewPanelUnitsTest(unittest.TestCase):
         for name in ("classypanel-updates.service", "classypanel-lists@.service", "minecraft-doorman.service"):
             with open(f"{ROOT}/deploy/{name}") as f:
                 self.assertEqual(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), ["-@BASE@"], name)
+
+
+class DemoTest(unittest.TestCase):
+    """The Windows app's demo is the panel's own page, with the files listed in demo.rs. One that's missing there breaks the whole page."""
+
+    def test_it_has_every_script_and_style_of_the_page(self):
+        with open(f"{ROOT}/app/static/index.html", encoding="utf-8") as f:
+            needs = set(re.findall(r'<(?:script|img)[^>]* src="(/[^"?]+)"|<link rel="stylesheet" href="(/[^"?]+)"', f.read()))
+        with open(f"{ROOT}/desktop/src/demo.rs", encoding="utf-8") as f:
+            served = set(re.findall(r'"(/[\w.-]+\.\w+)"', f.read()))
+        needs = {one or other for one, other in needs}
+        self.assertIn("/app.js", needs)
+        self.assertEqual(needs - served, set())
 
 
 class OlderBashTest(unittest.TestCase):

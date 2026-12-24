@@ -216,10 +216,10 @@ LightBulbLifespan | how long light bulbs last | higher is longer. 0 is forever.
 AlarmDecayModifier | days that alarms still work | after the power is out.
 == time
 DayLength | how long a day takes | in real time.
-StartMonth | month it starts in | only for a new world.
-StartDay | day it starts on | only for a new world.
-StartTime | time it starts at | only for a new world.
-TimeSinceApo | months since it all began | for a new world. more is overgrown, and food has gone bad.
+StartMonth | month it starts in | only for a new save.
+StartDay | day it starts on | only for a new save.
+StartTime | time it starts at | only for a new save.
+TimeSinceApo | months since it all began | only for a new save. more is overgrown, and food has gone bad.
 NightDarkness | how dark nights are | -
 DayNightCycle | day and night | -
 --
@@ -473,7 +473,7 @@ const ZOMBOID_LINKS = {
 };
 const linkedTo = (key, value) => Object.entries(ZOMBOID_LINKS[key] || {}).map(([other, values]) => [other, Array.isArray(values) ? values[value - 1] : values[value]]).filter(([, one]) => one !== undefined);
 const PRESETS = {
-  Apocalypse: 'apocalypse, how a new world starts out',
+  Apocalypse: 'apocalypse, how a new save starts out',
   Outbreak: 'outbreak, a bit easier',
   Rising: 'rising, few zombies and weak ones',
   Extinction: 'extinction, harder',

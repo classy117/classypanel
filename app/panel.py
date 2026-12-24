@@ -1630,7 +1630,7 @@ class Panel:
             reply = self.command(server, body.get("command"))
             typed = body["command"].strip().removeprefix("/")
             if typed != "list":
-                note(server, f"typed in the console: {typed}")
+                note(server, f"typed in the console: {games.of(server).loggable(typed)}")
             return {"reply": reply}
         if action == "rules":
             replies = self.ask_console(server, [f"gamerule {rule}" for rule in RULES])
@@ -1967,7 +1967,7 @@ class Panel:
         left, limit = free_memory() / 2 ** 20, self.config.get("memory_low", 400)
         self.memory_since = (self.memory_since or time.monotonic()) if left < limit else None
         low = self.memory_since and time.monotonic() - self.memory_since >= self.config.get("patience", 300)
-        found["memory"] = ("Memory is running low", f"The computer has had less than {limit} MB left for a few minutes. Minecraft may get slow or stop. A restart frees memory.") \
+        found["memory"] = ("Memory is running low", f"The computer has had less than {limit} MB left for a few minutes. Your game may get slow or stop. A restart frees memory.") \
             if low else False if left > limit * 1.5 else None
         return found
 
@@ -2726,7 +2726,10 @@ class Panel:
         if restore_running(server):
             raise Problem("a restore is running. wait for it to finish.")
         if self.busy(server):
-            raise Problem("the panel is busy with mods or an upgrade. wait for that to finish.")
+            steps = {row["id"] for row in self.jobs[server["id"]].get("steps", ())}
+            power = steps and steps <= {"warning", "stop", "restart", "starting"}
+            raise Problem(f"the server is already {'restarting' if 'restart' in steps else 'stopping'}. wait for that to finish." if power else
+                          "the panel is busy with mods or an upgrade. wait for that to finish.")
 
     def plan(self, server, job, *steps):
         """Set out the steps for the page. "seconds" is how long a finished one took, "expect" how long it usually takes."""

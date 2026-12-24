@@ -106,7 +106,7 @@ function beast(pen, kind, x, y, step, way, rim, { u = 27 / 32, eye, at } = {}) {
 const steve = (pen, x, y, step, way, rim) => blocky(pen, { kind: 'person', x, y, tall: 27, step, way, rim });
 const mob = (pen, kind, x, y, step, way, rim) => blocky(pen, { kind, x, y, tall: 27, step, way, rim });
 function specks(pen, x, y, since, colors, wide = 14, tall = 26, count = 14) { for (let i = 0; i < count; i++) { const p = since / (.5 + odd(i) * .5); if (p > 0 && p < 1) square(pen, x + (odd(i + 3) - .5) * wide * 2, y - odd(i + 7) * tall - p * 9, 3 * (1 - p), colors[i % colors.length]); } }
-function golem(pen, x, y, built, turn, way) {  // three pieces: how many are there, the last one still growing
+function snowman(pen, x, y, built, turn, way) {  // three pieces: how many are there, the last one still growing
   pen.save(); pen.translate(x, y); pen.rotate(turn); pen.scale(1.28, 1.28);
   [[11, 0, '#e9edf6', '#aeb6c8'], [9, -10.6, '#f4f6fb', '#b9c1d2'], [8, -19.2, '#e08a2c', '#a85c17']].forEach(([size, low, color, dark], i) => {
     const big = Math.min(1, Math.max(0, built - i)); if (!big) return;
@@ -260,7 +260,7 @@ const SCENES = {
         if (glide) { pen.fillStyle = 'rgba(120,132,160,.35)'; pen.fillRect(x - far * ease(glide / 2) - 5, ground + 2, far * 2 * ease(glide / 2) + 10, 1.2); for (let i = 0; i < 6; i++) { const p = (t * 1.8 + i / 6) % 1; square(pen, gx - way * (6 + p * 12), ground - Math.sin(p * 3) * 6 * odd(i), 2.4 * (1 - p), 'rgba(240,243,250,' + Math.abs(speed) * (1 - p) + ')'); } }
         const hop = built === 3 ? Math.abs(Math.sin(during(t, 5.2, 6.4) * Math.PI * 2)) * 8 : 0;
         if (t < leave + 6) steve(pen, t < comes ? -24 + (by + 24) * t / comes : by - Math.max(0, t - leave) * (w * .08 + 12), ground - hop, t < comes || t > leave ? t * 5.6 : 1.57, t > leave ? -1 : 1, rim);
-        golem(pen, gx, ground + 2, built, speed * .12, way);
+        snowman(pen, gx, ground + 2, built, speed * .12, way);
         for (const at of puts) specks(pen, x, ground, t - at, ['#eef1f8', '#cfd6e4'], 8, 24, 8);
         for (const at of [8.6, 10.9, 13.2, 15.4]) { const s = t - at; if (s > 0 && s < .9) { const side = at % 2 < 1 ? 1 : -1, from = x + Math.sin((at - 6.4) * 1.15) * far; square(pen, from + side * (8 + s * 110), ground - 18 - s * 40 + s * s * 74, 3.4, '#f4f6fb'); } }
       } },

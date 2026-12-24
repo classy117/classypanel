@@ -93,13 +93,14 @@ const BEASTS = {
   chicken: (s) => [[-.6, -4.4, 1.3, 4.4, s], [.6, -4.4, 1.3, 4.4, -s], [0, -10.6, 8, 6.4, 0], [4, -15.6, 4, 6.4, 0], [6.8, -13.6, 2.6, 1.8, 0], [-4.6, -11.6, 2.4, 3, 0]],
   dog: (s) => [[-4.4, -6.4, 2.2, 6.4, s], [4, -6.4, 2.2, 6.4, -s], [-4.4, -6.4, 2.2, 6.4, -s], [4, -6.4, 2.2, 6.4, s], [-.4, -11.6, 12.4, 5.4, 0], [7.4, -14.8, 6.2, 6.2, 0], [11.4, -11.8, 3, 3, 0], [5.8, -16.6, 1.8, 2.4, 0], between(-6, -11, -10.4, -15 - s * 2, 1.9)],
   llama: (s) => [[-5, -12, 3, 12, s], [5, -12, 3, 12, -s], [-5, -12, 3, 12, -s], [5, -12, 3, 12, s], [0, -21.4, 15.6, 10, 0], [8.4, -33, 5.6, 14, 0], [11.8, -31, 3.2, 3.6, 0], [7, -35, 1.6, 2.6, 0], [-1.4, -24.4, 8, 9, 0]],
+  trader: (s) => [[-1.4, -7, 3.6, 7, s], [1.4, -7, 3.6, 7, -s], [0, -25, 7.6, 20, 0], [.4, -34, 8, 10, 0], [5.4, -28.4, 2.4, 5, 0], [-.6, -35.6, 9, 4, 0, '#2d3f78'], [-3.4, -35.6, 3.6, 13, 0, '#2d3f78'], [-.2, -23, 8.4, 3, 0, '#2d3f78'], [2.8, -20.6, 7, 4, 0]],
   rider: () => [between(0, -13, 6, -9, 4.4), between(6, -9, 6, -2, 4), [0, -24, 4.8, 12, 0], [.4, -32, 8, 8, 0], between(0, -22, 9.4, -20, 3.4)],
   tallone: (s) => [[0, -25, 2.6, 25, s * .7], [0, -25, 2.6, 25, -s * .7], [0, -37, 4.4, 13, 0], [.4, -45, 8, 8, 0], [0, -36, 2.4, 24, -s * .5 - .1], [0, -36, 2.4, 24, s * .5]],
 };
 function beast(pen, kind, x, y, step, way, rim, { u = 27 / 32, eye, at } = {}) {
   const all = BEASTS[kind](Math.sin(step) * .55);
   pen.save(); pen.translate(x, y); pen.scale(u * way, u);
-  for (const [off, color] of [[1.5 / u, rim], [0, DARK]]) { pen.fillStyle = color; for (const [a, b, w, h, turn] of all) { pen.save(); pen.translate(a - off * way, b - off); if (turn) pen.rotate(turn); pen.fillRect(-w / 2, 0, w, h); pen.restore(); } }
+  for (const [off, color] of [[1.5 / u, rim], [0, DARK]]) { pen.fillStyle = color; for (const [a, b, w, h, turn, own] of all) { pen.fillStyle = color === DARK && own || color; pen.save(); pen.translate(a - off * way, b - off); if (turn) pen.rotate(turn); pen.fillRect(-w / 2, 0, w, h); pen.restore(); } }
   if (eye) { pen.fillStyle = eye; pen.fillRect(at[0], at[1], 2.8, 1.3); }
   pen.restore();
 }
@@ -197,12 +198,15 @@ const SCENES = {
         alive(pen, { x, y, tall: WALKS, way: away ? -1 : 1, run: away ? 1 : 0, step: t < comes ? t * 6 : away ? t * 12.5 : 1.57, aim: away ? 0 : 1, rim });
       } },
     { id: 'dance', name: 'a dance', time: 15, rare: true, sky: DRY, set: () => ({ them: many(6, (i) => ({ ...shuffler(), side: i % 2 ? 1 : -1, at: 26 + Math.floor(i / 2) * 25 })) }),
-      draw(pen, w, h, t, { them }, { ground, rim }) {  // someone left the music on
-        const x = w * .5, beat = t * 6.4, on = ease(during(t, .1, .6)) * (1 - during(t, 13.6, 14.4)), leave = Math.max(0, t - 11.4);
+      draw(pen, w, h, t, { them }, { ground, rim }) {  // someone left the music on, and they all know the steps
+        const x = w * .5, beat = t * 6.4, on = ease(during(t, .1, .6)) * (1 - during(t, 13.6, 14.4)), leave = Math.max(0, t - 11.4), far = w * .5 + 40;
+        // Four beats to one side with both claws in the air, four to the other, and now and then two stomps with the arms down
+        const count = Math.max(0, beat - 30) / Math.PI, turn = Math.floor(count / 4), at = count % 4, side = turn % 2 ? -1 : 1, low = turn % 4 === 3, up = ease(during(at, 0, .55)), pulse = Math.abs(Math.sin(count * Math.PI));
+        const walk = side * (ease(at / 4) * 22 - 11), claws = low ? 1.3 - up * 1.2 : .1 + up * 1.12 + pulse * .22;
         them.forEach((one) => {
-          const far = w * .5 + 40, there = during(t, 0, 4.6 + one.at * .01), out = one.at + (far - one.at) * (1 - there) + leave * w * .16, dance = there === 1 && !leave, hop = dance ? Math.abs(Math.sin(beat)) * 5 : 0;
-          pen.save(); pen.translate(x + one.side * out, ground + 4 - hop); if (dance) pen.rotate(Math.sin(beat) * .13);
-          zed(pen, { ...one, x: 0, y: 0, step: dance ? beat : one.from + t * 4.4, reach: dance ? 1 + Math.sin(beat) * .9 : one.reach, lean: dance ? .1 : one.lean, way: leave ? one.side : dance ? (Math.floor(beat / Math.PI / 4) % 2 ? 1 : -1) : -one.side }); pen.restore();
+          const there = during(t, 0, 4.6 + one.at * .01), out = one.at + (far - one.at) * (1 - there) + leave * w * .16, dance = there === 1 && !leave, ready = dance ? during(t, 4.6 + one.at * .01, 5.6) : 0;
+          pen.save(); pen.translate(x + one.side * out + walk * ready, ground + 4 - (dance ? pulse * (low ? 5 : 2.6) : 0)); if (dance) pen.rotate(side * ready * (low ? -.04 : .1 + pulse * .08));
+          zed(pen, { ...one, x: 0, y: 0, step: dance ? count * Math.PI : one.from + t * 4.4, both: ready ? 1 : 0, reach: dance ? one.reach + (claws - one.reach) * ready : one.reach, lean: dance ? (low ? .42 : .06) : one.lean, way: leave ? one.side : dance ? side : -one.side }); pen.restore();
         });
         pen.globalAlpha = on;
         for (const [off, color] of [[-1.2, rim], [0, '#1b1512']]) { pen.fillStyle = color; pen.fillRect(x - 11 + off, ground - 9 + off, 22, 13); pen.fillRect(x - 7 + off, ground - 13 + off, 14, 2); }
@@ -243,15 +247,32 @@ const SCENES = {
         const x = -24 + t / 18.6 * (w + 150);
         pen.strokeStyle = 'rgba(190,150,100,.7)'; pen.lineWidth = 1; for (const i of [0, 1]) { pen.beginPath(); pen.moveTo(x - 4 - i * 36, ground - 13); pen.quadraticCurveTo(x - 14 - i * 36, ground - 11, x - 24 - i * 36, ground - 19); pen.stroke(); }
         for (const i of [1, 0]) beast(pen, 'llama', x - 36 - i * 38, ground, t * 4.4 + i * 1.3, 1, rim);
-        blocky(pen, { kind: 'witch', x, y: ground, tall: 25, step: t * 4.6, way: 1, rim, eye: DARK });
+        beast(pen, 'trader', x, ground, t * 4.6, 1, rim);
       } },
-    { id: 'flyer', name: 'elytra', time: 7.4, sky: DRY,
-      draw(pen, w, h, t, _, { rim }) {
-        const x = -30 + t / 7 * (w + 90), wave = t * 1.5, y = 40 + Math.sin(wave) * 13, turn = Math.atan2(Math.cos(wave) * 13 * 1.5, (w + 90) / 7) * 1.6;
-        for (let i = 0; i < 20; i++) { const back = i * .05 + t % .05, p = i / 20; if (t % 3.4 < 2.2) square(pen, x - 8 - back * (w + 90) / 7 * .9, 40 + Math.sin(wave - back * 1.5) * 13 + 1 + Math.sin(i * 5) * p * 4, 3.6 * (1 - p), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) + ')'); }
-        pen.save(); pen.translate(x, y); pen.rotate(turn);
-        for (const [off, a, b] of [[-1.3, rim, rim], [0, DARK, '#767a9c']]) { pen.fillStyle = a; pen.fillRect(-9 + off, -2 + off, 9, 4.4); pen.fillRect(-19 + off, -1.4 + off, 10, 3); pen.fillRect(0 + off, -3.4 + off, 6.4, 6.4); pen.fillStyle = b; pen.beginPath(); for (const [wx, wy] of [[0, -2], [-1, -8], [-5, -14], [-11, -19], [-19, -21], [-17, -15], [-15, -12], [-14, -8], [-11, -6], [-10, -2]]) pen.lineTo(wx + off, wy * (1 + Math.sin(t * 5) * .08) + off); pen.fill(); }
-        pen.restore();
+    { id: 'flyer', name: 'elytra', time: 7.2, sky: DRY,
+      draw(pen, w, h, t, _, { rim }) {  // down from the clouds, a loop with a rocket, and up and away
+        const from = 2.5, to = 4.1, low = 68, mid = w * .4, drift = 26 + w * .04, smooth = (p) => p * p * (3 - 2 * p);
+        const path = (at) => {
+          if (at < from) return [-40 + (mid + 40) * (at / from), 16 + (low - 16) * smooth(Math.max(0, at / from))];
+          if (at < to) { const p = (at - from) / (to - from), a = p * Math.PI * 2; return [mid + drift * p + Math.sin(a) * 23, low - 23 * (1 - Math.cos(a))]; }
+          return [mid + drift + (w + 70 - mid - drift) * ((at - to) / 2.9), low - 50 * smooth(Math.min(1, (at - to) / 2.9))];
+        };
+        const [x, y] = path(t), [ax, ay] = path(t - .07), [bx, by] = path(t + .07), turn = Math.atan2(by - ay, bx - ax), climbs = -Math.sin(turn), burns = (at) => at > 2.1 && at < 5.2;
+        for (let i = 0; i < 34; i++) { const back = i * .028 + t % .028, p = i / 34; if (!burns(t - back)) continue; const [px, py] = path(t - back - .16); square(pen, px + Math.sin(i * 5) * p * 5, py + Math.cos(i * 7) * p * 5 + p * p * 8, 4.4 * (1 - p), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) + ')'); }
+        // Arms, legs and wings all give a little, each in its own time
+        const spread = .5 + .42 * climbs + Math.sin(t * 3.1) * .08, kick = Math.sin(t * 8) * .09;
+        for (const [off, color] of [[-1.2, rim], [0, DARK]]) {
+          const bar = (px, py, long, thick, angle) => { pen.save(); pen.translate(px, py); pen.rotate(angle); pen.fillStyle = color; pen.fillRect(-long, -thick / 2, long, thick); pen.restore(); };
+          const wing = (angle, long, fill) => { pen.save(); pen.translate(2, -2); pen.rotate(angle); pen.fillStyle = off ? rim : fill; for (const [a, b, c, d] of [[-6, -4, 7, 5], [-12, -6, 7, 7], [-18, -6.6, 7, 7], [-23, -6, 6, 5.4], [-27, -5, 5, 3.4]]) pen.fillRect(a * long, b, c * long, d); pen.restore(); };
+          pen.save(); pen.translate(x + off, y + off); pen.rotate(turn); pen.scale(1.12, 1.12);
+          wing(.95 * spread + .34, .92, '#565a80');
+          bar(-7, .6, 11, 2.8, -.05 + climbs * .16 - kick); bar(-7, .2, 11, 2.8, .1 + climbs * .2 + kick);
+          bar(3, 1.4, 10, 2.4, -.42 - climbs * .12 + kick * .6);
+          bar(4, 0, 12, 4.6, 0);
+          pen.save(); pen.translate(4.4, -.4); pen.rotate(-turn * (Math.abs(turn) < 1 ? .45 : 0) - .08); pen.fillStyle = color; pen.fillRect(0, -3.8, 6.6, 6.6); pen.restore();
+          wing(.95 * spread + .02, 1, '#8186ad');
+          pen.restore();
+        }
       } },
     { id: 'golem', name: 'a snow golem', time: 20, sky: ['snow'],
       draw(pen, w, h, t, _, { ground, rim }) {

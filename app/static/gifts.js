@@ -58,18 +58,13 @@ const INGOT = (() => {
   return Array.from({ length: 14 }, (_, y) => Array.from({ length: 17 }, (_, x) => has(x, y) || (has(x - 1, y) || has(x + 1, y) || has(x, y - 1) || has(x, y + 1) ? 'o' : '.')).join(''));
 })();
 const ingot = (pen, colors, gleam) => art(pen, INGOT, colors, (x, y, color) => (gleam && Math.abs(x + y - gleam * 32 + 3) < 1.6 && color !== colors.o ? '#fff' : color), 5.9);
-// A cut stone, from its facets, the same way
-const GEM = (() => {
-  const facets = [['a', [4.6, 1], [9.4, 1], [9.6, 5.4], [4.4, 5.4]], ['w', [4.6, 1], [4.4, 5.4], [1, 5.2], [1, 4.4]], ['c', [9.4, 1], [13, 4.4], [13, 5.2], [9.6, 5.4]], ['b', [1, 5.2], [4.4, 5.4], [5.6, 13], [5, 13], [1, 8.6]], ['c', [4.4, 5.4], [9.6, 5.4], [8.4, 13], [5.6, 13]], ['e', [9.6, 5.4], [13, 5.2], [13, 8.6], [9, 13], [8.4, 13]]];
-  const at = (x, y) => (facets.find(([, ...all]) => [1, -1].some((way) => all.every(([a, b], i) => { const [c, d] = all[(i + 1) % all.length]; return ((c - a) * (y - b) - (d - b) * (x - a)) * way >= -.1; }))) || [''])[0];
-  const has = (x, y) => { const color = at(x + .5, y + .5); return color === 'a' && x - y > 4 ? 'w' : color === 'a' && y > 3 ? 'b' : color === 'c' && x > 9 && y > 3 ? 'd' : color === 'c' && x < 10 && y > 5 && x + y > 15 ? 'd' : color === 'b' && y > 9 ? 'c' : color === 'e' && x + y > 20 ? 'f' : color; };
-  return Array.from({ length: 14 }, (_, y) => Array.from({ length: 14 }, (_, x) => has(x, y) || (has(x - 1, y) || has(x + 1, y) || has(x, y - 1) || has(x, y + 1) ? 'o' : '.')).join(''));
-})();
-const STONES = (a, b) => ['#6f7074', '#7c7d81', '#67686c', '#84858a'][Math.floor(odd(a * 7 + b * 3) * 4)];
+// A cut stone, wide at the top, with the light from the left
+const GEM = ['...oooooooooo...', '..owwaaaaabbco..', '.owwwaaaabbbcco.', 'owwwaaaaabbbccco', 'obbwwwwwwwwwcddo', 'obbbaaaacccccddo', '.obbbaaaccccddo.', '..obbbaacccddo..', '...obbaaccddo...', '....obbacddo....', '.....obacdo.....', '......oooo......'];
+const gem = (pen) => art(pen, GEM, { o: '#0f4a52', w: '#f0fffd', a: '#a4f7ed', b: '#5fe6da', c: '#33c0ba', d: '#1b8a8f' }, null, 6.6);
 
 const BLOCK_GIFTS = {
   diamond(pen, t) {
-    spun(pen, t < 1 ? 0 : (t - 1) * 2.4 * ease(during(t, 1, 1.5)), () => art(pen, GEM, { o: '#0f5a63', w: '#ffffff', a: '#c9fff6', b: '#8ff5e8', c: '#4fe3d2', d: '#25bdb1', e: '#158c90', f: '#0f6f77' }));
+    spun(pen, t < 1 ? 0 : (t - 1) * 2.4 * ease(during(t, 1, 1.5)), () => gem(pen));
     for (const [x, y, late] of [[-22, -20, .5], [24, 6, 1.3], [-4, 28, 2.1], [16, -32, 2.9]]) shine(pen, x, y, 20, blink(t, late, 2.6) * .9);
   },
   golden_apple(pen, t) {
@@ -104,22 +99,24 @@ const BLOCK_GIFTS = {
     tilted(pen, 0, 0, 0, () => cube(pen, 54, (a, b, side) => (a === 0 || b === 0 ? '#f4f4f5' : a === 7 || b === 7 ? '#b9bac0' : side !== 'top' && b % 2 ? '#cfd0d4' : '#dedfe2')), 1 + .16 * Math.sin(Math.min(1, since / .25) * Math.PI));
     for (const [x, y, late] of [[-30, -34, 0], [34, -14, .15], [-14, 30, .3]]) shine(pen, x, y, 18, blink(since, late, 9));
   },
-  torch(pen, t) {  // you put it down, and it isn't dark any more
-    const put = during(t, .75, 1), down = 13 * ease(put), low = Math.sin(t * 17) * .5 + Math.sin(t * 29) * .5;
+  torch(pen, t) {  // it's lit, and it isn't dark any more
+    const put = during(t, .75, 1), down = Math.sin(put * Math.PI) * -7, low = Math.sin(t * 17) * .5 + Math.sin(t * 29) * .5;
     if (put) { glow(pen, 0, -20, 104 + low * 3, '255,164,72,' + .3 * put); glow(pen, 0, -20, 44 + low * 2, '255,206,130,' + .24 * put); }
-    if (put) { pen.globalAlpha = put; tilted(pen, 0, 47, 0, () => cube(pen, 30, STONES)); pen.globalAlpha = 1; }
     tilted(pen, 0, down, 0, () => {
       const c = 8; for (let y = 0; y < 8; y++) for (const [x, colors] of [[-c, ['#a98a58', '#94733f', '#9d7d4a']], [0, ['#6d5426', '#57421c', '#624b22']]]) { pen.fillStyle = colors[(y + (x ? 0 : 1)) % 3]; pen.fillRect(x, -16 + y * c, c + .3, c + .3); }
       for (const [x, y, color] of [[-c, -32, '#ffd83d'], [0, -32, '#ff9a1f'], [-c, -24, '#fff3a0'], [0, -24, '#ffffff']]) { pen.fillStyle = color; pen.fillRect(x, y, c + .3, c + .3); }
       if (t) { square(pen, 0, -37 - low, 9, 'rgba(255,140,30,.95)'); square(pen, 0, -42 - low * 1.6, 5, 'rgba(255,196,70,.9)'); }
-    }, 1 - .28 * ease(put));
-    if (t > 1) for (let i = 0; i < 5; i++) { const p = (t * .5 + odd(i)) % 1; square(pen, (odd(i + 9) - .5) * 12, -26 - p * 34, 4.5 * (1 - p * .5), 'rgba(120,116,112,' + .5 * (1 - p) + ')'); }
+    });
+    if (t > 1) for (let i = 0; i < 5; i++) { const p = (t * .5 + odd(i)) % 1; square(pen, (odd(i + 9) - .5) * 12, -42 - p * 34, 4.5 * (1 - p * .5), 'rgba(120,116,112,' + .5 * (1 - p) + ')'); }
   },
   elytra(pen, t) {  // they open, beat a few times, and then you glide, with a rocket to keep going
-    const open = ease(during(t, .8, 1.3)), glides = ease(during(t, 2.3, 2.8)), beat = Math.sin((t - 1.1) * 8.5) * open * (1 - glides) + Math.sin(t * 2.6) * .22 * glides, boost = ease(during(t, 2.75, 3)) * (1 - ease(during(t, 3.5, 4))), sway = Math.sin((t - 2.3) * 2.1) * glides;
+    const open = ease(during(t, .8, 1.3)), glides = ease(during(t, 2.3, 2.8)), beat = Math.sin((t - 1.1) * 8.5) * open * (1 - glides) + Math.sin(t * 2.6) * .22 * glides, boost = ease(during(t, 2.65, 2.85)) * (1 - ease(during(t, 3.8, 4.1))), sway = Math.sin((t - 2.3) * 2.1) * glides;
     const wing = ['ooo.....', 'obbooo..', 'obbbbboo', 'obabbbbo', 'obaabbbo', '.obaabbo', '.obbabdo', '..obbbdo', '..obbdo.', '...obdo.', '...oddo.', '....oo..'], colors = { o: '#2f3040', a: '#c9cce6', b: '#8d90b4', d: '#62658a' };
     if (open) for (let i = 0; i < 8; i++) { const p = (t * (1 + boost * .8) + odd(i)) % 1; pen.fillStyle = 'rgba(220,226,255,' + .34 * Math.sin(p * Math.PI) * open + ')'; pen.fillRect((i - 3.5) * 25 + odd(i + 3) * 12, -62 + p * 124, 2, 14 + boost * 20); }
-    if (boost > .02) for (let i = 0; i < 22; i++) { const p = (t * 1.7 + odd(i)) % 1; square(pen, (odd(i + 6) - .5) * 30 * p + sway * 14, 12 + p * 66, 7 * (1 - p * .7), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) * boost + ')'); }
+    // The rocket comes up between them, burns, and drops away when it's empty
+    const comes = ease(during(t, 2.2, 2.65)), spent = Math.max(0, t - 4.1), rx = sway * 14, ry = 14 + (1 - comes) * 70 - boost * 10 + spent * spent * 130;
+    if (boost > .02) for (let i = 0; i < 26; i++) { const p = (t * 2.1 + odd(i)) % 1; square(pen, rx + (odd(i + 6) - .5) * (8 + 26 * p), ry + 27 + p * 52, 9 * (1 - p * .7), 'rgba(' + EMBER[Math.floor(p * 2.9)] + ',' + (1 - p) * boost + ')'); }
+    if (comes && spent < 1) tilted(pen, rx, ry, sway * .1 + spent * .5, () => art(pen, ['...oo...', '..owwo..', '.owwllo.', 'owwwlllo', 'orrwrrro', 'orrwrrdo', 'owwwlllo', 'orrwrrdo', 'orrwrrdo', 'owwwlllo', 'oooooooo', '..osso..'], { o: '#43201c', w: '#f3ead9', l: '#d3c5ae', r: '#d2443a', d: '#a52f28', s: '#6a6a6e' }, null, 4.6));
     tilted(pen, sway * 15, -beat * 7 * (1 - glides) - boost * 12, sway * .16, () => {
       // Each one turns outwards from its own shoulder, so they never get into each other. On the way down it's a little shorter, as if it comes towards you.
       for (const side of [-1, 1]) tilted(pen, side * 2, -36, 0, () => { pen.rotate(-(.05 + open * .62 + beat * .3)); pen.translate(4 * CELL - 4, 6 * CELL); art(pen, wing, colors); }, side * (1 + open * .1), 1 - Math.max(0, -beat) * .14);
@@ -152,14 +149,12 @@ const BLOCK_GIFTS = {
     for (let i = 0; i < 14; i++) { const out = ease(since / .5), home = ease(during(since, .6 + i * .06, .95 + i * .06)), a = odd(i) * 6.28, x = Math.cos(a) * 58 * out * (.4 + odd(i + 6) * .8), y = 10 + Math.sin(a) * 30 * out * (.4 + odd(i + 2)) - 14 * out, size = 7 + odd(i + 9) * 5, tone = .5 + .5 * Math.sin(t * 7 + i); if (home < 1) { const px = x + (-70 + 14 * i * .55 - x) * home, py = y + (floor + 9 - y) * home; square(pen, px, py, size, 'rgb(' + Math.round(90 + 90 * tone) + ',210,40)'); square(pen, px, py, size * .5, '#f2ff9a'); } }
   },
   diamond_pickaxe(pen, t) {
-    const hits = [1.35, 1.8, 2.25, 2.7], n = hits.filter((at) => t > at).length, next = hits.find((at) => t < at), ready = ease(during(t, .7, 1)), done = hits.at(-1);
-    let swing = 0;
-    if (next !== undefined) { const up = next - .38, hit = next - .1; swing = (t > hit ? -.75 + .9 * during(t, hit, next) ** 2 : (next === hits[0] ? 0 : .15) - (next === hits[0] ? .75 : .9) * ease(during(t, up, hit))) * ready; } else swing = .15 * (1 - ease(during(t, done, done + .4)));
-    const ore = (a, b) => ([[2, 1], [5, 2], [1, 4], [4, 5], [6, 6], [3, 3]].some(([c, d]) => c === a && d === b) ? '#5ff0e2' : [[1, 1], [3, 1], [6, 2], [2, 4], [5, 5], [4, 3]].some(([c, d]) => c === a && d === b) ? '#24b8ad' : STONES(a, b));
-    if (ready && n < 4) tilted(pen, 57, 27, 0, () => { const c = 6.2; for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { pen.fillStyle = ore(a, b); pen.fillRect((a - 4) * c, (b - 4) * c, c + .4, c + .4); } if (n) { pen.fillStyle = 'rgba(10,10,12,.8)'; for (let i = 0; i < n * 9; i++) { const arm = i % 5, far = Math.floor(i / 5) + 1, a = arm * 1.26 + .5 + (odd(i) - .5) * .8; pen.fillRect(Math.round(Math.cos(a) * far * .8) * c - c / 2, Math.round(Math.sin(a) * far * .8) * c - c / 2, c * .8, c * .8); } } }, ready);
-    hits.slice(0, 3).forEach((at, i) => bitsOff(pen, 34, 20, t - at, 8, ['#7c7d81', '#a0a1a5'], { seed: i, time: .45, size: 5 }));
-    if (n === 4) { bitsOff(pen, 57, 27, t - done, 18, ['#7c7d81', '#67686c', '#5ff0e2'], { wide: 70, size: 8, time: .7 }); tilted(pen, 57, 26 + Math.sin(t * 4) * 3, 0, () => spun(pen, (t - done) * 2.4, () => BLOCK_GIFTS.diamond(pen, 0)), .42 * ease(during(t, done, done + .25))); }
-    tilted(pen, -38 - 8 * ready, 34 - 2 * ready, swing, () => { pen.translate(38, -34); art(pen, ['...oooooo.....', '..owbbbbcoss..', '...oooobccso..', '......osbbco..', '.....oshobbco.', '....osho.ocbo.', '...osho..obco.', '..osho...obco.', '.osho....obco.', 'osho.....ocdo.', 'oso.......oo..', 'oo............'], { o: '#0c3f38', w: '#d9fff8', b: '#5ff0e2', c: '#2cc4b2', d: '#1c8d82', s: '#6a4a18', h: '#9b7430' }); });
+    const hits = [1.2, 1.75, 2.3], n = hits.filter((at) => t > at).length, next = hits.find((at) => t < at), swing = t < .8 ? 0 : next === undefined ? -.3 * (1 - during(t, 2.3, 2.8)) : (t > next - .14 ? -.7 + 1.6 * during(t, next - .14, next) : .9 - 1.6 * ease(during(t, next - .45, next - .14))) * during(t, .8, 1);
+    const stone = ease(during(t, .5, .8));
+    if (stone && n < 3) tilted(pen, 56, 34, 0, () => { for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) { const gem = [[1, 1], [2, 1], [5, 2], [4, 3], [1, 4], [2, 5], [5, 5]].some(([c, d]) => c === a && d === b); pen.fillStyle = odd(a * 7 + b) < n * .2 ? '#1b1b1d' : gem ? '#7ff0e6' : odd(a + b * 9) > .5 ? '#77787c' : '#66676b'; pen.fillRect((a - 3.5) * CELL, (b - 3.5) * CELL, CELL + .7, CELL + .7); } }, stone);
+    if (n === 3) { bitsOff(pen, 56, 34, t - 2.3, 20, ['#77787c', '#66676b', '#7ff0e6'], { wide: 80, size: 9, time: .9 }); tilted(pen, 56, 30 + Math.sin(t * 4) * 4, 0, () => gem(pen), .34 * ease(during(t, 2.3, 2.6))); }
+    hits.slice(0, 2).forEach((at, i) => bitsOff(pen, 40, 20, t - at, 10, ['#77787c', '#a0a1a5'], { seed: i, time: .5, size: 6 }));
+    tilted(pen, -16, 26, swing, () => { pen.translate(16, -26); art(pen, ['....ooooo...', '...owbbbcoo.', '....ooobbcso', '.......osbdo', '......ohsobo', '.....ohmo.oco', '....ohmo..odo', '...ohmo...odo', '..ohmo.....o', '.ohmo.......', 'ohmo........', 'ooo.........'], { o: '#123c42', w: '#e2fffb', b: '#7ff0e6', c: '#46cfc8', d: '#259a9b', s: '#8a5a2c', h: '#a8743c', m: '#6b4522' }); });
   },
   cake(pen, t) {  // a slice for everyone
     const bites = [1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3], n = bites.filter((at) => t > at).length, long = 14 - n * 2, w = 3.75, h = 2.15, tall = 4.5, last = bites.at(-1);

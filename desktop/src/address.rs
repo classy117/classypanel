@@ -94,7 +94,7 @@ pub fn link(panel: &str, part: &str) -> String {
 pub fn read_link(text: &str) -> Option<(String, Option<String>)> {
     let url = Url::parse(text).ok().filter(|url| url.scheme() == "classypanel")?;
     let find = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
-    let part = find("part").filter(|part| (1..=20).contains(&part.len()) && part.chars().all(|c| c.is_ascii_lowercase()));
+    let part = find("part").filter(|part| (1..=40).contains(&part.len()) && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'));
     Some((find("panel")?, part))
 }
 

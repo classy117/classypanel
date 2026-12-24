@@ -9,7 +9,7 @@ async function draw() {
   const now = await ask('first');
   away = now.away;
   $('back').hidden = !now.back;
-  $('demo').hidden = now.back;
+  $('demo').hidden = now.demo;
   if (now.opening) {
     $('openingName').textContent = 'opening ' + now.opening;
     return page('opening');

@@ -55,9 +55,12 @@ jobs:
       - name: uninstall it
         shell: pwsh
         run: |
+          $startup = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run'
+          Set-ItemProperty $startup classypanel 'like someone who left it by the clock'
           Start-Process "$env:LOCALAPPDATA/classypanel/uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 5
           if (Test-Path "$env:LOCALAPPDATA/classypanel/classypanel.exe") { throw 'it is still there' }
+          if ((Get-Item $startup).Property -contains 'classypanel') { throw 'it would still start with windows' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: classypanel-windows-installer

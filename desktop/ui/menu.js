@@ -21,6 +21,7 @@ async function draw() {
   }));
   $('update').hidden = !now.newer;
   $('update').textContent = 'get the new version, ' + now.newer;
+  $('version').textContent = 'app ' + now.version;
   // also while it's hidden: the program shows it once it knows the size
   size();
 }

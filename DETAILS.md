@@ -454,7 +454,9 @@ signing in works like in a browser.
 - **Notifications:** once a minute the app asks each panel you're signed in to what's wrong (`GET /api/alerts`), because
   pages in an app can't get the ones a browser gets. The switches are in the panel's settings, under "notifications". The page changes them by
   going to a `classypanel://notifications/...` link, which the app catches. That's all a page can ask for.
-- **With the window closed** it stays by the clock if you switched that on, without the panels' pages, to save memory.
+  Pressing one opens the part it's about, like `#console-zomboid`.
+- **With the window closed** it stays by the clock if you switched that on, without the panels' pages, to save memory. It
+  then also starts there with Windows, because a PC that restarted would otherwise stay silent. Windows lists it under "startup apps".
 - **Downloads,** like a backup, go to your Downloads folder. Closing the window asks first while one is going.
 - **New versions:** once a day it asks GitHub if there's one, and then its menu has a line that opens the download page. It
   never installs anything by itself.

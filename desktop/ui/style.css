@@ -22,6 +22,8 @@ p,h1{margin:0}
 #name span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #name svg{flex:none;width:10px;height:10px;transition:rotate .16s ease-out}
 #name[aria-expanded=true] svg{rotate:180deg}
+/* there's a newer version of the app, and the menu says so */
+#name.news::after{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--brand)}
 .caps{display:flex}
 .caps button{display:grid;place-items:center;width:46px;padding:0}
 .caps svg,#name svg{fill:none;stroke:currentColor}
@@ -47,6 +49,7 @@ p,h1{margin:0}
 .one .off.sure:hover{border-color:#dd5257;background:#cd2b31;color:#fff}
 .menu hr{height:1px;margin:6px 14px;border:0;background:rgb(255 255 255/.12)}
 .menu>button{width:100%;min-height:46px;padding:0 14px;border:0;border-radius:8px;background:none;text-align:left}
+#version{padding:4px 14px 8px;color:var(--dim);font-size:13px}
 .menu :focus-visible{outline-offset:-2px}
 
 /* the first page */

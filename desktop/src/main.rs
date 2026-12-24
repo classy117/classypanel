@@ -8,6 +8,7 @@
 mod address;
 mod demo;
 mod downloads;
+mod startup;
 mod watch;
 
 use serde::{Deserialize, Serialize};
@@ -286,7 +287,7 @@ fn open(app: &AppHandle, to: address::Address, turn: u64) -> Result<(), String> 
         keep(app, &now.kept);
         now.kept.stays()
     };
-    let _ = by_the_clock(app, stays);
+    keep_watch(app, stays);
     show(app, &is);
     if new && let Err(error) = need_menu(app) {  // so it's there when they press the name
         eprintln!("couldn't make the menu: {error}");
@@ -320,7 +321,7 @@ fn about_notifications(app: &AppHandle, panel: &str) -> Option<String> {
         let now = state.0.lock().unwrap();
         (!now.kept.panels.iter().find(|kept| kept.url == panel)?.quiet, now.kept.watch)
     };
-    let said = serde_json::json!({"notifications": notifications, "closed": closed, "allowed": watch::allowed(app)});
+    let said = serde_json::json!({"notifications": notifications, "closed": closed, "starts": true, "allowed": watch::allowed(app)});
     Some(format!("if (location.origin === {}) {{ window.classypanelApp = {said}; dispatchEvent(new Event('classypanel-app')); }}", serde_json::to_string(panel).ok()?))
 }
 
@@ -361,9 +362,7 @@ fn asked(app: &AppHandle, panel: &str, url: &Url) {
         keep(app, &now.kept);
         now.kept.stays()
     };
-    if let Err(error) = by_the_clock(app, stays) {
-        eprintln!("couldn't change the icon by the clock: {error}");
-    }
+    keep_watch(app, stays);
     tell_panels(app);
 }
 
@@ -491,7 +490,19 @@ fn rest_pages(app: &AppHandle) {
 
 /// The app was started again while it's open: from the start menu, or by a pressed notification.
 fn again(app: &AppHandle, started: &[String]) {
-    bring(app, started.iter().find_map(|word| address::read_link(word)));
+    if !startup::quietly(started.iter()) {
+        bring(app, started.iter().find_map(|word| address::read_link(word)));
+    }
+}
+
+/// Everything that goes with "also when the app is closed": the icon by the clock, and starting there with Windows.
+fn keep_watch(app: &AppHandle, on: bool) {
+    if let Err(error) = by_the_clock(app, on) {
+        eprintln!("couldn't change the icon by the clock: {error}");
+    }
+    if let Err(error) = startup::with_windows(on) {
+        eprintln!("couldn't change if it starts with windows: {error}");
+    }
 }
 
 /// The icon by the clock, which is only there while the app keeps watch.
@@ -532,6 +543,7 @@ struct Bar {
     open: Option<String>,
     panels: Vec<Panel>,
     newer: Option<String>,
+    version: &'static str,
 }
 
 #[tauri::command]
@@ -548,6 +560,7 @@ async fn bar(window: Window, state: State<'_, App>) -> Result<Bar, String> {
         open: open.map(|panel| panel.url.clone()),
         panels: now.kept.panels.clone(),
         newer: now.newer.clone(),
+        version: env!("CARGO_PKG_VERSION"),
     })
 }
 
@@ -627,7 +640,7 @@ async fn remove(app: AppHandle, url: String) {
         keep(&app, &now.kept);
         (now.showing == is || now.opening.as_ref().is_some_and(|panel| panel.url == url), now.kept.stays())
     };
-    let _ = by_the_clock(&app, stays);
+    keep_watch(&app, stays);
     if let Some(page) = app.get_webview(&is) {
         let _ = page.close();
     }
@@ -652,6 +665,8 @@ struct First {
     away: Option<Away>,
     /// there's a panel to go back to
     back: bool,
+    /// the demo is on the list already
+    demo: bool,
 }
 
 #[derive(Serialize)]
@@ -668,7 +683,7 @@ async fn first(state: State<'_, App>) -> Result<First, String> {
         let panel = now.kept.panels.iter().find(|panel| &panel.url == url)?;
         Some(Away { name: panel.name.clone(), url: url.clone(), why: why.clone() })
     });
-    Ok(First { opening: now.opening.as_ref().map(|panel| panel.name.clone()), away, back: now.kept.last.is_some() })
+    Ok(First { opening: now.opening.as_ref().map(|panel| panel.name.clone()), away, back: now.kept.last.is_some(), demo: now.kept.panels.iter().any(|panel| panel.url == DEMO) })
 }
 
 #[tauri::command]
@@ -707,9 +722,13 @@ async fn help(app: AppHandle) {
     }
 }
 
-fn start(app: &AppHandle) -> tauri::Result<()> {
+/// "quietly" is only the icon by the clock, when Windows starts the app.
+fn start(app: &AppHandle, quietly: bool) -> tauri::Result<()> {
     let window = WindowBuilder::new(app, "main").title("classypanel").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).prevent_overflow().center()
-        .decorations(false).shadow(true).background_color(BLACK).theme(Some(tauri::Theme::Dark)).build()?;
+        .decorations(false).shadow(true).background_color(BLACK).theme(Some(tauri::Theme::Dark)).visible(!quietly).build()?;
+    if quietly {
+        window.hide()?;  // filling the screen, like last time, would show it
+    }
     let there = app.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
@@ -745,8 +764,10 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
         }
         edges(&window);
         let (last, watching) = { let state = app.state::<App>(); let now = state.0.lock().unwrap(); (now.kept.last.clone(), now.kept.stays()) };
-        if watching && let Err(error) = by_the_clock(&app, true) {
-            eprintln!("couldn't put the icon by the clock: {error}");
+        keep_watch(&app, watching);
+        if quietly {
+            watch::newer(app.clone());
+            return watch::begin(app);
         }
         // a notification that was pressed after the app closed
         let pressed = std::env::args().find_map(|word| address::read_link(&word))
@@ -774,8 +795,14 @@ fn main() {
         .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, choose, add, remove, first, connect, back, help, demo, update])
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("panels.json");
-            app.manage(App(Mutex::new(Now { kept: kept(file), menu_height: 100.0, ..Now::default() })));
-            start(app.handle())?;
+            let kept = kept(file);
+            let quietly = startup::quietly(std::env::args());
+            if quietly && !kept.stays() {
+                std::process::exit(0);  // there's nothing to watch any more
+            }
+            // like it was closed: the first press opens the last panel
+            app.manage(App(Mutex::new(Now { kept, menu_height: 100.0, resting: quietly, asleep: quietly, showing: if quietly { "first".into() } else { String::new() }, ..Now::default() })));
+            start(app.handle(), quietly)?;
             Ok(())
         })
         .run(tauri::generate_context!())

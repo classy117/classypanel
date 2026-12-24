@@ -7,6 +7,8 @@ async function draw() {
   $('said').textContent = now.name;
   $('name').hidden = !now.panels.length;
   $('name').setAttribute('aria-expanded', now.menu);
+  $('name').classList.toggle('news', !!now.newer);
+  $('name').title = now.newer ? 'your panels, and a new version of this app' : 'your panels';
   $('bigShape').setAttribute('d', now.big ? TWO : ONE);
   $('big').setAttribute('aria-label', now.big ? 'restore' : 'maximize');
   $('bar').classList.toggle('behind', !now.focused);

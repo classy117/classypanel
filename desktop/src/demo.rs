@@ -11,8 +11,18 @@ macro_rules! file {
     ($name:literal) => { include_bytes!(concat!("../../app/static/", $name)).as_slice() };
 }
 
+/// Drawn for this demo, in the order of the made-up players' ids. None of them is from the game.
+const SKINS: [&[u8]; 5] = [include_bytes!("../skins/1.png"), include_bytes!("../skins/2.png"), include_bytes!("../skins/3.png"), include_bytes!("../skins/4.png"), include_bytes!("../skins/5.png")];
+
 pub fn answer(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
     let path = request.uri().path();
+    if path == "/api/minecraft/skin" {
+        let player = form(request.uri().query().unwrap_or(""), "player");
+        return match player.trim_start_matches('0').parse::<usize>().ok().and_then(|number| SKINS.get(number.wrapping_sub(1))) {
+            Some(skin) => reply(200, "image/png", skin.to_vec()),
+            None => reply(404, "text/plain", Vec::new()),
+        };
+    }
     if let Some(what) = path.strip_prefix("/api/") {
         let body: Value = serde_json::from_slice(request.body()).unwrap_or_default();
         let (status, said) = api(what, request.uri().query().unwrap_or(""), request.method() == Method::POST, &body);
@@ -113,6 +123,24 @@ fn fresh(value: &mut Value, now: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page's own files are listed by hand above, so a new one in index.html is easily forgotten. Without one, the page breaks.
+    #[test]
+    fn every_file_of_the_page() {
+        let get = |path: &str| answer(Request::builder().uri(format!("{DEMO}{path}")).body(Vec::new()).unwrap());
+        let page = String::from_utf8(get("/").into_body()).unwrap();
+        let files: Vec<&str> = page.lines().filter(|line| line.starts_with("<script src") || line.contains("rel=\"stylesheet\"") || line.contains("rel=\"preload\""))
+            .filter_map(|line| line.split_once("src=\"").or(line.split_once("href=\""))?.1.split('"').next()).collect();
+        assert!(files.len() > 10, "{files:?}");
+        for file in files {
+            assert_eq!(get(file).status(), 200, "{file} is missing in demo.rs");
+        }
+        let players = api("minecraft/files", "", true, &json!({"op": "players"})).1;
+        for player in players["players"].as_array().unwrap() {
+            assert_eq!(get(&format!("/api/minecraft/skin?player={}", player["id"].as_str().unwrap())).status(), 200);
+        }
+        assert_eq!(get("/api/minecraft/skin?player=9").status(), 404);
+    }
 
     #[test]
     fn answers() {

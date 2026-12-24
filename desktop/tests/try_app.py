@@ -179,9 +179,9 @@ class Tried:
     def __init__(self, play):
         self.play, self.count = play, 0
 
-    def start(self):
+    def start(self, *words):
         began = time.time()
-        self.app = subprocess.Popen([APP])
+        self.app = subprocess.Popen([APP, *words])
         self.browser = wait("the app", lambda: self.play.chromium.connect_over_cdp("http://127.0.0.1:9333"))
         self.session = self.browser.new_browser_cdp_session()
         self.session.send("Browser.setDownloadBehavior", {"behavior": "default"})  # playwright would put them in a folder of its own
@@ -231,6 +231,21 @@ class Tried:
         self.app.wait(20)
         self.browser = None
         time.sleep(2)
+
+
+def seen():
+    """If the window is there to see, and if it fills the screen."""
+    user32 = ctypes.windll.user32
+    main = ctypes.c_void_p(user32.FindWindowW(None, "classypanel"))
+    return bool(user32.IsWindowVisible(main)), bool(user32.IsZoomed(main))
+
+
+def starts_with_windows():
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+        try:
+            return winreg.QueryValueEx(key, "classypanel")[0]
+        except FileNotFoundError:
+            return None
 
 
 def said(app):
@@ -372,7 +387,7 @@ def main():
 
         # a panel's page can only ask for its own notifications, and for one to see what they look like
         maple_page = app.page("http://localhost:8091")
-        assert maple_page.evaluate("classypanelApp") == {"notifications": True, "closed": False, "allowed": True}, maple_page.evaluate("classypanelApp")
+        assert maple_page.evaluate("classypanelApp") == {"notifications": True, "closed": False, "starts": True, "allowed": True}, maple_page.evaluate("classypanelApp")
         maple_page.evaluate("location.href = 'classypanel://notifications/something'")
         maple_page.evaluate("location.href = 'classypanel://open?panel=http://localhost:8090'")
         ask_app(maple_page, "off", "notifications", False)
@@ -385,9 +400,10 @@ def main():
         wait("still that one", lambda: said(app) == "maple's server")
 
         # something goes wrong at the panel that isn't in front
-        ALERTS["homebase"] = [{"id": "down-minecraft", "title": "oakcraft is down", "text": "It hasn't come back by itself. The console in the panel may say why.", "open": "console", "since": 1}]
+        ALERTS["homebase"] = [{"id": "down-minecraft", "title": "oakcraft is down", "text": "It hasn't come back by itself. The console in the panel may say why.", "open": "console", "server": "minecraft", "since": 1}]
         app.press_notification("8090 down-minecraft", "oakcraft is down", "notification")
         wait("the panel it's about", lambda: said(app) == "homebase")
+        wait("the part it's about", lambda: app.page("http://localhost:8090").evaluate("location.hash") == "#console-minecraft")
 
         # a backup is big, and closing the window would stop it. so that asks first
         download(app.page("http://localhost:8090"))
@@ -426,6 +442,36 @@ def main():
         app.picture("back")
         ALERTS.clear()
         ask_app(app.page("http://localhost:8091"), "closed-off", "closed", False)
+        assert starts_with_windows() is None, starts_with_windows()
+        app.page("bar").click("#big")
+        wait("the whole screen", lambda: seen() == (True, True))
+        app.stop()
+
+        # the pc restarts: windows starts the app by the clock, with nothing to see, and it still tells what's wrong
+        app.start()
+        ask_app(app.page("http://localhost:8091"), "closed-on", "closed", True)
+        line = starts_with_windows()
+        assert line == f'"{APP}" --by-the-clock' or line.lower().replace("/", "\\") == f'"{APP}" --by-the-clock'.lower().replace("/", "\\"), (line, APP)
+        app.app.kill()
+        time.sleep(4)
+        app.start("--by-the-clock")
+        time.sleep(4)
+        assert seen()[0] is False, seen()
+        print(f"started by the clock: {memory()} mb, with", [one["url"] for one in app.session.send("Target.getTargets")["targetInfos"] if one["type"] == "page"])
+        app.picture("started-with-windows")
+        subprocess.Popen([APP, "--by-the-clock"]).wait(20)
+        time.sleep(1)
+        assert seen()[0] is False, "a second quiet start shows nothing either"
+        ALERTS["maple's server"] = [{"id": "down-zomboid", "title": "knoxtown is down", "text": "It hasn't come back by itself. The console in the panel may say why.", "open": "console", "server": "zomboid", "since": 1}]
+        app.press_notification("8091 down-zomboid", "knoxtown is down", "notification-after-restart")
+        wait("the window", lambda: seen()[0] and said(app) == "maple's server")
+        wait("its console", lambda: app.page("http://localhost:8091").evaluate("[location.hash, current]") == ["#console-zomboid", "zomboid"])
+        app.picture("opened-by-notification")
+        ALERTS.clear()
+        if seen()[1]:
+            app.page("bar").click("#big")
+        ask_app(app.page("http://localhost:8091"), "closed-off", "closed", False)
+        assert starts_with_windows() is None, starts_with_windows()
         app.stop()
 
         # a server that's off
@@ -453,13 +499,22 @@ def main():
         demo = app.page("http://demo.localhost")
         wait("the made-up server", lambda: "oakcraft" in demo.inner_text("body").lower() and "MossyMo" in demo.inner_text("body"))
         wait("its name", lambda: said(app) == "demo")
+        wait("a face", lambda: demo.locator("#names .face canvas, .face canvas").count() >= 3)
         app.picture("demo")
+        demo.click("#overView")
+        wait("the actions", lambda: demo.is_visible("#events"))
+        app.picture("demo-actions")
+        demo.keyboard.press("Escape")
+        demo.evaluate("pick('zomboid')")
+        wait("the other game", lambda: "knoxtown" in demo.inner_text("body").lower() and "Rosie" in demo.inner_text("body"))
+        app.picture("demo-zomboid")
         answer = demo.evaluate("window.__TAURI_INTERNALS__.invoke('window', {button: 'close'}).then(() => 'let in', (error) => 'refused: ' + error)")
         assert answer.startswith("refused"), answer
         with open(os.path.join(DATA, "panels.json")) as f:
             assert "demo" not in f.read()
         app.page("bar").click("#name")
         wait("a menu that fits", lambda: app.page("menu").evaluate("innerWidth > 200 && Math.abs(innerHeight - $('menu').offsetHeight) < 2"))
+        assert "app 2." in app.page("menu").inner_text("#version"), app.page("menu").inner_text("#version")
         app.picture("menu-demo")
         app.page("menu").click("#add")
 

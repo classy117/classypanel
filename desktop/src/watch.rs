@@ -1,6 +1,6 @@
 //! Keeps an eye on the panels, and shows a Windows notification when one says that something's wrong. Web pages in an app
 //! can't get the notifications a browser gets, so the app asks the panels itself, once a minute.
-use crate::{App, DEMO, Panel, address, label};
+use crate::{App, DEMO, Panel, address, label, tell};
 use serde::Deserialize;
 use std::{collections::HashMap, fs, sync::atomic::{AtomicU64, Ordering}, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Manager, Url};
@@ -16,6 +16,16 @@ struct Alert {
     text: String,
     #[serde(default)]
     open: String,
+    /// which of its servers, from panel 2.0 on
+    #[serde(default)]
+    server: String,
+}
+
+impl Alert {
+    /// "console-zomboid", or without the server from an older panel
+    fn part(&self) -> String {
+        if self.open.is_empty() || self.server.is_empty() { self.open.clone() } else { format!("{}-{}", self.open, self.server) }
+    }
 }
 
 #[derive(Deserialize)]
@@ -56,6 +66,7 @@ pub fn newer(app: AppHandle) {
         let found = newest.filter(|newest| after(newest, env!("CARGO_PKG_VERSION"))).map(String::from);
         if found.is_some() {
             app.state::<App>().0.lock().unwrap().newer = found;
+            tell(&app, "bar");
         }
         thread::sleep(Duration::from_secs(if said.is_some() { DAY } else { 3600 }));  // without the internet, a bit sooner
     });
@@ -132,7 +143,7 @@ pub fn test(app: &AppHandle, panel: &str) {
     }
     let Some(panel) = app.state::<App>().0.lock().unwrap().kept.panels.iter().find(|kept| kept.url == panel).cloned() else { return };
     let text = format!("Nothing is wrong. When something is, {} tells you like this.", panel.name);
-    show(app, &panel, &Alert { id: "test".into(), title: "It works".into(), text, open: String::new() }, false);
+    show(app, &panel, &Alert { id: "test".into(), title: "It works".into(), text, open: String::new(), server: String::new() }, false);
 }
 
 /// False when notifications are turned off for this app in Windows itself. "Do not disturb" isn't in that.
@@ -152,7 +163,7 @@ fn show(app: &AppHandle, panel: &Panel, alert: &Alert, several: bool) {
     };
     let whose = if several { format!("<text placement=\"attribution\">{}</text>", text(&panel.name)) } else { String::new() };
     let toast = format!("<toast activationType=\"protocol\" launch=\"{}\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{whose}</binding></visual></toast>",
-        text(&address::link(&panel.url, &alert.open)), text(&alert.title), text(&alert.text));
+        text(&address::link(&panel.url, &alert.part())), text(&alert.title), text(&alert.text));
     let shown = (|| {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from(toast))?;
@@ -174,8 +185,16 @@ mod tests {
     }
 
     #[test]
+    fn says_which_server() {
+        let part = |said: &str| serde_json::from_str::<Alert>(said).unwrap().part();
+        assert_eq!(part(r#"{"id": "down-zomboid", "title": "", "text": "", "open": "console", "server": "zomboid", "since": 1}"#), "console-zomboid");
+        assert_eq!(part(r#"{"id": "down-zomboid", "title": "", "text": "", "open": "console"}"#), "console");
+        assert_eq!(part(r#"{"id": "disk", "title": "", "text": "", "open": "", "server": ""}"#), "");
+    }
+
+    #[test]
     fn tells_once() {
-        let alerts = |ids: &[&str]| ids.iter().map(|id| Alert { id: id.to_string(), title: String::new(), text: String::new(), open: String::new() }).collect::<Vec<_>>();
+        let alerts = |ids: &[&str]| ids.iter().map(|id| Alert { id: id.to_string(), title: String::new(), text: String::new(), open: String::new(), server: String::new() }).collect::<Vec<_>>();
         let (mut told, mut missed) = (Told::new(), Missed::new());
         let mut ask = |panel: &str, ids: &[&str], now: u64| news(&mut told, &mut missed, panel, alerts(ids), now).into_iter().map(|alert| alert.id).collect::<Vec<_>>();
         assert_eq!(ask("https://a", &["down-minecraft", "copy-minecraft"], 0), ["down-minecraft", "copy-minecraft"]);

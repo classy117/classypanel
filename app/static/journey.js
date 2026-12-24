@@ -10,7 +10,7 @@
 // "land" is for one that goes to another world and back, behind a curtain.
 const Journey = (() => {
   const S = Stage, { clamp, mix, ease, over, span, css, box, oval, TAU, chance } = S, H = 112;
-  const LANDS = {}, TALES = {}, REST = [16, 44], FIRST = [6, 13];
+  const LANDS = {}, TALES = {}, REST = [16, 44], FIRST = [6, 13], AFTER = 4.5;  // seconds. Indoors a story stays a bit after its end, for who's still on the way out
   const some = (a, b) => a + Math.random() * (b - a);
 
   // The land from here to there. Pieces are cut out once and then kept for a while.
@@ -31,7 +31,7 @@ const Journey = (() => {
 
   function journey(name, w, sharp, { memory = [] } = {}) {
     let stage = S.theatre(w, sharp); const home = LANDS[name], troupe = new S.Troupe(), tales = TALES[name] || [], boxed = name.startsWith('minecraft');
-    let land = home, ground = home.room ? null : terrain(home, sharp), room = null, last = 0, clock = Math.random() * 100, wet = 0, white = 0, storm = 0, next = some(...FIRST), hurry = 0, began = false, poked = -9, weights = new Map(), curtain = null, saved = null;
+    let land = home, ground = home.room ? null : terrain(home, sharp), room = null, last = 0, clock = Math.random() * 100, wet = 0, white = 0, storm = 0, next = some(...FIRST), hurry = 0, began = false, poked = -9, weights = new Map(), curtain = null, saved = null, left = null, leaves = 0;
     const me = { x: 0, v: 0, step: 0, moves: 0, run: 0, way: 1, y: 0 }, pet = { x: -26, v: 0, step: 0, moves: 0, run: 0, way: 1, own: 0, pose: 0, still: 0 }, eye = { x: -w * .4, v: 0 }; let plays = [], on = null;
     const roomy = () => land.room && !land.moves;
 
@@ -137,11 +137,11 @@ const Journey = (() => {
     }
     const go = (to, kind, { close = .9, open = 1.1, x, start } = {}) => { if (curtain) return; curtain = { kind, close, open, from: clock, to, x: x || (() => me.x - eye.x), start }; };
 
-    const api = { name, me, pet, stage, get w() { return w; }, get away() { return !!saved; }, get plays() { return plays; }, get on() { return on; }, get land() { return land; }, get clock() { return clock; }, ahead: (a, b) => (ground ? ground.seen(a, b).filter(({ x, one }) => x < b && x + one.long > a) : []), set over(draw) { up = draw; },
+    const api = { name, me, pet, stage, get w() { return w; }, get away() { return !!saved; }, get plays() { return plays; }, get on() { return on; }, get land() { return land; }, get clock() { return clock; }, get shut() { const s = curtain ? clock - curtain.from : 0; return !curtain ? 0 : s < curtain.close ? s / curtain.close : Math.max(0, 1 - (s - curtain.close - .15) / curtain.open); }, ahead: (a, b) => (ground ? ground.seen(a, b).filter(({ x, one }) => x < b && x + one.long > a) : []), set over(draw) { up = draw; },
       // Another size of window, like when the actions open: the same walk goes on in there
       fit(wide, fine) {
         if (wide === w && fine === sharp) return;
-        w = wide; sharp = fine; stage = S.theatre(w, sharp); room = null; ground?.fit(sharp); saved?.ground?.fit(sharp);
+        w = wide; sharp = fine; stage = S.theatre(w, sharp); room = left = null; leaves = 0; ground?.fit(sharp); saved?.ground?.fit(sharp);
         for (const play of plays) { if (play.land.room && !play.land.moves) play.at = w / 2; const cam = play.cam = play.land.room && !play.land.moves ? 0 : Math.min(play.at - clamp(w * .5, 0, 420), play.stop - 34); Object.assign(play.k, { L: cam - play.at, R: cam - play.at + w, w }); }
         eye.x = on && on.from !== null && on.land === land && !me.act?.follow && !land.empty ? on.cam : me.x - w * .4; if (saved) saved.eye.x = saved.me.x - w * .4;
       },
@@ -150,7 +150,7 @@ const Journey = (() => {
         const one = tales.find((tale) => tale.id === id) || Object.values(TALES).flat().find((tale) => tale.hidden && tale.id === id); if (!one) return false;
         const clear = () => { plays = plays.filter((play) => play.from !== null && !(roomy() && play.land === land)); on = null; };
         if (one.hidden || !curtain && !saved && !roomy()) { if (on && on.from === null) plays = plays.filter((play) => play !== on); on = null; begin(one, !one.hidden); return true; }
-        if (!curtain && !saved && !plays.some((play) => play.from !== null && clock - play.from < play.one.time)) { clear(); begin1(one); return true; }
+        if (!curtain && !saved && !plays.length) { begin1(one); return true; }
         const then = () => { clear(); begin(one, true); };
         if (curtain && !curtain.done) Object.assign(curtain, { to: saved ? 'home' : null, start: then }); else { curtain = null; go(saved ? 'home' : null, 'plain', { close: .45, start: then }); }
         return true;
@@ -163,10 +163,13 @@ const Journey = (() => {
         const rain = env.sky === 'rain' ? .8 : env.sky === 'storm' ? 1 : 0, snow = env.sky === 'snow' ? 1 : 0, quick = still || wet < 0 ? 1 : 1 - Math.exp(-dt * .9); wet = wet < 0 ? rain : wet + (rain - wet) * quick; white += (snow - white) * (quick === 1 ? 1 : 1 - Math.exp(-dt * .5)); storm += ((env.sky === 'storm') - storm) * quick;
         if (still) { me.x ||= 0; eye.x = me.x - w * .4; pet.x = me.x + (boxed ? -30 : 27); pet.pose = 1; }
         else for (let i = 0; i < 2; i++) move(dt / 2, env);
-        if (curtain && clock - curtain.from > curtain.close && !curtain.done) { const { to, start } = curtain; curtain.done = 1; if (to === 'home') { land = home; ground = saved.ground; Object.assign(me, saved.me); Object.assign(eye, saved.eye); pet.x = pet.free = me.x - 20; pet.own = 0; saved = null; } else if (to) { saved ||= { ground, me: { x: me.x, v: 0 }, eye: { x: eye.x, v: 0 } }; land = LANDS[to]; ground = land.room ? null : terrain(land, sharp); room = null; me.x = 0; eye.x = -w * .4; eye.v = land.speed || 0; pet.x = pet.free = -26; } start?.(); }
+        if (curtain && clock - curtain.from > curtain.close && !curtain.done) { const { to, start } = curtain; curtain.done = 1; if (to === 'home') { land = home; ground = saved.ground; Object.assign(me, saved.me); Object.assign(eye, saved.eye); pet.x = pet.free = me.x - 20; pet.own = 0; saved = null; } else if (to) { saved ||= { ground, me: { x: me.x, v: 0 }, eye: { x: eye.x, v: 0 } }; land = LANDS[to]; ground = land.room ? null : terrain(land, sharp); room = null; me.x = 0; eye.x = -w * .4; eye.v = land.speed || 0; pet.x = pet.free = -26; } if (on && on.land !== land) { on = null; next = clock + some(...REST); } start?.(); }
         if (curtain && clock - curtain.from > curtain.close + curtain.open + .2) curtain = null;
-        plays = plays.filter((play) => play === on || (play.land !== land ? play.land === home : roomy() ? clock - play.from < play.one.time + .1 : play.from === null ? eye.x < play.at + 200 : eye.x < play.at + (play.one.trail || play.one.wide || 110) + 60 || clock - play.from < play.one.time));
+        const were = plays.length; plays = plays.filter((play) => play === on || (play.land !== land ? play.land === home : roomy() ? clock - play.from < play.one.time + AFTER : play.from === null ? eye.x < play.at + 200 : eye.x < play.at + (play.one.trail || play.one.wide || 110) + 60 || clock - play.from < play.one.time));
+        // What's left of a story indoors goes slowly: the last picture of it fades over the empty room
+        if (roomy() && !still && plays.length < were && !curtain) { left = S.sheet(w * sharp, H * sharp); left.getContext('2d').drawImage(pen.canvas, 0, 0); leaves = 1; }
         draw(pen, env);
+        if (leaves > 0) { leaves -= dt / 1.2; pen.save(); pen.setTransform(1, 0, 0, 1, 0, 0); pen.globalAlpha = ease(leaves); pen.drawImage(left, 0, 0); pen.restore(); if (leaves <= 0) left = null; }
         if (!still && !roomy()) ground.ready(eye.x + w, eye.x + w + 260);  // what comes next is cut out before it's needed, one at a time
       }, go, face: () => ({ x: me.x - eye.x, y: land.floor - 20 }) };
     return api;

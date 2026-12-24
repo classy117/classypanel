@@ -103,10 +103,16 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - The big effects are for fun, and only happen when you press for them, like a player's picture. They come from the game: a creeper for
   Minecraft, zombies for Zomboid.
 - What only the owner uses now and then gets no page of its own. It's a button where you'd look for it, that opens a window. The actions are one (events, in the
-  code): the same window for each game, with weather first, then trouble, then gifts. The way in is the live view on the overview. All of it is one button, and a small arrow in its corner says so. It shows the weather and the hour the game has, only moves while you can see it, and is dark while the server is off. A new game brings its own list, drawings and view (Zomboid's are in `events.js`,
-  Minecraft's in `blocks.js`, the items of both in `gifts.js`, and the little scenes of both in `scenes.js` and `moments.js`, and where the view goes while a server is off in `asleep.js`, with the trips in `trips.js`).
-- An action plays over the whole page, most of them for about five seconds and never more than eight, in black shapes with a light behind them. You
-  can still read what's under it, and a press or a scroll ends it. Only something that hits, like a shot, shakes the window, and only a little. The
+  code): the same window for each game, with weather first, then trouble, then gifts. The way in is the live view on the overview. All of it is one button, and a small arrow in its corner says so. It shows the weather and the hour the game has, only moves while you can see it, and is dark while the server is off. A new game brings its own list
+  (in `events.js`), a land and its stories.
+- **The view is cut from paper.** Every world is a few layers of paper that hang behind each other, with real light on them: the hour colors everything, and
+  lamps, fires and windows light whoever walks past. Zomboid's paper is cut with scissors, Minecraft's in squares. The same friend with the orange hat and scarf
+  walks through both, with a dog or a cat. The rules: it never stops and never jumps. Nobody pops up or vanishes in the middle of the picture, they walk in or are there already when the view gets there.
+  Feet stand still on the ground. What's dangerous is seen first and comes later. Zomboid may be sad and grim, with a drop of blood that's never a person's. Minecraft is gentler. While a
+  server is off it's another place, a boarded up house or an old mineshaft, and you see that right away.
+  `journey.js` says how a land and a story work, and `stage.js` and `cast.js` have the light and everyone who plays.
+- An action plays over the whole page, most of them for about five seconds and never more than eight, on a little paper stage that folds up from the bottom, with
+  the weather on threads. You can still read what's under it, and a press or a scroll ends it. Only something that hits, like a shot, shakes the window, and only a little. The
   shapes are our own, look like the thing in the game at a glance, and fit the game: Minecraft's are all squares. There
   are never more than two flashes in a second, because fast ones are dangerous for some people.
 - The others use `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.

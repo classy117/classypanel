@@ -82,6 +82,7 @@ FILES = {
     "/scenes.js": ("scenes.js", "text/javascript; charset=utf-8"),
     "/moments.js": ("moments.js", "text/javascript; charset=utf-8"),
     "/asleep.js": ("asleep.js", "text/javascript; charset=utf-8"),
+    "/trips.js": ("trips.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),

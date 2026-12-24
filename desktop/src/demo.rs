@@ -29,6 +29,7 @@ pub fn answer(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         "/scenes.js" => ("text/javascript", file!("scenes.js")),
         "/moments.js" => ("text/javascript", file!("moments.js")),
         "/asleep.js" => ("text/javascript", file!("asleep.js")),
+        "/trips.js" => ("text/javascript", file!("trips.js")),
         "/logo.js" => ("text/javascript", file!("logo.js")),
         "/suggest.js" => ("text/javascript", file!("suggest.js")),
         "/commands.js" | "/names.js" => ("text/javascript", b"".as_slice()),

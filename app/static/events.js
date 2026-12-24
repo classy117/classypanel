@@ -2,7 +2,7 @@
 // The actions window: the owner makes something happen in the world, like rain or a horde. In the code those are events. It opens from the overview, and only for a game that
 // has a list in EVENTS. The panel sends it to the game (see "events" in games.py). This has the window, and the list and the drawings of Zomboid;
 // blocks.js has those of Minecraft, gifts.js the items that come out of the box, scenes.js and moments.js what happens in the view now and then,
-// and asleep.js what's there while the server is off. app.js has the rest of the page.
+// asleep.js what's there while the server is off, and trips.js where it goes now and then. app.js has the rest of the page.
 //
 // Everything that moves is drawn here, with shapes of our own. While something plays there's one canvas over the whole page, for a few
 // seconds, and it's gone again after. The overview and the window have a small view of the world, which only moves while you can see it.
@@ -692,13 +692,15 @@ const VIEWS = { zomboid: {  // a road out of town, one of them on it
     town.fillStyle = sky === 'snow' ? 'rgba(90,98,116,.35)' : 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
   },
   where(stroll, w) { const way = Math.floor(stroll / 60) % 2 ? -1 : 1, along = stroll % 60 / 60; return { x: (way > 0 ? along : 1 - along) * (w + 60) - 30, way }; },
-  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, poked = 99, play: scene } = {}) {
+  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, poked = 99, play: scene, away } = {}) {
     const ground = h - 16, { x, way } = this.where(stroll, w);
     if (sky === 'storm') { const strong = flash(t % 7.3); if (strong) flare(pen, w, h, '176,196,255', strong); }
     if (seen > 0) { const down = Math.min(1, poked / .35) ** 2 * (1 - ease((poked - 1.7) / .9)); pen.save(); pen.globalAlpha = seen; pen.translate(x, ground + 6); pen.rotate(-way * down * 1.5); walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: 0, y: 0, step: stroll * 3, way }); pen.restore(); }
-    if (scene) scene(pen, ground + 3, edges(daylight()).rim);
+    const act = () => scene && scene(pen, ground + 3, edges(daylight()).rim);
+    if (!away) act();
     if (sky === 'rain' || sky === 'storm') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
     if (sky === 'snow') flakes(pen, w, h, t, all);
+    if (away) act();
   } } };
 function flakes(pen, w, h, t, all) { pen.fillStyle = 'rgba(239,242,250,.85)'; pen.beginPath(); for (const [x, y, own] of all) { const a = ((x + t * .02 * own) % 1) * w + Math.sin(t * own + y * 9) * 7, b = (y + t * .14 * own) % 1 * h; pen.moveTo(a, b); pen.arc(a, b, .8 + own * 1.1, 0, 7); } pen.fill(); }
 

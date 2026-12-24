@@ -4,7 +4,7 @@
 // the weather and the hour. events.js has the view and gives them their turn, and blocks.js has the figures of Minecraft.
 //
 // A scene: id, time in seconds, set() for what it remembers, and draw(). Only in some weather with "sky", or only by day or by night with "when".
-// "when" is also low (the sun, early or late), dawn or dusk, and "days" is for a few special dates. "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there. "bare" is from when to when the boards are off the door, in asleep.js.
+// "when" is also low (the sun, early or late), dawn or dusk, and "days" is for a few special dates. "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there. "trip" ones take the view somewhere else, so the weather stays behind. "bare" is from when to when the boards are off the door, in asleep.js.
 const FIRST_SCENE = [9, 24], NEXT_SCENE = [35, 100];  // so many seconds after the view opens, and after the one before
 const DRY = ['', 'clear'], WET = ['rain', 'storm'];
 
@@ -400,7 +400,7 @@ function director(game, w, h) {
       }
       if (!turn) return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: stroll === null ? 1 : Math.min(1, now - over), poked: now - poked };
       const { one, from, kept, flip } = turn, t = now - from - .5;  // first the one who's always there makes way
-      return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: Math.max(0, 1 - (now - from) * 2), bare: one.bare && t > one.bare[0] && t < one.bare[1], play(pen, ground, rim) {
+      return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: Math.max(0, 1 - (now - from) * 2), away: one.trip, bare: one.bare && t > one.bare[0] && t < one.bare[1], play(pen, ground, rim) {
         if (t < 0) return;
         const { night, low } = daylight();
         pen.save(); if (flip) { pen.translate(w, 0); pen.scale(-1, 1); }

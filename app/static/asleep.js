@@ -400,10 +400,25 @@ function bones(pen, x, y, tilt = 0, off = 0) {  // sits there, and has for years
   pen.strokeStyle = pen.fillStyle = '#b9bfae'; pen.lineCap = pen.lineJoin = 'round'; wire(pen, 1.8, [x, y], [x - 1, y - 17]); for (const b of [-6, -9.5, -13]) wire(pen, 1.3, [x - 4.4, y + b + 1], [x, y + b], [x + 4.4, y + b + 1]); wire(pen, 1.7, [x, y], [x + 11, y - 1], [x + 12, y + 12]); wire(pen, 1.6, [x - 1, y - 15], [x + 5, y - 8], [x + 11, y - 5]);
   pen.save(); pen.translate(x - 1 + off * 11, y - 21 + off * off * 17); pen.rotate(tilt + off * 5); blob(pen, 0, 0, 4.6, 5); pen.fillRect(-2.4, 3, 5.4, 3.4); pen.fillStyle = '#11181a'; blob(pen, .2, 0, 1.2); blob(pen, 3, 0, 1.1); pen.fillRect(-1, 4.4, 3.6, .8); pen.restore();
 }
-// To another place, and back: the light goes out for a moment on the way
+// To another place, and back, in one move: the camera goes on to the right, and one world runs over into the other. Later it goes on to the right
+// again, and is back where it began. What's drawn already is home.
+const GOES = 3.2, sheets = [];
 function trip(pen, w, t, time, draw) {
-  const takes = .8; if (t > takes && t < time - takes) draw();
-  const dark = Math.max(1 - Math.abs(t - takes) / takes, 1 - Math.abs(t - time + takes) / takes); if (dark > 0) { pen.fillStyle = 'rgba(4,6,9,' + ease(dark) + ')'; pen.fillRect(0, 0, w, 120); }
+  const inn = ease(t / GOES), out = ease((t - time + GOES) / GOES);
+  if (inn >= 1 && out <= 0) return draw(pen);
+  if (inn <= 0 || out >= 1) return;
+  const now = pen.getTransform(), { width, height } = pen.canvas, seam = (1 - (out > 0 ? out : inn)) * width, wide = Math.min(width * .34, (width - seam) * .8, seam * 1.4 + 1);
+  const [home, there] = [0, 1].map((i) => { const one = sheets[i] ||= document.createElement('canvas'); if (one.width !== width || one.height !== height) Object.assign(one, { width, height }); const ink = one.getContext('2d'); ink.setTransform(1, 0, 0, 1, 0, 0); ink.globalCompositeOperation = 'source-over'; ink.clearRect(0, 0, width, height); return ink; });
+  home.drawImage(pen.canvas, 0, 0);
+  there.save(); there.setTransform(now); draw(there); there.restore();
+  const [from, to] = out > 0 ? [there, home] : [home, there], soft = to.createLinearGradient(0, 0, wide, 0);
+  for (const p of [0, .25, .5, .75, 1]) soft.addColorStop(p, 'rgba(0,0,0,' + ease(p) + ')');
+  to.setTransform(1, 0, 0, 1, 0, 0); to.globalAlpha = 1; to.globalCompositeOperation = 'destination-in'; to.fillStyle = soft; to.fillRect(0, 0, width, height);
+  pen.save(); pen.globalAlpha = 1; pen.setTransform(1, 0, 0, 1, 0, 0);
+  pen.drawImage(from.canvas, seam - width, 0);
+  pen.save(); pen.translate(seam * 2, 0); pen.scale(-1, 1); pen.beginPath(); pen.rect(seam - wide - 2, 0, wide + 2, height); pen.clip(); pen.drawImage(from.canvas, seam - width, 0); pen.restore();  // it goes on a bit past its edge, mirrored, so there's something to run over into
+  pen.drawImage(to.canvas, seam, 0);
+  pen.restore();
 }
 
 SCENES['zomboid off'].push(
@@ -505,9 +520,9 @@ SCENES['zomboid off'].push(
       if (t > 10.6) rat(pen, sofa - 24 + (t - 10.6) * (w * .15 + 44), y + 3, t, 1, rim, 1);  // saved by a mouse
       if (t > 14 && t < 15.6) { const p = (t - 14) / 1.6; pen.fillStyle = 'rgba(206,226,236,' + .34 * Math.sin(p * Math.PI) + ')'; blob(pen, x + 10 + p * 10, y - 20 - p * 3, 1.6 + p * 4, 1.4 + p * 2.6); }
     } },
-  { id: 'street', name: 'out in the street', time: 27, trip: true, set: () => ({ rain: many(70, () => [Math.random(), Math.random(), some(.6, 1)]), them: many(9, shuffler) }),
+  { id: 'street', name: 'out in the street', time: 29, trip: true, fixed: true, set: () => ({ rain: many(70, () => [Math.random(), Math.random(), some(.6, 1)]), them: many(9, shuffler) }),
     draw(pen, w, h, t, { rain, them }) {
-      trip(pen, w, t, this.time, () => {
+      trip(pen, w, t, this.time, (pen) => {
         const v = 27, s = (t - 1) * v, y = 101, x = w * .3 + 0, step = t * 5.4, end = 23.4, stops = t > 21.4, go = Math.min(t, 21.4), far = (go - 1) * v, dark = ease(during(t, 22.6, 22.7)), seen = [w * .36, y - 21];
         const air = pen.createLinearGradient(0, 0, 0, 112); air.addColorStop(0, '#0b1218'); air.addColorStop(1, '#2b3b46'); pen.fillStyle = air; pen.fillRect(0, 0, w, 112);
         const strip = (k, gap, draw_) => { for (let i = Math.floor((far * k - gap) / gap); i * gap - far * k < w + gap; i++) draw_(i * gap - far * k, i); };
@@ -610,9 +625,9 @@ SCENES['minecraft off'].push(
       if (sad) { pen.fillStyle = 'rgba(134,186,240,' + (1 - tear) + ')'; pen.fillRect(x - 5, ground - 12 + tear * tear * 11, 1.8, 2.4); }
       if (t > 9) mob(pen, 'zombie', big, ground, t < found || off ? t * 5 : 0, off ? 1 : -1, rim); heart(pen, x + 14, ground - 31, t - 13.2); heart(pen, x + 21, ground - 34, t - 14);
     } },
-  { id: 'ride', name: 'a ride into the deep', time: 27, trip: true, set: () => ({ dust: many(26, () => [Math.random(), Math.random(), some(.5, 1)]) }),
+  { id: 'ride', name: 'a ride into the deep', time: 29, trip: true, fixed: true, set: () => ({ dust: many(26, () => [Math.random(), Math.random(), some(.5, 1)]) }),
     draw(pen, w, h, t, { dust }) {
-      trip(pen, w, t, this.time, () => {
+      trip(pen, w, t, this.time, (pen) => {
         const v = 118, far = t * v, x = w * .36, y = 94, LONG = 5.2, zoneAt = (s) => Math.max(0, Math.min(4, (s - .4) / LONG)), now = zoneAt(t), kind = Math.floor(now), blend = ease((now - kind - .82) / .18), next = Math.min(4, kind + 1);
         const TONES = [[[24, 28, 39], [52, 58, 76], [109, 131, 180]], [[14, 34, 30], [30, 66, 50], [126, 196, 132]], [[44, 18, 14], [92, 36, 20], [240, 138, 66]], [[30, 20, 48], [66, 42, 100], [186, 140, 240]], [[4, 14, 20], [10, 34, 44], [70, 190, 205]]], [deep, near, rim] = [0, 1, 2].map((i) => mixed(TONES[kind][i], TONES[next][i], blend)), edge = paint(rim);
         const air = pen.createLinearGradient(0, 0, 0, 112); air.addColorStop(0, paint(deep.map((c) => c * .6))); air.addColorStop(1, paint(near)); pen.fillStyle = air; pen.fillRect(0, 0, w, 112);

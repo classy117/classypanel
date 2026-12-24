@@ -1,7 +1,7 @@
 'use strict';
 // The actions window: the owner makes something happen in the world, like rain or a horde. In the code those are events. It opens from the overview, and only for a game that
 // has a list in EVENTS. The panel sends it to the game (see "events" in games.py). This has the window, and the list and the drawings of Zomboid;
-// blocks.js has those of Minecraft, and gifts.js the items that come out of the box. app.js has the rest of the page.
+// blocks.js has those of Minecraft, gifts.js the items that come out of the box, and scenes.js what happens in the view now and then. app.js has the rest of the page.
 //
 // Everything that moves is drawn here, with shapes of our own. While something plays there's one canvas over the whole page, for a few
 // seconds, and it's gone again after. The overview and the window have a small view of the world, which only moves while you can see it.

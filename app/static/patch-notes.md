@@ -1,6 +1,8 @@
 # Patch notes
 
-## 1.52.0: From scratch (2026-12-23)
+## 1.52.0: Signs of life (2026-12-23)
+- Added: now and then something small happens in the live view of your world, for both games. Survivors come by, someone builds a snow golem, or a car is in a hurry. Some only come in the rain, the snow or the dark, and a few are rare. It's only for looking at: your server doesn't notice.
+- Improved: the pictures and animations of the items you can give are drawn again. The elytra and the ender pearl have their old look back, and you can tell what the totem is.
 - Added: a new panel can build a project zomboid server too, right from its zomboid tab. Pick the memory and the backup times, agree to steam's terms, and it does the rest. If you have a server already, nothing changes for you.
 
 ## 1.51.0: Two worlds, two homes (2026-12-23)

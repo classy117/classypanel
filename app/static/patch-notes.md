@@ -2,6 +2,10 @@
 
 ## 2.0.0: Two games, one panel (2026-12-24)
 - Added: minecraft and project zomboid are both complete now, played on and tested. That makes it 2.0. The windows app 2.0 comes out together with this.
+- Improved: the live view is drawn all over again, as a little world cut from paper, with layers, soft light, and a sun and moon that glide across the sky. It's a bit bigger too.
+- Added: in the live view, someone goes on an endless walk with their dog or cat. They meet people and animals, get into trouble, and sometimes travel to a whole other place and back. Press the dog or the cat.
+- Added: while a server is off, the live view shows another place with its own little stories, one for each game.
+- Improved: every gift, action and hidden thing is drawn again in the same style, with names in each game's own kind of lettering.
 - Added: a new way to set up backup copies on another computer. It's one file to open, it says what to do and how it went, and the panel only shows the steps for your kind of computer.
 - Added: when something downloads, the panel says so with an orange light, and with a green one when it's really there. For backups and scripts, only the windows app can see the end. A browser shows that by itself.
 - Added: a notification you press opens the server it's about, on your phone and in the windows app.

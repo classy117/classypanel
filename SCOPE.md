@@ -11,7 +11,7 @@ they can run from their PC and their phone, with backups they can trust.
 - **Minecraft: Java Edition:** vanilla, Fabric and Paper. The server files come from Mojang, Fabric and Paper
   on the user's own machine. classypanel ships none of them.
 - **Project Zomboid:** build 42, on the same pages as Minecraft: players, mods and maps from the Steam Workshop, settings, saves and
-  backups. A new panel builds the server from its zomboid tab (since 1.52.0). It becomes 2.0 once it has been played on for a while.
+  backups. A new panel builds the server from its zomboid tab (since 1.52.0). Complete, played on and tested since 2.0.0.
 - **People:** one owner, plus helpers with a role: moderator (chat, players, start and restart) or viewer
   (since 1.26.0). They join from anywhere with one link and a passkey, if the owner turns that on (since 1.34.0).
 - **First visit:** install.sh offers Tailscale and ends with an address and a one-time code, no SSH tunnel (since 1.33.0).

@@ -1,6 +1,12 @@
 # Patch notes
 
-## 1.55.1: From the play test (2026-12-24)
+## 2.0.0: Two games, one panel (2026-12-24)
+- Added: minecraft and project zomboid are both complete now, played on and tested. That makes it 2.0. The windows app 2.0 comes out together with this.
+- Added: a new way to set up backup copies on another computer. It's one file to open, it says what to do and how it went, and the panel only shows the steps for your kind of computer.
+- Added: when something downloads, the panel says so with an orange light, and with a green one when it's really there. For backups and scripts, only the windows app can see the end. A browser shows that by itself.
+- Added: a notification you press opens the server it's about, on your phone and in the windows app.
+- Added: a demo to try in your browser, and one line that installs classypanel on a new computer. Both are on the website.
+- Improved: before you remove a computer that keeps copies, the panel says that it stops for every game.
 - Improved: minecraft's player menu says "op" and "deop" now, like the game does.
 - Improved: zomboid's lightning button says what you get, a flash and thunder. The game itself doesn't draw a bolt. The gunshot says it's far away.
 - Fixed: the progress wheel jumped a little on every turn while a server started, stopped or restarted. All wheels and progress bars move smoothly now.

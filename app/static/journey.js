@@ -15,12 +15,12 @@ const Journey = (() => {
 
   // The land from here to there. Pieces are cut out once and then kept for a while.
   function terrain(land, fine, seed = Math.floor(Math.random() * 1e6)) {
-    const list = [], cutouts = new Map(), planned = []; let end = -1500, count = seed, area = null, left = 0, last = [];
+    const list = [], cutouts = new Map(), planned = []; let end = land.inOrder || -1500, count = seed, area = null, left = 0, last = [];
     const add = (one) => { list.push({ x: end, one, seed: count }); end += one.long; count++; if (list.length > 60) list.shift(); };
     const grow = (to) => { while (end < to) {
       if (planned.length) { add(planned.shift()); area = null; left = 0; continue; }
       if (left <= 0) { const names = Object.keys(land.areas).filter((name) => !name.startsWith('_') && name !== area); area = names.length ? names[Math.floor(chance(count * 3.1) * names.length)] : Object.keys(land.areas)[0]; left = 3 + Math.floor(chance(count * 1.7) * 4); last = []; }
-      const all = land.areas[area], free = all.filter((one) => !last.includes(one)); const one = free[Math.floor(chance(count * 7.3) * free.length)] || all[0]; last.push(one); if (last.length > Math.min(3, all.length - 1)) last.shift(); left--; add(one); } };
+      const all = land.areas[area]; if (land.inOrder) { add(all[(count - seed) % all.length]); continue; } const free = all.filter((one) => !last.includes(one)); const one = free[Math.floor(chance(count * 7.3) * free.length)] || all[0]; last.push(one); if (last.length > Math.min(3, all.length - 1)) last.shift(); left--; add(one); } };
     const sheetOf = (one) => { let made = cutouts.get(one); if (made) { cutouts.delete(one); cutouts.set(one, made); return made; } made = S.sheet((one.long + 1) * fine, H * fine); const pen = made.getContext('2d'); pen.scale(fine, fine); const cut = (work, more) => S.cut(pen, one.long + 1, H, fine, work, more); (land.under || (() => 0))(pen, one.long, cut, one); one.draw(pen, one.long, cut); (land.ground || (() => 0))(pen, one.long + 1, cut, one); cutouts.set(one, made); if (cutouts.size > 10) cutouts.delete(cutouts.keys().next().value); return made; };
     return { fit(now) { fine = now; cutouts.clear(); }, grow, get end() { return end; }, plan(area, n, from) { grow(from); const all = land.areas[area], at = end; for (let i = 0; i < n; i++) planned.push(all[i % all.length]); return at; },
       seen(a, b) { grow(b + 400); return list.filter(({ x, one }) => x < b && x + one.long > a); }, ready(a, b) { for (const { one } of this.seen(a, b)) if (!cutouts.has(one)) { sheetOf(one); return; } }, sheetOf };
@@ -40,7 +40,7 @@ const Journey = (() => {
       const stand = one.stand ?? -62, view = clamp(w * .5, 0, 420);
       let at = roomy() ? w / 2 : one.here ? me.x - stand + one.here : Math.max(eye.x + w + (one.wide || 110) + 20, me.x - stand + 40);
       if (one.area) at = ground.plan(one.area, one.pieces || 4, at - 40) + (one.at || 0);
-      const cam = roomy() ? 0 : Math.min(at - view, at + stand - 34), k = { L: cam - at, R: cam - at + w, w, floor: land.floor, seed: Math.floor(Math.random() * 1000) };
+      const cam = roomy() ? 0 : Math.min(at - view, at + stand - 34), k = { L: cam - at, R: cam - at + w, w, spot: at, floor: land.floor, seed: Math.floor(Math.random() * 1000) };
       k.J = api; Object.assign(k, one.set?.(k)); const play = { one, k, at, cam, stop: at + stand, from: null, land, cues: 0 }; plays.push(play); on = play; if (roomy() || land.empty) play.from = clock; hurry = quick ? 1 : 0;
       memory.push(one.id); memory.splice(0, memory.length - 6);
     }
@@ -117,7 +117,7 @@ const Journey = (() => {
       if (!boxed || pet.behind) animal();
       if (!a.gone) {
         if (boxed) { const holds = a.holds, near = a.near ?? (hi ? mix(0, 2.5 + Math.sin(wave * 14) * .3, hi) : null); me.hand = T.boxman({ x: me.x, y, step: me.step, moves: a.ride ? 0 : me.moves, way: Math.abs(me.way) < .12 ? .12 : me.way, up: a.hop || 0, near, away: a.away ?? null, head: a.head || 0, crouch: a.crouch || 0, lean: a.lean || 0, sits: a.sits || 0, holds, turn: a.turn || 0, ...(a.blink ? { blink: a.blink } : {}), look: a.look || S.BOXY.hero }); }
-        else { const near = a.near || (hi ? [10, -26 + Math.sin(wave * 14) * 3, hi] : umbrella ? [9, 6, 1] : null); const p = T.person({ x: me.x, y: y - (a.hop || 0), step: me.step, moves: a.ride ? 0 : me.moves, run: me.run, way: Math.abs(me.way) < .12 ? .12 : me.way, near, away: a.away || null, head: a.head || 0, crouch: a.crouch || 0, lean: a.lean || 0, turn: a.turn || 0, holds: a.holds, down: a.down || 0, look: a.look || S.HERO, ...(a.blink ? { blink: a.blink } : {}) }); if (umbrella) T.umbrella(p.hand[0], p.hand[1], { color: '#c4563a', lean: .08 + me.run * .3 }); me.hand = p.hand; }
+        else { const near = a.near || (hi ? [10, -26 + Math.sin(wave * 14) * 3, hi] : umbrella ? [9, 6, 1] : null); const p = T.person({ x: me.x, y: y - (a.hop || 0), step: me.step, moves: a.ride ? 0 : me.moves, run: me.run, way: Math.abs(me.way) < .12 ? .12 : me.way, near, away: a.away || null, head: a.head || 0, crouch: a.crouch || 0, lean: a.lean || 0, sits: a.sits || 0, turn: a.turn || 0, holds: a.holds, down: a.down || 0, look: a.look || S.HERO, ...(a.blink ? { blink: a.blink } : {}) }); if (umbrella) T.umbrella(p.hand[0], p.hand[1], { color: '#c4563a', lean: .08 + me.run * .3 }); me.hand = p.hand; }
       }
       if (boxed && !pet.behind) animal();
       own(a.over);

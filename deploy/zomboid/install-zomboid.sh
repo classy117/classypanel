@@ -118,6 +118,6 @@ Zomboid is installed, and off. To try it:
   2. In Zomboid, join $(hostname -I | awk '{print $1}'), port 16261. Your admin account is "admin", with the password from:
        sudo cat $HOME_DIR/admin.pass
   3. Only people with an account can join. To give a friend one, type this in the panel's console: adduser "name" "password"
-     Or let everyone in: "game settings" on the zomboid tab.
+     Or let everyone in: on the zomboid tab, open settings, then joining.
   Minecraft can stay on if there's memory for both. If there isn't, the panel says so when you press start.
 DONE

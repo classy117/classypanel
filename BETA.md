@@ -68,7 +68,7 @@ Without Tailscale: run the `ssh -L` line it printed on your own computer, leave 
 - **A new Minecraft server:** the Minecraft tab asks for the version, Fabric for mods, Paper for plugins or plain vanilla, the memory, and your yes to
   [Mojang's EULA](https://aka.ms/MinecraftEULA). It gets Java too if it's missing.
 - **A new Project Zomboid server:** the zomboid tab asks for the memory, the backup times and your yes to
-  [Steam's agreement](https://store.steampowered.com/subscriber_agreement/). It gets the game from Steam, about 7 GB, without an account.
+  [Steam's agreement](https://store.steampowered.com/subscriber_agreement/). It gets the game from Steam, about 7 GB, without an account. When it's done, press start. The first start makes the world, which takes a few minutes.
   Both games can be on together if the computer has memory for both. If not, the panel says so when you press start.
 - **A Minecraft server you have already:** stop it, then run the line below on the server, with the folder it's in. The panel runs a copy, and your folder stays exactly as it was.
   Forge, NeoForge and Quilt aren't supported yet, and it says so before it changes anything.

@@ -1,5 +1,10 @@
 # Patch notes
 
+## 1.53.0: Did you see that? (2026-12-23)
+- Added: 33 new little moments in the live view of your world, 17 for zomboid and 16 for minecraft. Many belong to one kind of weather or one time of the day, a few are rare, and some only come on special dates.
+- Improved: the live view remembers what it showed last, so you see the same one again less soon.
+- Added: a few things to find around the panel. That's all it says here. They're only for fun and never touch your server.
+
 ## 1.52.0: Signs of life (2026-12-23)
 - Added: now and then something small happens in the live view of your world, for both games. Survivors come by, someone builds a snow golem, or a car is in a hurry. Some only come in the rain, the snow or the dark, and a few are rare. It's only for looking at: your server doesn't notice.
 - Improved: the pictures and animations of the items you can give are drawn again. The elytra and the ender pearl have their old look back, and you can tell what the totem is.

@@ -104,7 +104,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   Minecraft, zombies for Zomboid.
 - What only the owner uses now and then gets no page of its own. It's a button where you'd look for it, that opens a window. The actions are one (events, in the
   code): the same window for each game, with weather first, then trouble, then gifts. The way in is the live view on the overview. All of it is one button, and a small arrow in its corner says so. It shows the weather and the hour the game has, only moves while you can see it, and is dark while the server is off. A new game brings its own list, drawings and view (Zomboid's are in `events.js`,
-  Minecraft's in `blocks.js`, the items of both in `gifts.js`, and the little scenes of both in `scenes.js`).
+  Minecraft's in `blocks.js`, the items of both in `gifts.js`, and the little scenes of both in `scenes.js` and `moments.js`).
 - An action plays over the whole page, most of them for about five seconds and never more than eight, in black shapes with a light behind them. You
   can still read what's under it, and a press or a scroll ends it. Only something that hits, like a shot, shakes the window, and only a little. The
   shapes are our own, look like the thing in the game at a glance, and fit the game: Minecraft's are all squares. There

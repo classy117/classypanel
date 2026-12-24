@@ -1455,6 +1455,7 @@ $('notesOpen').onclick = () => spin($('notesOpen'), async () => {
 $('notesClose').onclick = () => $('notes').close();
 // Pressing beside a window closes it too. Not while you're typing a reason: then that press only puts the keyboard away.
 wireEvents();
+wireFinds();
 for (const box of [$('confirm'), $('notes'), $('events')]) {
   let began = false;
   const beside = (event) => { const { left, right, top, bottom } = box.getBoundingClientRect(); return event.target === box && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom); };

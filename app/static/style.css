@@ -123,7 +123,7 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .wrap{position:relative;max-width:1240px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
 header{position:sticky;top:calc(14px + env(safe-area-inset-top));z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:4px 28px;padding:6px 24px}
 /* the gap after the mark is as wide as the space before it, so the mark sits evenly */
-.logo{display:flex;align-items:center;gap:25px;min-height:44px;margin:0 -10px;padding:0 10px;border:0;border-radius:999px;background:none;color:inherit;font:600 18px/1 var(--head);letter-spacing:-.02em}
+.logo{position:relative;display:flex;align-items:center;gap:25px;min-height:44px;margin:0 -10px;padding:0 10px;border:0;border-radius:999px;background:none;color:inherit;font:600 18px/1 var(--head);letter-spacing:-.02em}
 /* it turns around the middle of the "c", so the "c" itself stays where it is */
 .turns{position:relative;display:block;transform-origin:41.276% 50%}
 .turns svg{display:block;height:20px;overflow:visible}
@@ -526,6 +526,7 @@ dialog>.actions .btn{flex:1 1 auto}
 #allowName,#linkText{flex:1}
 #allowName,#linkText,#why{min-height:44px;padding:0 16px}
 footer{display:flex;align-items:center;justify-content:center;gap:4px 16px;margin-top:32px;font-size:14px;color:var(--faint)}
+#version{user-select:none;-webkit-user-select:none}
 footer .words{margin:0;color:var(--dim)}
 #notes{width:min(620px,calc(100% - 28px))}
 #notes .row h2{margin:0}
@@ -540,6 +541,12 @@ footer .words{margin:0;color:var(--dim)}
 .outside{position:relative;height:112px;overflow:hidden;margin-top:12px;border-radius:var(--in);background:#0e0b0a}
 .outside canvas{display:block;width:100%;height:100%}
 .outside p{font-size:15px;position:absolute;left:14px;top:10px;right:14px;margin:0;color:#fff;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
+.parade{position:fixed;left:0;bottom:0;z-index:60;width:100%;height:112px;pointer-events:none;background:linear-gradient(to top,rgb(214 116 40/.8),rgb(160 74 22/.45) 45%,transparent);animation:dusk .5s both}
+@keyframes dusk{from{opacity:0}}
+@media(max-width:640px){.parade{bottom:calc(82px + env(safe-area-inset-bottom));background:linear-gradient(to top,transparent,rgb(214 116 40/.8) 7%,rgb(160 74 22/.45) 45%,transparent)}}
+.xmas{position:absolute;left:21px;top:0;width:19px;rotate:14deg;pointer-events:none}
+.xmas svg{display:block;width:100%}
+.names .xmas{opacity:0}
 .outside p.bad{color:#ffb4b6}
 .outside p.now{top:auto;bottom:8px;font-size:14px;text-align:right}
 /* the same view across the top of the activity card. all of it is the button that opens the actions */

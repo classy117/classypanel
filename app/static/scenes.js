@@ -4,7 +4,7 @@
 // the weather and the hour. events.js has the view and gives them their turn, and blocks.js has the figures of Minecraft.
 //
 // A scene: id, time in seconds, set() for what it remembers, and draw(). Only in some weather with "sky", or only by day or by night with "when".
-// "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there.
+// "when" is also low (the sun, early or late), dawn or dusk, and "days" is for a few special dates. "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there.
 const FIRST_SCENE = [9, 24], NEXT_SCENE = [35, 100];  // so many seconds after the view opens, and after the one before
 const DRY = ['', 'clear'], WET = ['rain', 'storm'];
 
@@ -368,28 +368,32 @@ const SCENES = {
   ],
 };
 
-// Which ones could happen now: by the weather, and by day or by night
+// Which ones could happen now: by the weather, by the hour, and a few by the date
 function possible(game) {
-  const { night } = daylight();
-  return SCENES[game].filter((one) => (!one.sky || one.sky.includes(sky)) && (!one.when || (one.when === 'night' ? night > .6 : night < .5)));
+  const { night, low } = daylight(), early = hour !== null && hour < 12, now = { night: night > .6, day: night < .5, low: low > .6, dawn: low > .6 && early, dusk: low > .6 && !early }, today = season();
+  return SCENES[game].filter((one) => (!one.sky || one.sky.includes(sky)) && (!one.when || now[one.when]) && (!one.days || one.days === today));
 }
 // Gives a view its scenes. "turn" is the one that plays now, "stroll" since when the one who's always there walks, and "seen" how well you see them.
 function director(game, w, h) {
-  let next = 0, before = '', turn = null, stroll = null, over = 0;
-  const begin = (one, now) => { turn = { one, from: now, kept: one.set ? one.set(w, h) : null, flip: !one.fixed && Math.random() < .5 }; before = one.id; };
+  let next = 0, turn = null, stroll = null, over = 0, poked = -99, waited = 0;
+  const before = [], pause = game === 'zomboid' ? 2.6 : 0;  // a zombie you tap goes down for a moment, someone in Minecraft jumps and walks on
+  const begin = (one, now) => { turn = { one, from: now, kept: one.set ? one.set(w, h) : null, flip: !one.fixed && Math.random() < .5 }; before.push(one.id); };
+  const rests = (now) => waited + Math.min(pause, now - poked);
   return {
     start(id, now = performance.now() / 1000) { const one = SCENES[game].find((scene) => scene.id === id); if (one) begin(one, now); },
-    // What's there at this moment: { stroll, seen, play }
+    poke(now) { if (turn || now - poked < 3) return; waited = rests(now); poked = now; },
+    // What's there at this moment: { stroll, seen, poked, play }
     at(now) {
       next ||= now + some(...FIRST_SCENE);
-      if (turn && now - turn.from > turn.one.time + .5) { turn = null; stroll = over = now; next = now + some(...NEXT_SCENE); }
-      if (!turn && now > next) {
-        const all = possible(game).filter((one) => one.id !== before && (!one.rare || Math.random() < .25));
+      if (turn && now - turn.from > turn.one.time + .5) { turn = null; stroll = over = now; waited = 0; poked = -99; next = now + some(...NEXT_SCENE); }
+      if (!turn && now > next && now - poked > 3) {
+        // Not one of the last few again. What belongs to this weather or this hour comes up twice as often, and what belongs to today four times.
+        const fits = possible(game), late = before.slice(-Math.min(6, Math.floor(fits.length / 2))), all = fits.filter((one) => !late.includes(one.id) && (!one.rare || Math.random() < .25)).flatMap((one) => Array(one.days ? 4 : one.when || one.sky && !one.sky.includes('clear') ? 2 : 1).fill(one));
         if (all.length) begin(all[Math.floor(Math.random() * all.length)], now); else next = now + 20;
       }
-      if (!turn) return { stroll: stroll === null ? now : now - stroll, seen: stroll === null ? 1 : Math.min(1, now - over) };
+      if (!turn) return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: stroll === null ? 1 : Math.min(1, now - over), poked: now - poked };
       const { one, from, kept, flip } = turn, t = now - from - .5;  // first the one who's always there makes way
-      return { stroll: stroll === null ? now : now - stroll, seen: Math.max(0, 1 - (now - from) * 2), play(pen, ground, rim) {
+      return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: Math.max(0, 1 - (now - from) * 2), play(pen, ground, rim) {
         if (t < 0) return;
         const { night, low } = daylight();
         pen.save(); if (flip) { pen.translate(w, 0); pen.scale(-1, 1); }

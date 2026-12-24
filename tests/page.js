@@ -538,6 +538,17 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   // The little scenes in it: every one draws from start to end, on a phone and on a big screen, and only comes when it fits
   sky = 'snow'; hour = 23; assert.ok(possible('minecraft').some((one) => one.id === 'golem')); assert.ok(!possible('minecraft').some((one) => one.when === 'day' || one.id === 'home'));
   sky = ''; hour = null; for (const game of ['zomboid', 'minecraft']) assert.ok(possible(game).length > 2, 'also when the game says nothing');
+  // Some come at sunrise, at sunset or on a special date
+  {
+  const fits = (game) => possible(game).map((one) => one.id), RealDate = Date, dated = (month, day) => { global.Date = class extends RealDate { constructor(...all) { super(...(all.length ? all : [2026, month - 1, day, 12])); } }; };
+  assert.deepEqual([[12, 17], [12, 24], [12, 31], [1, 1], [1, 2], [10, 31]].map(([month, day]) => season(new RealDate(2026, month - 1, day))), ['', 'christmas', 'newyear', 'newyear', '', 'halloween']);
+  dated(6, 1); sky = 'clear'; month = 6; hour = 5.6; assert.ok(fits('minecraft').includes('sunrise') && !fits('minecraft').includes('bell')); hour = 20.4; assert.ok(!fits('minecraft').includes('sunrise') && fits('minecraft').includes('bell'));
+  assert.ok(!possible('zomboid').some((one) => one.days)); dated(12, 24); assert.ok(fits('zomboid').includes('sleigh') && fits('minecraft').includes('delivery') && !fits('minecraft').includes('lanterns')); global.Date = RealDate; sky = ''; hour = month = null;
+  }
+  // Five quick presses find something, four don't
+  { const there = () => document.body.children.filter((one) => one.className === 'parade').length; for (let i = 0; i < 4; i++) $('version').click(); assert.equal(there(), 0); $('version').click(); assert.equal(there(), 1); }
+  // Who walks there can be tapped: a zombie goes down and gets up where it was, and then walks on
+  { const eye = director('zomboid', 500, 112), was = eye.at(50).stroll; eye.poke(50); assert.equal(eye.at(51).stroll, was); assert.equal(eye.at(51).poked, 1); eye.poke(51); assert.equal(eye.at(51).poked, 1, 'once is enough'); assert.ok(Math.abs(eye.at(55).stroll - was - 2.4) < .01); }
   for (const [game, all] of Object.entries(SCENES)) { assert.equal(new Set(all.map((one) => one.id)).size, all.length); for (const one of all) for (const wide of [340, 1200]) { const pen = document.createElement('canvas').getContext('2d'), kept = one.set?.(wide, 112); for (let t = 0; t < one.time; t += .4) one.draw(pen, wide, 112, t, kept, { ground: 98, rim: '#fff', dark: true }); }
     const eye = director(game, 500, 112); assert.equal(eye.at(100).play, undefined, 'not right away'); assert.equal(eye.at(100 + FIRST_SCENE[1] + 1).seen, 1); const turn = eye.at(100 + FIRST_SCENE[1] + 1.4); assert.ok(turn.play && turn.seen < 1, 'the one who walks there makes way');
     let end = 100 + FIRST_SCENE[1] + 2; while (eye.at(end).play && end < 200) end += .5; assert.ok(end < 100 + FIRST_SCENE[1] + 30); assert.ok(eye.at(end + .5).stroll <= 1, 'and comes back from the side'); }

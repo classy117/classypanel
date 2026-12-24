@@ -416,13 +416,14 @@ VIEWS.minecraft = {
     town.fillStyle = '#0b0807'; town.fillRect(0, ground, w, h);
     if (sky === 'snow') { town.fillStyle = '#e4e8f2'; town.fillRect(0, ground - 1.5, w, 3.5); for (const [x, tall] of [[.04, 3], [.36, 4], [.42, 3], [.9, 4], [.97, 3]]) for (const [wide, row] of [[5, 1], [3, 2], [1, 3]]) town.fillRect(Math.round(w * x / u) * u - (wide - 1) / 2 * u, ground - (tall + row) * u - 1, wide * u, 2.4); }
   },
-  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, play: scene } = {}) {
-    const ground = h - 14, way = Math.floor(stroll / 45) % 2 ? -1 : 1, x = (way > 0 ? stroll % 45 / 45 : 1 - stroll % 45 / 45) * (w + 60) - 30, light = daylight(), dark = light.night > .3 || light.low > .5, rim = light.night > .5 ? '#7d8db8' : '#d9782a';
+  where(stroll, w) { const way = Math.floor(stroll / 45) % 2 ? -1 : 1, along = stroll % 45 / 45; return { x: (way > 0 ? along : 1 - along) * (w + 60) - 30, way }; },
+  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, poked = 99, play: scene } = {}) {
+    const ground = h - 14, jump = Math.sin(Math.min(1, poked / .5) * Math.PI) * 13, { x, way } = this.where(stroll, w), light = daylight(), dark = light.night > .3 || light.low > .5, rim = light.night > .5 ? '#7d8db8' : '#d9782a';
     if (sky === 'storm') { const strong = flash(t % 7.3); if (strong) flare(pen, w, h, '176,196,255', strong); }
     if (seen > 0) {
-      const hand = [x + way * 9.6, ground - 17];
+      const hand = [x + way * 9.6, ground - 17 - jump];
       pen.globalAlpha = seen;
-      blocky(pen, { kind: 'person', x, y: ground + 1, tall: 27, step: t * 5, way, rim });
+      blocky(pen, { kind: 'person', x, y: ground + 1 - jump, tall: 27, step: t * 5, way, rim });
       square(pen, hand[0], hand[1] + 1, 2, '#6f431c'); square(pen, hand[0], hand[1] - 2.4, 3.4, '#ffd98a'); if (dark) glow(pen, ...hand, 30 + Math.sin(t * 9) * 2, '255,170,80,' + .5 * seen);
       pen.globalAlpha = 1;
     }

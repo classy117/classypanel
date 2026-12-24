@@ -1,7 +1,7 @@
 'use strict';
 // The actions window: the owner makes something happen in the world, like rain or a horde. In the code those are events. It opens from the overview, and only for a game that
 // has a list in EVENTS. The panel sends it to the game (see "events" in games.py). This has the window, and the list and the drawings of Zomboid;
-// blocks.js has those of Minecraft, gifts.js the items that come out of the box, and scenes.js what happens in the view now and then. app.js has the rest of the page.
+// blocks.js has those of Minecraft, gifts.js the items that come out of the box, and scenes.js and moments.js what happens in the view now and then. app.js has the rest of the page.
 //
 // Everything that moves is drawn here, with shapes of our own. While something plays there's one canvas over the whole page, for a few
 // seconds, and it's gone again after. The overview and the window have a small view of the world, which only moves while you can see it.
@@ -84,6 +84,7 @@ function tile(event, off) {
 function wireEvents() {
   $('eventsOpen').onclick = openEvents;
   if (window.IntersectionObserver) new IntersectionObserver(([one]) => { if (panes.overView) { panes.overView.near = one.isIntersecting; wake(); } }).observe($('overView'));
+  $('eventsView').onclick = (event) => panes.eventsView?.press(event);
   $('eventsClose').onclick = () => $('events').close();
   $('events').onclose = () => { picked = null; delete panes.eventsView; wake(); };
   $('eventBack').onclick = () => { backToEvents(); drawEvents(); };
@@ -648,10 +649,11 @@ const VIEWS = { zomboid: {  // a road out of town, one of them on it
     town.fillStyle = sky === 'snow' ? '#c9cfdb' : '#0b0807'; town.fillRect(0, ground, w, 20);
     town.fillStyle = sky === 'snow' ? 'rgba(90,98,116,.35)' : 'rgba(255,190,120,.35)'; for (let x = 6; x < w; x += 34) town.fillRect(x, ground + 9, 15, 1.4);
   },
-  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, play: scene } = {}) {
-    const ground = h - 16, way = Math.floor(stroll / 60) % 2 ? -1 : 1, along = (stroll % 60) / 60;
+  where(stroll, w) { const way = Math.floor(stroll / 60) % 2 ? -1 : 1, along = stroll % 60 / 60; return { x: (way > 0 ? along : 1 - along) * (w + 60) - 30, way }; },
+  draw(pen, w, h, t, { all }, { stroll = t, seen = 1, poked = 99, play: scene } = {}) {
+    const ground = h - 16, { x, way } = this.where(stroll, w);
     if (sky === 'storm') { const strong = flash(t % 7.3); if (strong) flare(pen, w, h, '176,196,255', strong); }
-    if (seen > 0) { pen.globalAlpha = seen; walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: (way > 0 ? along : 1 - along) * (w + 60) - 30, y: ground + 6, step: t * 3, way }); pen.globalAlpha = 1; }
+    if (seen > 0) { const down = Math.min(1, poked / .35) ** 2 * (1 - ease((poked - 1.7) / .9)); pen.save(); pen.globalAlpha = seen; pen.translate(x, ground + 6); pen.rotate(-way * down * 1.5); walker(pen, { tall: 34, lean: .24, reach: .7, hair: 2, x: 0, y: 0, step: stroll * 3, way }); pen.restore(); }
     if (scene) scene(pen, ground + 3, edges(daylight()).rim);
     if (sky === 'rain' || sky === 'storm') rain(pen, w, h, t, all, .3, sky === 'storm' ? .34 : .16);
     if (sky === 'snow') flakes(pen, w, h, t, all);
@@ -665,7 +667,7 @@ function lookOutside(id) {
   const canvas = $(id), tall = canvas.clientHeight || 112, zoom = tall / 112, w = (canvas.clientWidth || 500) / zoom, h = 112, sharp = Math.min(2, window.devicePixelRatio || 1) * zoom, sheet = () => Object.assign(document.createElement('canvas'), { width: w * sharp, height: h * sharp });
   Object.assign(canvas, { width: w * sharp, height: h * sharp });
   const pen = canvas.getContext('2d'), scene = VIEWS[gameOf()], mine = { still: sheet(), old: sheet(), faded: 1, kept: scene.set(w, h), life: director(gameOf(), w, h), wide: canvas.clientWidth, near: panes[id]?.near };
-  let before = 0, gazing = 0;
+  let before = 0, gazing = 0, up = null;
   panes[id] = mine;
   mine.draw = () => { const first = mine.still.getContext('2d'); first.setTransform(sharp, 0, 0, sharp, 0, 0); scene.still(first, w, h, mine.kept); };
   mine.fade = (wait) => { const last = mine.old.getContext('2d'); last.setTransform(1, 0, 0, 1, 0, 0); last.drawImage(canvas, 0, 0); mine.faded = wait ? -.7 : 0; };  // it waits a moment, so what plays comes first
@@ -675,6 +677,7 @@ function lookOutside(id) {
     pen.drawImage(mine.still, 0, 0);
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     scene.draw(pen, w, h, now / 1000, mine.kept, calm.matches ? {} : mine.life.at(now / 1000));
+    if (up) lookUp(pen, up, now / 1000 - up.from);
     if (mine.faded < 1) {
       mine.faded = calm.matches ? 1 : mine.faded + Math.min(.05, (now - before) / 1000);
       pen.setTransform(1, 0, 0, 1, 0, 0);
@@ -690,6 +693,12 @@ function lookOutside(id) {
     gazing = requestAnimationFrame(frame);
   };
   mine.go = () => { if (!gazing && !calm.matches && inSight(id)) gazing = requestAnimationFrame(frame); };
+  // A press on whoever is there, or on the sky
+  mine.press = (event) => {
+    if (calm.matches) return;
+    const box = canvas.getBoundingClientRect(), x = (event.clientX - box.left) / box.width * w, y = (event.clientY - box.top) / box.height * h, now = performance.now() / 1000, { stroll, play: busy } = mine.life.at(now), { night } = daylight();
+    if (y > 52 && !busy) { if (Math.abs(scene.where(stroll, w).x - x) < 24) mine.life.poke(now); } else if (y < 60 && (!sky || sky === 'clear') && !(up && now - up.from < 1)) up = { x, y, from: now, night: night > .6 };
+  };
   mine.show = () => paintIt(25000);  // with "reduce motion" on it only draws again when something changes
   mine.draw();
   paintIt(calm.matches ? 25000 : performance.now());

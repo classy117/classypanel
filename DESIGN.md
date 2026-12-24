@@ -111,7 +111,8 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   Feet stand still on the ground. What's dangerous is seen first and comes later. Zomboid may be sad and grim, with a drop of blood that's never a person's. Minecraft is gentler. While a
   server is off it's another place, a boarded up house or an old mineshaft, and you see that right away.
   `journey.js` says how a land and a story work, and `stage.js` and `cast.js` have the light and everyone who plays.
-- **Everything stands where it could really stand.** A shadow lies on the ground, only under whoever touches it: not in the air, in the water or on someone's back.
+- **Everything stands where it could really stand.** A shadow lies on the ground, only under whoever touches it: not in the air, in the water or on someone's back. Whoever walks past a fire, a candle or its smoke walks in front of it.
+- **Minecraft is made of blocks.** Animals and creatures there are a few straight boxes with square pixels on them, in the measure of the game (`BEASTS` in `cast.js`), and never rounder or more lifelike than that. Hills and caves too. Still our own drawings.
   Nobody walks over water; there's a bridge, a boat or a way around. Whoever rides, sleeps or holds something really sits, lies and grips.
 - A gift's name is only its name, in the lettering of its game: square pixel letters for Minecraft, smooth lowercase ones for Zomboid.
 - An action plays over the whole page, most of them for about five seconds and never more than eight, on a little paper stage that folds up from the bottom, with

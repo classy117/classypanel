@@ -76,7 +76,7 @@ const Journey = (() => {
       pet.x = mix(pet.free, on && pet.act ? on.stop + (pet.act.dx ?? lead) : pet.free, ease(pet.own)); if (!pet.act && pet.own > 0 && pet.lastAct !== undefined) pet.x = mix(pet.free, pet.lastAct, ease(pet.own)); if (pet.act) { pet.lastAct = on.stop + (pet.act.dx ?? lead); if (pet.own >= 1) { pet.free = pet.x; pet.v = 0; } }
       steps(pet, me.act?.ride || pet.act?.ride ? 0 : pet.x - was, dt, boxed ? 1.24 : .46, boxed ? [10.8, 24] : [38, 74], boxed ? [30, 70] : [34, 74]); const pace = dt ? (pet.x - was) / dt : 0; turns(pet, pet.act?.way ?? (Math.abs(pace) > 6 ? Math.sign(pace) : Math.sign(pet.way) || 1), dt); pet.still = pet.speed < 3 ? pet.still + dt : 0; const sits = pet.act?.pose ?? (pet.still > 1.6 ? 1 : 0); pet.pose += clamp(sits - pet.pose, -dt * 2.4, dt * 2.4);
       // the view
-      const wants = on && on.from !== null ? (me.act?.follow ? me.x - w * .42 : on.cam) : me.x - w * .4, soft = me.act?.follow ? 4 : 1.7; eye.v += ((wants - eye.x) * soft * soft - eye.v * 2 * soft) * dt + (me.act?.follow || !on || on.from === null ? (me.v - (eye.push || 0)) * 1 : 0) * 0; eye.x += eye.v * dt; if (!on || on.from === null || me.act?.follow) eye.x += me.v * dt * .0;
+      const wants = on && on.from !== null ? (me.act?.follow ? me.x - w * .42 : on.cam) : me.x - w * .4, soft = eye.soft = clamp(me.act?.follow ? 4 : 1.7, (eye.soft ?? 1.7) - dt * 1.6, (eye.soft ?? 1.7) + dt * 1.6); eye.v += ((wants - eye.x) * soft * soft - eye.v * 2 * soft) * dt + (me.act?.follow || !on || on.from === null ? (me.v - (eye.push || 0)) * 1 : 0) * 0; eye.x += eye.v * dt; if (!on || on.from === null || me.act?.follow) eye.x += me.v * dt * .0;
     }
 
     // ----- a picture -----

@@ -3,7 +3,7 @@ name: download page
 on:
   push:
     branches: [main]
-    paths: ["site/**", "guide/**", "brand/screens/**", "app/static/**", ".github/workflows/site.yml"]
+    paths: ["site/**", "guide/**", "brand/screens/**", "app/static/**", "desktop/demo.*", "desktop/skins/**", ".github/workflows/site.yml"]
   workflow_dispatch:
 permissions:
   contents: read

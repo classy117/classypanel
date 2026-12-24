@@ -1,0 +1,460 @@
+'use strict';
+// Two made-up servers to look around in, one of each game: the panel's real page, with answers from here instead of from a server. The
+// Windows app and the demo on the website (see site/build.sh) both use it. It starts from demo.json, where times are how long ago
+// something was. What you press really happens, but only on this page: nothing leaves it, and loading it again starts over.
+(() => {
+  const base = new URL('.', document.currentScript.src), real = window.fetch.bind(window);
+  const later = (seconds, work) => setTimeout(work, seconds * 1000), pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const refuse = (error, status = 409) => { throw Object.assign(new Error(error), { status }); };
+  const NOT_HERE = 'this is a demo, so that isn\'t in here. everything else you press works, and nothing can break.';
+  const OWNER = { id: '', name: 'owner', role: 'owner', console: true };
+  const servers = {};
+  let tabs, helpers;
+
+  // ---------- what the panel would know ----------
+
+  function fresh(value, now) {
+    if (Array.isArray(value)) return value.forEach((one) => fresh(one, now));
+    if (!value || typeof value !== 'object') return;
+    for (const [key, one] of Object.entries(value)) {
+      if (['time', 'next', 'seen', 'first'].includes(key) && Number.isInteger(one)) value[key] = now + one;
+      else if (key === 'points') for (const point of one) point[0] += Math.floor(now / 1000);
+      else if (key === 'visits') for (const visit of one) visit.forEach((time, i) => { if (Number.isInteger(time)) visit[i] = now + time; });
+      else fresh(one, now);
+    }
+  }
+
+  const ready = real(new URL('demo.json', base)).then((response) => response.json()).then((all) => {
+    const now = Date.now();
+    fresh(all, now);
+    tabs = all.minecraft.state.servers;
+    helpers = [{ id: 'h1', name: 'MossyMo', role: 'moderator', console: false, joined: now - 3 * 86400000, invited: false, expired: false, invite_until: null }];
+    for (const id of ['minecraft', 'zomboid']) {
+      const { state, players, people, events, history, outside, things } = all[id];
+      servers[id] = { id, state, list: players, people, events: events.events, history, outside, things, told: [], status: 'online', since: now - state.uptime * 1000, lines: state.log.lines,
+        here: [...state.players.names], max: state.players.max, memory: state.memory.used, began: now, job: null, waits: null, plan: null, unapplied: [], locked: id === 'zomboid' ? [] : ['difficulty', 'gamemode'] };
+    }
+    for (const server of Object.values(servers)) live(server);
+  });
+
+  function state(server, cursor) {
+    const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
+    const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
+    return { ...s, servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'copies', 'schedule', ...(server.id === 'minecraft' ? ['updates'] : [])],
+      uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
+      players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
+      memory: { ...s.memory, used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
+      log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, locked: server.locked, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
+      job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
+  }
+
+  // ---------- things that happen ----------
+
+  const say = (server, text, chat) => server.lines.push({ time: Date.now(), level: 'INFO', text, ...(chat && { chat }) });
+  const talk = (server, who, text) => say(server, '<' + who + '> ' + text, { who, text, kind: 'says' });
+  const tell = (server, text) => say(server, '[Server] ' + text, { who: '', text, kind: 'server' });
+  const note = (server, text) => server.events.unshift({ time: Date.now(), text, bad: false });
+  const find = (server, name) => server.list.players.find((p) => p.name.toLowerCase() === String(name).toLowerCase());
+  const CHATTER = { minecraft: ['anyone got spare iron?', 'the new farm works!', 'brb, making tea', 'creeper. never mind, fence is gone', 'i put your boots back in the chest', 'can we get a road to the mill?', 'sunset looks so good from up here', 'who named the cow gerald'],
+    zomboid: ['found a sledgehammer!!', 'don\'t open the garage', 'we need more nails', 'the car is out of gas again', 'it\'s getting dark, come home', 'heard a helicopter, stay inside', 'soup is ready', 'that was a lot of them'] };
+  const ANSWERS = ['hi!', 'hey owner', 'ok!', 'thanks for the server', 'yes boss', 'haha'];
+
+  function join(server, name) {
+    if (server.status !== 'online' || server.here.includes(name)) return;
+    server.here.push(name);
+    const one = find(server, name);
+    if (one) { one.seen = Date.now(); server.people[one.id]?.visits.unshift([Date.now(), null]); }
+    say(server, name + ' joined the game', { who: '', text: name + ' joined the game' });
+  }
+  function leave(server, name) {
+    if (!server.here.includes(name)) return;
+    server.here = server.here.filter((one) => one !== name);
+    const one = find(server, name), visit = one && server.people[one.id]?.visits[0];
+    if (one) one.seen = Date.now();
+    if (visit && !visit[1]) visit[1] = Date.now();
+    say(server, name + ' left the game', { who: '', text: name + ' left the game' });
+  }
+  function live(server) {
+    const told = [];
+    const next = () => later(20 + Math.random() * 30, () => {
+      if (server.status === 'online' && server.here.length && !document.hidden) {
+        if (told.length === CHATTER[server.id].length) told.length = 0;
+        const line = pick(CHATTER[server.id].filter((one) => !told.includes(one)));
+        told.push(line);
+        talk(server, pick(server.here), line);
+      }
+      next();
+    });
+    next();
+    const away = server.list.players.find((p) => !server.here.includes(p.name));
+    later(50, () => { if (!find(server, away.name)?.banned && find(server, away.name)) join(server, away.name); });
+  }
+
+  // ---------- on, off, and jobs with steps ----------
+
+  const working = (server) => Boolean(server.job) && !['ready', 'done', 'failed'].includes(server.job.step);
+  function begin(server, steps, first) {
+    server.job = { time: Date.now(), error: null, steps: steps.map(([id, label, expect]) => ({ id, label, expect, state: 'todo' })) };
+    step(server, first || steps[0][0]);
+  }
+  function step(server, id, name) {
+    const now = server.job.steps.find((one) => one.state === 'now'), next = server.job.steps.find((one) => one.id === id);
+    if (now) Object.assign(now, { state: 'done', seconds: Math.round((Date.now() - now.began) / 1000) });
+    if (next) Object.assign(next, { state: 'now', began: Date.now() });
+    server.job.step = name || id;
+  }
+  const finish = (server, done, last = 'done') => { step(server, last); Object.assign(server.job, { done, ended: Date.now() }); };
+  function goOff(server) {
+    for (const name of [...server.here]) leave(server, name);
+    Object.assign(server, { status: 'offline', waits: null, unapplied: [] });
+    say(server, 'Saved the game');
+    note(server, 'the server stopped');
+  }
+  function goOn(server, names) {
+    Object.assign(server, { status: 'online', since: Date.now() });
+    say(server, 'Done! The server is online.');
+    note(server, 'the server started');
+    names.forEach((name, i) => later(3 + i * 3, () => join(server, name)));
+  }
+  function power(server, action, then = () => {}) {
+    const names = server.here.length ? [...server.here] : server.told;
+    server.told = names;
+    server.status = 'stopping';
+    later(3, () => {
+      goOff(server);
+      if (action === 'stop') return then();
+      Object.assign(server, { status: 'starting', since: Date.now() });
+      if (working(server)) step(server, 'starting');
+      later(5, () => { goOn(server, names); then(); });
+    });
+  }
+  function warned(server, action, why) {
+    if (!server.here.length) return power(server, action);
+    const stop = action === 'stop';
+    begin(server, stop ? [['warning', 'warn the players', 12], ['stop', 'save and stop the server', 3]] : [['warning', 'warn the players', 12], ['restart', 'save and restart the server', 3], ['starting', 'wait until it\'s online', 5]]);
+    tell(server, (why ? 'Reason: ' + why + '. ' : '') + server.state.name + (stop ? ' closes' : ' restarts') + ' in 30 seconds. The world is saved first. (time goes faster in this demo.)');
+    server.count = later(12, () => {
+      server.count = 0;
+      step(server, action);
+      power(server, action, () => finish(server, stop ? 'the server is off. the world was saved.' : 'the server is back online.'));
+    });
+  }
+  function save(server, then = () => {}) {
+    server.saving = Date.now();
+    later(8, () => {
+      const items = server.state.backups.items, size = Math.round(items[0] ? items[0].size * 1.004 : server.memory / 2);
+      items.unshift({ id: 'demo-' + Date.now(), time: Date.now(), size, kept: false });
+      server.saving = 0;
+      note(server, 'backup made, ' + (size > 1e9 ? (size / 2 ** 30).toFixed(1) + ' gb' : Math.round(size / 2 ** 20) + ' mb'));
+      later(4, () => { server.state.backups.copies.forEach((copy) => { copy.time = Date.now(); note(server, 'backup copied to ' + copy.name); }); });
+      then();
+    });
+  }
+
+  // ---------- players and the console ----------
+
+  function player(server, { do: what, name = '', id }) {
+    const { list } = server;
+    if (what === 'whitelist-on' || what === 'whitelist-off') { list.whitelist = what === 'whitelist-on'; return 'the whitelist is ' + (list.whitelist ? 'on' : 'off'); }
+    if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) refuse('that isn\'t a player name. they have up to 16 letters, numbers and underscores.', 400);
+    let one = find(server, name);
+    if (!one) list.players.push(one = { id: Array.from({ length: 32 }, () => pick([...'123456789abcdef'])).join(''), name, listed: false, op: false, role: 'user', played: false, banned: false, reason: '', seen: null });
+    const n = one.name;
+    return {
+      allow: () => { one.listed = true; return n + ' is on the whitelist'; },
+      disallow: () => { one.listed = false; return n + ' is off the whitelist'; },
+      op: () => { one.op = true; one.role = 'admin'; return 'made ' + n + (server.id === 'zomboid' ? ' an admin' : ' an operator'); },
+      deop: () => { one.op = false; one.role = 'user'; return n + ' is a normal player now'; },
+      kick: () => { leave(server, n); note(server, 'kicked ' + n); later(25, () => { if (!one.banned && list.players.includes(one)) join(server, n); }); return 'kicked ' + n; },
+      ban: () => { leave(server, n); one.banned = true; note(server, 'banned ' + n); return 'banned ' + n; },
+      unban: () => { one.banned = false; note(server, 'unbanned ' + n); return 'unbanned ' + n; },
+      forget: () => { list.players = list.players.filter((p) => p !== one && p.id !== id); return 'removed ' + n + ' from the list'; },
+    }[what]?.() ?? refuse(NOT_HERE, 403);
+  }
+  function command(server, text) {
+    if (server.status !== 'online') refuse('the server isn\'t online.');
+    const [word, ...rest] = text.replace(/^\//, '').split(/\s+/), said = rest.join(' '), known = { kick: 'kick', ban: 'ban', op: 'op', deop: 'deop', pardon: 'unban' }[word];
+    if (word === 'say' && said) {
+      tell(server, said);
+      if (server.here.length) { const who = pick(server.here); later(2.5, () => { if (server.here.includes(who)) talk(server, who, pick(ANSWERS)); }); }
+      return '';
+    }
+    if (word === 'list' || word === 'players') return 'There are ' + server.here.length + ' of a max of ' + server.max + ' players online: ' + server.here.join(', ');
+    if (known && said) return player(server, { do: known, name: rest[0] });
+    if (word === 'weather' && ['clear', 'rain', 'thunder'].includes(rest[0])) { server.outside.weather = rest[0] === 'thunder' ? 'storm' : rest[0]; return 'Set the weather to ' + rest[0]; }
+    if (word === 'seed') return 'Seed: [20261224]';
+    return 'in this demo the console knows list, say, weather, kick and ban. on your own server it\'s the game\'s real console.';
+  }
+  const DAY = { minecraft: 1200, zomboid: 5400 };  // seconds
+  function event(server, { do: what }) {
+    const { outside } = server, sky = { rain: 'rain', storm: 'storm', snow: 'snow', clear: 'clear' }[what], hour = EVENTS[server.id].flatMap((group) => group.list).find((one) => one.id === what)?.hour;
+    if (sky) outside.weather = sky;
+    if (hour !== undefined) { outside.hour = hour; server.began = Date.now(); }
+    return { ok: true };
+  }
+
+  // ---------- mods and worlds ----------
+
+  const item = (file, name, version, made) => ({ file, on: true, size: 900000, info: { name, version, sha512: file, ...made } }), game = '26.4.1';
+  const addons = { pending: [], undo: false, mark: 'demo', test: null, setup: { version: game, mode: 'modded', loader: '0.20.1', launcher: 'demo' }, next: null, problems: [], plugins: [], trash: [], upgrade: null, build: null, behind: null,
+    updates: { time: Date.now() - 7 * 3600000, game, files: {} },
+    mods: [['fabric-api', 'Fabric API', '0.170.0'], ['ferritecore', 'FerriteCore', '8.2.0'], ['krypton', 'Krypton', '0.2.10'], ['lithium', 'Lithium', '0.27.1'], ['scalablelux', 'ScalableLux', '0.3.0'], ['spark', 'spark', '1.10.170']]
+      .map(([file, name, version]) => item(file + '-' + version + '.jar', name, version, { game: '26.4' })),
+    datapacks: ['armor statues', 'coordinates hud', 'double shulker shells', 'fast leaf decay', 'graves', 'more mob heads', 'multiplayer sleep'].map((name) => item(name + ' v2.0.zip', name, '2.0.0', { made: '26.4' })),
+    worlds: [{ name: 'world', now: true, size: 3900000000, played: Date.now(), version: game, hardcore: false }, { name: 'creative plots', now: false, size: 210000000, played: Date.now() - 40 * 86400000, version: '26.3', hardcore: false }] };
+  addons.mods[2].on = false;
+  const extras = () => ({ ...addons, trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
+  const drop = (kind, file) => { addons.pending = addons.pending.filter((one) => one.kind !== kind || (one.file !== file && one.replaced !== file)); };
+  function goIn() {
+    for (const { do: what, kind, file, replaced } of addons.pending) {
+      if (kind === 'worlds') {
+        for (const world of addons.worlds) world.now = false;
+        let world = addons.worlds.find((one) => one.name === file);
+        if (!world) addons.worlds.push(world = { name: file, size: 12000000, version: game, hardcore: false });
+        Object.assign(world, { now: true, played: Date.now() });
+        addons.worlds.sort((a, b) => b.now - a.now);
+      } else if (what === 'add') { if (!addons[kind].some((one) => one.file === file)) addons[kind].push(file.startsWith('lithium') ? item(file, 'Lithium', '0.27.2', { game: '26.4' }) : item(file, '', '')); }
+      else {
+        const one = addons[kind].find((other) => other.file === file);
+        if (!one) continue;
+        if (what === 'remove') { addons[kind] = addons[kind].filter((other) => other !== one); addons.trash.unshift({ kind, id: String(Date.now()), file, time: Date.now(), size: one.size }); if (replaced) delete addons.updates.files[one.info.sha512]; } else one.on = what === 'on';
+      }
+    }
+    if (addons.next) addons.setup = { ...addons.setup, ...addons.next };
+    Object.assign(addons, { pending: [], next: null });
+  }
+  function apply(server) {
+    begin(server, [['backup', 'back up the world', 8], ['copy', 'make a copy to test', 4], ['boot', 'start the copy with the changes', 6], ['warning', 'warn the players', 8], ['restart', 'save and restart the server', 3], ['starting', 'wait until it\'s online', 5]]);
+    save(server, () => {
+      step(server, 'copy');
+      later(4, () => { step(server, 'boot', 'test'); later(6, () => {
+        step(server, 'warning');
+        tell(server, 'New things are coming! ' + server.state.name + ' restarts in 30 seconds. (time goes faster in this demo.)');
+        server.count = later(8, () => { server.count = 0; step(server, 'restart'); power(server, 'restart', () => { goIn(); finish(server, 'the changes are in and the server is back online.'); }); });
+      }); });
+    });
+  }
+  function updates(server, { op, hash, mode, version }) {
+    if (op === 'check') {
+      const old = addons.mods.find((one) => one.info.version === '0.27.1');
+      addons.updates = { time: Date.now(), game, files: old ? { [old.info.sha512]: { state: 'update', version: '0.27.2', type: 'release', page: 'https://modrinth.com/mod/lithium', needs: [], clashes: [] } } : {} };
+    } else if (op === 'get') {
+      const old = addons.mods.find((one) => one.info.sha512 === hash), file = 'lithium-0.27.2.jar';
+      if (old) addons.pending.push({ do: 'remove', kind: 'mods', file: old.file, replaced: file }, { do: 'add', kind: 'mods', file });
+    } else if (op === 'prepare' && mode && mode !== 'paper' && !version) {
+      begin(server, [['download', 'download what it needs', 4]]);
+      later(4, () => { addons.next = mode === addons.setup.mode ? null : { version: game, mode }; finish(server, '', 'ready'); });
+    } else refuse(NOT_HERE, 403);
+    return extras();
+  }
+
+  // ---------- settings ----------
+
+  let properties = '', started = {}, rules = {}, mark = 1;
+  function fillSettings() {  // from the page's own list, with how the game comes
+    if (properties) return;
+    const all = MINECRAFT.flatMap(([, , , ...groups]) => groups.flatMap(([, ...list]) => list)).filter(Array.isArray), mine = { motd: 'oakcraft, come on in', difficulty: 'normal', 'view-distance': '12' };
+    properties = all.filter(([key]) => !key.startsWith('rule:')).map(([key, , , , usual]) => key + '=' + (mine[key] ?? usual ?? '')).join('\n') + '\n';
+    for (const [key, , , , usual] of all) if (key.startsWith('rule:')) try { rules[key.slice(5)] = JSON.parse(usual); } catch { rules[key.slice(5)] = usual; }
+    rules.keep_inventory = true;
+    started = lines(properties);
+  }
+  const lines = (text) => Object.fromEntries(text.split('\n').filter((line) => line.includes('=')).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  function files(server, body) {
+    const { op, kind, file } = body;
+    if (op === 'players') return server.list;
+    if (server.id === 'zomboid') refuse(NOT_HERE, 403);
+    if (op === 'read' || op === 'write') {
+      fillSettings();
+      if (body.path !== 'server.properties') refuse(NOT_HERE, 403);
+      if (op === 'write') {
+        properties = body.text;
+        mark++;
+        const now = lines(properties);
+        if (server.status === 'offline') started = now;
+        server.unapplied = Object.keys({ ...started, ...now }).filter((key) => started[key] !== now[key]);
+        server.max = Number(started['max-players']) || server.max;
+      }
+      return { path: body.path, mark: 'demo-' + mark, text: properties, versions: [], locked: true };
+    }
+    if (op === 'extras') return extras();
+    if (op === 'world') {
+      const name = String(body.name || '').trim();
+      if (body.do === 'remove') addons.worlds = addons.worlds.filter((one) => one.now || one.name !== name);
+      else {
+        if (!/^[\w -]{1,40}$/.test(name)) refuse('use letters, numbers, spaces and dashes for the name, at most 40 of them.', 400);
+        if (body.do === 'new' && addons.worlds.some((one) => one.name.toLowerCase() === name.toLowerCase())) refuse('there\'s something with that name already. pick another one.');
+        addons.pending = [...addons.pending.filter((one) => one.kind !== 'worlds'), { do: body.do, kind: 'worlds', file: name }];
+      }
+    } else if (['on', 'off', 'remove', 'cancel'].includes(op)) {
+      const now = kind !== 'worlds' && addons[kind].find((one) => one.file === file);
+      drop(kind, file);
+      if (op !== 'cancel' && !(now && op !== 'remove' && now.on === (op === 'on'))) addons.pending.push({ do: op, kind, file });
+    } else if (op === 'clear') Object.assign(addons, { pending: [], next: null });
+    else if (op === 'empty') addons.trash = [];
+    else if (op === 'restore') {
+      const one = addons.trash.find((other) => other.id === body.id);
+      if (one) { addons.trash = addons.trash.filter((other) => other !== one); addons.pending.push({ do: 'add', kind: one.kind, file: one.file }); }
+    } else refuse(NOT_HERE, 403);
+    return extras();
+  }
+
+  // Some of Zomboid's own settings, as "key | how the game comes | what it is now, if that's something else | what it can be". Two numbers are the
+  // lowest and highest, words with slashes are a menu that counts from 1, and without anything it's a switch.
+  const LOTS = 'none/insanely rare/extremely rare/rare/normal/common/abundant';
+  const OPTIONS = {
+    game: `Open|true|false;MaxPlayers|32|16|1 100;Password|||text;PauseEmpty|true;Public|false;PublicName|My PZ Server|knoxtown|text;PublicDescription||a quiet town with loud neighbours|text;ServerWelcomeMessage|Welcome to Project Zomboid Multiplayer!|welcome to knoxtown. shut the door behind you.|text;PVP|true|false;SafetySystem|true;ShowSafety|true;PVPMeleeDamageModifier|30.0||0 500;PVPFirearmDamageModifier|50.0||0 500;PlayerSafehouse|false|true;SafehouseAllowTrepass|true;SafehouseAllowLoot|true|false;SafehouseAllowFire|true;SafehouseAllowRespawn|false|true;SleepAllowed|false|true;SleepNeeded|false;FastForwardMultiplier|40.0||1 100;PlayerRespawnWithSelf|false;GlobalChat|true;VoiceEnable|true;AnnounceDeath|false|true;Voice3D|true;VoiceMaxDistance|100.0||0 100000;DisplayUserName|true;ShowFirstAndLastName|false;MouseOverToSeeDisplayName|true;NoFire|false;AllowDestructionBySledgehammer|true;SledgehammerOnlyInSafehouse|false;ItemNumbersLimitPerContainer|0||0 9000;SpeedLimit|70.0||10 150;DisableVehicleTowing|false;Faction|true;FactionDaySurvivedToCreate|0||0 2147483647;SaveWorldEveryMinutes|0|20|0 2147483647;PerkLogs|true;DoLuaChecksum|true`,
+    world: `Zombies|4|5|insane/very high/high/normal/low/none;ZombieRespawn|2|3|high/normal/low/none;ZombieLore.Speed|3||sprinters/fast shamblers/shamblers/random;ZombieLore.Strength|2||superhuman/normal/weak/random;ZombieLore.Toughness|2||tough/normal/fragile/random;ZombieLore.Transmission|1||blood and saliva/saliva only/everyone's infected/none;ZombieLore.Sight|2||eagle/normal/poor/random;ZombieLore.Hearing|2||pinpoint/normal/poor/random;ZombieLore.Memory|2||long/normal/short/none;ZombieLore.ZombiesDragDown|true;ElecShutModifier|14|60|-1 2147483647;WaterShutModifier|14|60|-1 2147483647;GeneratorSpawning|4||${LOTS};DayLength|3|4|15 minutes/30 minutes/1 hour/1 hour, 30 minutes/2 hours/3 hours/4 hours;StartMonth|7||january/february/march/april/may/june/july/august/september/october/november/december;NightDarkness|3||pitch black/dark/normal/bright;FoodLootNew|0.6|1.0|0 4;CannedFoodLootNew|0.6|1.0|0 4;WeaponLootNew|0.6||0 4;RangedWeaponLootNew|0.6||0 4;AmmoLootNew|0.6||0 4;MedicalLootNew|0.6||0 4;ToolLootNew|0.6|1.0|0 4;SurvivalGearsLootNew|0.6||0 4;HoursForLootRespawn|0|168|0 2147483647;MaximumLooted|50||0 200;MultiplierConfig.Global|1.0|2.0|0 1000;MultiplierConfig.GlobalToggle|true;CharacterFreePoints|0||-100 100;MinutesPerPage|2.0|1.0|0 60;StarterKit|false|true;MultiHitZombies|false;StatsDecrease|3||very fast/fast/normal/slow/very slow;EndRegen|3||very fast/fast/normal/slow/very slow;InjurySeverity|2||low/normal/high;Nutrition|true;BoneFracture|true;EnableVehicles|true;CarSpawnRate|3||none/very low/low/normal/high;CarGeneralCondition|2||very low/low/normal/high/very high;VehicleEasyUse|false;InitialGas|2||very low/low/normal/high/very high/full;Helicopter|2||never/once/sometimes/often;MetaEvent|2||never/sometimes/often;Alarm|4||never/extremely rare/rare/sometimes/often/very often;LockedHouses|6||never/extremely rare/rare/sometimes/often/very often;FarmingSpeedNew|1.0||0.1 100;FoodRotSpeed|3||very fast/fast/normal/slow/very slow;NatureAbundance|3||very poor/poor/normal/abundant/very abundant;Temperature|3||very cold/cold/normal/hot/very hot;Rain|3||very dry/dry/normal/rainy/very rainy;ErosionSpeed|3||very fast, 20 days/fast, 50 days/normal, 100 days/slow, 200 days/very slow, 500 days;Map.AllowMiniMap|false|true;Map.AllowWorldMap|true;Map.MapAllKnown|false;HoursForCorpseRemoval|216.0||-1 2147483647;FireSpread|true;ZombieConfig.PopulationMultiplier|0.65|0.15|0 4;ZombieConfig.RespawnHours|72.0|216.0|0 8760;ZombieConfig.RespawnUnseenHours|16.0|48.0|0 8760;ZombieConfig.RespawnMultiplier|0.1|0.05|0 1`,
+  };
+  const options = Object.fromEntries(Object.entries(OPTIONS).map(([which, text]) => [which, text.split(';').map((one) => {
+    const [key, usual, now, can] = one.split('|'), numbers = can && /^(-?[\d.]+) (-?[\d.]+)$/.exec(can);
+    return { key, usual, value: now || usual, later: which === 'world' || ['MaxPlayers', 'Public', 'PublicName', 'SaveWorldEveryMinutes', 'VoiceEnable'].includes(key), about: '',
+      ...(!can ? { kind: 'switch' } : can === 'text' ? { kind: 'text' } : numbers ? { kind: 'number', low: Number(numbers[1]), high: Number(numbers[2]) } : { kind: 'menu', choices: can.split('/').map((name, i) => [String(i + 1), name]) }) };
+  })]));
+  const PRESET = { Apocalypse: {}, Outbreak: { ZombieRespawn: '3', StarterKit: 'true', FoodLootNew: '1.0', 'MultiplierConfig.Global': '1.5' }, Rising: { Zombies: '5', ZombieRespawn: '4', 'ZombieLore.Strength': '3', 'ZombieLore.Toughness': '3', StarterKit: 'true' }, Extinction: { Zombies: '2', 'ZombieLore.Speed': '2', FoodLootNew: '0.4', CannedFoodLootNew: '0.4' } };
+  function asText(which) {
+    if (which === 'game') return options.game.map((one) => one.key + '=' + one.value).join('\n') + '\n';
+    const tables = {}, line = (one) => one.key.split('.').pop() + ' = ' + (one.kind === 'text' ? '"' + one.value + '"' : one.value) + ',';
+    for (const one of options.world) (tables[one.key.includes('.') ? one.key.split('.')[0] : ''] ||= []).push(line(one));
+    const { '': own, ...rest } = tables;
+    return 'SandboxVars = {\n' + own.map((one) => '    ' + one + '\n').join('') + Object.entries(rest).map(([name, all]) => '    ' + name + ' = {\n' + all.map((one) => '        ' + one + '\n').join('') + '    },\n').join('') + '}\n';
+  }
+  function zomboidOptions(server, { op, which, set, name }) {
+    if (server.id !== 'zomboid') refuse(NOT_HERE, 403);
+    if (op === 'read') return { ...options, presets: Object.keys(PRESET) };
+    if (op === 'things') return server.things;
+    if (op === 'text') return { text: asText(which) };
+    if (op === 'preset') return { values: { ...Object.fromEntries(options.world.map((one) => [one.key, one.usual])), ...PRESET[name] } };
+    if (op !== 'save') refuse(NOT_HERE, 403);
+    for (const [key, value] of Object.entries(set)) {
+      const one = options[which].find((other) => other.key === key);
+      if (!one || one.value === value) continue;
+      one.value = value;
+      if (one.later && server.status !== 'offline' && !server.unapplied.includes(which + ':' + key)) server.unapplied = [...server.unapplied, which + ':' + key];
+      if (key === 'MaxPlayers' && server.status === 'offline') server.max = Number(value);
+    }
+    return options;
+  }
+
+  // ---------- who has access ----------
+
+  function access(body) {
+    const one = helpers.find((helper) => helper.id === body.id), invite = { joined: null, invited: true, expired: false, invite_until: Date.now() + 7 * 86400000 };
+    const code = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => pick([...'ABCDEFGHJKMNPQRSTUVWXYZ23456789'])).join('')).join('-');
+    if (body.do === 'add') {
+      const name = String(body.name || '').trim();
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}$/.test(name)) refuse('a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores', 400);
+      if (helpers.some((helper) => helper.name.toLowerCase() === name.toLowerCase())) refuse('there\'s already a helper with that name');
+      const id = 'h' + Date.now();
+      helpers.push({ id, name, role: body.role, console: false, ...invite });
+      return { code: code(), id, helpers };
+    }
+    if (one && body.do === 'role') one.role = body.role;
+    if (one && body.do === 'console') one.console = body.on;
+    if (one && body.do === 'invite') { Object.assign(one, invite); return { code: code(), id: one.id, helpers }; }
+    if (one && body.do === 'remove') helpers = helpers.filter((helper) => helper !== one);
+    return { helpers, roles: ['moderator', 'viewer'] };
+  }
+
+  // ---------- the page asks ----------
+
+  const QUIET = { 'two-step': { on: false }, notifications: { key: '', you: '', devices: [] }, door: { state: 'off', ready: true }, pairing: { host: null, setup: '', until: null },
+    'panel-update': { current: 'demo', newest: null, checked: null, why: null, error: null, running: false, failed: false, lines: [] } };
+  function answer(url, body) {
+    const path = url.pathname.split('/api/')[1].split('/'), what = path.pop(), asked = (key) => url.searchParams.get(key) || '';
+    if (!path.length && what !== 'state') {
+      if (what === 'setup') return { open: false };
+      if (what === 'helpers') return access(body || {});
+      if (body && body.do && !['status', 'list'].includes(body.do)) refuse(NOT_HERE, 403);
+      return QUIET[what] || refuse('not found', 404);
+    }
+    const server = servers[path[0] || asked('server') || 'minecraft'] || refuse('not found', 404), { backups } = server.state;
+    if (!body) {
+      if (what === 'state') return state(server, asked('cursor'));
+      if (what === 'events') return { events: server.events };
+      if (what === 'history') return server.history;
+      if (what === 'outside') return { ...server.outside, hour: (server.outside.hour + (Date.now() - server.began) / 1000 / DAY[server.id] * 24) % 24 };
+      if (what === 'person') return server.people[asked('player')] || { played: 0, first: null, deaths: 0, travelled: 0, visits: [] };
+      if (what === 'search') return { more: false, lines: server.lines.filter((line) => line.text.toLowerCase().includes(asked('q').toLowerCase()) && (asked('in') !== 'chat' || line.chat)).reverse() };
+      refuse('not found', 404);
+    }
+    if (what === 'files') return files(server, body);
+    if (what === 'options') return zomboidOptions(server, body);
+    if (what === 'rules') { fillSettings(); return { rules }; }
+    if (what === 'rule') { fillSettings(); rules[body.rule] = body.value; return {}; }
+    if (what === 'player') return { reply: player(server, body) };
+    if (what === 'command') return { reply: command(server, body.command) };
+    if (what === 'event') return event(server, body);
+    if (what === 'lock') { server.locked = [...server.locked.filter((key) => key !== body.key), ...(body.on ? [body.key] : [])]; return { locked: server.locked }; }
+    if (what === 'whenempty') { server.waits = body.on ? { since: null, wait: server.state.empty_wait } : null; return {}; }
+    if (what === 'times') { backups.hours = [...body.hours].sort((a, b) => a - b); return { ok: true, hours: backups.hours }; }
+    if (what === 'schedule') { server.plan = body.on ? { day: body.day, hour: body.hour } : null; return { restarts_at: server.plan }; }
+    if (what === 'copies') {
+      if (body.do === 'add') refuse(NOT_HERE, 403);
+      if (body.do === 'remove') backups.copies = backups.copies.filter((copy) => copy.name !== body.name);
+      return { copies: backups.copies, address: '', user: '' };
+    }
+    if (what === 'cancel') {
+      if (!server.count) refuse('it\'s too late to cancel. it\'s already going ahead.');
+      clearTimeout(server.count);
+      server.count = 0;
+      tell(server, 'Never mind, ' + server.state.name + ' stays online.');
+      for (const one of server.job.steps) if (one.state === 'now') Object.assign(one, { state: 'failed', seconds: Math.round((Date.now() - one.began) / 1000) });
+      Object.assign(server.job, { step: 'done', cancelled: true, done: 'the server stayed online, and players were told.', ended: Date.now() });
+      return {};
+    }
+    if (working(server) || ['starting', 'stopping', 'restoring'].includes(server.status)) refuse('the server is busy with something else. try again when that\'s done.');
+    if (server.saving) refuse('a backup is running. try again when it\'s done.');
+    if (what === 'updates') return updates(server, body);
+    if (what === 'start') { Object.assign(server, { status: 'starting', since: Date.now() }); later(5, () => goOn(server, server.told)); }
+    else if (what === 'stop' || what === 'restart') { started = lines(properties); warned(server, what, body.why); }
+    else if (what === 'backup') save(server);
+    else if (what === 'delete') backups.items = backups.items.filter((one) => one.id !== body.backup);
+    else if (what === 'restore') {
+      const names = [...server.here];
+      for (const name of names) leave(server, name);
+      server.status = 'restoring';
+      later(6, () => { Object.assign(server, { status: 'starting', since: Date.now() }); note(server, 'a backup was restored'); later(5, () => goOn(server, names)); });
+    } else if (what === 'apply') apply(server);
+    else refuse(NOT_HERE, 403);
+    return {};
+  }
+
+  window.fetch = async (what, options = {}) => {
+    const url = new URL(what instanceof Request ? what.url : what, location.href);
+    if (url.origin !== location.origin) return real(what, options);
+    if (!url.pathname.startsWith('/api/')) return real(new URL(url.pathname.split('/').pop() + url.search, base), options);  // on the website the page is in a folder
+    await ready;
+    let status = 200, said, body = null;
+    if (options.method === 'POST') try { body = JSON.parse(options.body); } catch { body = {}; }
+    try { said = answer(url, body); } catch (error) {
+      if (!error.status) throw error;
+      status = error.status;
+      said = { error: error.message };
+    }
+    return new Response(JSON.stringify(said), { status, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  // The players' looks were drawn for this demo, in the order of their ids. None of them is from the game.
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(value) {
+    const asked = /^\/api\/(\w+)\/skin\?player=0*(\w+)/.exec(value), drawn = asked && asked[1] === 'minecraft' && /^[1-5]$/.test(asked[2]);
+    src.set.call(this, !asked ? value : drawn ? new URL('skins/' + asked[2] + '.png', base).href : 'data:,');  // without one, the page shows a letter
+  } });
+
+  // What only makes sense on a panel of your own isn't on the page. On the website, a line on top says what this is.
+  const style = document.createElement('style');
+  style.textContent = '#logout,#alertsLine,#pairBox,#releaseBox,#doorBox,#copyStart{display:none!important}' +
+    '#demoLine{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 18px;padding:max(8px,env(safe-area-inset-top)) 18px 8px;border-bottom:1px solid rgb(255 138 42/.4);background:rgb(28 18 10);color:var(--soft);font-size:14px;text-align:center}' +
+    '#demoLine a{color:var(--ink);line-height:32px;text-underline-offset:3px}';
+  document.head.append(style);
+  const home = document.currentScript.dataset.home;
+  if (home) {
+    const line = document.createElement('div'), link = document.createElement('a');
+    line.id = 'demoLine';
+    link.href = home;
+    link.textContent = 'get classypanel';
+    line.append('a demo with made-up servers. press anything.', link);
+    document.body.prepend(line);
+  }
+})();

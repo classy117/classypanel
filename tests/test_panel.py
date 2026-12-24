@@ -4138,6 +4138,21 @@ class DemoTest(unittest.TestCase):
         self.assertIn("/app.js", needs)
         self.assertEqual(needs - served, set())
 
+    def test_the_websites_demo_is_put_together(self):
+        """site/build.sh and demo.rs put demo.js in front of minecraft.js, and the website is in a folder, so nothing may ask for an address from the top."""
+        with tempfile.TemporaryDirectory() as out:
+            done = subprocess.run(["bash", f"{ROOT}/site/build.sh", out], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(f"{out}/demo/index.html", encoding="utf-8") as f:
+                page = f.read()
+            asks = re.findall(r'<(?:script|img|link)[^>]* (?:src|href)="([^"]+)"', page)
+            self.assertLess(asks.index("demo.js"), asks.index("minecraft.js"))
+            self.assertEqual([one for one in asks if one.startswith("/") or not os.path.exists(f"{out}/demo/{one}")], [])
+            with open(f"{out}/demo/style.css", encoding="utf-8") as f:
+                self.assertNotRegex(f.read(), r"url\(['\"]?/")
+        with open(f"{ROOT}/app/static/index.html", encoding="utf-8") as f:
+            self.assertIn('<script src="/minecraft.js"></script>', f.read())
+
 
 class OlderBashTest(unittest.TestCase):
     """bash 5.2, on Ubuntu 24.04 and Debian 12, can't read an apostrophe inside ${...} in a here-document. 5.3 can, so running it here wouldn't tell."""

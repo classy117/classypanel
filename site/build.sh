@@ -7,8 +7,20 @@ cd "$(dirname "$0")/.."
 mkdir -p "$out/guide" "$out/app/static" "$out/brand/screens"
 cp site/index.html "$out/"
 cp guide/index.html "$out/guide/"
+cp site/get.sh "$out/"
 cp app/static/{inter.woff2,inter-tight.woff2,jetbrains-mono.woff2,glow.png,favicon.svg,icon-app-256.png} "$out/app/static/"
-cp brand/screens/{overview,phone}.png "$out/brand/screens/"
+cp brand/screens/{overview.png,phone.png,clip.mp4,clip.png} "$out/brand/screens/"
+# the demo: the panel's own page, with a pretend server behind it. Its addresses are made relative, because the site is in a folder.
+mkdir -p "$out/demo/skins"
+cp app/static/*.{js,css,woff2,svg} app/static/{glow,icon-180}.png app/static/patch-notes.md desktop/demo.{js,json} "$out/demo/"
+cp desktop/skins/*.png "$out/demo/skins/"
+rm -f "$out/demo/sw.js"
+: > "$out/demo/names.js"
+: > "$out/demo/commands.js"  # the console's suggestions are made on a real server
+sed -E -e 's/@NAME@/demo/g' -e '/apple-touch-startup-image|rel="manifest"/d' -e 's/(href|src)="\/([^"]*)"/\1="\2"/g' \
+  -e 's#<title>[^<]*</title>#<title>classypanel demo</title>#' -e 's#<script src="minecraft.js">#<script src="demo.js" data-home="../"></script>\n&#' app/static/index.html > "$out/demo/index.html"
+sed -i -E "s#url\((['\"]?)/#url(\1#g" "$out/demo/style.css"
+grep -q 'demo.js' "$out/demo/index.html" || { echo "the demo has no pretend server"; exit 1; }
 # everything the pages point at has to be there
 missing=0
 while IFS= read -r file; do [ -e "$out/$file" ] || { echo "missing: $file"; missing=1; }; done < <(

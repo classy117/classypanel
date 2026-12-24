@@ -7,7 +7,7 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minut
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 let wasOffline = null;
-let current = localStorage.getItem('server') || '', cursor = '', last = null, timer = 0, asking = null, later = null, shown = '', busy = false, turn = 0;
+let current = (location.hash.match(/^#(?:console|backups)-([a-z0-9]+)$/) || [])[1] || localStorage.getItem('server') || '', cursor = '', last = null, timer = 0, asking = null, later = null, shown = '', busy = false, turn = 0;
 
 // Where you were when you left, if that's only just now.
 function recently() {
@@ -857,7 +857,10 @@ async function land() {
   if (view === 'config') showPart(open);
   address(view, 'replace', view === 'config' ? part : '');
   await loaded;
-  if (id === current && !coming) hideOld(false);
+  if (id !== current || coming) return;
+  hideOld(false);
+  if (headed) showSpot(headed);
+  headed = '';
 }
 
 $('loginForm').onsubmit = async (event) => {
@@ -1650,7 +1653,7 @@ function fresh() {
   if (sessionStorage.getItem('keepPage')) return sessionStorage.removeItem('keepPage');
   const away = recently();
   localStorage.removeItem('away');
-  if (SPOTS[location.hash.slice(1)]) return;  // a notification's part of the page comes first
+  if (spotIn(location.hash.slice(1))) return;  // a notification's part of the page comes first
   if (Object.values(NAMES).includes(String(away.page).split('-')[0])) {
     try { history.replaceState(null, '', location.pathname + (away.page && '#' + away.page)); } catch (error) { /* not allowed here */ }
     return;
@@ -1962,6 +1965,13 @@ document.addEventListener('change', (event) => {
 // Each page has its own address, so the back button works, and loading the page again brings you back to where you were.
 const NAMES = { main: '', players: 'players', mods: 'files', config: 'settings' };
 const SPOTS = { console: 'feeds', backups: 'backups' };  // parts of the overview that a notification can open
+// "console-zomboid" is the console of that server. Without a server, it's the one that's open.
+function spotIn(where) { const [spot, id] = where.split('-'); return SPOTS[spot] && { spot, id }; }
+let headed = '';  // the part to show once the other server is in
+function showSpot(spot) {
+  if (spot === 'console') showFeed('log');
+  $(SPOTS[spot]).scrollIntoView({ block: 'center' });
+}
 function address(name, how, inside) {
   try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (name === 'config' ? spotOf(inside) : encodeURIComponent(inside)) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
 }
@@ -1974,14 +1984,17 @@ function openPage(name) {
 }
 function readable(name) { try { name = decodeURIComponent(name); } catch (error) { return ''; } return /^[^/]{1,50}$/.test(name) ? name : ''; }
 function follow() {
-  const where = location.hash.slice(1), spot = SPOTS[where], first = where.split('-')[0], inside = where.slice(first.length + 1), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
+  const where = location.hash.slice(1), to = spotIn(where), first = where.split('-')[0], inside = where.slice(first.length + 1), name = Object.keys(NAMES).find((key) => NAMES[key] === first) || 'main';
+  if (to && to.id && to.id !== current && last.servers.some((server) => server.id === to.id)) {
+    address(view, 'replace', view === 'config' ? part : person);
+    return leaveEditor(() => { headed = to.spot; if (view !== 'main') showView('main'); switchTo(to.id); });
+  }
   if (name !== view) showView(name);
   if (name === 'config') showPart(partAt(inside));
   if (name === 'players') showPerson(readable(inside));
-  if (!spot) return;
-  if (where === 'console') showFeed('log');
+  if (!to) return;
   address('main', 'replace');
-  $(spot).scrollIntoView({ block: 'center' });
+  showSpot(to.spot);
 }
 window.addEventListener('popstate', () => {
   closeAsk();
@@ -3600,6 +3613,7 @@ function drawApp() {
   $('alertsNote').textContent = 'windows has them turned off for classypanel. turn them on in its settings, under system and notifications, and then open this page again.';
   $('alertsApp').hidden = !app.notifications || !app.allowed;
   $('alertsClosed').checked = app.closed;
+  if (app.starts) setText('alertsClosedHow', 'it stays by the clock, and starts there with windows.');  // from app 2.0 on
 }
 window.addEventListener('classypanel-app', drawApp);
 $('alertsClosed').onchange = () => askApp($('alertsClosed').checked ? 'closed-on' : 'closed-off');

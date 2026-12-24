@@ -1946,11 +1946,16 @@ class Panel:
         for kind, trouble in troubles.items():
             old = before.get(kind)
             if trouble:
-                kept[kind] = {"id": kind, "title": trouble[0], "text": trouble[1], "open": OPENS.get(kind.partition("-")[0], ""),
+                kept[kind] = {"id": kind, "title": trouble[0], "text": trouble[1], "open": OPENS.get(kind.partition("-")[0], ""), "server": self.whose(kind),
                               "since": old["since"] if old else int(now * 1000)}
             elif trouble is None and old:
                 kept[kind] = old
         self.wrong_now = kept
+
+    def whose(self, kind):
+        """The server that a kind of trouble like "down-zomboid" is about, or nothing if it's about the computer."""
+        ident = kind.partition("-")[2]
+        return ident if ident in self.servers else ""
 
     def wrong_for(self, me):
         """Everything that's wrong for the owner. A helper only hears about a server that's down. Asking tells no other device."""
@@ -2015,6 +2020,10 @@ class Panel:
             found["test"] = ("A backup didn't pass its test", f"{name}: the newest backup may not be usable. Make a new one with \"back up now\".") if bad else False
         return found
 
+    def spot(self, kind):
+        """Where a pressed notification goes, like "console-zomboid"."""
+        return "-".join(filter(None, (OPENS.get(kind.partition("-")[0], ""), self.whose(kind))))
+
     def push(self, kind, title, text):
         """Send it to every device. True if at least one of them will get it."""
         return any([self.push_to(ident, kind, title, text)[0] for ident in list(self.devices)])
@@ -2025,7 +2034,7 @@ class Panel:
         if not device or not server:
             return False, "this device isn't on the list any more. switch its notifications off and on."
         try:
-            reply = self.online(server, push.message(device, self.push_key, kind[:32], title, text[:500], OPENS.get(kind.partition("-")[0], "")))
+            reply = self.online(server, push.message(device, self.push_key, kind[:32], title, text[:500], self.spot(kind)))
         except Problem as problem:
             print(f"notifications: {problem}", file=sys.stderr, flush=True)
             return False, str(problem)

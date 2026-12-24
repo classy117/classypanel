@@ -2002,7 +2002,7 @@ class UpdatesTest(FilesTest):
         self.wait_for(lambda: len(ask()[1]["alerts"]) == 2)
         found = {a["id"]: a for a in ask()[1]["alerts"]}
         down = found["down-minecraft"]
-        self.assertEqual((down["open"], found["backup-minecraft"]["open"]), ("console", "backups"))
+        self.assertEqual((down["open"], down["server"], found["backup-minecraft"]["open"]), ("console", "minecraft", "backups"))
         self.assertAlmostEqual(down["since"] / 1000, time.time(), delta=20)
         self.assertEqual([a["id"] for a in ask(headers=riley)[1]["alerts"]], ["down-minecraft"])  # the rest is the owner's
         time.sleep(0.3)
@@ -2096,7 +2096,7 @@ class UpdatesTest(FilesTest):
         self.put("copies", copied(4) + "\n" + copied(0, "ERROR: deskpc could not make or verify a copy. See log.txt there."))
         self.wait_for(self.pushed.copy)
         message = read(self.pushed[0][2])
-        self.assertEqual((message["title"], message["open"]), ("deskpc hasn't copied a backup", "backups"))
+        self.assertEqual((message["title"], message["open"]), ("deskpc hasn't copied a backup", "backups-minecraft"))
         self.assertIn("4 days", message["text"])
 
     def test_having_to_wait_is_not_an_emergency(self):

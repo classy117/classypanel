@@ -159,7 +159,7 @@ function tile(event, off) {
 // app.js calls this once, when the page is there.
 function wireEvents() {
   $('eventsOpen').onclick = openEvents;
-  if (window.IntersectionObserver) new IntersectionObserver(([one]) => { if (panes.overView) { panes.overView.near = one.isIntersecting; wake(); } }).observe($('overView'));
+  if (window.IntersectionObserver) new IntersectionObserver((all) => { if (panes.overView) { panes.overView.near = all.at(-1).isIntersecting; wake(); } }).observe($('overView'));
   $('eventsView').onclick = (event) => panes.eventsView?.press(event);
   $('eventsClose').onclick = () => $('events').close();
   $('events').onclose = () => { picked = null; delete panes.eventsView; wake(); };

@@ -137,7 +137,7 @@ document.getElementById('copy').onclick = async (event) => {
 };
 // the clip plays by itself while it's in view, unless you asked for less movement
 const clip = document.querySelector('video');
-if (!matchMedia('(prefers-reduced-motion:reduce)').matches) new IntersectionObserver(([seen]) => { if (seen.isIntersecting) clip.play().catch(() => {}); else clip.pause(); }, { threshold: .3 }).observe(clip);
+if (!matchMedia('(prefers-reduced-motion:reduce)').matches) new IntersectionObserver((all) => { if (all.at(-1).isIntersecting) clip.play().catch(() => {}); else clip.pause(); }, { threshold: .3 }).observe(clip);
 // the link next to the download opens the answer too
 const answer = () => { if (location.hash === '#windows-says') document.getElementById('windows-says').open = true; };
 addEventListener('hashchange', answer);

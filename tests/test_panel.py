@@ -54,6 +54,7 @@ echo "$*" >> "$FAKE/calls"
 case "$1" in
   show)
     for unit in "${@:2}"; do
+      [ -f "$FAKE/show-$unit" ] && { cat "$FAKE/show-$unit"; echo; continue; }
       case "$unit" in
         -p) break;;
         minecraft.service) printf 'Id=%s\\nActiveState=%s\\nMainPID=0\\nActiveEnterTimestampMonotonic=%s\\nNRestarts=%s\\nInvocationID=%s\\n\\n' $unit "$(cat "$FAKE/active")" "$(cat "$FAKE/since")" "$(cat "$FAKE/restarts" 2>/dev/null)" "$(cat "$FAKE/run" 2>/dev/null)";;
@@ -236,6 +237,8 @@ class FakeGame:
                     send(ident, 0, (f"The time is {self.sky['time']}" if self.old else f"Timeline minecraft:day is at {self.sky['time']} tick(s)").encode() if self.old == text.endswith("daytime") else b"Unknown or incomplete command")
                 elif text == "players":  # Project Zomboid
                     send(ident, 0, ("Players connected (%d): \n" % self.online + "-classy117\n" * self.online).encode())
+                elif text == "list" and not self.online:  # Minecraft
+                    send(ident, 0, b"There are 0 of a max of 20 players online: ")
                 elif text.startswith("servermsg "):
                     send(ident, 0, b"Message sent.")
                 elif " summon " in text:
@@ -825,6 +828,11 @@ class PanelTest(unittest.TestCase):
         self.assertIn("events", self.ask("/api/state")[1]["can"])
         for do, command in (("rain", "weather rain"), ("storm", "weather thunder"), ("clear", "weather clear"), ("sunrise", "time set 23500"), ("sunset", "time set 12500"), ("midnight", "time set 18000")):
             self.assertEqual((send(do=do), self.game.commands[-1]), ((200, {"ok": True}), command))
+        self.assertFalse([line for line in self.game.commands if line.startswith("tick")])  # someone is on, so the world runs
+        self.game.online = 0
+        self.assertEqual(send(do="clear")[0], 200)
+        self.assertEqual(self.game.commands[-2:], ["weather clear", "tick sprint 120"])  # wakes a paused world, or it would go on raining
+        self.game.online = 1
         me = {"who": "classy117"}
         for body, command in (({"do": "hiss", **me}, "execute as classy117 at @s run playsound "), ({"do": "dark", **me}, "effect give classy117 minecraft:darkness 15"),
                               ({"do": "item", **me, "what": "diamond", "amount": 5}, "give classy117 minecraft:diamond 5")):
@@ -940,6 +948,25 @@ class PanelTest(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(self.dir, "warned")))  # so mc-save.sh doesn't do it again
             with open(os.path.join(self.dir, "notice")) as f:
                 self.assertIn("is restarting. Reason: a {new} mod. Try again in a minute." if action == "restart" else "is off for now", f.read())
+
+    def test_a_second_game_starts_only_when_it_fits(self):
+        self.stop()
+        with open(os.path.join(self.dir, "config")) as f:
+            config = json.load(f)
+        config["servers"][1].update(unit="zomboid.service", players="zomboid")
+        self.put("config", json.dumps(config))
+        self.launch()
+        self.sign_in()
+        self.put("show-minecraft.service", f"Id=minecraft.service\nActiveState=inactive\nMemoryMax={2 ** 50}\n")
+        self.put("show-zomboid.service", f"Id=zomboid.service\nActiveState=active\nMemoryMax={2 ** 50}\n")
+        status, answer = self.ask("/api/minecraft/start", {})
+        self.assertEqual(status, 409, answer)
+        self.assertRegex(answer["error"], r"isn't enough memory for .* right now.* while .* is on")
+        self.assertEqual([c for c in self.calls() if "start minecraft.service" in c], [])
+        self.put("show-zomboid.service", f"Id=zomboid.service\nActiveState=active\nMemoryMax={2 ** 20}\n")
+        self.put("show-minecraft.service", f"Id=minecraft.service\nActiveState=inactive\nMemoryMax={2 ** 20}\n")
+        self.assertEqual(self.ask("/api/minecraft/start", {})[0], 200)
+        self.assertTrue([c for c in self.calls() if "start minecraft.service" in c])
 
     def test_cancel_a_countdown(self):
         self.stop()
@@ -4047,6 +4074,56 @@ class NewPanelUnitsTest(unittest.TestCase):
         for name in ("classypanel-updates.service", "classypanel-lists@.service", "minecraft-doorman.service"):
             with open(f"{ROOT}/deploy/{name}") as f:
                 self.assertEqual(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), ["-@BASE@"], name)
+
+
+class RoomTest(unittest.TestCase):
+    """Any number of games can be on, as long as the memory is there."""
+
+    def setUp(self):
+        sys.path.insert(0, f"{ROOT}/app")
+        import room
+        sys.path.pop(0)
+        self.room, self.free, self.anon = room, 14, {}
+        self.found = {"mc": {"Id": "mc", "ActiveState": "active", "MemoryMax": "infinity", "ExecStart": "java -Xmx5G -jar x.jar", "ControlGroup": "/mc"},
+                      "pz": {"Id": "pz", "ActiveState": "inactive", "MemoryMax": str(6 * 2 ** 30), "ControlGroup": ""},
+                      "third": {"Id": "third", "ActiveState": "inactive", "MemoryMax": str(4 * 2 ** 30), "ControlGroup": ""}}
+        self.anon["mc"] = 1
+        real = lambda path: f"MemAvailable: {int(self.free * 2 ** 20)} kB" if path == "/proc/meminfo" else f"anon {self.anon[path.split('/')[-2]] * 2 ** 30}\nfile 9" if path.endswith("memory.stat") else ""  # noqa: E731
+        for name, value in (("ask", lambda units: self.found), ("text", real)):
+            patch = unittest.mock.patch.object(room, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_two_fit_and_three_do_not(self):
+        self.assertIsNone(self.room.short("pz", ["mc", "third"]))
+        self.free = 9  # minecraft has 1 now, and can still get nearly 5 more
+        wants, left, on = self.room.short("pz", ["mc", "third"])
+        self.assertEqual((wants // 2 ** 30, left // 2 ** 30, on), (6, 4, ["mc"]))
+        self.free, self.found["third"]["ActiveState"] = 14, "activating"
+        self.assertEqual(self.room.short("pz", ["mc", "third"])[2], ["mc", "third"])
+
+    def test_alone_it_always_starts(self):
+        self.free, self.found["mc"]["ActiveState"] = 1, "inactive"
+        self.assertIsNone(self.room.short("pz", ["mc", "third"]))
+        del self.found["pz"]["MemoryMax"]
+        self.found["mc"]["ActiveState"] = "active"
+        self.assertIsNone(self.room.short("pz", ["mc"]))  # nothing says what it may use
+
+    def test_what_is_on_itself_gives_back_what_it_has(self):
+        self.free, self.found["pz"]["ActiveState"], self.found["pz"]["ControlGroup"], self.anon["pz"] = 7, "active", "/pz", 4
+        self.assertIsNone(self.room.short("pz", ["mc"]))
+
+    def test_only_a_clear_no_stops_a_service(self):
+        for unit in ("deploy/zomboid/zomboid.service", "deploy/zomboid/minecraft-room.conf"):
+            with open(f"{ROOT}/{unit}") as f:
+                line = re.search(r"^ExecStartPre=\+/bin/sh -c '(.*room\.py.*)'$", f.read(), re.M)[1].replace("$$", "$")
+            with tempfile.TemporaryDirectory() as folder:
+                for code, starts in ((0, 0), (75, 1), (1, 0), (2, 0)):
+                    with open(f"{folder}/room.py", "w") as f:
+                        f.write(f"raise SystemExit({code})")
+                    self.assertEqual(subprocess.run(["sh", "-c", line.replace("/opt/classypanel", folder)]).returncode, starts, (unit, code))
+        done = subprocess.run([sys.executable, "-I", f"{ROOT}/app/room.py", "x.service"], capture_output=True, text=True, env={"CLASSYPANEL_CONFIG": "/nonexistent", "PATH": "/usr/bin:/bin"})
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 class DemoTest(unittest.TestCase):

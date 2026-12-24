@@ -43,7 +43,8 @@ const DRAWN = {
   leave: 'M20 12H5M11 5.6L4.6 12l6.4 6.4',
 };
 
-const eventful = () => Boolean(last && EVENTS[gameOf()] && last.can?.includes('events') && owner() && last.status === 'online');
+const acts = () => owner() || last.version === 'demo';  // the owner, and who looks around in the Windows app's demo
+const eventful = () => Boolean(last && EVENTS[gameOf()] && last.can?.includes('events') && acts() && last.status === 'online');
 const gameOf = () => (last.can?.includes('options') ? 'zomboid' : 'minecraft');
 let picked = null, things = {}, helicopters = {};  // the event that's asking: { event, who, what, level }, what there is to give on each server, and until when one is flying
 
@@ -706,7 +707,7 @@ function lookOutside(id) {
 }
 // The strip on the overview, and the button that opens the actions. With the server off it's dark in there.
 function drawStrip() {
-  const strip = $('eventsOpen'), there = Boolean(last && EVENTS[gameOf()] && last.can?.includes('events') && owner());
+  const strip = $('eventsOpen'), there = Boolean(last && EVENTS[gameOf()] && last.can?.includes('events') && acts());
   strip.hidden = !there;
   if (!there) { delete panes.overView; return; }
   strip.disabled = !eventful();

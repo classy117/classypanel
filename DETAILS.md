@@ -393,8 +393,8 @@ tab does this for you, as root through `classypanel-build-zomboid.service`: it a
   `/opt/zomboid/steam/cmd` and runs as the `zomboid` user. The one thing it needs from Ubuntu is `lib32gcc-s1`. It needs a 64-bit Intel or AMD computer.
 - Memory: Zomboid's heap is in `/opt/zomboid/heap` (4g to start). It's put back after every Steam update.
   If you make it bigger, give the whole server 2 GB more than that: `sudo systemctl edit zomboid.service`, with `MemoryMax=10G` under `[Service]` for 8g.
-- One at a time: Minecraft and Zomboid each refuse to start while the other runs, so they never fight over memory.
-  Stop one in the panel before you start the other.
+- Any number of servers can be on together, and each goes on and off by itself. Before one starts, `app/room.py` looks if the memory it may use is
+  still there, counting what the running ones may still grow. If not, the panel says how much is missing, and the service doesn't start either.
 - Ports: 16261 and 16262 (UDP), opened in ufw by the installer. Friends outside need them forwarded on the router too.
 - Settings: they come from two files in `/opt/zomboid/data/Server`: `NAME.ini` for the server and `NAME_SandboxVars.lua` for the
   world. The page mixes them, sorted by what they're about, and "edit as text" has both. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,

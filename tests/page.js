@@ -547,6 +547,8 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   dated(6, 1); sky = 'clear'; month = 6; hour = 5.6; assert.ok(fits('minecraft').includes('sunrise') && !fits('minecraft').includes('bell')); hour = 20.4; assert.ok(!fits('minecraft').includes('sunrise') && fits('minecraft').includes('bell'));
   assert.ok(!possible('zomboid').some((one) => one.days)); dated(12, 24); assert.ok(fits('zomboid').includes('sleigh') && fits('minecraft').includes('delivery') && !fits('minecraft').includes('lanterns')); global.Date = RealDate; sky = ''; hour = month = null;
   }
+  // A view that opens later still knows what played last, so it isn't the same one again
+  { localStorage.removeItem('scenes'); played = null; for (let i = 0; i < 40; i++) { const eye = director('minecraft', 500, 112), was = lately('minecraft').at(-1); eye.at(100); eye.at(100 + FIRST_SCENE[1] + 1); assert.notEqual(lately('minecraft').at(-1), was); played = null; } assert.equal(lately('minecraft').length, 6); }
   // Five quick presses find something, four don't
   { const there = () => document.body.children.filter((one) => one.className === 'parade').length; for (let i = 0; i < 4; i++) $('version').click(); assert.equal(there(), 0); $('version').click(); assert.equal(there(), 1); }
   // Who walks there can be tapped: a zombie goes down and gets up where it was, and then walks on

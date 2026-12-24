@@ -30,7 +30,7 @@ systemctl disable --now minecraft-backup.timer minecraft-check.timer classypanel
 rm -f /etc/systemd/system/{classypanel.service,classypanel-download.socket,classypanel-download@.service,classypanel-files.service,classypanel-files.socket,classypanel-updates.service,classypanel-updates.socket,minecraft-backup.service,minecraft-backup.timer,minecraft-check.service,minecraft-check.timer,minecraft-test.service,minecraft-doorman.service,minecraft-test-files.service,minecraft-restore@.service,minecraft-delete@.service,minecraft-backup-list.service,minecraft-backup-list.path,classypanel-build.service,classypanel-build-zomboid.service,classypanel-backup-times.service,classypanel-copies.service,classypanel-self-update.service,classypanel-lists@.service,classypanel-door.socket,classypanel-door.service,classypanel-door-switch.service}
 rm -f /etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf  # backup times chosen on the panel
 rmdir --ignore-fail-on-non-empty /etc/systemd/system/minecraft-backup.timer.d 2>/dev/null || true
-rm -f "/etc/systemd/system/$MC_UNIT.d/"{classypanel-doorman,classypanel-save,classypanel-mods,classypanel-start}.conf
+rm -f "/etc/systemd/system/$MC_UNIT.d/"{classypanel-doorman,classypanel-save,classypanel-mods,classypanel-start,classypanel-room}.conf
 rmdir --ignore-fail-on-non-empty "/etc/systemd/system/$MC_UNIT.d" 2>/dev/null || true
 rm -f /etc/polkit-1/rules.d/50-classypanel.rules
 # Stop sharing the panel on Tailscale, if tailscale.sh did. Tailscale itself stays.

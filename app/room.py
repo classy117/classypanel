@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Is there enough memory to turn on another game server?
+
+Any number of them can be on together, as long as each can get what it may use. The panel asks before it starts one, and says so
+on the page. The services ask too, with ExecStartPre, for a start from SSH or at boot:
+
+  room.py zomboid.service     ends with 75 and says why if it doesn't fit, and with 0 if it does or if that can't be told
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+CONFIG = os.environ.get("CLASSYPANEL_CONFIG", "/etc/classypanel/servers.json")
+COMMAND = os.environ.get("MC_COMMAND", "/opt/classypanel/minecraft-command")
+CGROUPS = "/sys/fs/cgroup"
+GB = 2 ** 30
+FULL = 75
+
+
+def text(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def ask(units):
+    out = subprocess.run(["systemctl", "show", *units, "-p", "Id,ActiveState,MemoryMax,ControlGroup,ExecStart"], capture_output=True, text=True, timeout=20).stdout
+    found = [dict(line.split("=", 1) for line in block.splitlines() if "=" in line) for block in out.split("\n\n")]
+    return {one["Id"]: one for one in found if "Id" in one}
+
+
+def most(info):
+    """The most this server may use, in bytes, or 0 if nothing says so. Java needs some on top of what the game gets."""
+    if info.get("MemoryMax", "").isdigit():
+        return int(info["MemoryMax"])
+    start = info.get("ExecStart", "")
+    heap = re.search(r"-Xmx(\d+)([GgMm])", text(COMMAND) if "/start.py" in start else start)
+    return int(int(heap[1]) * (GB if heap[2] in "Gg" else 2 ** 20) * 1.1) + 300 * 2 ** 20 if heap else 0
+
+
+def used(info):
+    """What it has now. Not the files Linux keeps in memory for it: those make room when something needs it."""
+    group = info.get("ControlGroup", "")
+    found = re.search(r"^anon (\d+)", text(f"{CGROUPS}{group}/memory.stat"), re.M) if group else None
+    return int(found[1]) if found else 0
+
+
+def short(unit, others, spare=0):
+    """None if the server fits next to the others that are on. Otherwise what it may use, what's left for it, and which are on.
+    With nothing else on, it always may start: then it's up to whoever chose its memory."""
+    found = ask([unit, *others])
+    mine, on = found.get(unit, {}), [one for one in others if found.get(one, {}).get("ActiveState") in ("active", "activating", "reloading")]
+    wants = most(mine)
+    if not on or not wants:
+        return None
+    free = int(re.search(r"MemAvailable:\s+(\d+) kB", text("/proc/meminfo"))[1]) * 1024 + used(mine)
+    left = free - spare - sum(max(0, most(found[one]) - used(found[one])) for one in on)  # the others can still grow
+    return None if wants <= left else (wants, max(0, left), on)
+
+
+def main(unit):
+    servers = {one["unit"]: one["name"] for one in json.loads(text(CONFIG))["servers"] if one.get("unit")}
+    lack = short(unit, [one for one in servers if one != unit])
+    if not lack:
+        return 0
+    print(f"Not enough memory: this server may use {lack[0] / GB:.1f} GB, and {lack[1] / GB:.1f} GB is left next to {' and '.join(servers[one] for one in lack[2])}. "
+          "Turn something off first, or give a game less memory.")
+    return FULL
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1]))
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as problem:
+        print(f"Couldn't tell how much memory is left, so it starts: {problem}")

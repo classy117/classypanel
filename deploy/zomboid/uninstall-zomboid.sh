@@ -7,7 +7,7 @@ set -euo pipefail
 systemctl stop zomboid.service 2>/dev/null || true
 systemctl disable -q --now zomboid-backup.timer zomboid-check.timer zomboid-backup-list.path zomboid-backup-list.service classypanel-zomboid.socket classypanel-workshop.socket classypanel-zomboid-download.socket classypanel-zomboid-copies.socket 2>/dev/null || true
 systemctl stop classypanel-zomboid.service classypanel-workshop.service 2>/dev/null || true
-rm -f /etc/systemd/system/zomboid.service /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf \
+rm -f /etc/systemd/system/zomboid.service /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf /etc/systemd/system/minecraft.service.d/classypanel-room.conf \
       /etc/systemd/system/classypanel.service.d/zomboid.conf /etc/polkit-1/rules.d/49-classypanel-zomboid.rules \
       /etc/systemd/system/zomboid-backup.service /etc/systemd/system/zomboid-backup.timer /etc/systemd/system/zomboid-restore@.service \
       /etc/systemd/system/zomboid-delete@.service /etc/systemd/system/zomboid-backup-list.service /etc/systemd/system/zomboid-backup-list.path \

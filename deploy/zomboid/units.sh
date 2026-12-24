@@ -26,7 +26,8 @@ if id "$copies_user" >/dev/null 2>&1; then
   install -m 644 classypanel-zomboid-copies@.service /etc/systemd/system/
 fi
 install -d -m 755 /etc/systemd/system/minecraft.service.d /etc/systemd/system/classypanel.service.d
-install -m 644 minecraft-one-at-a-time.conf /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf
+install -m 644 minecraft-room.conf /etc/systemd/system/minecraft.service.d/classypanel-room.conf
+rm -f /etc/systemd/system/minecraft.service.d/classypanel-one-at-a-time.conf  # before 1.55.0, only one game could be on
 install -m 644 classypanel-zomboid.conf /etc/systemd/system/classypanel.service.d/zomboid.conf
 install -m 644 49-classypanel-zomboid.rules /etc/polkit-1/rules.d/
 

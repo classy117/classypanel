@@ -1,5 +1,12 @@
 # Patch notes
 
+## 1.55.0: All together now (2026-12-23)
+- Improved: every server goes on and off by itself, and as many as you like can be on together. The panel only stops you when there isn't enough memory, and then it says how much is missing.
+- Fixed: with nobody on, minecraft kept raining after you pressed "clear sky". The game pauses an empty world, so the panel now wakes it for a moment to let the weather change.
+- Improved: the little scenes in the live view vary more. The panel remembers which ones played last, also when you come back later, and santa leaves more room for the others.
+- Improved: in the actions window, "give it" and the other last buttons always stay in sight, however long the list is.
+- Added: the demo in the windows app has a zomboid server too, and both have the live view and its actions. You get it with the app's next version.
+
 ## 1.54.0: Spring cleaning (2026-12-23)
 - Fixed: a password you type in zomboid's console, such as for a new account, no longer shows up in the logs.
 - Improved: on the players page the whole row opens a player, not only the name. That's a lot easier to hit on a phone.

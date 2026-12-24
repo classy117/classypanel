@@ -1,4 +1,4 @@
-//! A made-up server to look around in: the panel's real page, and answers from demo.json. It works without a panel and
+//! Two made-up servers to look around in, one of each game: the panel's real page, and answers from demo.json. It works without a panel and
 //! without the internet. Times in demo.json are how long ago something was.
 use crate::DEMO;
 use serde_json::{Value, json};
@@ -52,9 +52,16 @@ fn reply(status: u16, kind: &str, data: Vec<u8>) -> Response<Vec<u8>> {
 fn api(what: &str, query: &str, post: bool, body: &Value) -> (u16, Value) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
     let name = what.rsplit('/').next().unwrap_or(what);
-    let name = if post && body["op"] == "players" { "players" } else if post { "" } else { name };
-    let mut answers: Value = serde_json::from_str(ANSWERS).unwrap_or_default();
+    let name = match (post, body["op"].as_str()) {
+        (true, Some(op @ ("players" | "things"))) => op,
+        (true, _) if name == "event" => return (200, json!({"ok": true})),  // it plays in the window
+        (true, _) => "",
+        _ => name,
+    };
     let asked = |key: &str| form(query, key);
+    let server = what.split_once('/').map_or_else(|| asked("server"), |(id, _)| id.to_string());
+    let mut all: Value = serde_json::from_str(ANSWERS).unwrap_or_default();
+    let mut answers = all[if server == "zomboid" { "zomboid" } else { "minecraft" }].take();
     let mut said = match name {
         "person" => answers["people"][asked("player")].take(),
         "search" => {
@@ -62,6 +69,7 @@ fn api(what: &str, query: &str, post: bool, body: &Value) -> (u16, Value) {
             let lines = answers["state"]["log"]["lines"].as_array_mut().map(std::mem::take).unwrap_or_default();
             json!({"more": false, "lines": lines.into_iter().rev().filter(|line| line["text"].as_str().is_some_and(|text| text.to_lowercase().contains(&words))).collect::<Vec<_>>()})
         }
+        "about" => all[name].take(),
         _ => answers[name].take(),
     };
     if said.is_null() {
@@ -123,5 +131,16 @@ mod tests {
         let person = api("minecraft/person", &format!("player={}&name=BlockyBea", bea["id"].as_str().unwrap()), false, &Value::Null).1;
         assert!(person["first"].as_i64().unwrap() < now && person["visits"][0][0].as_i64().unwrap() < now && person["visits"][0][1].is_null());
         assert_eq!(api("skin", "", false, &Value::Null).0, 404);
+        assert_eq!(api("about", "", false, &Value::Null).1["servers"].as_array().unwrap().len(), 2);
+        assert_eq!(state["id"], "minecraft");
+        assert_eq!(api("state", "server=zomboid&cursor=", false, &Value::Null).1["id"], "zomboid");
+        for id in ["minecraft", "zomboid"] {
+            assert_eq!(api(&format!("{id}/outside"), "glance=1", false, &Value::Null).1["weather"], "clear");
+            assert_eq!(api(&format!("{id}/event"), "", true, &json!({"do": "rain"})).0, 200);
+            assert_eq!(api(&format!("{id}/stop"), "", true, &json!({})).0, 403);
+        }
+        assert!(!api("zomboid/options", "", true, &json!({"op": "things"})).1["items"].as_array().unwrap().is_empty());
+        let rosie = &api("zomboid/files", "", true, &json!({"op": "players"})).1["players"][0];
+        assert!(api("zomboid/person", &format!("player={}", rosie["id"].as_str().unwrap()), false, &Value::Null).1["killed"].is_i64());
     }
 }

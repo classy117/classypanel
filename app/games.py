@@ -152,7 +152,13 @@ class Minecraft(Game):
     def happen(self, ask, do, who, what, amount):
         shape = self.events[do][0]
         if "{who}" not in shape:
-            return ask([shape])[0]
+            # With nobody on, the game pauses, and then new weather is only noted down: it would go on raining until somebody joins. A few seconds
+            # of the world, as fast as it can, are enough for it to change. The time of day doesn't need that.
+            empty = do in ("rain", "storm", "clear") and re.search(r"\b0 of a max\b", ask(["list"])[0])
+            said = ask([shape])[0]
+            if empty:
+                ask(["tick sprint 120"])  # versions that don't know this one don't pause either
+            return said
         if "passed" not in ask([f"execute if entity @a[name={who}]"])[0].lower():
             return "No player was found"
         if do == "monsters":

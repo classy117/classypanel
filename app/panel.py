@@ -39,6 +39,7 @@ import packs  # noqa: E402
 import passkey  # noqa: E402
 import push  # noqa: E402
 import qr  # noqa: E402
+import room  # noqa: E402
 
 CONFIG = os.environ.get("CLASSYPANEL_CONFIG", "/etc/classypanel/servers.json")
 PASSWORD_FILE = os.environ.get("CLASSYPANEL_PASSWORD", "/etc/classypanel/password")
@@ -1689,6 +1690,8 @@ class Panel:
             elif action in ("stop", "restart") and self.online_players(server, 3):
                 self.begin(server, "warning", self.run_power, action, why)
             elif action in ("start", "stop", "restart"):
+                if action == "start":
+                    self.need_room(server)
                 self.notice(server, action, why)
                 unit_action(action, server["unit"])
             elif action == "backup" and server.get("backup_unit"):
@@ -2596,9 +2599,7 @@ class Panel:
             raise Problem("not yet: " + ". ".join(p["text"] for p in found["problems"][:5]) + ".", 422)
         if self.backing_up(server):
             raise Problem("a backup is running. wait for it to finish.")
-        for other in self.servers.values():
-            if other is not server and other.get("unit") and unit_info(other["unit"]).get("ActiveState") in ("active", "activating"):
-                raise Problem(f"{other['name']} is running, and there's room for one game at a time. stop it first.")
+        self.need_room(server)
         self.sure_players(server)
         agreed = body.get("players")
         self.begin(server, "backup", self.run_mods, found, agreed if isinstance(agreed, int) else 0)
@@ -2730,6 +2731,15 @@ class Panel:
             power = steps and steps <= {"warning", "stop", "restart", "starting"}
             raise Problem(f"the server is already {'restarting' if 'restart' in steps else 'stopping'}. wait for that to finish." if power else
                           "the panel is busy with mods or an upgrade. wait for that to finish.")
+
+    def need_room(self, server):
+        """Any number of servers can be on, as long as the memory is there. One too many could take the others down with it."""
+        names = {other["unit"]: other["name"] for other in self.servers.values() if other is not server and other.get("unit")}
+        lack = room.short(server["unit"], list(names), 512 * 2 ** 20)
+        if lack:
+            on = " and ".join(names[unit] for unit in lack[2])
+            raise Problem(f"there isn't enough memory for {server['name']} right now. it may use {lack[0] / 2 ** 30:.1f} gb, and {lack[1] / 2 ** 30:.1f} gb is left while {on} is on. "
+                          "turn something off first, or give a game less memory.")
 
     def plan(self, server, job, *steps):
         """Set out the steps for the page. "seconds" is how long a finished one took, "expect" how long it usually takes."""
@@ -2884,6 +2894,7 @@ class Panel:
             raise Problem("not yet: " + ". ".join(p["text"] for p in found["problems"][:5]) + ".", 422)
         if unit_info(server["backup_unit"]).get("ActiveState") == "activating":
             raise Problem("a backup is running. wait for it to finish.")
+        self.need_room(server)
         tested = passed(found) or not server.get("test_unit")
         online = self.sure_players(server)
         if online and found["next"]:

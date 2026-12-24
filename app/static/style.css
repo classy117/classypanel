@@ -588,7 +588,11 @@ footer>:not(#whoami){white-space:nowrap}
 #eventWhat i{font-style:normal;font-weight:350;color:var(--dim)}
 #eventWho .one{padding-left:10px;text-transform:none}
 #eventWho .face{width:24px;height:24px;border-radius:5px;font-size:13px}
-#eventGo{width:100%;margin-top:24px}
+/* it stays in sight at the bottom, also while what there is to pick is longer than the window */
+#eventStep .foot{position:sticky;z-index:1;bottom:-24px;margin:0 -24px -24px;padding:24px;background:linear-gradient(to bottom,transparent,rgb(22 22 22) 24px)}
+#eventStep .foot:has([hidden]){display:none}
+#eventGo{width:100%}
+#eventGo:disabled{opacity:1;background-color:#3a3a38;border-color:#3a3a38;color:var(--dim)}
 #eventsStage{position:fixed;inset:0;width:100vw;height:100vh;height:100lvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;pointer-events:none}
 #eventsStage:not(:popover-open,.on){display:none}
 #eventsStage.on{display:block;z-index:40}

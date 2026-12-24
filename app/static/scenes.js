@@ -373,11 +373,18 @@ function possible(game) {
   const { night, low } = daylight(), early = hour !== null && hour < 12, now = { night: night > .6, day: night < .5, low: low > .6, dawn: low > .6 && early, dusk: low > .6 && !early }, today = season();
   return SCENES[game].filter((one) => (!one.sky || one.sky.includes(sky)) && (!one.when || now[one.when]) && (!one.days || one.days === today));
 }
+// The last few of each game, for every view and also the next time the page opens. Otherwise each visit could start with the same one.
+let played = null;
+function lately(game) {
+  try { played ||= JSON.parse(localStorage.getItem('scenes')); } catch { }
+  if (!played || typeof played !== 'object') played = {};
+  return Array.isArray(played[game]) ? played[game] : (played[game] = []);
+}
 // Gives a view its scenes. "turn" is the one that plays now, "stroll" since when the one who's always there walks, and "seen" how well you see them.
 function director(game, w, h) {
   let next = 0, turn = null, stroll = null, over = 0, poked = -99, waited = 0;
-  const before = [], pause = game === 'zomboid' ? 2.6 : 0;  // a zombie you tap goes down for a moment, someone in Minecraft jumps and walks on
-  const begin = (one, now) => { turn = { one, from: now, kept: one.set ? one.set(w, h) : null, flip: !one.fixed && Math.random() < .5 }; before.push(one.id); };
+  const before = lately(game), pause = game === 'zomboid' ? 2.6 : 0;  // a zombie you tap goes down for a moment, someone in Minecraft jumps and walks on
+  const begin = (one, now) => { turn = { one, from: now, kept: one.set ? one.set(w, h) : null, flip: !one.fixed && Math.random() < .5 }; before.push(one.id); before.splice(0, before.length - 6); try { localStorage.setItem('scenes', JSON.stringify(played)); } catch { } };
   const rests = (now) => waited + Math.min(pause, now - poked);
   return {
     start(id, now = performance.now() / 1000) { const one = SCENES[game].find((scene) => scene.id === id); if (one) begin(one, now); },
@@ -387,8 +394,8 @@ function director(game, w, h) {
       next ||= now + some(...FIRST_SCENE);
       if (turn && now - turn.from > turn.one.time + .5) { turn = null; stroll = over = now; waited = 0; poked = -99; next = now + some(...NEXT_SCENE); }
       if (!turn && now > next && now - poked > 3) {
-        // Not one of the last few again. What belongs to this weather or this hour comes up twice as often, and what belongs to today four times.
-        const fits = possible(game), late = before.slice(-Math.min(6, Math.floor(fits.length / 2))), all = fits.filter((one) => !late.includes(one.id) && (!one.rare || Math.random() < .25)).flatMap((one) => Array(one.days ? 4 : one.when || one.sky && !one.sky.includes('clear') ? 2 : 1).fill(one));
+        // Not one of the last few again. What belongs to this weather, this hour or today comes up twice as often.
+        const fits = possible(game), late = before.slice(-Math.min(6, Math.floor(fits.length / 2))), all = fits.filter((one) => !late.includes(one.id) && (!one.rare || Math.random() < .25)).flatMap((one) => Array(one.days || one.when || one.sky && !one.sky.includes('clear') ? 2 : 1).fill(one));
         if (all.length) begin(all[Math.floor(Math.random() * all.length)], now); else next = now + 20;
       }
       if (!turn) return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: stroll === null ? 1 : Math.min(1, now - over), poked: now - poked };

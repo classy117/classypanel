@@ -6,8 +6,8 @@ Wants=network-online.target
 [Service]
 User=zomboid
 WorkingDirectory=/opt/zomboid/server
-# This computer has room for one game at a time, so it won't start while Minecraft runs.
-ExecStartPre=+/bin/sh -c 'if systemctl is-active -q minecraft.service; then echo "Minecraft is running. Stop it first, so both fit in memory."; exit 1; fi'
+# Other games may be on at the same time, if there's memory for it. If that can't be told, it starts.
+ExecStartPre=+/bin/sh -c '/usr/bin/python3 -I /opt/classypanel/room.py %n; [ $$? -ne 75 ]'
 ExecStart=/opt/classypanel/zomboid-start.sh
 ExecStop=/usr/bin/python3 -I /opt/classypanel/zomboid-stop.py
 TimeoutStartSec=5min

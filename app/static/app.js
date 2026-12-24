@@ -204,6 +204,9 @@ async function spin(button, work, label) {
     if (label && button.textContent === label) button.textContent = before;
   }
 }
+// Every wheel goes by the same clock. So one that's drawn again, at the next step or on another page, goes on where the last one was.
+function inStep(here) { for (const one of here.getAnimations?.({ subtree: true }) || []) if (one.animationName === 'spin') one.startTime = 0; }
+document.addEventListener('animationstart', (event) => { if (event.animationName === 'spin') inStep(event.target); });
 function wheel(button, on) {
   button.classList.toggle('busy', on);
   if (on) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy');
@@ -2894,7 +2897,8 @@ const jobKey = (data) => data.time + data.step;
 function closeJob() { localStorage.setItem('closedJob', jobKey(job)); $('job').hidden = true; }
 let job = null, movingSince = 0, ahead = 0;  // ahead: how far the server's clock is in front of this one
 function drawJob(data) {
-  ahead = last.now - Date.now();
+  const clocks = last.now - Date.now();
+  if (Math.abs(clocks - ahead) > 1500) ahead = clocks;  // an answer that took a little longer isn't another time, or the progress would go back and forth
   const moving = ['starting', 'stopping'].includes(last.status) ? last.status : null;  // a plain start, stop or restart
   if (!moving) movingSince = 0; else if (!movingSince) movingSince = last.now;
   job = moving && !(data && !['ready', 'done', 'failed'].includes(data.step)) ? { step: 'moving', time: last.now, steps: [{ id: moving, label: 'the server is ' + moving, state: 'now', began: movingSince, expect: 20 }] } : data;
@@ -2967,6 +2971,7 @@ function drawSteps() {
       fresh.append(mark, make('span', '', step.label), make('time'));
       if (step.state === 'now') { const bar = make('progress'); bar.max = 100; bar.setAttribute('aria-label', step.label); fresh.append(bar, make('small')); }
       if (row) row.replaceWith(fresh); else list.append(fresh);
+      if (step.state === 'now') inStep(fresh);
       row = fresh;
     }
     const time = row.querySelector('time');
@@ -2996,7 +3001,7 @@ function drawShort() {
   const part = typeof step.percent === 'number' ? step.percent / 100 : Math.min(0.95, passed / step.expect);
   const total = steps.reduce((sum, s) => sum + s.expect, 0), done = steps.slice(0, at).reduce((sum, s) => sum + s.expect, 0) + part * step.expect;
   const left = total - done;
-  $('ring').style.strokeDasharray = (job.step === 'moving' ? 25 : Math.round(done / total * 100)) + ' 100';
+  $('ring').style.strokeDasharray = (job.step === 'moving' ? 25 : Math.max(0, done / total * 100).toFixed(2)) + ' 100';
   $('jobShort').querySelector('svg').classList.toggle('turning', job.step === 'moving');
   setText('jobStep', (single ? '' : 'step ' + (at + 1) + ' of ' + steps.length + ': ') + step.label);
   setText('jobLeft', span(passed) + ' so far' + (job.step === 'moving' ? '' : left > 10 ? ', about ' + (left > 90 ? Math.round(left / 60) + ' minutes' : Math.ceil(left / 10) * 10 + ' seconds') + ' left' : ', almost done'));

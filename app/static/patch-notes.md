@@ -2,6 +2,8 @@
 
 ## 1.55.1: From the play test (2026-12-24)
 - Improved: minecraft's player menu says "op" and "deop" now, like the game does.
+- Improved: zomboid's lightning button says what you get, a flash and thunder. The game itself doesn't draw a bolt. The gunshot says it's far away.
+- Fixed: the progress wheel jumped a little on every turn while a server started, stopped or restarted. All wheels and progress bars move smoothly now.
 
 ## 1.55.0: All together now (2026-12-23)
 - Improved: every server goes on and off by itself, and as many as you like can be on together. The panel only stops you when there isn't enough memory, and then it says how much is missing.

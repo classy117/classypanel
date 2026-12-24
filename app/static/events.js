@@ -16,8 +16,8 @@ const EVENTS = {
       { id: 'clear', sky: true, name: 'clear sky', said: 'the sun is coming through.' }] },
     { name: 'trouble', about: '', people: true, wide: 2, list: [
       { id: 'helicopter', name: 'helicopter', about: 'all zombies hear it.', said: 'you can hear it in the distance.' },
-      { id: 'gunshot', name: 'gunshot', about: 'zombies come and look.', said: 'someone fired a shot. they all heard it.' },
-      { id: 'lightning', name: 'lightning', about: 'close by, but only a scare.', said: 'that was close, {who}.', who: true, go: 'let it strike' },
+      { id: 'gunshot', name: 'gunshot', about: 'far off. zombies hear it.', said: 'someone fired a shot, far away.' },
+      { id: 'lightning', name: 'lightning', about: 'a flash and thunder, no bolt.', said: 'the sky lit up over {who}.', who: true, go: 'light up the sky' },
       { id: 'horde', name: 'horde', about: 'right around someone.', said: 'they found {who}.', who: true, levels: [['10', 10], ['25', 25], ['50', 50], ['100', 100], ['250', 250]], ask: 'how many?', first: 1, go: 'send them' }] },
     { name: 'gifts', about: '', people: true, wide: 2, list: [
       { id: 'item', name: 'item', about: 'into someone\'s bag.', said: '{who} has it now.', who: true, what: 'items', levels: [['1', 1], ['2', 2], ['5', 5], ['10', 10], ['25', 25]], ask: 'how many?', first: 0, go: 'give it' },

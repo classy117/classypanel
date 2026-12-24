@@ -316,8 +316,10 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #jobStep{display:block;color:var(--ink)}
 #jobShort[aria-expanded]::after,#glance::after,.fold::after,.alert::after,.folder::after{content:"";flex:none;width:9px;height:9px;margin:0 4px 4px auto;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
 #jobShort[aria-expanded=true]::after,#glance[aria-expanded=true]::after,.fold[aria-expanded=true]::after,.alert[aria-expanded=true]::after,.folder[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
-#ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .9s linear}
-#jobShort svg.turning{animation:spin 1.2s linear infinite}
+/* it gets a new place every second, so a glide that takes a bit longer never stands still in between */
+#ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray 1.1s linear}
+/* from no turn to a whole one. with the quarter turn that it has when it fills, each lap would end with a jump */
+#jobShort svg.turning{transform:none;animation:spin .9s linear infinite;will-change:transform}
 .fold{display:flex;align-items:center;gap:12px;width:100%;color:var(--soft);text-align:left}
 .job ol{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
 .job li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:2px 12px;padding:8px 0;color:var(--dim)}
@@ -331,7 +333,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .job progress{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-bar{background:rgb(255 255 255/.12)}
-.job progress::-webkit-progress-value{background:var(--ink);transition:width .9s linear}
+.job progress::-webkit-progress-value{background:var(--ink);transition:width 1.1s linear}
 .job progress::-moz-progress-bar{background:var(--ink)}
 /* a button stays pressed in while its work goes on, and most say what they're doing. a wheel would often be the second one, next to
    the card that shows the progress. only what can take long without such a card has its own */
@@ -345,7 +347,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .plain.busy::before{content:"";position:absolute;inset:0;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;opacity:0;animation:spin .9s linear infinite,show .01s .25s forwards}
 @keyframes clear{to{color:transparent;text-decoration-color:transparent}}
 @keyframes show{to{opacity:1}}
-.spin{display:block;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;animation:spin .9s linear infinite}
+.spin{display:block;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;animation:spin .9s linear infinite;will-change:transform}
 @keyframes spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,#glance::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
 /* one control with the current page filled in, so it's clear these belong together and where you are. it stays up under the header */

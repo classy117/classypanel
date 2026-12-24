@@ -215,7 +215,7 @@ class Zomboid(Game):
     events = {"rain": ("startrain {amount}", "started", "made it rain", 100), "storm": ("startstorm", "started", "started a thunderstorm", 0),
               "clear": ("stopweather", "stopped", "cleared the sky", 0),
               "helicopter": ("chopper", "launched", "sent a helicopter", 0), "leave": ("chopper stop", "deactivated", "called the helicopter back", 0),
-              "gunshot": ("gunshot", "fired", "fired a gunshot somewhere", 0), "lightning": ('lightning "{who}"', "triggered", "let lightning strike near {who}", 0),
+              "gunshot": ("gunshot", "fired", "fired a gunshot somewhere", 0), "lightning": ('lightning "{who}"', "triggered", "lit up the sky over {who}", 0),
               "horde": ('createhorde {amount} "{who}"', "spawned", "sent {amount} zombies to {who}", 500),
               "item": ('additem "{who}" "{what}" {amount}', "added", "gave {who} {amount} × {what}", 100),
               "vehicle": ('addvehicle "{what}" "{who}"', "spawned", "put a {what} next to {who}", 0)}

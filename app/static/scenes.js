@@ -4,13 +4,13 @@
 // the weather and the hour. events.js has the view and gives them their turn, and blocks.js has the figures of Minecraft.
 //
 // A scene: id, time in seconds, set() for what it remembers, and draw(). Only in some weather with "sky", or only by day or by night with "when".
-// "when" is also low (the sun, early or late), dawn or dusk, and "days" is for a few special dates. "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there.
+// "when" is also low (the sun, early or late), dawn or dusk, and "days" is for a few special dates. "rare" ones come up less often. Half of the time it's mirrored, so it comes from the other side, unless it's "fixed" to something that stands there. "bare" is from when to when the boards are off the door, in asleep.js.
 const FIRST_SCENE = [9, 24], NEXT_SCENE = [35, 100];  // so many seconds after the view opens, and after the one before
 const DRY = ['', 'clear'], WET = ['rain', 'storm'];
 
 // Someone who's still alive: upright, and quick if they have to be. "aim" is a pistol (1) or a long gun (2), "up" what their hand holds over their head.
 function alive(pen, { x, y, tall, step, way = 1, run = 0, aim = 0, pack = 0, hat = 0, up = 0, rim = '#d9782a' }) {
-  const u = tall / 100, bob = Math.abs(Math.cos(step)) * (1.5 + run * 3), lean = run * 13;
+  const stands = step === null, u = tall / 100, bob = Math.abs(Math.cos(step)) * (1.5 + run * 3), lean = run * 13;  // no step: they stand still
   for (const [off, color] of [[-1.3, rim], [0, DARK]]) {
     pen.save();
     pen.translate(x + off, y + off); pen.scale(u * way, u);
@@ -18,7 +18,7 @@ function alive(pen, { x, y, tall, step, way = 1, run = 0, aim = 0, pack = 0, hat
     const line = (wide, ...points) => { pen.lineWidth = wide; pen.beginPath(); points.forEach(([a, b], i) => (i ? pen.lineTo(a, b) : pen.moveTo(a, b))); pen.stroke(); };
     const hip = [0, -47 - bob], neck = [lean, -78 - bob];
     for (const side of [0, Math.PI]) {  // the thigh swings, and the knee bends while the foot is off the ground
-      const a = Math.sin(step + side) * (.42 + run * .4) + run * .18, b = a - Math.max(0, Math.cos(step + side)) * (.5 + run * .9) - run * .1, knee = [hip[0] + Math.sin(a) * 23, hip[1] + Math.cos(a) * 23], foot = [knee[0] + Math.sin(b) * 23, knee[1] + Math.cos(b) * 23];
+      const a = stands ? (side ? .09 : -.12) : Math.sin(step + side) * (.42 + run * .4) + run * .18, b = a - (stands ? .06 : Math.max(0, Math.cos(step + side))) * (.5 + run * .9) - run * .1, knee = [hip[0] + Math.sin(a) * 23, hip[1] + Math.cos(a) * 23], foot = [knee[0] + Math.sin(b) * 23, knee[1] + Math.cos(b) * 23];
       line(9, hip, knee, foot); line(6, foot, [foot[0] + 6, foot[1] + 1]);
     }
     line(16, [hip[0], hip[1] - 2], [neck[0], neck[1] + 6]);
@@ -400,7 +400,7 @@ function director(game, w, h) {
       }
       if (!turn) return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: stroll === null ? 1 : Math.min(1, now - over), poked: now - poked };
       const { one, from, kept, flip } = turn, t = now - from - .5;  // first the one who's always there makes way
-      return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: Math.max(0, 1 - (now - from) * 2), play(pen, ground, rim) {
+      return { stroll: (stroll === null ? now : now - stroll) - rests(now), seen: Math.max(0, 1 - (now - from) * 2), bare: one.bare && t > one.bare[0] && t < one.bare[1], play(pen, ground, rim) {
         if (t < 0) return;
         const { night, low } = daylight();
         pen.save(); if (flip) { pen.translate(w, 0); pen.scale(-1, 1); }

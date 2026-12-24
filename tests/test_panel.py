@@ -861,13 +861,17 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/minecraft/outside")[0], 401)
         self.sign_in()
         look = lambda: self.ask("/api/minecraft/outside")[1]  # noqa: E731
-        self.assertEqual(look(), {"weather": "clear", "hour": 12.0, "month": None, "fresh": True, "ago": 0, "day": 1200})
+        self.assertEqual(look(), {"weather": "clear", "hour": 12.0, "month": None, "fresh": True, "ago": 0, "day": 1200, "moves": None})
         before = len(self.game.commands)
         self.game.sky.update(raining=True, thundering=True, time=18500)
         self.assertEqual((look()["weather"], len(self.game.commands)), ("clear", before))  # not asked again so soon
         self.ask("/api/minecraft/event", {"do": "storm"})  # but it is after a change
-        self.assertEqual(look(), {"weather": "storm", "hour": 0.5, "month": None, "fresh": False, "ago": 0, "day": 1200})
+        self.assertEqual(look(), {"weather": "storm", "hour": 0.5, "month": None, "fresh": False, "ago": 0, "day": 1200, "moves": None})
         import games
+        # It knows if time goes by from what it was the last time: with nobody online it stands still
+        self.game.old, ask = False, lambda lines: panel.rcon(self.game.rcon, "rcon-secret", lines)
+        for ago, was, moves in ((20, 0.1, True), (20, 0.5, False), (20, 0.48, False), (2, 0.5, None), (900, 0.1, None)):
+            self.assertIs(games.KINDS["minecraft"].outside(ask, None, {"was": (was, time.time() - ago)})["moves"], moves, (ago, was))
         for old in (False, True):
             memo, self.game.old = {}, old
             self.game.sky.update(raining=True, thundering=False)
@@ -3230,7 +3234,7 @@ class ZomboidSettingsTest(unittest.TestCase):
     def test_what_it_is_like_outside(self):
         self.sign_in()
         look = lambda: self.ask("/api/zomboid/outside")[1]  # noqa: E731
-        self.assertEqual(look(), {"weather": None, "hour": None, "month": None, "fresh": False, "ago": 0, "day": None})
+        self.assertEqual(look(), {"weather": None, "hour": None, "month": None, "fresh": False, "ago": 0, "day": None, "moves": None})
         words = lambda text: struct.pack(">I", len(text)) + text.encode("utf-16-be")  # noqa: E731
         front = struct.pack(">3fi2fI2f", 0, -1, -1, 0, 0, .2, 2, 1, 1)
 
@@ -3258,7 +3262,7 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.game.commands.clear()
         save([0, 3, 4], ago=300)
         self.game.then = lambda text: text == "save" and save(falls=.5)
-        self.assertEqual({**look(), "ago": 300}, {"weather": "storm", "hour": 13.5, "month": 6, "fresh": False, "ago": 300, "day": None})
+        self.assertEqual({**look(), "ago": 300}, {"weather": "storm", "hour": 13.5, "month": 6, "fresh": False, "ago": 300, "day": None, "moves": None})
         self.assertNotIn("save", self.game.commands)  # too soon after the change
         import games
         game, memo, helper = games.KINDS["zomboid"], {}, lambda request: {"weather": "clear", "hour": 1, "month": 1, "saved": saved}

@@ -648,7 +648,7 @@
 </dialog>
 <dialog id="events" class="glass" aria-labelledby="eventsTitle">
   <div class="row"><h2 id="eventsTitle">actions</h2><button id="eventsClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-  <small>things you can make happen in the world, right now.</small>
+  <small id="eventsAbout">things you can make happen in the world, right now.</small>
   <div class="outside"><canvas id="eventsView" aria-hidden="true"></canvas><p id="eventsSaid" role="status"></p><p id="eventsNow" class="now"></p></div>
   <div id="eventsList"></div>
   <form id="eventStep" hidden>
@@ -680,6 +680,7 @@
 <script src="/gifts.js"></script>
 <script src="/scenes.js"></script>
 <script src="/moments.js"></script>
+<script src="/asleep.js"></script>
 <script src="/app.js"></script>
 <link rel="prefetch" as="script" href="/names.js" id="namesFile">
 <script src="/commands.js"></script>

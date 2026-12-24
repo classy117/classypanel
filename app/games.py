@@ -66,8 +66,9 @@ class Game:
     def outside(self, ask, helper, memo, glance=False):
         """What it's like in the world now: "weather" (rain, storm, snow or clear), "hour" (0 to 24) and "month" (0 to 11), or None for what the game
         doesn't say. helper(request) asks the game's helper. "fresh" is if it's from after the owner's last change, which was at memo["changed"].
+        "ago" is how many seconds old it is, "day" how many a whole day takes, and "moves" if time goes by (None: only while somebody plays).
         The rest of memo is for the game to remember things in, for each server."""
-        return {"weather": None, "hour": None, "month": None, "fresh": True, "ago": 0, "day": None}
+        return {"weather": None, "hour": None, "month": None, "fresh": True, "ago": 0, "day": None, "moves": None}
 
     def arrived(self, reply):
         """Did everyone get that message? Its answer says so."""
@@ -197,8 +198,15 @@ class Minecraft(Game):
         if not re.search(r"\d+ tick|time is \d+", now):
             now = ask(["time query daytime"])[0].lower()
         ticks = re.search(r"(?:at|is) (\d+)", now)
+        hour, moves, now = (int(ticks[1]) / 1000 + 6) % 24 if ticks else None, None, time.time()
+        # Time stands still with nobody online, or when a game rule says so. It shows by looking at what it was the last time.
+        if hour is not None:
+            before, then = memo.get("was", (0, 0))
+            if 4 < now - then < 600:
+                moves = (hour - before) % 24 > (now - then) / 1200 * 24 * .3
+            memo["was"] = (hour, now)
         return {"weather": None if "test " not in rain else "storm" if "passed" in thunder else "rain" if "passed" in rain else "clear",
-                "hour": (int(ticks[1]) / 1000 + 6) % 24 if ticks else None, "month": None, "fresh": time.time() - memo.get("changed", 0) > 8, "ago": 0, "day": 1200}  # rain takes a few seconds to begin
+                "hour": hour, "month": None, "fresh": now - memo.get("changed", 0) > 8, "ago": 0, "day": 1200, "moves": moves}  # rain takes a few seconds to begin
 
     def tell_command(self, text, who=None):
         """A chat message from [Server], in classypanel orange."""
@@ -254,7 +262,7 @@ class Zomboid(Game):
         if old and now > changed + 1 and now - asked > (120 if asked > changed + 1 else 5):
             memo["asked"] = now
             ask(["save"])
-        return {**found, "fresh": not old, "ago": int(now - saved) if now - saved < 720 else 0}  # longer ago means the game stood still
+        return {**found, "fresh": not old, "ago": round(now - saved, 1) if now - saved < 720 else 0, "moves": None}  # longer ago means the game stood still
 
     def loggable(self, typed):
         # An account's name is fine to log. Everything after it is a password, however it's quoted.

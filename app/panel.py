@@ -81,6 +81,7 @@ FILES = {
     "/gifts.js": ("gifts.js", "text/javascript; charset=utf-8"),
     "/scenes.js": ("scenes.js", "text/javascript; charset=utf-8"),
     "/moments.js": ("moments.js", "text/javascript; charset=utf-8"),
+    "/asleep.js": ("asleep.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
@@ -3288,7 +3289,7 @@ class Panel:
             if time.monotonic() - mine.get("at", -9) > 5:
                 mine["found"] = games.of(server).outside(lambda commands: self.ask_console(server, commands), lambda request: ask_helper(server["options_socket"], request), mine["memo"], glance)
                 mine["at"] = time.monotonic()
-            return mine["found"]
+            return {**mine["found"], "ago": round(mine["found"]["ago"] + time.monotonic() - mine["at"], 1)}  # someone else may have asked just before
 
     def whitelist(self, server, on):
         """Zomboid's whitelist is a setting: "let anyone join"."""

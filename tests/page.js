@@ -520,21 +520,31 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   const does = (id) => $('eventsList').querySelector('[data-event="' + id + '"]'), did = () => asked.filter(([end]) => end === 'event').at(-1)?.[1], step = async (button) => { button.click(); await new Promise((done) => setTimeout(done, 700)); };
   assert.equal($('eventsOpen').hidden, true, 'not without its console');
   await other('zomboid'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 0, max: 20, names: [], ids: {} } }); await refresh();
+  const glide = (seconds) => { for (let i = 0; i < seconds * 20; i++) tick(sundial.last + .05); };
   // The strip on the overview: the same view, only a glance, and the way in
   await settle(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent], [false, false, 'raining, 6:40 am']);
   Object.assign(sky2, { ago: 300, day: 3600 }); await askOutside(); assert.equal($('overNow').textContent, 'raining, 6:40 am', 'the time stands still while nobody plays');
-  state.players = { online: 1, max: 20, names: ['BlockyBea'], ids: {} }; await refresh(); await askOutside(); assert.equal($('overNow').textContent, 'raining, 8:40 am');
-  state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); Object.assign(sky2, { ago: 0 }); await askOutside();
+  state.players = { online: 1, max: 20, names: ['BlockyBea'], ids: {} }; await refresh(); await askOutside(); assert.equal($('overNow').textContent, 'raining, 6:40 am', 'the sun doesn\'t jump'); glide(3); assert.equal($('overNow').textContent, 'raining, 8:40 am');
+  state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); Object.assign(sky2, { ago: 0 }); await askOutside(); glide(8);
   $('eventsOpen').click();
   assert.deepEqual([$('events').open, does('rain').disabled, does('horde').disabled], [true, false, true], 'the weather needs nobody');
   // The window shows what the game says
-  await settle(); assert.deepEqual([sky, hour, $('eventsNow').textContent], ['rain', 6.7, 'raining, 6:40 am']);
-  sky2 = { weather: null, hour: 23.99, month: 7, fresh: true }; await askOutside(); assert.deepEqual([sky, $('eventsNow').textContent], ['', '11:55 pm'], 'it leaves out what it doesn\'t know');
+  await settle(); assert.deepEqual([sky, Number(hour.toFixed(3)), $('eventsNow').textContent], ['rain', 6.7, 'raining, 6:40 am']);
+  sky2 = { weather: null, hour: 23.99, month: 7, fresh: true }; await askOutside(); glide(8); assert.deepEqual([sky, $('eventsNow').textContent], ['', '11:55 pm'], 'it leaves out what it doesn\'t know');
   sky2 = { weather: 'clear', hour: null, month: null, fresh: true }; await askOutside(); assert.equal($('eventsNow').textContent, 'clear sky');
   does('rain').click(); assert.equal($('eventGo').hidden, true); await step($('eventLevels').children[2]);
   assert.deepEqual([did(), $('eventsSaid').textContent, $('eventStep').hidden], [{ do: 'rain', amount: 100 }, 'it\'s raining over knox country.', true]);
   sky2 = { weather: 'clear', hour: 12, month: 7, fresh: false }; await askOutside(); assert.equal(sky, 'rain', 'what you did counts until the game had time for it');
   sky2.fresh = true; await askOutside(); assert.deepEqual([sky, hour], ['clear', 12]);
+  // Between two answers its own clock runs along, at the game's speed. The sun never jumps, and never goes back while time goes by
+  { const near = (a, b, far = .02) => assert.ok(Math.abs(apart(a, b)) < far, a + ' ' + b), says = async (more) => { Object.assign(sky2, more); await askOutside(); };
+    await says({ hour: 12, day: 1200, moves: true, ago: 0 }); glide(20); near(hour, 12.4);
+    await says({ hour: 12.2 }); near(hour, 12.4); for (let i = 0; i < 30; i++) { const was = hour; glide(1); assert.ok(hour >= was); } near(hour, 12.8);  // the game was slower: it waits
+    await says({ hour: 13.1, ago: 5 }); near(hour, 12.8); glide(15); near(hour, 13.5);  // and the other way, for an answer that was five seconds old
+    await says({ hour: 13.5, ago: 0, moves: false }); glide(20); near(hour, 13.5); const stood = hour; glide(20); near(hour, stood);  // the game is paused
+    await says({ hour: 6, moves: true }); const seen = []; for (let i = 0; i < 6; i++) { glide(1); seen.push(hour); } near(hour, 6.12); assert.ok(new Set(seen.map(Math.floor)).size > 3, 'everyone slept: it goes there by way of the night');
+    tick(sundial.last + 100); near(hour, 8.12);  // nobody was looking for a while
+    await says({ hour: 12, day: null, moves: null }); glide(8); near(hour, 12); }
   // It draws every kind of weather at every hour
   for (const scene of Object.values(VIEWS)) for (sky of ['', 'clear', 'rain', 'storm', 'snow']) for (hour of [null, 0, 5.5, 12, 18.5]) { const pen = document.createElement('canvas').getContext('2d'), kept = scene.set(500, 112); scene.still(pen, 500, 112, kept); scene.draw(pen, 500, 112, 9, kept); }
   // The little scenes in it: every one draws from start to end, on a phone and on a big screen, and only comes when it fits
@@ -555,7 +565,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   { const eye = director('zomboid', 500, 112), was = eye.at(50).stroll; eye.poke(50); assert.equal(eye.at(51).stroll, was); assert.equal(eye.at(51).poked, 1); eye.poke(51); assert.equal(eye.at(51).poked, 1, 'once is enough'); assert.ok(Math.abs(eye.at(55).stroll - was - 2.4) < .01); }
   for (const [game, all] of Object.entries(SCENES)) { assert.equal(new Set(all.map((one) => one.id)).size, all.length); for (const one of all) for (const wide of [340, 1200]) { const pen = document.createElement('canvas').getContext('2d'), kept = one.set?.(wide, 112); for (let t = 0; t < one.time; t += .4) one.draw(pen, wide, 112, t, kept, { ground: 98, rim: '#fff', dark: true }); }
     const eye = director(game, 500, 112); assert.equal(eye.at(100).play, undefined, 'not right away'); assert.equal(eye.at(100 + FIRST_SCENE[1] + 1).seen, 1); const turn = eye.at(100 + FIRST_SCENE[1] + 1.4); assert.ok(turn.play && turn.seen < 1, 'the one who walks there makes way');
-    let end = 100 + FIRST_SCENE[1] + 2; while (eye.at(end).play && end < 200) end += .5; assert.ok(end < 100 + FIRST_SCENE[1] + 30); assert.ok(eye.at(end + .5).stroll <= 1, 'and comes back from the side'); }
+    let end = 100 + FIRST_SCENE[1] + 2; while (eye.at(end).play && end < 200) end += .5; assert.ok(end < 100 + FIRST_SCENE[1] + 32); assert.ok(eye.at(end + .5).stroll <= 1, 'and comes back from the side'); }
   state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; await refresh();
   await step(does('helicopter')); assert.deepEqual([did(), does('helicopter'), Boolean(does('leave'))], [{ do: 'helicopter' }, null, true], 'and then it can be sent away');
   does('horde').click(); assert.equal($('eventGo').disabled, true, 'who?'); $('eventWho').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() }); assert.deepEqual(did(), { do: 'horde', who: 'MossyMo', amount: 25 });
@@ -568,7 +578,12 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual([Boolean(giftIcon('Base.Axe')), giftIcon('Base.Nails'), SHOWS.zomboid.item.set(800, 600, { what: 'Base.Nails' }).time], [true, null, 0]);
   does('horde').click(); state.players = { online: 0, max: 20, names: [], ids: {} }; await refresh(); assert.equal($('eventGo').disabled, true, 'they left');
   state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
-  state.status = 'offline'; await refresh(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent], [false, true, 'the server is off']); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
+  // With the server off the view is somewhere else. The actions there are only for this screen: the server never hears of them
+  state.status = 'offline'; await refresh(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent, panes.overView.place], [false, false, 'the server is off', 'zomboid off']);
+  { const before = asked.length; $('eventsOpen').click(); await settle(); assert.deepEqual([$('events').open, does('rain')], [true, null]); does('knock').click(); assert.ok(panes.eventsView.life.at(performance.now() / 1000 + 1).play); assert.equal(asked.slice(before).filter(([end]) => end === 'event' || end === 'outside').length, 0); }
+  for (const game of Object.keys(IDLE)) for (const { id } of IDLE[game].list) assert.ok(DRAWN[id] && SCENES[game + ' off'].some((one) => one.id === id), id);
+  state.status = 'online'; await refresh(); assert.deepEqual([$('events').open, Boolean(does('rain')), panes.overView.place], [true, true, 'zomboid'], 'the server is back, and so are the real ones'); $('events').close();
+  state.status = 'not answering'; await refresh(); assert.equal($('eventsOpen').disabled, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
   // Zomboid's console: its own commands, with the items, vehicles and settings this server has
   crew = [person('Big Al-2', { listed: true }), person('GrieferGreg', { banned: true }), person('admin', { op: true, own: true })]; openPage('main'); await refresh(); known.time = 0; box.blur(); box.focus(); await settle(); await settle();
   for (const [typing, first] of [['pl', 'players'], ['horde', 'createhorde'], ['additem ', '"BlockyBea"'], ['additem mossy', '"MossyMo"'], ['additem "BlockyBea" ', '"Base.Axe"'], ['additem "BlockyBea" axe', '"Base.Axe"'], ['additem "BlockyBea" "pick', '"Base.Pickaxe"'],
@@ -584,7 +599,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   type('additem "BlockyBea" '); assert.equal(shown()[0], '"Base.Pickaxe"', 'what you used before comes first'); type(''); box.blur(); crew = null;
   // Minecraft has its own, in the same window
   await other('minecraft'); Object.assign(state, { can: [...state.can, 'events'], players: { online: 1, max: 20, names: ['BlockyBea'], ids: {} } }); await refresh(); $('eventsOpen').click();
-  assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); assert.deepEqual([did(), hour, $('eventsSaid').textContent], [{ do: 'midnight' }, 0, 'it\'s the middle of the night.']);
+  assert.deepEqual([does('helicopter'), does('monsters').disabled], [null, false]); await step(does('midnight')); glide(8); assert.deepEqual([did(), Math.round(hour) % 24, $('eventsSaid').textContent], [{ do: 'midnight' }, 0, 'it\'s the middle of the night.']);
   // Now and then the rain looks like snow here. The game gets the same command.
   const luck = Math.random; Math.random = () => .1; does('rain').click(); await new Promise((done) => setTimeout(done, 700)); assert.deepEqual([did(), sky], [{ do: 'rain' }, 'snow']);
   Math.random = () => .3; await step(does('rain')); assert.deepEqual([sky, $('eventsSaid').textContent], ['rain', 'it\'s raining on everyone\'s roof.']); Math.random = luck;

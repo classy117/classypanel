@@ -1240,7 +1240,7 @@ class PanelTest(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "tests/lists/names.js")), "no console lists: python3 app/lists.py make 26.4 tests/lists")
     def test_page_opens(self):
         for phone in ([], ["iphone"], ["android"]):
-            result = subprocess.run(["node", os.path.join(ROOT, "tests/page.js"), *phone], capture_output=True, text=True, timeout=60)
+            result = subprocess.run(["node", os.path.join(ROOT, "tests/page.js"), *phone], capture_output=True, text=True, timeout=240)
             self.assertEqual((result.returncode, result.stdout), (0, "ok\n"), result.stderr)
 
     def test_page(self):

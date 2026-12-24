@@ -1,9 +1,12 @@
 'use strict';
 // What comes out of the box when the owner gives someone one of the items the actions window starts with: each has a drawing of its own, and something
-// it does. Every other item only shows its name. events.js and blocks.js have the box, and call gift().
+// it does. Every other item only shows its name. shows.js has the box, cuts these out of paper, and lets them play.
 //
 // A drawing gets the pen, with the item's middle at 0,0 and 100 for its height, and t: the seconds since it came out. It's calm until 1, so a small
 // still one (t = 0) can sit in the list. These are shapes of our own, not the games' pictures.
+const { GIFTS, giftIcon } = (() => {
+const some = (low, high) => low + Math.random() * (high - low);
+const EMBER = ['255,216,120', '255,138,42', '226,70,30'];
 const odd = (i) => { const x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };  // "random", but the same for every frame
 const during = (t, from, to) => Math.max(0, Math.min(1, (t - from) / (to - from)));
 // Small pieces that fly off from x, y and fall. "up" is how hard they're thrown.
@@ -12,6 +15,12 @@ function bitsOff(pen, x, y, since, count, colors, { wide = 60, up = 90, size = 5
   for (let i = 0; i < count; i++) { const n = seed * 50 + i, s = size * (.6 + odd(n) * .8) * (1 - since / time * .6); pen.fillStyle = colors[i % colors.length]; pen.globalAlpha = 1 - (since / time) ** 3; pen.fillRect(x + (odd(n + .3) - .5) * 2 * wide * since - s / 2, y - up * (.4 + odd(n + .6)) * since + fall * since * since - s / 2, s, s); }
   pen.globalAlpha = 1;
 }
+function puff(pen, x, y, size, color) { const smoke = pen.createRadialGradient(x, y, 0, x, y, size); smoke.addColorStop(0, 'rgba(' + color + ')'); smoke.addColorStop(1, 'rgba(' + color.replace(/[^,]+$/, '0') + ')'); pen.fillStyle = smoke; pen.fillRect(x - size, y - size, size * 2, size * 2); }
+function glow(pen, x, y, size, color) { pen.save(); pen.globalCompositeOperation = 'lighter'; puff(pen, x, y, size, color); pen.restore(); }
+const square = (pen, x, y, size, color) => { pen.fillStyle = color; pen.fillRect(x - size / 2, y - size / 2, size, size); };
+// Someone out of the live window, beside an item. x, y: where the feet are.
+const extra = new Stage.Troupe(), daytime = Stage.hourly(13);
+const guest = (pen, draw) => { const late = []; extra.on(pen, { air: daytime, lights: [], t: 0, clock: 0, dx: 5000, w: 10000, floor: 0, later: late }); draw(extra); };
 function tilted(pen, x, y, angle, draw, wide = 1, tall = wide) { pen.save(); pen.translate(x, y); pen.rotate(angle); pen.scale(wide, tall); draw(); pen.restore(); }
 
 // ---------- Minecraft: squares on a grid of 16 ----------
@@ -77,8 +86,8 @@ const BLOCK_GIFTS = {
     const pearl = () => { for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) { const far = Math.hypot(a - 5.5, b - 5.5), lit = Math.hypot(a - 3.6, b - 3.4); if (far > 6) continue; pen.fillStyle = far > 5.1 ? '#062e2c' : lit < 1.3 ? '#d6fff2' : lit < 2.8 ? '#4fd0ae' : far < 2.2 ? '#0a3b3c' : lit < 5.4 ? '#1d8f7c' : '#12625c'; pen.fillRect((a - 6) * CELL, (b - 6) * CELL, CELL + .7, CELL + .7); } };
     const throws = 1.35, lands = 2.15, p = during(t, throws, lands), hold = ease(during(t, .8, 1.15)), floor = 48, from = [-52, 14], to = [70, floor - 6];
     if (hold) { pen.fillStyle = 'rgba(217,120,42,' + .7 * hold + ')'; pen.fillRect(-94, floor, 188, 2); }
-    if (hold && t < lands) blocky(pen, { kind: 'person', x: -70, y: floor, tall: 52 * hold, step: t > throws ? 1.2 : 1.57, way: 1, color: '#33251a' });
-    if (t > lands) blocky(pen, { kind: 'person', x: 70, y: floor, tall: 52, step: 1.57 + Math.max(0, .5 - (t - lands)) * 2, way: 1, color: '#33251a' });
+    if (hold && t < lands) guest(pen, (T) => T.boxman({ x: -70, y: floor, size: 1.6 * hold, near: t > throws ? 1.2 : 2.7, look: Stage.BOXY.hero }));
+    if (t > lands) guest(pen, (T) => T.boxman({ x: 70, y: floor, size: 1.6, crouch: Math.max(0, .5 - (t - lands)) * 1.6, look: Stage.BOXY.hero }));
     if (p < 1) { const x = p ? from[0] + (to[0] - from[0]) * p : from[0] * hold, y = p ? from[1] + (to[1] - from[1]) * p - Math.sin(p * Math.PI) * 74 : from[1] * hold; tilted(pen, x, y, 0, pearl, 1 - .78 * hold); }
     [[-70, lands], [70, lands]].forEach(([x, at], i) => { for (let n = 0; n < 22; n++) { const since = (t - at) / (.6 + odd(n) * .6); if (since > 0 && since < 1) square(pen, x + (odd(n + i * 40) - .5) * 44, floor - odd(n + 9 + i * 40) * 58 - since * 12, 5 * (1 - since), ['#c77dff', '#8a3ee0', '#6b2bc4'][n % 3]); } });
   },
@@ -235,9 +244,9 @@ const TOWN_GIFTS = {
     const pivot = [-34 * ready * (1 - back), 36 + 2 * ready];
     if (t > .8 && sinks < 1) {  // cut in two, and the top half slides off
       const one = { x: 64 + 40 * (1 - ease(during(t, .8, 1.5))), y: 50, tall: 92, step: 2 + Math.min(t, cut) * 3, way: -1, lean: .15, reach: .3, hair: 1 };
-      const half = (up) => { pen.save(); pen.beginPath(); pen.moveTo(-10, 22); pen.lineTo(120, 2); pen.lineTo(120, up ? -90 : 80); pen.lineTo(-10, up ? -90 : 80); pen.clip(); lit(pen, one); pen.restore(); }, fall = Math.max(0, since - .12);
+      const half = (up) => { pen.save(); pen.beginPath(); pen.moveTo(-10, 22); pen.lineTo(120, 2); pen.lineTo(120, up ? -90 : 80); pen.lineTo(-10, up ? -90 : 80); pen.clip(); guest(pen, (T) => T.zombie({ seed: 4, x: one.x, y: one.y, tall: one.tall, step: one.step || 0, moves: since < 0 ? .7 : 0, way: one.way || -1 })); pen.restore(); }, fall = Math.max(0, since - .12);
       pen.save(); pen.beginPath(); pen.rect(-10, -80, 160, 131); pen.clip(); pen.translate(0, sinks * 60); pen.globalAlpha = during(t, .8, .95);
-      if (since < 0) lit(pen, one); else { half(false); tilted(pen, fall * 20 + 50, fall * fall * 130, Math.min(1.5, fall * fall * 2.6), () => { pen.translate(-50, 0); half(true); }); }
+      if (since < 0) guest(pen, (T) => T.zombie({ seed: 4, x: one.x, y: one.y, tall: one.tall, step: one.step || 0, moves: since < 0 ? .7 : 0, way: one.way || -1 })); else { half(false); tilted(pen, fall * 20 + 50, fall * fall * 130, Math.min(1.5, fall * fall * 2.6), () => { pen.translate(-50, 0); half(true); }); }
       pen.restore();
     }
     if (since > -.1 && since < .3) { const fade = 1 - during(since, 0, .3), from = -.5 - Math.PI / 2, to = from + p * 2.5; pen.fillStyle = 'rgba(255,240,214,' + fade * .3 + ')'; pen.beginPath(); pen.arc(...pivot, 92, from, to); pen.arc(pivot[0], pivot[1], 68, to, from + (to - from) * .2, true); pen.fill(); }
@@ -371,16 +380,6 @@ const TOWN_GIFTS = {
 };
 
 const GIFTS = { zomboid: TOWN_GIFTS, minecraft: BLOCK_GIFTS };
-// The item over the open box, or nothing if we have no drawing of it. "since" counts from when the box opens; it's up there after 0.6 seconds.
-function gift(pen, what, x, y, size, since) {
-  const draw = GIFTS[gameOf()][what], up = ease(since / .6);
-  if (!draw || up <= 0) return;
-  pen.save();
-  pen.translate(x, y + (1 - up) * size * .9 + Math.sin(since * 2.4) * size * .025);
-  pen.scale(size / 100 * (.3 + up * .7), size / 100 * (.3 + up * .7));
-  draw(pen, Math.max(.01, since - .2));
-  pen.restore();
-}
 // A small still one, for in the list
 function giftIcon(what) {
   const draw = GIFTS[gameOf()][what];
@@ -389,7 +388,8 @@ function giftIcon(what) {
   canvas.width = canvas.height = 84;
   canvas.setAttribute('aria-hidden', 'true');
   pen.translate(42, 42);
-  pen.scale(.64, .64);
-  draw(pen, 0);
+  Stage.paper(pen, 42, (ink) => { ink.scale(.62, .62); draw(ink, 0); }, { drop: 2.4 });
   return canvas;
 }
+return { GIFTS, giftIcon };
+})();

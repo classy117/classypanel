@@ -7,6 +7,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), assert = r
 const STATIC = path.join(__dirname, '../app/static/'), LISTS = path.join(__dirname, 'lists/');
 const text = (name) => fs.readFileSync((['commands.js', 'names.js'].includes(name) ? LISTS : STATIC) + name, 'utf8');
 
+const NOTHING = { addColorStop() {}, width: 9 }, DRAWS = () => NOTHING, PEN = { get: (all, name) => all[name] || DRAWS, set: (all, name, value) => { all[name] = value; return true; } };
 class Event { constructor(type, more) { Object.assign(this, { type, bubbles: true, defaultPrevented: false }, more); } preventDefault() { this.defaultPrevented = true; } stopPropagation() { this.stopped = true; } }
 class Target {
   constructor() { this.heard = {}; }
@@ -63,7 +64,7 @@ class Node extends Target {
   blur() { if (document.activeElement === this) { document.activeElement = document.body; this.fire('blur', { bubbles: false }); } }
   click() { if (!this.disabled) this.fire('click'); }
   setSelectionRange(a) { this.selectionStart = a; } scrollIntoView() {} scrollTo() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
-  requestSubmit() { this.fire('submit'); } getContext() { return new Proxy({}, { get: (all, name) => all[name] || (() => ({ addColorStop() {}, width: 9 })), set: (all, name, value) => { all[name] = value; return true; } }); }
+  requestSubmit() { this.fire('submit'); } getContext() { return this.pen ||= new Proxy({}, PEN); }
 }
 for (const [name, key] of Object.entries({ id: 'id', className: 'class', role: 'role', title: 'title', type: 'type', htmlFor: 'for', src: 'src', href: 'href' })) Object.defineProperty(Node.prototype, name, { get() { return this.attributes[key] || ''; }, set(v) { this.attributes[key] = String(v); } });
 for (const name of ['hidden', 'disabled', 'checked', 'open', 'inert']) Object.defineProperty(Node.prototype, name, { get() { return name in this.attributes; }, set(v) { if (v) this.attributes[name] = ''; else delete this.attributes[name]; } });
@@ -545,11 +546,12 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
     await says({ hour: 6, moves: true }); const seen = []; for (let i = 0; i < 6; i++) { glide(1); seen.push(hour); } near(hour, 6.12); assert.ok(new Set(seen.map(Math.floor)).size > 3, 'everyone slept: it goes there by way of the night');
     tick(sundial.last + 100); near(hour, 8.12);  // nobody was looking for a while
     await says({ hour: 12, day: null, moves: null }); glide(8); near(hour, 12); }
-  // It draws every kind of weather at every hour
-  for (const scene of Object.values(VIEWS)) for (sky of ['', 'clear', 'rain', 'storm', 'snow']) for (hour of [null, 0, 5.5, 12, 18.5]) { const pen = document.createElement('canvas').getContext('2d'), kept = scene.set(500, 112); scene.still(pen, 500, 112, kept); scene.draw(pen, 500, 112, 9, kept); }
-  // The little scenes in it: every one draws from start to end, on a phone and on a big screen, and only comes when it fits
+  // Every place is drawn in every kind of weather, at every hour, on a phone and on a big screen
+  const ink = () => document.createElement('canvas').getContext('2d'), PLACES = ['zomboid', 'minecraft', 'zomboid off', 'minecraft off'];
+  for (const place of PLACES) for (const wide of [340, 900]) { const walk = Journey.journey(place, wide, 1), pen = ink(); let t = 1; for (sky of ['', 'clear', 'rain', 'storm', 'snow']) for (hour of [null, 0, 5.5, 12, 18.5]) { for (let i = 0; i < 3; i++) walk.paint(pen, t += .1, outdoors()); walk.paint(pen, t += .1, outdoors(), true); } }
+  // The stories in it only come when they fit
   sky = 'snow'; hour = 23; assert.ok(possible('minecraft').some((one) => one.id === 'golem')); assert.ok(!possible('minecraft').some((one) => one.when === 'day' || one.id === 'home'));
-  sky = ''; hour = null; for (const game of ['zomboid', 'minecraft']) assert.ok(possible(game).length > 2, 'also when the game says nothing');
+  sky = ''; hour = null; for (const place of PLACES) assert.ok(possible(place).length > 2, 'also when the game says nothing');
   // Some come at sunrise, at sunset or on a special date
   {
   const fits = (game) => possible(game).map((one) => one.id), RealDate = Date, dated = (month, day) => { global.Date = class extends RealDate { constructor(...all) { super(...(all.length ? all : [2026, month - 1, day, 12])); } }; };
@@ -558,14 +560,19 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.ok(!possible('zomboid').some((one) => one.days)); dated(12, 24); assert.ok(fits('zomboid').includes('sleigh') && fits('minecraft').includes('delivery') && !fits('minecraft').includes('lanterns')); global.Date = RealDate; sky = ''; hour = month = null;
   }
   // A view that opens later still knows what played last, so it isn't the same one again
-  { localStorage.removeItem('scenes'); played = null; for (let i = 0; i < 40; i++) { const eye = director('minecraft', 500, 112), was = lately('minecraft').at(-1); eye.at(100); eye.at(100 + FIRST_SCENE[1] + 1); assert.notEqual(lately('minecraft').at(-1), was); played = null; } assert.equal(lately('minecraft').length, 6); }
+  { const env = outdoors(), one = (seconds) => { const walk = Journey.journey('minecraft', 500, 1, { memory: lately('minecraft') }), pen = ink(); let now = 1; walk.paint(pen, now, env); assert.equal(walk.on, null, 'not right away'); while (!walk.on && now < seconds) walk.paint(pen, now += .1, env); assert.ok(walk.on); };
+    localStorage.removeItem('scenes'); played = null; for (let i = 0; i < 20; i++) { const was = lately('minecraft').at(-1); one(40); assert.notEqual(lately('minecraft').at(-1), was); keepLately(); played = null; } assert.equal(lately('minecraft').length, 6); }
   // Five quick presses find something, four don't
   { const there = () => document.body.children.filter((one) => one.className === 'parade').length; for (let i = 0; i < 4; i++) $('version').click(); assert.equal(there(), 0); $('version').click(); assert.equal(there(), 1); }
-  // Who walks there can be tapped: a zombie goes down and gets up where it was, and then walks on
-  { const eye = director('zomboid', 500, 112), was = eye.at(50).stroll; eye.poke(50); assert.equal(eye.at(51).stroll, was); assert.equal(eye.at(51).poked, 1); eye.poke(51); assert.equal(eye.at(51).poked, 1, 'once is enough'); assert.ok(Math.abs(eye.at(55).stroll - was - 2.4) < .01); }
-  for (const [game, all] of Object.entries(SCENES)) { assert.equal(new Set(all.map((one) => one.id)).size, all.length); for (const one of all) for (const wide of [340, 1200]) { const pen = document.createElement('canvas').getContext('2d'), kept = one.set?.(wide, 112); for (let t = 0; t < one.time; t += .4) one.draw(pen, wide, 112, t, kept, { ground: 98, rim: '#fff', dark: true }); }
-    const eye = director(game, 500, 112); assert.equal(eye.at(100).play, undefined, 'not right away'); assert.equal(eye.at(100 + FIRST_SCENE[1] + 1).seen, 1); const turn = eye.at(100 + FIRST_SCENE[1] + 1.4); assert.ok(turn.play && turn.seen < 1, 'the one who walks there makes way');
-    let end = 100 + FIRST_SCENE[1] + 2; while (eye.at(end).play && end < 200) end += .5; assert.ok(end < 100 + FIRST_SCENE[1] + 32); assert.ok(eye.at(end + .5).stroll <= 1, 'and comes back from the side'); }
+  // Our friend waves when you tap them, the one who goes along gets a heart, and the sky has something too
+  { const walk = Journey.journey('zomboid', 500, 1), pen = ink(); sky = 'clear'; hour = 23; walk.paint(pen, 1, outdoors(), true); const { x } = walk.face(); assert.equal(touch(walk, x, 70), null, 'a wave'); for (const spot of [[x + 27, 90], [400, 20]]) { const draw = touch(walk, ...spot); for (let t = 0; t < 4; t += .2) draw(pen, t); } assert.equal(touch(walk, 400, 80), null); hour = 12; touch(walk, 400, 20)(pen, 1); sky = 'rain'; assert.equal(touch(walk, 400, 20), null, 'not behind clouds'); sky = ''; hour = null; }
+  // Every story plays from start to end, on a phone and on a big screen, also when the window changes its size halfway. After a trip our friend is home again.
+  if (!phone) for (const place of PLACES) { const all = Journey.TALES[place]; assert.equal(new Set(all.map((one) => one.id)).size, all.length);
+    for (const one of all.filter(({ hidden, id }) => !hidden && (!process.env.ONLY || process.env.ONLY === id))) for (const wide of [330, 1000]) {
+      const walk = Journey.journey(place, wide, 1), pen = ink(), env = { hour: 21, sky: one.sky?.[0] || '', light: { night: 1, low: 0 }, days: [] }; let now = 1, seen = false;
+      walk.paint(pen, now, env); assert.ok(walk.start(one.id)); const until = one.time + 160, was = walk.land;
+      while (now < until && !(seen && !walk.on && !walk.away)) { walk.paint(pen, now += .1, env); seen ||= walk.on?.from != null; if (Math.abs(now - one.time / 2) < .05) walk.fit(wide + 40, 1.2); }
+      assert.ok(seen && !walk.on && !walk.away && walk.land === was, [place, one.id, wide, seen, walk.on?.one.id, walk.on?.from, walk.away, Math.round(now)].join(' ')); } }
   state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; await refresh();
   await step(does('helicopter')); assert.deepEqual([did(), does('helicopter'), Boolean(does('leave'))], [{ do: 'helicopter' }, null, true], 'and then it can be sent away');
   does('horde').click(); assert.equal($('eventGo').disabled, true, 'who?'); $('eventWho').children[1].click(); await step({ click: () => $('eventStep').requestSubmit() }); assert.deepEqual(did(), { do: 'horde', who: 'MossyMo', amount: 25 });
@@ -580,8 +587,8 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   state.me = { name: 'Ann', role: 'moderator' }; await refresh(); assert.deepEqual([$('events').open, $('eventsOpen').hidden], [false, true]); delete state.me;
   // With the server off the view is somewhere else. The actions there are only for this screen: the server never hears of them
   state.status = 'offline'; await refresh(); assert.deepEqual([$('eventsOpen').hidden, $('eventsOpen').disabled, $('overNow').textContent, panes.overView.place], [false, false, 'the server is off', 'zomboid off']);
-  { const before = asked.length; $('eventsOpen').click(); await settle(); assert.deepEqual([$('events').open, does('rain')], [true, null]); does('knock').click(); assert.ok(panes.eventsView.life.at(performance.now() / 1000 + 1).play); assert.equal(asked.slice(before).filter(([end]) => end === 'event' || end === 'outside').length, 0); }
-  for (const game of Object.keys(IDLE)) for (const { id } of IDLE[game].list) assert.ok(DRAWN[id] && SCENES[game + ' off'].some((one) => one.id === id), id);
+  { const before = asked.length; $('eventsOpen').click(); await settle(); assert.deepEqual([$('events').open, does('rain')], [true, null]); does('knock').click(); await until(() => panes.eventsView.walk.on?.one.id === 'knock'); assert.equal(panes.eventsView.walk.on?.one.id, 'knock'); assert.equal(asked.slice(before).filter(([end]) => end === 'event' || end === 'outside').length, 0); }
+  for (const game of Object.keys(IDLE)) for (const { id } of IDLE[game].list) assert.ok(DRAWN[id] && Journey.TALES[game + ' off'].some((one) => one.id === id), id);
   state.status = 'online'; await refresh(); assert.deepEqual([$('events').open, Boolean(does('rain')), panes.overView.place], [true, true, 'zomboid'], 'the server is back, and so are the real ones'); $('events').close();
   state.status = 'not answering'; await refresh(); assert.equal($('eventsOpen').disabled, true); state.status = 'online'; state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} };
   // Zomboid's console: its own commands, with the items, vehicles and settings this server has

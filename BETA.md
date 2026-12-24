@@ -4,7 +4,7 @@
 
 <br>
 
-This puts classypanel on your own computer, builds a Minecraft server or brings in the one you have, and opens it on
+This puts classypanel on your own computer, builds a Minecraft or Project Zomboid server or brings in the Minecraft server you have, and opens it on
 your PC and your phone. You don't need to know Linux: every line to type is here. The same guide as a page:
 [classy117.github.io/classypanel/guide](https://classy117.github.io/classypanel/guide/).
 
@@ -17,7 +17,7 @@ your PC and your phone. You don't need to know Linux: every line to type is here
 - **Ubuntu or Debian on it:** 64-bit. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet. Starting
   with an empty computer? Put [Ubuntu Server](https://ubuntu.com/download/server) on it, and tick "install OpenSSH server" on the way.
 - **4 GB of memory:** 8 GB or more is better, for mods or more than a few players.
-- **10 GB free:** for the server, its world and twelve backups.
+- **10 GB free:** for the server, its world and twelve backups. Project Zomboid needs 15 GB, and an Intel or AMD computer.
 
 ## install it
 
@@ -57,9 +57,12 @@ Without Tailscale: run the `ssh -L` line it printed on your own computer, leave 
 
 ### 4. build your server or bring yours in
 
-- **A new one:** the Minecraft tab asks for the version, Fabric for mods, Paper for plugins or plain vanilla, the memory, and your yes to
+- **A new Minecraft server:** the Minecraft tab asks for the version, Fabric for mods, Paper for plugins or plain vanilla, the memory, and your yes to
   [Mojang's EULA](https://aka.ms/MinecraftEULA). It gets Java too if it's missing.
-- **One you have already:** stop it, then run the line below on the server, with the folder it's in. The panel runs a copy, and your folder stays exactly as it was.
+- **A new Project Zomboid server:** the zomboid tab asks for the memory, the backup times and your yes to
+  [Steam's agreement](https://store.steampowered.com/subscriber_agreement/). It gets the game from Steam, about 7 GB, without an account.
+  The two games share the computer's memory, so one of them runs at a time.
+- **A Minecraft server you have already:** stop it, then run the line below on the server, with the folder it's in. The panel runs a copy, and your folder stays exactly as it was.
   Forge, NeoForge and Quilt aren't supported yet, and it says so before it changes anything.
   ```
   sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server
@@ -67,8 +70,9 @@ Without Tailscale: run the `ssh -L` line it printed on your own computer, leave 
 
 ### 5. let your friends play
 
-If ufw is on, the installer already opened Minecraft's port. Players outside your home also need your router to send port `25565` (TCP) to this
-computer. That's called port forwarding, and it's in your router's settings.
+If ufw is on, the installer already opened the game's port. Players outside your home also need your router to send it to this
+computer: port `25565` (TCP) for Minecraft, or `16261` and `16262` (UDP) for Zomboid. That's called port forwarding, and it's in your router's settings.
+"How to join" on the players page says what your friends type.
 
 ### 6. put the app on your windows pc
 
@@ -96,12 +100,15 @@ All in settings:
   part is new, so please report it if it gives trouble.
 - **notifications:** when the server is down or a backup fails.
 - **devices and sign-in:** two-step sign-in, with any authenticator app.
-- **updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and Minecraft keeps running.
+- **updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and your games keep running.
 
 ## what's new
 
+- **1.52, signs of life:** the overview has a live view of your world, with its weather, its time of day and little things that happen in it.
+- **1.51, copies of both games:** the computers that keep copies of your backups take Zomboid's too.
+- **Actions:** make something happen in the world, such as rain, lightning, a horde, or an item for a friend.
+- **Project Zomboid:** the same pages as Minecraft, with mods and maps from the Steam Workshop, every setting, saves, and players the way they look in the game.
 - **The Windows app:** your panels in a window of their own, with notifications. There's a demo in it to look around in.
-- **1.38, clearer settings:** on a computer, the list of settings stays next to the page you have open.
 - **1.37, regulars:** a page for each player, console search, restarts on a schedule, and backups to download.
 - **1.34, friends from anywhere:** one link lets a friend in with an account of their own, if you turn that on.
 - **1.32, the panel from anywhere:** Tailscale in one script, and a code to scan that signs your phone in.
@@ -118,6 +125,6 @@ If the panel breaks, the server keeps running, and you can always fix things ove
 - Still stuck? [Report it](https://github.com/classy117/classypanel/issues/new/choose): what you did, what it said, and a
   screenshot if there is one. Leave out passwords, setup codes and your panel's address.
 
-To take it all out: `sudo bash ~/classypanel/uninstall.sh`. Minecraft, its worlds and its backups stay.
+To take it all out: `sudo bash ~/classypanel/uninstall.sh`. Your games, their worlds and their backups stay.
 
-<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</sub>
+<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</sub>

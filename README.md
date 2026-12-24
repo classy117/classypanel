@@ -53,7 +53,7 @@ sudo bash ~/classypanel/install.sh
 
 ### 3. let friends in
 
-- **To play:** give them your address. Players outside your home need your router to forward port `25565` (TCP) to the server.
+- **To play:** give them your address. Players outside your home need your router to forward port `25565` (TCP) for Minecraft, or `16261` and `16262` (UDP) for Zomboid.
 - **To help you run it:** in settings, open "who has access", and invite them as a moderator or a viewer. Everyone gets an account of
   their own. A switch there makes invite links work from anywhere. That part is new, so
   [tell me](https://github.com/classy117/classypanel/issues/new/choose) if it gives trouble.
@@ -65,7 +65,7 @@ sudo bash ~/classypanel/install.sh
 - **Mods, plugins and datapacks:** changes are tried on a copy of your world first, after a backup. If the server doesn't come back, the old ones do.
 - **Players:** kick, ban and the whitelist, and a page for each player with time played and visits.
 - **Your say in it:** every setting and rule without editing files, several worlds or saves on one server, restarts on a schedule when nobody is online, and two-step sign-in.
-- **Updates:** new versions show up in settings and go in with one press. They're signed and checked, and Minecraft keeps running.
+- **Updates:** new versions show up in settings and go in with one press. They're signed and checked, and your games keep running.
 
 It's made of systemd and small scripts, so if the panel breaks, the servers keep running. It's in beta: Minecraft can be vanilla, Fabric or
 Paper, and [SCOPE.md](SCOPE.md) says what's in and what waits.
@@ -104,4 +104,4 @@ other terms, such as in a paid app. This keeps a store version of the apps possi
 
 <br>
 
-<p align="center"><sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</sub></p>
+<p align="center"><sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.<br>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</sub></p>

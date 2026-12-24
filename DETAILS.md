@@ -73,7 +73,7 @@ fixes, the middle one for something new, and the first for a milestone, like a s
 ## updates of the panel
 
 The settings page's "updates" offers each new release of classypanel from GitHub, and puts it in with one press.
-It checks every 6 hours, or straight away with "check for updates". Minecraft keeps running.
+It checks every 6 hours, or straight away with "check for updates". The games keep running.
 
 - A release is a tag, like `v1.31.0`, signed with the release key. Its message holds the version and the git tree of
   its files. Before anything goes in, the signature is checked against `deploy/release-signers`, from the copy you

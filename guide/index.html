@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>classypanel, step by step</title>
-<meta name="description" content="Put classypanel on your own Linux computer, build a Minecraft server or bring in yours, and open it from your PC and your phone.">
+<meta name="description" content="Put classypanel on your own Linux computer, build a Minecraft or Project Zomboid server, and open it from your PC and your phone.">
 <!-- The guide: putting classypanel on your own computer, step by step, and what's new. BETA.md says the same for GitHub. -->
 <style>
 @font-face{font-family:"Inter";font-weight:300 600;font-display:swap;src:url(../app/static/inter.woff2) format("woff2")}
@@ -75,7 +75,7 @@ footer .legal{text-transform:none}
 
   <div class="hero">
     <h1>your server,<br>from your <b>pc</b><br>and your <b>phone</b>.</h1>
-    <p>this puts classypanel on your own computer, builds a minecraft server or brings in the one you have, and opens it on your pc and your phone. you don't need to know linux: every line to type is here. it takes about twenty minutes.</p>
+    <p>this puts classypanel on your own computer, builds a minecraft or project zomboid server or brings in the minecraft server you have, and opens it on your pc and your phone. you don't need to know linux: every line to type is here. it takes about twenty minutes.</p>
   </div>
   <nav><a class="solid" href="#install">start installing</a><a href="../">get the windows app</a><a href="#new">what's new</a><a href="#help">if something goes wrong</a></nav>
   <div class="note" style="margin:-28px 0 56px"><b>invited to a friend's panel?</b> then you don't need any of this. open the invite in your browser, or paste it into the <a href="../">windows app</a>.</div>
@@ -86,7 +86,7 @@ footer .legal{text-transform:none}
     <div class="need">
       <div class="glass"><b>ubuntu or debian</b><span>64-bit. it's tested on ubuntu 24.04. debian should work, but nobody has tried it yet.</span></div>
       <div class="glass"><b>4 gb of memory</b><span>8 gb or more is better, for mods or more than a few players.</span></div>
-      <div class="glass"><b>10 gb free</b><span>for the server, its world and twelve backups.</span></div>
+      <div class="glass"><b>10 gb free</b><span>for the server, its world and twelve backups. project zomboid needs 15 gb, and an intel or amd computer.</span></div>
       <div class="glass"><b>starting with an empty computer?</b><span>put <a href="https://ubuntu.com/download/server">ubuntu server</a> on it, and tick "install openssh server" on the way.</span></div>
     </div>
   </section>
@@ -121,14 +121,16 @@ sudo bash ~/classypanel/install.sh</pre>
       </li>
       <li class="glass">
         <h3>build your server or bring yours in</h3>
-        <p><b>a new one:</b> the minecraft tab asks for the version, fabric for mods, paper for plugins or plain vanilla, how much memory, and your yes to <a href="https://aka.ms/MinecraftEULA">mojang's eula</a>. it gets java too if it's missing, and shows its progress.</p>
-        <p><b>one you have already:</b> stop it, then run this on the server, with the folder it's in. the panel runs a copy, and your folder stays exactly as it was.</p>
+        <p><b>a new minecraft server:</b> the minecraft tab asks for the version, fabric for mods, paper for plugins or plain vanilla, how much memory, and your yes to <a href="https://aka.ms/MinecraftEULA">mojang's eula</a>. it gets java too if it's missing, and shows its progress.</p>
+        <p><b>a new project zomboid server:</b> the zomboid tab asks for the memory, the backup times and your yes to <a href="https://store.steampowered.com/subscriber_agreement/">steam's agreement</a>. it gets the game from steam, about 7 gb, without an account. the two games share the computer's memory, so one of them runs at a time.</p>
+        <p><b>a minecraft server you have already:</b> stop it, then run this on the server, with the folder it's in. the panel runs a copy, and your folder stays exactly as it was.</p>
 <pre>sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server</pre>
         <p class="small">forge, neoforge and quilt servers aren't supported yet. it says so before it changes anything.</p>
       </li>
       <li class="glass">
         <h3>let your friends play</h3>
-        <p>if ufw is on, the installer already opened minecraft's port. players outside your home also need your router to send port <code>25565</code> (tcp) to this computer. that's called port forwarding, in your router's settings.</p>
+        <p>if ufw is on, the installer already opened the game's port. players outside your home also need your router to send it to this computer: port <code>25565</code> (tcp) for minecraft, or <code>16261</code> and <code>16262</code> (udp) for zomboid. that's called port forwarding, in your router's settings.</p>
+        <p class="small">"how to join" on the players page says what your friends type.</p>
       </li>
       <li class="glass">
         <h3>put the app on your windows pc</h3>
@@ -150,7 +152,7 @@ sudo bash ~/classypanel/install.sh</pre>
           <li><b>who has access:</b> a friend as a moderator or a viewer, with an account of their own. "invite links work from anywhere" lets them in without tailscale. that part is new, so please report it if it gives trouble.</li>
           <li><b>notifications:</b> when the server is down or a backup fails.</li>
           <li><b>devices and sign-in:</b> two-step sign-in, with any authenticator app.</li>
-          <li><b>updates:</b> says when a new classypanel is out. every release is signed and checked file by file before it goes in, and minecraft keeps running.</li>
+          <li><b>updates:</b> says when a new classypanel is out. every release is signed and checked file by file before it goes in, and your games keep running.</li>
         </ul>
       </li>
     </ol>
@@ -160,8 +162,10 @@ sudo bash ~/classypanel/install.sh</pre>
     <h2>what's new</h2>
     <p class="lead">the newest things worth knowing. all of it is in the <a href="https://github.com/classy117/classypanel/blob/main/app/static/patch-notes.md">patch notes</a>.</p>
     <div class="new">
+      <article class="glass"><span class="v">1.52</span><h3>signs of life</h3><p>the overview has a live view of your world, with its weather, its time of day and little things that happen in it.</p></article>
+      <article class="glass"><span class="v">zomboid</span><h3>a second game</h3><p>the same pages as minecraft, with mods and maps from the steam workshop, every setting, saves, and players the way they look in the game.</p></article>
+      <article class="glass"><span class="v">both games</span><h3>actions</h3><p>make something happen in the world, such as rain, lightning, a horde, or an item for a friend.</p></article>
       <article class="glass"><span class="v">windows</span><h3>an app of its own</h3><p>your panels in one window, with notifications. there's a demo in it to look around in.</p></article>
-      <article class="glass"><span class="v">1.38</span><h3>clearer settings</h3><p>on a computer, the list of settings stays next to the page you have open.</p></article>
       <article class="glass"><span class="v">1.37</span><h3>regulars</h3><p>a page for each player, console search, restarts on a schedule, and backups to download.</p></article>
       <article class="glass"><span class="v">1.34</span><h3>friends from anywhere</h3><p>one link lets a friend in with an account of their own, if you turn that on.</p></article>
       <article class="glass"><span class="v">1.32</span><h3>the panel from anywhere</h3><p>tailscale in one script, and a code to scan that signs your phone in.</p></article>
@@ -180,12 +184,13 @@ sudo bash ~/classypanel/install.sh</pre>
 <pre>sudo python3 /opt/classypanel/panel.py set-password</pre></li>
       <li class="glass"><h3>still stuck?</h3><p><a href="https://github.com/classy117/classypanel/issues/new/choose">report it</a>: what you did, what it said, and a screenshot if there is one. leave out passwords, setup codes and your panel's address. you're helping make it better for everyone.</p></li>
     </ol>
-    <p class="small" style="color:var(--dim);font-size:15px">to take it all out: <code>sudo bash ~/classypanel/uninstall.sh</code>. minecraft, its worlds and its backups stay.</p>
+    <p class="small" style="color:var(--dim);font-size:15px">to take it all out: <code>sudo bash ~/classypanel/uninstall.sh</code>. your games, their worlds and their backups stay.</p>
   </section>
 
   <footer>
     <p>classypanel is free software under the agpl-3.0.</p>
     <p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
+    <p>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</p>
   </footer>
 </main>
 </body>

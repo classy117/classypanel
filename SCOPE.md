@@ -2,7 +2,7 @@
 
 # the first public version
 
-The goal: someone with a spare Linux computer runs one command, opens a page, and has a Minecraft server
+The goal: someone with a spare Linux computer runs one command, opens a page, and has a Minecraft or Project Zomboid server
 they can run from their PC and their phone, with backups they can trust.
 
 ## what's in
@@ -10,7 +10,8 @@ they can run from their PC and their phone, with backups they can trust.
 - **Hosts:** Ubuntu and Debian with systemd. One computer, one or more game servers on it.
 - **Minecraft: Java Edition:** vanilla, Fabric and Paper. The server files come from Mojang, Fabric and Paper
   on the user's own machine. classypanel ships none of them.
-- **Project Zomboid** (classypanel 2.0), through the same game adapter as Minecraft.
+- **Project Zomboid:** build 42, on the same pages as Minecraft: players, mods and maps from the Steam Workshop, settings, saves and
+  backups. A new panel builds the server from its zomboid tab (since 1.52.0). It becomes 2.0 once it has been played on for a while.
 - **People:** one owner, plus helpers with a role: moderator (chat, players, start and restart) or viewer
   (since 1.26.0). They join from anywhere with one link and a passkey, if the owner turns that on (since 1.34.0).
 - **First visit:** install.sh offers Tailscale and ends with an address and a one-time code, no SSH tunnel (since 1.33.0).
@@ -37,17 +38,11 @@ they can run from their PC and their phone, with backups they can trust.
 - No "Minecraft" in the name or icon, and no Mojang art or lettering. Pages that mention Minecraft carry:
   NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 - Command and name lists for the console are made on each user's machine from their own server, not shipped.
+- No game art, from either game. What needs it is drawn on the owner's own computer, from the owner's own copy.
 - If the panel breaks, the servers keep running.
 - A restore never happens without a checked backup, and never on a world with no copy.
 - Support is best-effort, through GitHub Issues and Discussions.
 
-## before the repo goes public
-
-- ~~Move every path, unit name and port into one settings file the installer fills in.~~ Done in 1.25.20.
-- ~~Take our own computer names, web address and home address out of the code, README and examples.~~ Done in 1.25.21.
-- ~~Give the copy scripts names that aren't one PC's.~~ Done in 1.25.22.
-- ~~Check the files and the history for anything private, such as addresses or keys.~~ Done in 1.33.1.
-
 <br>
 
-<p align="center"><sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</sub></p>
+<p align="center"><sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.<br>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</sub></p>

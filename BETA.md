@@ -112,7 +112,7 @@ All in settings:
 
 ## what's new
 
-- **2.0, two games, one panel:** Minecraft and Project Zomboid are both complete. Backup copies on another computer are easier to set up, and you see when a download is done.
+- **2.0, two games, one panel:** Minecraft and Project Zomboid are both complete. The live view is a little world cut from paper now, backup copies on another computer are easier to set up, and you see when a download is done.
 - **1.52, signs of life:** the overview has a live view of your world, with its weather, its time of day and little things that happen in it.
 - **1.51, copies of both games:** the computers that keep copies of your backups take Zomboid's too.
 - **Actions:** make something happen in the world, such as rain, lightning, a horde, or an item for a friend.

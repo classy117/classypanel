@@ -66,6 +66,56 @@ function piece(pen, kind, x, y, since, way, floor, force = 1) {  // it flies, tu
     pen.restore();
   }
 }
+// A zombie that dances, seen from the front. A pose is where everything is, with the feet at 0 and 100 for the height:
+// hip and head [x, y], the lean of the head, the hands and the feet [x, y], left one first.
+const POSES = {
+  stand: [[0, -46], [0, -88], .12, [-17, -40], [17, -40], [-9, 0], [9, 0]],
+  twitchL: [[-2, -45], [-5, -85], -.5, [-20, -46], [15, -36], [-10, 0], [10, 0]],
+  twitchR: [[2, -45], [5, -85], .5, [-15, -36], [20, -46], [-10, 0], [10, 0]],
+  clawsR: [[7, -40], [13, -80], .35, [16, -100], [42, -92], [-19, 0], [19, 0]],
+  pullR: [[4, -42], [7, -82], .15, [8, -78], [34, -74], [-7, 0], [16, 0]],
+  clawsL: [[-7, -40], [-13, -80], -.35, [-42, -92], [-16, -100], [-19, 0], [19, 0]],
+  pullL: [[-4, -42], [-7, -82], -.15, [-34, -74], [-8, -78], [-16, 0], [7, 0]],
+  clap: [[0, -46], [0, -88], 0, [-3, -120], [3, -120], [-13, 0], [13, 0]],
+  slideR: [[11, -36], [2, -76], -.35, [-30, -58], [27, -30], [-22, 0], [17, 0]],
+  slideL: [[-11, -36], [-2, -76], .35, [-27, -30], [30, -58], [-17, 0], [22, 0]],
+  stompR: [[-4, -45], [2, -84], .25, [-31, -60], [25, -106], [-9, 0], [17, -17]],
+  stompL: [[4, -45], [-2, -84], -.25, [-25, -106], [31, -60], [-17, -17], [9, 0]],
+  roar: [[0, -36], [0, -78], 0, [-37, -97], [37, -97], [-24, 0], [24, 0]],
+};
+// Two beats of twitching, claws to the right, to the left, and again, a clap and the slide, stomps, and the big finish
+const STEPS = 'stand twitchL twitchR twitchL twitchR clawsR pullR clawsR pullR clawsL pullL clawsL pullL clap slideR clap slideL stompR stompL stompR stompL clawsR clawsL clawsR clawsL roar roar roar'.split(' ');
+function dancer(pen, { x, y, tall, hair = 0, beat, coat = '', rim }) {
+  // Every move is quick and then held, on the beat
+  const i = Math.min(STEPS.length - 1, Math.max(0, Math.floor(beat))), p = ease(Math.min(1, (beat - i) / .42)), a = POSES[STEPS[Math.max(0, i - 1)]], b = POSES[STEPS[i]], mix = (m, n) => m + (n - m) * p, sink = Math.sin(Math.min(1, Math.max(0, beat - i)) * Math.PI) * 2.4;
+  const [hip, head, tilt, handL, handR, footL, footR] = b.map((to, k) => (k === 2 ? mix(a[k], to) : [mix(a[k][0], to[0]), mix(a[k][1], to[1]) + (k < 2 ? sink : 0)]));
+  const u = tall / 100, chest = [head[0] * .85 + hip[0] * .15, head[1] + 11];
+  // The joint between two points, on the side "out"
+  const joint = ([ax, ay], [bx, by], long, out) => { const far = Math.hypot(bx - ax, by - ay) || 1, h = Math.sqrt(Math.max(0, long * long - far * far / 4)); return [(ax + bx) / 2 + (by - ay) / far * h * out, (ay + by) / 2 - (bx - ax) / far * h * out]; };
+  for (const [off, color] of [[-1.3, rim], [0, DARK]]) {
+    pen.save(); pen.translate(x + off, y + off); pen.scale(u, u); pen.strokeStyle = pen.fillStyle = color; pen.lineCap = pen.lineJoin = 'round';
+    const line = (wide, ...points) => { pen.lineWidth = wide; pen.beginPath(); points.forEach(([c, d], n) => (n ? pen.lineTo(c, d) : pen.moveTo(c, d))); pen.stroke(); };
+    for (const [foot, side] of [[footL, -1], [footR, 1]]) { const top = [hip[0] + side * 5, hip[1]]; line(9, top, joint(top, foot, 24.5, side), foot); line(6, foot, [foot[0] + side * 6, foot[1] + 1]); }
+    pen.fillStyle = off ? rim : coat || DARK; pen.beginPath();  // a coat with wide shoulders, and rags at the bottom
+    pen.moveTo(chest[0] - 13, chest[1] - 3); pen.lineTo(chest[0] + 13, chest[1] - 3); pen.lineTo(hip[0] + 9, hip[1] - 6);
+    for (const [rx, ry] of [[10, 5], [6, 1], [3, 7], [-1, 2], [-5, 8], [-7, 1], [-11, 4]]) pen.lineTo(hip[0] + rx, hip[1] + ry);
+    pen.lineTo(hip[0] - 9, hip[1] - 6); pen.fill();
+    pen.strokeStyle = pen.fillStyle;
+    for (const [hand, side] of [[handL, -1], [handR, 1]]) {
+      const top = [chest[0] + side * 11, chest[1]], reach = Math.hypot(hand[0] - top[0], hand[1] - top[1]), end = reach > 35 ? [top[0] + (hand[0] - top[0]) * 35 / reach, top[1] + (hand[1] - top[1]) * 35 / reach] : hand, elbow = joint(top, end, 18, hand[1] < chest[1] ? side : -side);
+      pen.strokeStyle = off ? rim : coat || DARK; line(7, top, elbow, end); pen.strokeStyle = color;
+      const points = Math.atan2(end[1] - elbow[1], end[0] - elbow[0]); for (const f of [-.75, -.25, .25, .75]) line(2.2, end, [end[0] + Math.cos(points + f) * 6, end[1] + Math.sin(points + f) * 6], [end[0] + Math.cos(points + f * .4) * 10, end[1] + Math.sin(points + f * .4) * 10 + 1.6]);
+    }
+    if (coat && !off) { pen.strokeStyle = DARK; for (const side of [-1, 1]) line(1.8, [chest[0] + side * 11, chest[1]], [(chest[0] + hip[0]) / 2 + side * 2, (chest[1] + hip[1]) / 2 + 3]); }
+    pen.fillStyle = pen.strokeStyle = color; line(6, [chest[0], chest[1] - 2], [head[0], head[1]]);
+    pen.translate(head[0], head[1]); pen.rotate(tilt); pen.beginPath(); pen.ellipse(0, -7, 8.4, 10, 0, 0, 7); pen.fill();
+    if (hair === 1) { pen.beginPath(); pen.moveTo(0, -19); pen.quadraticCurveTo(-13, -19, -11, 5); pen.lineTo(-7, 1); pen.lineTo(7, 1); pen.lineTo(11, 5); pen.quadraticCurveTo(13, -19, 0, -19); pen.fill(); }
+    if (hair === 2) { pen.beginPath(); pen.arc(0, -10, 10.4, Math.PI, 0); pen.fill(); }
+    if (hair === 3) for (const h of [-6, -2, 2, 6]) line(3, [h, -14], [h * 1.5, -21]);
+    if (!off) { pen.fillStyle = rim; for (const side of [-3.2, 3.2]) { pen.beginPath(); pen.arc(side, -8, 1.3, 0, 7); pen.fill(); } }
+    pen.restore();
+  }
+}
 const TOLL = 34, WALKS = 40;  // how tall a zombie and someone alive are here
 const shuffler = () => ({ tall: TOLL * some(.92, 1.08), lean: some(.12, .34), reach: some(.5, 1), hair: Math.floor(some(0, 4)), from: some(0, 6) });
 function deer(pen, x, y, step, head, rim) {  // head: 0 up, 1 down in the grass
@@ -197,21 +247,22 @@ const SCENES = {
         }
         alive(pen, { x, y, tall: WALKS, way: away ? -1 : 1, run: away ? 1 : 0, step: t < comes ? t * 6 : away ? t * 12.5 : 1.57, aim: away ? 0 : 1, rim });
       } },
-    { id: 'dance', name: 'a dance', time: 15, rare: true, sky: DRY, set: () => ({ them: many(6, (i) => ({ ...shuffler(), side: i % 2 ? 1 : -1, at: 26 + Math.floor(i / 2) * 25 })) }),
+    { id: 'dance', name: 'a dance', time: 21, rare: true, sky: DRY,
+      set: (w) => ({ them: [[0, 9, 1.16], [-21, 4, 1.06], [21, 4, 1.06], [-42, 0, 1], [42, 0, 1], ...(w > 460 ? [[-63, -3, .95], [63, -3, .95]] : [])].map(([at, low, big], i) => ({ ...shuffler(), at, low, big, late: i * .05, hair: [2, 1, 3, 0][i % 4] })).reverse() }),
       draw(pen, w, h, t, { them }, { ground, rim }) {  // someone left the music on, and they all know the steps
-        const x = w * .5, beat = t * 6.4, on = ease(during(t, .1, .6)) * (1 - during(t, 13.6, 14.4)), leave = Math.max(0, t - 11.4), far = w * .5 + 40;
-        // Four beats to one side with both claws in the air, four to the other, and now and then two stomps with the arms down
-        const count = Math.max(0, beat - 30) / Math.PI, turn = Math.floor(count / 4), at = count % 4, side = turn % 2 ? -1 : 1, low = turn % 4 === 3, up = ease(during(at, 0, .55)), pulse = Math.abs(Math.sin(count * Math.PI));
-        const walk = side * (ease(at / 4) * 22 - 11), claws = low ? 1.3 - up * 1.2 : .1 + up * 1.12 + pulse * .22;
-        them.forEach((one) => {
-          const there = during(t, 0, 4.6 + one.at * .01), out = one.at + (far - one.at) * (1 - there) + leave * w * .16, dance = there === 1 && !leave, ready = dance ? during(t, 4.6 + one.at * .01, 5.6) : 0;
-          pen.save(); pen.translate(x + one.side * out + walk * ready, ground + 4 - (dance ? pulse * (low ? 5 : 2.6) : 0)); if (dance) pen.rotate(side * ready * (low ? -.04 : .1 + pulse * .08));
-          zed(pen, { ...one, x: 0, y: 0, step: dance ? count * Math.PI : one.from + t * 4.4, both: ready ? 1 : 0, reach: dance ? one.reach + (claws - one.reach) * ready : one.reach, lean: dance ? (low ? .42 : .06) : one.lean, way: leave ? one.side : dance ? side : -one.side }); pen.restore();
-        });
+        const x = w * .5, comes = 3.6, pace = 1.94, beat = (t - comes) * pace, over = comes + STEPS.length / pace, leave = Math.max(0, t - over), on = ease(during(t, .1, .6)) * (1 - during(t, 19.6, 20.6)), wide = w * .5 + 50;
+        // They take a step along with the claws
+        const steps = STEPS.slice(0, Math.max(0, Math.floor(beat) + 1)), step = (name) => (name === 'clawsR' ? 1 : name === 'clawsL' ? -1 : 0), done = steps.slice(0, -1).reduce((sum, name) => sum + step(name), 0), moved = (done + step(steps.at(-1)) * ease(Math.min(1, (beat % 1) / .42))) * 5;
+        for (const one of them) {
+          const side = one.at < 0 ? -1 : 1, there = during(t, 0, comes - one.late * 2), y = ground + one.low, home = x + one.at;
+          if (there < 1 || leave) zed(pen, { ...one, tall: TOLL * one.big, x: home + side * ((wide - Math.abs(one.at)) * (1 - there) + leave * w * .14), y, step: one.from + t * 4.4, way: leave ? side : -side });
+          else dancer(pen, { x: home + moved, y, tall: TOLL * one.big * 1.06, hair: one.hair, beat: beat - one.late * .4, coat: one.low === 9 ? '#6e1712' : '', rim });
+        }
+        const box = Math.max(16, x - (w > 460 ? 104 : 84));
         pen.globalAlpha = on;
-        for (const [off, color] of [[-1.2, rim], [0, '#1b1512']]) { pen.fillStyle = color; pen.fillRect(x - 11 + off, ground - 9 + off, 22, 13); pen.fillRect(x - 7 + off, ground - 13 + off, 14, 2); }
-        for (const side of [-6, 6]) { pen.fillStyle = '#8d6a46'; pen.beginPath(); pen.arc(x + side, ground - 2, 3.4 + Math.abs(Math.sin(beat)) * .8, 0, 7); pen.fill(); }
-        for (let i = 0; i < 4; i++) { const p = (t * .42 + i / 4) % 1; note(pen, x + Math.sin(i * 2.4 + t * 1.4) * 16 + (i - 1.5) * 9, ground - 16 - p * 42, Math.sin(p * Math.PI) * .9); }
+        for (const [off, color] of [[-1.2, rim], [0, '#1b1512']]) { pen.fillStyle = color; pen.fillRect(box - 11 + off, ground - 9 + off, 22, 13); pen.fillRect(box - 7 + off, ground - 13 + off, 14, 2); }
+        for (const side of [-6, 6]) { pen.fillStyle = '#8d6a46'; pen.beginPath(); pen.arc(box + side, ground - 2, 3.4 + Math.abs(Math.sin(beat * Math.PI)) * .8, 0, 7); pen.fill(); }
+        for (let i = 0; i < 4; i++) { const p = (t * .42 + i / 4) % 1; note(pen, box + Math.sin(i * 2.4 + t * 1.4) * 16 + (i - 1.5) * 9, ground - 16 - p * 42, Math.sin(p * Math.PI) * .9); }
         pen.globalAlpha = 1;
       } },
   ],

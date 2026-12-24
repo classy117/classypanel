@@ -264,7 +264,7 @@ function flare(pen, w, h, color, strong) { pen.fillStyle = 'rgba(' + color + ','
 
 // Someone who isn't in a hurry any more. x is between the feet, y the ground, tall how high they are, step where they are in their walk,
 // lean how far they hang forward, and reach how far they hold out their arms.
-function walker(pen, { x, y, tall, step, way = 1, lean = .1, reach = 1, hair = 0, lost = '', both = 0, color = DARK }) {  // lost: an arm, a leg or the head; both: both arms go as high. Both in scenes.js
+function walker(pen, { x, y, tall, step, way = 1, lean = .1, reach = 1, hair = 0, lost = '', color = DARK }) {  // lost: an arm, a leg or the head, in scenes.js
   const u = tall / 100, swing = Math.sin(step), drag = Math.sin(step + 2.5), lift = Math.max(0, Math.cos(step)), bob = Math.abs(Math.cos(step)) * 1.5, hip = [0, -48 + bob], neck = [9 + lean * 40, -80 + bob + lean * 12];
   pen.save();
   pen.translate(x, y);
@@ -287,7 +287,7 @@ function walker(pen, { x, y, tall, step, way = 1, lean = .1, reach = 1, hair = 0
     hand(wrist, second + .5);
   };
   leg(drag, 0);  // this one is dragged along
-  arm([neck[0] - 5, neck[1] + 7], both ? reach * .94 : reach * .6, both ? swing : -swing);
+  arm([neck[0] - 5, neck[1] + 7], reach * .6, -swing);
   pen.beginPath();  // a round back, a coat that hangs open, and rags at the bottom
   pen.moveTo(neck[0] + 1, neck[1] - 1);
   pen.quadraticCurveTo(neck[0] - 14, neck[1] - 1, neck[0] - 14 + lean * 6, neck[1] + 13);

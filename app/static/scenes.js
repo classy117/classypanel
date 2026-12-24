@@ -41,6 +41,31 @@ function alive(pen, { x, y, tall, step, way = 1, run = 0, aim = 0, pack = 0, hat
 function zed(pen, one) { walker(pen, { ...one, x: one.x - 1.4, y: one.y - 1.4, color: edges(daylight()).rim }); walker(pen, one); }
 // A zombie that goes down, or gets up again: p is how far it's fallen, 0 to 1
 function felled(pen, one, p) { pen.save(); pen.translate(one.x, one.y); pen.rotate(-one.way * p * 1.5); zed(pen, { ...one, x: 0, y: 0 }); pen.restore(); }
+// What a hit does to a zombie: a short spray, a stain on the road, and now and then something comes off. Dark shapes and a little red, over in a moment.
+// It's only for zombies, never for the people. "force" is how hard it's hit: 1 for a shot, more for a car.
+const RED = '#a8261b';
+function spray(pen, x, y, since, way, seed, force = 1) {
+  if (since < 0 || since > .7) return;
+  pen.fillStyle = RED;
+  for (let i = 0; i < 9 + force * 4; i++) {
+    const far = odd(seed + i * 3), p = since / (.3 + odd(seed + i) * .4); if (p >= 1) continue;
+    const dot = (1 - p * .6) * (.7 + odd(seed + i * 5) * 1.5);
+    pen.beginPath(); pen.arc(x + way * (10 + far * 62) * force * since, y + (odd(seed + i * 7) - .72) * 64 * since + 105 * since * since, dot, 0, 7); pen.fill();
+  }
+}
+function stain(pen, x, y, since, wide) { const p = ease(since / .9); if (p <= 0) return; pen.fillStyle = 'rgba(122,24,17,.75)'; pen.beginPath(); pen.ellipse(x, y, wide * p, 1.7 * p, 0, 0, 7); pen.fill(); }
+function piece(pen, kind, x, y, since, way, floor, force = 1) {  // it flies, turning, and stays where it lands
+  if (since < 0) return;
+  const up = 62 * force ** .5, fall = 250, lands = (up + Math.sqrt(up * up + 2 * fall * Math.max(1, floor - y))) / fall, p = Math.min(since, lands), rolls = ease((since - lands) / .5) * 5 * force;
+  for (const [off, color] of [[-1.2, edges(daylight()).rim], [0, DARK]]) {
+    pen.save(); pen.translate(x + way * (34 * force * p + rolls) + off, y - up * p + fall * p * p / 2 + off); pen.rotate(way * (kind === 'head' ? 11 * p + rolls * .25 : p / lands * (Math.PI * 2 + .1)));
+    pen.strokeStyle = pen.fillStyle = color; pen.lineCap = pen.lineJoin = 'round'; pen.lineWidth = kind === 'leg' ? 3.2 : 2.3; pen.beginPath();
+    if (kind === 'head') { pen.arc(0, -2.6, 3.4, 0, 7); pen.rect(-.6, -1.6, 3.8, 2.6); pen.fill(); }
+    else { pen.moveTo(-6, 0); pen.lineTo(0, -1.6); pen.lineTo(6, 0); if (kind === 'leg') pen.lineTo(6.6, -3); pen.stroke(); }
+    if (!off) { pen.fillStyle = RED; pen.beginPath(); pen.arc(kind === 'head' ? -1 : -6, kind === 'head' ? .6 : 0, 1.4, 0, 7); pen.fill(); }
+    pen.restore();
+  }
+}
 const TOLL = 34, WALKS = 40;  // how tall a zombie and someone alive are here
 const shuffler = () => ({ tall: TOLL * some(.92, 1.08), lean: some(.12, .34), reach: some(.5, 1), hair: Math.floor(some(0, 4)), from: some(0, 6) });
 function deer(pen, x, y, step, head, rim) {  // head: 0 up, 1 down in the grass
@@ -96,12 +121,22 @@ const SCENES = {
   zomboid: [
     { id: 'survivors', name: 'survivors', time: 15.4, set: () => ({ us: many(Math.random() < .5 ? 2 : 3, (i) => ({ tall: WALKS * some(.92, 1.06), pack: i % 2 === 0, hat: Math.random() < .5, aim: i % 2 + 1, from: some(0, 6) })), them: many(5, shuffler) }),
       draw(pen, w, h, t, { us, them }, { ground, rim }) {
-        const stop = w * .34, comes = 4, goes = 9, falls = [4.9, 5.7, 6.5, 7.4, 8.2], pace = w * .115 + 12;
+        const stop = w * .34, comes = 4, goes = 9, falls = [4.9, 5.7, 6.5, 7.4, 8.2], first = [0, .3, 0, .35, .3], comesOff = ['head', '', 'arm', 'head', ''], pace = w * .115 + 12;
         const at = t < comes ? -30 + (stop + 30) * t / comes : t < goes ? stop : stop + (t - goes) * pace, moving = t < comes || t > goes;
         // The one in front shoots what's ahead, and the last one looks out for what comes from behind
-        them.forEach((one, i) => { const down = falls[i], since = t - down, behind = i === 4, walked = Math.min(t, down), x = behind ? stop - 40 - w * .22 + (walked - down) * (w * .05 + 5) : w * (.86 + i * .15) - walked * (w * .055 + 4); pen.globalAlpha = 1 - during(t, 13.4, 14.6); felled(pen, { ...one, x: x + (behind ? -1 : 1) * Math.min(6, Math.max(0, since) * 24), y: ground + (i % 2) * 5, step: one.from + walked * 3.4, way: behind ? 1 : -1 }, ease(since / .4)); pen.globalAlpha = 1; });
+        them.forEach((one, i) => { const down = falls[i], since = t - down, behind = i === 4, walked = Math.min(t, down), x = behind ? stop - 40 - w * .22 + (walked - down) * (w * .05 + 5) : w * (.86 + i * .15) - walked * (w * .055 + 4); 
+          // Some need two shots. The first one only makes them stagger.
+          const away = behind ? -1 : 1, y = ground + (i % 2) * 5, hurt = first[i] ? since + first[i] : -1, jerk = hurt > 0 && since < 0 ? Math.sin(hurt / first[i] * Math.PI) * 3 : 0, high = y - one.tall * (comesOff[i] === 'head' ? .92 : .68), mine = x + away * (jerk + Math.min(9, Math.max(0, since) * 40));
+          pen.globalAlpha = 1 - during(t, 13.4, 14.6);
+          stain(pen, mine + away * 15, y + 1, since - .25, 11);
+          felled(pen, { ...one, x: mine, y, step: one.from + walked * 3.4, way: -away, lost: since > 0 ? comesOff[i] : '' }, Math.min(1, Math.max(0, since) / .34) ** 1.6);
+          if (comesOff[i]) piece(pen, comesOff[i], x, high, since, away, y + 1);
+          pen.globalAlpha = 1;
+          if (hurt > 0) spray(pen, x, y - one.tall * .66, hurt, away, i * 9 + 4);
+          spray(pen, x, high, since, away, i * 9);
+        });
         us.forEach((one, i) => {
-          const last = i === us.length - 1, x = at - i * 19, y = ground + 1 + i * 3, busy = !moving && t < 8.7 && (!i || last), way = last && busy && t > 7.5 ? -1 : 1, shot = falls.find((down, n) => (n === 4 ? last : !i) && t >= down && t < down + .3), since = shot === undefined ? 9 : t - shot, kick = since < .2 ? (1 - since / .2) * 2 : 0;
+          const last = i === us.length - 1, shots = falls.flatMap((down, n) => ((n === 4 ? last : !i) ? [down - first[n], down] : [])), x = at - i * 19, y = ground + 1 + i * 3, busy = !moving && t < 8.7 && (!i || last), way = last && busy && t > 7.5 ? -1 : 1, shot = shots.findLast((from) => t >= from && t < from + .3), since = shot === undefined ? 9 : t - shot, kick = since < .2 ? (1 - since / .2) * 2 : 0;
           alive(pen, { ...one, x: x - kick * way, y, way, step: moving ? one.from + t * 6.4 : 1.57, aim: busy && (!i || way < 0) ? one.aim : 0, rim });
           if (since < .1) muzzle(pen, x + way * one.tall * (one.aim === 2 ? .56 : .44), y - one.tall * .79, since, 8);
         });
@@ -119,8 +154,14 @@ const SCENES = {
           const from = w + 14 + i * (w * .085 + 6), hit = (from + 120 - front + comes * speed) / (speed + slow), since = t - hit, meets = from - hit * slow, step = one.from + Math.min(t, hit) * 3.6;
           if (since > 0 && since < .3) bump = Math.sin(since / .3 * Math.PI) * .035;
           if (since < 0) return zed(pen, { ...one, x: from - t * slow, y: ground + 3, step, way: -1 });
-          const land = .62 + i % 2 * .12, p = Math.min(since, land), high = Math.max(0, p * (land - p) * 330);
-          pen.save(); pen.globalAlpha = 1 - during(t, 8.3, 9.1); pen.translate(meets + p * speed * .34, ground + 3 - high); pen.rotate(p / land * 7.7); zed(pen, { ...one, x: 0, y: 0, step, way: -1 }); pen.restore();
+          // Every other one goes over the roof. The rest are thrown down in front of it.
+          const over = i % 2 === 0, land = over ? .66 : .3, p = Math.min(since, land), high = Math.max(0, p * (land - p) * (over ? 300 : 130)), lies = meets + p * speed * (over ? .3 : .5), lost = ['leg', 'arm', 'head', 'leg', 'arm'][i];
+          pen.globalAlpha = 1 - during(t, 8.3, 9.1);
+          stain(pen, lies + 12, ground + 5, since - land, 15); if (!over) { pen.fillStyle = 'rgba(122,24,17,' + .6 * Math.min(1, since * 3) + ')'; pen.fillRect(meets, ground + 6, Math.min(1, since * 3) * 46, 1.4); }  // and a track behind the wheels
+          pen.save(); pen.translate(lies, ground + 3 - high); pen.rotate(p / land * (over ? 7.7 : 1.45)); zed(pen, { ...one, x: 0, y: 0, step, way: -1, lost }); pen.restore();
+          piece(pen, lost, meets, ground - one.tall * .5, since, 1, ground + 5, 1.9 + i % 3 * .35);
+          pen.globalAlpha = 1;
+          spray(pen, meets, ground - one.tall * .55, since, 1, i * 11, 2.2);
         });
         if (x < w + 200) { for (let i = 0; i < 3; i++) puff(pen, x - 52 - i * 16, ground - 4 - i * 3, 9 + i * 4, '150,130,112,' + (.2 - i * .05)); car(pen, x, ground + 8 - bump * 40, .5, t, -bump + Math.sin(t * 23) * .006, dark ? 1 : .25); }
       } },

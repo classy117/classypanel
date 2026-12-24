@@ -264,7 +264,7 @@ function flare(pen, w, h, color, strong) { pen.fillStyle = 'rgba(' + color + ','
 
 // Someone who isn't in a hurry any more. x is between the feet, y the ground, tall how high they are, step where they are in their walk,
 // lean how far they hang forward, and reach how far they hold out their arms.
-function walker(pen, { x, y, tall, step, way = 1, lean = .1, reach = 1, hair = 0, color = DARK }) {
+function walker(pen, { x, y, tall, step, way = 1, lean = .1, reach = 1, hair = 0, lost = '', color = DARK }) {  // lost: an arm, a leg or the head, in scenes.js
   const u = tall / 100, swing = Math.sin(step), drag = Math.sin(step + 2.5), lift = Math.max(0, Math.cos(step)), bob = Math.abs(Math.cos(step)) * 1.5, hip = [0, -48 + bob], neck = [9 + lean * 40, -80 + bob + lean * 12];
   pen.save();
   pen.translate(x, y);
@@ -296,8 +296,9 @@ function walker(pen, { x, y, tall, step, way = 1, lean = .1, reach = 1, hair = 0
   pen.quadraticCurveTo(neck[0] + 3, -62 + bob, neck[0] + 4, neck[1] + 10);
   pen.quadraticCurveTo(neck[0] + 6, neck[1] + 3, neck[0] + 1, neck[1] - 1);
   pen.fill();
-  leg(swing, lift);  // and this one still walks
-  arm([neck[0] - 3, neck[1] + 7], reach, swing);
+  if (lost !== 'leg') leg(swing, lift);  // and this one still walks
+  if (lost !== 'arm') arm([neck[0] - 3, neck[1] + 7], reach, swing);
+  if (lost === 'head') return pen.restore();
   pen.translate(neck[0] + 1, neck[1] + 1);
   pen.rotate(.3 + lean * .5 + Math.sin(step * .5 + 1) * .1);
   limb([-2, 2, 7], [1, -6, 6]);

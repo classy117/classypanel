@@ -2496,13 +2496,13 @@ function choicesFor(p, whitelist, more) {
   if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];
   return [
     p.banned && link('unban', 'Unban ' + p.name, () => go('unban')),
-    !p.banned && all && (p.op ? link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop')) :
-      (last.files ? link('make operator', 'Make ' + p.name + ' an operator', () => ask('make ' + p.name + ' an operator? operators can use every command in the game.', 'make operator', () => go('op'))) :
+    !p.banned && all && (p.op ? (last.files ? link('deop', 'Deop ' + p.name, () => go('deop')) : link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop'))) :
+      (last.files ? link('op', 'Op ' + p.name, () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op'))) :
         link('make admin', 'Make ' + p.name + ' an admin', () => ask('make ' + p.name + ' an admin? admins can use every command in the game.', 'make admin', () => go('op'))))),
     !p.banned && !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
     here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go('kick'))),
     !p.banned && link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go('ban'))),
-    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && 'made a normal player', p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'deopped' : 'made a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
   ].filter(Boolean);
 }
 // Someone's name was pressed on the overview.

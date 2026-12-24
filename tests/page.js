@@ -351,7 +351,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   await new Promise((done) => setTimeout(done, 1100)); assert.equal($('personFace').querySelectorAll('.bit').length, 0, 'nothing is left behind');
   $('personBack').click(); $('people').querySelector('.item.opens').querySelector('button').click(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
-  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /make operatorwhitelistkickban/); closeMenu();
+  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opwhitelistkickban/); closeMenu();
   assert.doesNotMatch(text('style.css'), /(^|\n|,)\.(inside )?back\{display:none/, 'only settings can do without a way back');
   // In the chat, a player's name and face open their page, and a creeper's name doesn't.
   ids.CaveDave = 'a'.repeat(32); drawPeople({ whitelist: false, players: [person('CaveDave', { id: ids.CaveDave })] }); addChat([{ time: 1, chat: { who: 'CaveDave', text: 'hi', kind: 'says' } }, { time: 2, chat: { text: 'CaveDave was blown up by Creeper' } }]);

@@ -1,5 +1,8 @@
 # Patch notes
 
+## 1.55.1: From the play test (2026-12-24)
+- Improved: minecraft's player menu says "op" and "deop" now, like the game does.
+
 ## 1.55.0: All together now (2026-12-23)
 - Improved: every server goes on and off by itself, and as many as you like can be on together. The panel only stops you when there isn't enough memory, and then it says how much is missing.
 - Fixed: with nobody on, minecraft kept raining after you pressed "clear sky". The game pauses an empty world, so the panel now wakes it for a moment to let the weather change.

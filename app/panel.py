@@ -3242,7 +3242,7 @@ class Panel:
         if "can't be banned" in reply:  # Zomboid's admins
             raise Problem(f"{name} is an admin, and the game doesn't ban those. make them a normal player first.", 409)
         if not re.search(r"\bnot\b|already|nothing changed|no player|n't\b|^invalid", reply.replace(name or "", ""), re.I):  # the page looks for the same words
-            note(server, {"kick": "kicked {}", "ban": "banned {}", "unban": "unbanned {}", "op": "made {} an " + ("operator" if server.get("files_socket") else "admin"), "deop": "made {} a normal player",
+            note(server, {"kick": "kicked {}", "ban": "banned {}", "unban": "unbanned {}", "op": "opped {}" if server.get("files_socket") else "made {} an admin", "deop": "deopped {}" if server.get("files_socket") else "made {} a normal player",
                           "allow": "added {} to the whitelist", "disallow": "removed {} from the whitelist", "whitelist-on": "turned the whitelist on",
                           "whitelist-off": "turned the whitelist off"}[body["do"]].format(name))
         return reply

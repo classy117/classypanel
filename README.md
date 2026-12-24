@@ -40,6 +40,7 @@ sudo bash ~/classypanel/install.sh
   too, with the same account, and go to that address. Type the code and choose your password.
 - The Minecraft tab then **builds your server**: pick the version, mods, plugins or neither, and the memory. Already have a server?
   [Bring it in](BETA.md#4-build-your-server-or-bring-yours-in). The panel uses a copy, and yours stays as it was.
+- For Project Zomboid, **the zomboid tab does the same**: pick the memory, and it gets the server from Steam.
 
 ### 2. open it on your pc and your phone
 

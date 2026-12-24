@@ -363,10 +363,10 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('foundNote').textContent, $('foundLines').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 lines found.', ['creeper', 'Creeper']]);
   $('searchClose').click(); assert.deepEqual([$('found').hidden, $('log').parentNode.hidden, $('searchForm').hidden], [true, false, true]);
   // The same in the chat, and going back to the console ends it.
-  showFeed('chat'); assert.equal($('searchLog').title, 'search the chat'); $('searchLog').click(); $('chatFind').value = 'creeper'; asked.length = 0; $('chatSeek').fire('submit'); await until(() => !$('chatFound').hidden && $('chatHits').children.length);
+  localStorage.setItem('feed', 'chat'); showFeed('chat'); assert.equal($('searchLog').title, 'search the chat'); $('searchLog').click(); $('chatFind').value = 'creeper'; asked.length = 0; $('chatSeek').fire('submit'); await until(() => !$('chatFound').hidden && $('chatHits').children.length);
   assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatNote').textContent, $('chatHits').querySelectorAll('mark').map((m) => m.textContent)], [false, true, '2 messages found.', ['creeper', 'Creeper']]);
   assert.equal($('chatHits').querySelectorAll('.nick')[0].textContent, 'CaveDave');
-  showFeed('log'); assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatSeek').hidden, $('found').hidden], [true, false, true, true]);
+  localStorage.removeItem('feed'); showFeed('log'); assert.deepEqual([$('chatFound').hidden, $('chat').parentNode.hidden, $('chatSeek').hidden, $('found').hidden], [true, false, true, true]);
   // A planned restart.
   drawPlan(null); assert.equal($('planAt').hidden, true); $('planDay').value = 'day'; $('planHour').value = '5'; await $('planDay').onchange();
   assert.deepEqual([asked.at(-1), $('planAt').hidden], [['schedule', { on: true, day: null, hour: 5 }], false]); last.restarts_at = null; openPage('config'); await settle();
@@ -572,6 +572,18 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   globalThis.GAME_NAMES = { item: 'diamond golden_apple stone' }; does('item').click(); await settle(); assert.deepEqual([$('eventFind').hidden, $('eventWhat').children.map((one) => one.textContent)], [false, ['diamond', 'golden apple']]);
   $('eventFind').value = 'sto'; $('eventFind').oninput(); assert.deepEqual($('eventWhat').children.map((one) => one.textContent), ['stone']); delete globalThis.GAME_NAMES;
   $('events').close(); state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; state.can = state.can.filter((one) => one !== 'events'); await refresh();
+
+  // A game that isn't there yet: its tab builds it, each with its own questions
+  const both = (more) => Object.assign(state, { installed: false, building: { running: false, failed: false, lines: [], memory: 16, eula: 'https://example.com/' + more.game, adopt: null, ...more } });
+  const asks = () => $('buildForm').querySelectorAll('[data-build]').map((row) => row.hidden);
+  const visit = async (id) => { Object.assign(state, { id, name: id }); pick(id); await settle(); await refresh(); };
+  both({ game: 'zomboid' }); await visit('zomboid');
+  assert.deepEqual([$('server').hidden, $('buildForm').hidden, $('adoptBox').hidden, asks(), $('buildMemory').value, $('buildEula').href], [true, false, true, [true, true], '4', 'https://example.com/zomboid']);
+  assert.match($('missingText').textContent, /zomboid.*steam/); assert.match($('buildTerms').textContent, /steam/);
+  $('buildForm').fire('submit'); await settle(); assert.match($('buildError').textContent, /terms/);
+  $('buildAgree').checked = true; $('buildForm').fire('submit'); await until(() => asked.some(([what]) => what === 'build')); const { memory, hours, eula } = asked.findLast(([what]) => what === 'build')[1]; assert.deepEqual([memory, hours, eula], [4, [0, 12], true]);
+  both({ game: 'minecraft', adopt: 'sudo bash x' }); await visit('minecraft'); assert.deepEqual([asks(), $('buildAgree').checked, $('buildMemory').value, $('adoptBox').hidden], [[false, false], false, '12', false]); assert.match($('missingText').textContent, /minecraft/);
+  state.installed = true; delete state.building; await refresh();
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

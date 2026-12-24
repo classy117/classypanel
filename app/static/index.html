@@ -611,16 +611,16 @@
     <form id="buildForm" hidden>
       <div class="row"><h2>build it here</h2></div>
       <div class="glass box">
-      <label class="setting picks"><span><span>kind of server</span><small id="buildKindNote"></small></span>
+      <label class="setting picks" data-build="minecraft"><span><span>kind of server</span><small id="buildKindNote"></small></span>
         <span class="pop"><select id="buildKind" aria-label="Kind of server" aria-describedby="buildKindNote">
           <option value="modded" selected>fabric, for mods</option><option value="paper">paper, for plugins</option><option value="datapacks">vanilla</option></select></span></label>
-      <label class="setting"><span><span>minecraft version</span><small id="buildVersionNote">leave it empty for the newest release.</small></span>
+      <label class="setting" data-build="minecraft"><span><span>minecraft version</span><small id="buildVersionNote">leave it empty for the newest release.</small></span>
         <input id="buildVersion" class="short" placeholder="newest" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40"></label>
       <label class="setting"><span><span>memory, in gb</span><small id="buildMemoryNote"></small></span>
         <input id="buildMemory" type="number" min="1" max="64" step="1" required></label>
       <label class="setting picks"><span><span>backups</span><small id="buildTimesNote"></small></span>
         <span class="pop"><select id="buildTimes" aria-label="Backup times" aria-describedby="buildTimesNote"></select></span></label>
-      <label class="setting"><span><span>i agree to mojang's eula</span><small>minecraft's server only runs once you do. <a id="buildEula" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">read it</a></small></span>
+      <label class="setting"><span><span id="buildTerms"></span><small><span id="buildWhy"></span> <a id="buildEula" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">read it</a></small></span>
         <input id="buildAgree" type="checkbox" role="switch" class="switch-box"></label>
       <div class="pad"><button id="buildGo" class="btn solid" type="submit">build it</button>
       <p id="buildError" class="bad" role="alert"></p></div>

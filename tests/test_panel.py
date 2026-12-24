@@ -4553,6 +4553,8 @@ class BuildTest(unittest.TestCase):
 
     def settings(self, config):
         config["servers"][0].update(unit=None, build_unit="classypanel-build.service")
+        config["servers"] = [s for s in config["servers"] if s["id"] != "zomboid"] + [
+            {"id": "zomboid", "tab": "zomboid", "name": "zomboid", "unit": None, "players": "zomboid", "build_unit": "classypanel-build-zomboid.service"}]
 
     def test_the_tab_offers_to_build_it(self):
         self.sign_in()
@@ -4587,6 +4589,47 @@ class BuildTest(unittest.TestCase):
         self.put("backup", "activating")  # the fake systemctl says every other unit is this
         self.assertEqual(self.ask("/api/minecraft/build", good)[0], 409)  # not twice at once
         self.assertTrue(self.ask("/api/state?server=minecraft")[1]["building"]["running"])
+
+    def test_a_zomboid_server_too(self):
+        self.sign_in()
+        state = self.ask("/api/state?server=zomboid")[1]
+        self.assertEqual((state["installed"], state["can"], state["building"]["game"], state["building"]["adopt"]), (False, [], "zomboid", None))
+        self.assertIn("steampowered.com", state["building"]["eula"])
+        for bad in ({"eula": False}, {"memory": 1}, {"memory": 65}, {"memory": "4"}, {"hours": [24]}):
+            self.assertEqual(self.ask("/api/zomboid/build", {"memory": 4, "eula": True, **bad})[0], 400, bad)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.ask("/api/zomboid/build", {"version": "x; reboot", "mode": "y", "memory": 6, "eula": True, "hours": [18, 6]}), (200, {"ok": True}))
+        with open(os.path.join(self.dir, "build-zomboid.json")) as f:
+            self.assertEqual(json.load(f), {"memory": "6", "terms": True, "hours": "6,18"})
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "build.json")))
+        self.assertTrue(any("start classypanel-build-zomboid.service" in c for c in self.calls()))
+
+    def test_the_root_side_checks_zomboids_answers_again(self):
+        d = self.dir
+        os.makedirs(f"{d}/source/deploy/zomboid")
+        os.makedirs(f"{d}/units/timers.target.wants")
+        with open(f"{d}/source/deploy/zomboid/install-zomboid.sh", "w") as f:
+            f.write('echo "asked: $*"\n')
+        self.put("source-path", f"{d}/source")
+        self.put("units/timers.target.wants/zomboid-backup.timer", "")
+        with open(f"{d}/built.json", "w") as f:  # what units.sh makes of servers.json
+            json.dump({"servers": [{"id": "zomboid", "backup_unit": "zomboid-backup.service"}]}, f)
+        run = lambda answers: (self.put("build-zomboid.json", json.dumps(answers)), subprocess.run(
+            ["bash", f"{ROOT}/deploy/build-zomboid.sh"], capture_output=True, text=True,
+            env={"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "BUILD_ANSWERS": f"{d}/build-zomboid.json", "BUILD_SOURCE": f"{d}/source-path",
+                 "CLASSYPANEL_CONFIG": f"{d}/built.json", "CLASSYPANEL_UNIT_DIR": f"{d}/units"}))[1]
+        good = {"memory": "6", "terms": True, "hours": "6,18"}
+        ran = run(good)
+        self.assertIn("asked: --memory 6 --agree-steam --yes\n", ran.stdout, ran.stderr)
+        self.assertIn("zomboid-backup.timer now runs at 6:00, 18:00", ran.stdout)
+        self.assertIn("OK: the Zomboid server is built", ran.stdout)
+        self.assertFalse(os.path.exists(f"{d}/build-zomboid.json"))  # used once
+        for bad in ({"terms": False}, {"memory": "1"}, {"memory": "65"}, {"memory": 6}, {"memory": "6; reboot"}, {"hours": "4; reboot"}, {"hours": "24"}):
+            ran = run({**good, **bad})
+            self.assertNotEqual(ran.returncode, 0, bad)
+            self.assertNotIn("asked:", ran.stdout, bad)
+        self.put("units/zomboid.service", "")
+        self.assertIn("already has", run(good).stdout)  # never over one that's there
 
     def test_nothing_else_works_before_it_is_built(self):
         self.sign_in()

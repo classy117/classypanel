@@ -7,6 +7,7 @@ polkit.addRule(function(action, subject) {
         if (unit == "@UNIT@" && (verb == "start" || verb == "stop" || verb == "restart"))
             return polkit.Result.YES;
         if ((unit == "minecraft-backup.service" || unit == "minecraft-test.service" || unit == "classypanel-build.service" ||
+             unit == "classypanel-build-zomboid.service" ||
              unit == "classypanel-backup-times.service" || unit == "classypanel-copies.service" || unit == "classypanel-self-update.service" ||
              unit == "classypanel-door-switch.service") && verb == "start")
             return polkit.Result.YES;

@@ -40,6 +40,7 @@ entry = next((s for s in config["servers"] if s.get("id") == "zomboid"), None)
 if entry is None:
     entry = {"id": "zomboid", "tab": "zomboid", "name": "zomboid"}
     config["servers"].append(entry)
+entry.pop("build_unit", None)  # it's here now
 entry.update(unit="zomboid.service", players="zomboid", rcon_port=port, rcon_credential="zomboid-rcon",
              backup_unit="zomboid-backup.service", backup_tag="pz-backup", backup_list="/var/lib/classypanel/zomboid-backups",
              restore_unit="zomboid-restore@.service", delete_unit="zomboid-delete@.service", options_socket="/run/classypanel-zomboid.sock",

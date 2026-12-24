@@ -11,7 +11,8 @@ classypanel. To put it on your computer, start with the [guide](BETA.md).
 
 - On a computer with no Minecraft server, `sudo bash install.sh` puts in only the panel. Its first page, after the setup
   code, builds the server: choose the version, Fabric for mods, Paper for plugins or vanilla, and memory, and agree to Mojang's EULA. It runs the same
-  installer as below, as root through `classypanel-build.service`, and shows its progress.
+  installer as below, as root through `classypanel-build.service`, and shows its progress. The zomboid tab does the same for
+  [Project Zomboid](#zomboid). If you'll never want one of the two, take its entry out of `/etc/classypanel/servers.json` and run `sudo systemctl restart classypanel`.
 - New Minecraft server and the panel from the terminal instead: `sudo bash deploy/minecraft/new-minecraft.sh`.
   It asks for the version, Fabric, Paper or neither, memory, and your yes to [Mojang's EULA](https://aka.ms/MinecraftEULA), and
   gets Java if it's missing. Every file from Mojang and Paper is checked against its fingerprint. It never touches a server that's there.
@@ -384,9 +385,14 @@ How its pages should look and read, and what a new game fills in, is in the [des
 
 `deploy/zomboid/install-zomboid.sh` builds a Project Zomboid server from nothing: a `zomboid` user, the server from
 Steam in `/opt/zomboid`, `zomboid.service`, its console password for the panel and an admin password for the game
-(`sudo cat /opt/zomboid/admin.pass`). It's off until you start it in the panel, and doesn't start at boot.
+(`sudo cat /opt/zomboid/admin.pass`). It's off until you start it in the panel, and doesn't start at boot. On a new panel the zomboid
+tab does this for you, as root through `classypanel-build-zomboid.service`: it asks for the memory, the backup times and your yes to
+[Steam's Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/). Log: `journalctl -t pz-build`
 
+- The download: about 7 GB, by steamcmd, without an account. If Ubuntu's `steamcmd` isn't installed, Valve's own goes in
+  `/opt/zomboid/steam/cmd` and runs as the `zomboid` user. The one thing it needs from Ubuntu is `lib32gcc-s1`. It needs a 64-bit Intel or AMD computer.
 - Memory: Zomboid's heap is in `/opt/zomboid/heap` (4g to start). It's put back after every Steam update.
+  If you make it bigger, give the whole server 2 GB more than that: `sudo systemctl edit zomboid.service`, with `MemoryMax=10G` under `[Service]` for 8g.
 - One at a time: Minecraft and Zomboid each refuse to start while the other runs, so they never fight over memory.
   Stop one in the panel before you start the other.
 - Ports: 16261 and 16262 (UDP), opened in ufw by the installer. Friends outside need them forwarded on the router too.

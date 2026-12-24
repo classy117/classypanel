@@ -953,21 +953,36 @@ $('planDay').onchange = $('planHour').onchange = async () => {
   drawPlan(last.restarts_at);
 };
 
-let buildFilled = false;
+let buildFilled = '';
+const BUILD_WORDS = {
+  minecraft: { none: 'no minecraft server on this computer yet. choose how it should be, and the panel builds it, with checked backups, the whitelist on, and a console.', memory: '',
+    terms: 'i agree to mojang\'s eula', why: 'minecraft\'s server only runs once you do.', first: 'minecraft only runs once you agree to mojang\'s eula.' },
+  zomboid: { none: 'no zomboid server on this computer yet. the panel gets it from steam, about 7 gb, and sets it up with checked backups, the whitelist on, and a console. mods, maps and all of its settings come after that.', memory: ' 4 is fine for a few friends.',
+    terms: 'i agree to steam\'s subscriber agreement', why: 'the server comes from steam, without an account.', first: 'steam only gives the server to people who agree to its terms.' },
+};
+const buildWords = () => BUILD_WORDS[last && last.building && last.building.game] || BUILD_WORDS.minecraft;
 function drawBuilding(building) {
   const going = Boolean(building && (building.running || building.lines.length));
-  $('missingText').textContent = building ? 'no minecraft server on this computer yet. choose how it should be, and the panel builds it, with checked backups, the whitelist on, and a console.'
+  const words = buildWords(), zomboid = words === BUILD_WORDS.zomboid;
+  $('missingText').textContent = building ? words.none
     : 'not installed yet. once this server exists, this page gets the same controls: start and stop, console, players and backups.';
   $('buildForm').hidden = !building || building.running;
   $('adoptBox').hidden = !building || !building.adopt || going;
   $('building').hidden = !going;
   if (!building) return;
   setText('adoptCommand', building.adopt || '');
-  if (!buildFilled) {
-    buildFilled = true;
-    const suggest = building.memory > 14 ? 12 : building.memory > 3 ? building.memory - 2 : 1;
+  if (buildFilled !== current) {
+    buildFilled = current;
+    for (const row of $('buildForm').querySelectorAll('[data-build]')) row.hidden = zomboid;
+    $('buildTerms').textContent = words.terms;
+    $('buildWhy').textContent = words.why;
+    $('buildEula').href = building.eula;
+    $('buildAgree').checked = false;
+    $('buildError').textContent = '';
+    const suggest = zomboid ? Math.max(2, Math.min(4, building.memory - 3)) : building.memory > 14 ? 12 : building.memory > 3 ? building.memory - 2 : 1;
+    $('buildMemory').min = zomboid ? 2 : 1;
     $('buildMemory').value = suggest;
-    $('buildMemoryNote').textContent = 'this computer has ' + building.memory + ' gb. what\'s left is for the computer itself.';
+    $('buildMemoryNote').textContent = 'this computer has ' + building.memory + ' gb. what\'s left is for the computer itself.' + words.memory;
     fillTimes($('buildTimes'), [0, 12]);
     $('buildTimes').onchange();
   }
@@ -986,7 +1001,7 @@ $('buildTimes').onchange = () => { $('buildTimesNote').textContent = timesReach(
 $('buildForm').onsubmit = async (event) => {
   event.preventDefault();
   $('buildError').textContent = '';
-  if (!$('buildAgree').checked) { $('buildError').textContent = 'minecraft only runs once you agree to mojang\'s eula.'; return; }
+  if (!$('buildAgree').checked) { $('buildError').textContent = buildWords().first; return; }
   const memory = Number($('buildMemory').value);
   await spin($('buildGo'), async () => {
     try {

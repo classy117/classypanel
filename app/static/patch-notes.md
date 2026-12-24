@@ -1,5 +1,8 @@
 # Patch notes
 
+## 1.52.0: From scratch (2026-12-23)
+- Added: a new panel can build a project zomboid server too, right from its zomboid tab. Pick the memory and the backup times, agree to steam's terms, and it does the rest. If you have a server already, nothing changes for you.
+
 ## 1.51.0: Two worlds, two homes (2026-12-23)
 - Added: zomboid's backups can be copied to your other computers too, like minecraft's. It's the same list of computers for both games. One that already keeps copies needs the new script once: press "add a computer" under backups, download it there and run it.
 - Added: zomboid's console helps you while you type, like minecraft's. It knows its commands, who's online, and every item, vehicle, skill and server setting, so "additem" and then "axe" is enough.

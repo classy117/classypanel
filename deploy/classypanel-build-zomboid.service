@@ -1,0 +1,10 @@
+[Unit]
+Description=Build a new Project Zomboid server, as asked on the panel's first page
+
+[Service]
+Type=oneshot
+# Reads the answers the panel left, checks them again, and runs deploy/zomboid/install-zomboid.sh with them.
+ExecStart=/opt/classypanel/build-zomboid.sh
+SyslogIdentifier=pz-build
+# The game is a few GB, which takes a while on a slow line.
+TimeoutStartSec=3h

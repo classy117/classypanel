@@ -47,7 +47,9 @@ SESSION_FILE = os.path.join(os.environ.get("STATE_DIRECTORY", ""), "sessions.jso
 OWNER_FILE = os.path.join(os.environ.get("STATE_DIRECTORY", ""), "owner-password")
 # The one-time code install.sh prints, for claiming a new panel on its first-run page.
 SETUP_FILE = os.environ.get("CLASSYPANEL_SETUP", "/etc/classypanel/setup-code")
-BUILD_TAG = "mc-build"  # what classypanel-build.service logs as
+# The games the first page can build: what the unit logs as, the file its answers go in, and what has to be agreed to.
+BUILDS = {"minecraft": ("mc-build", "build.json", "https://aka.ms/MinecraftEULA"),
+          "zomboid": ("pz-build", "build-zomboid.json", "https://store.steampowered.com/subscriber_agreement/")}
 # When backups run: a drop-in next to each backup timer, which classypanel-backup-times.service writes as root.
 UNIT_DIR = os.environ.get("CLASSYPANEL_UNIT_DIR", "/etc/systemd/system")
 TIMES_UNIT = "classypanel-backup-times.service"
@@ -1485,32 +1487,42 @@ class Panel:
     # doing
 
     def building(self, server):
-        """A Minecraft server being built from the first page: whether it's going, and what the installer said last."""
-        info = unit_info(server["build_unit"])
-        lines = run("journalctl", "-t", BUILD_TAG, "-n", "12", "-o", "cat", "--no-pager", "-q", f"_SYSTEMD_INVOCATION_ID={info.get('InvocationID', '')}").stdout \
+        """A server being built from the first page: whether it's going, and what the installer said last."""
+        info, (tag, _, terms) = unit_info(server["build_unit"]), BUILDS[server.get("players") or server["id"]]
+        lines = run("journalctl", "-t", tag, "-n", "12", "-o", "cat", "--no-pager", "-q", f"_SYSTEMD_INVOCATION_ID={info.get('InvocationID', '')}").stdout \
             if info.get("InvocationID") else ""
         lines = [line[:300] for line in lines.splitlines() if line.strip() and not line.startswith("{")]  # not the installer's own notes for itself
         return {"running": info.get("ActiveState") in ("activating", "active"), "failed": info.get("Result") not in (None, "", "success"),
-                "lines": lines, "memory": memory_total(), "eula": "https://aka.ms/MinecraftEULA", "adopt": adopt_command()}
+                "lines": lines, "game": server.get("players") or server["id"], "memory": memory_total(), "eula": terms, "adopt": adopt_command() if tag == "mc-build" else None}
 
     def build_server(self, server, body):
-        """The first page's "build it": the answers go to a file that classypanel-build.service reads as root, and checks again."""
+        """The first page's "build it": the answers go to a file that classypanel-build.service, or Zomboid's, reads as root, and checks again."""
         if not server.get("build_unit") or server.get("unit"):
             raise Problem("this server is already there", 409)
         version, mode, memory = str(body.get("version") or "latest").strip(), body.get("mode"), body.get("memory")
         hours = body.get("hours", list(server.get("backup_hours") or [0, 12]))
+        zomboid = server.get("players") == "zomboid"
+        if zomboid:
+            if body.get("eula") is not True:
+                raise Problem("steam only gives the server to people who agree to its terms", 400)
+            version, mode = "latest", "modded"  # there's one version, and mods are always possible
         if body.get("eula") is not True:
             raise Problem("minecraft only runs once you agree to mojang's eula", 400)
         if version != "latest" and not re.fullmatch(r"[0-9][0-9A-Za-z.-]{0,39}", version) or mode not in ("modded", "datapacks", "paper") or \
-                not isinstance(memory, int) or isinstance(memory, bool) or not 1 <= memory <= 64 or not good_hours(hours):
+                not isinstance(memory, int) or isinstance(memory, bool) or not (2 if zomboid else 1) <= memory <= 64 or not good_hours(hours):
             raise Problem("bad request", 400)
         if self.building(server)["running"]:
             raise Problem("it's already being built", 409)
-        path = os.path.join(os.path.dirname(SESSION_FILE), "build.json")
+        path = os.path.join(os.path.dirname(SESSION_FILE), BUILDS[server.get("players") or server["id"]][1])
+        every = ",".join(map(str, sorted(hours)))
         with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump({"version": version, "mode": mode, "memory": f"{memory}G", "eula": True, "hours": ",".join(map(str, sorted(hours)))}, f)
+            json.dump({"memory": str(memory), "terms": True, "hours": every} if zomboid else
+                      {"version": version, "mode": mode, "memory": f"{memory}G", "eula": True, "hours": every}, f)
         os.replace(path + ".new", path)
         unit_action("start", server["build_unit"])
+        if zomboid:
+            note(server, f"pressed build, for project zomboid, {memory} gb")
+            return {"ok": True}
         kind = {"modded": "with mods", "paper": "paper, with plugins"}.get(mode, "plain")
         note(server, f"pressed build, for minecraft {'(newest)' if version == 'latest' else version}, {kind}, {memory} gb")
         return {"ok": True}

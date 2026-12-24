@@ -37,7 +37,8 @@ INSTALLED = os.path.join("steamapps", "workshop", "content", GAME)  # where Stea
 API = os.environ.get("STEAM_API", "https://api.steampowered.com")
 COMMUNITY = os.environ.get("STEAM_COMMUNITY", "https://steamcommunity.com")
 IMAGES = os.environ.get("STEAM_IMAGES", "https://images.steamusercontent.com/")
-STEAMCMD = os.environ.get("STEAMCMD", "/usr/games/steamcmd")
+# Ubuntu's own, or the one install-zomboid.sh got from Valve
+STEAMCMD = os.environ.get("STEAMCMD") or next((p for p in ("/usr/games/steamcmd", os.path.join(BASE, "steam", "cmd", "steamcmd.sh")) if os.path.exists(p)), "/usr/games/steamcmd")
 HEADERS = {"User-Agent": "classypanel", "Accept-Language": "en"}
 ITEM = re.compile(r"[1-9][0-9]{5,19}")
 MAP = re.compile(r"[^;/\\\x00-\x1f\x7f=]{1,80}")

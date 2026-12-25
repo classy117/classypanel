@@ -11,7 +11,7 @@
 - Fixed: a zomboid player who carried a stack of the same thing, like nails, lost their clothes on their page and turned into one smooth blob. The panel reads their clothes again, and how long they've survived.
 - Improved: when the panel can't tell what somebody wears, they get a plain shirt, trousers and shoes.
 - Fixed: black and leather trousers, aprons, some vests and jackets, and the school bag were missing on zomboid players.
-- Improved: the windows app's first page says "connect" now, instead of "open it". You get it with the app's version 2.0.1.
+- Improved: the windows app's first page says "connect" now, instead of "open it". You get it with the app's version 2.1.0.
 
 ## 2.0.0: Two games, one panel (2026-12-24)
 - Added: minecraft and project zomboid are both complete now, played on and tested. That makes it 2.0. The windows app 2.0 comes out together with this.

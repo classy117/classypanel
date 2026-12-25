@@ -479,7 +479,7 @@ def look_of(data):
             looks = visual() if flags & 8 else None
             at = end
             if count > 1:
-                skip(4 * count)
+                skip(4 * (count - 1))
             items += [looks] * count
         return items
 
@@ -571,7 +571,7 @@ def portrait(player, turned, whole):
         have = sorted((one.name, one.stat().st_mtime_ns) for one in os.scandir(PICTURES))  # a folder changes when something is added to it
     except FileNotFoundError:
         raise Problem("the game's pictures aren't here yet", 404)
-    path = os.path.join(FACES, hashlib.sha256(json.dumps([3, player[:4], look, turned, whole, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
+    path = os.path.join(FACES, hashlib.sha256(json.dumps([4, player[:4], look, turned, whole, have], sort_keys=True).encode()).hexdigest()[:40] + ".png")
     with drawing:
         if not os.path.exists(path):
             try:

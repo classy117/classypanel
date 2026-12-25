@@ -3125,7 +3125,7 @@ def rest_of_character(worn, hours, killed, body=()):
 
     def item(look, copies=1):
         data = struct.pack(">hbi", 7, 1, 99) + bytes([4 | (8 if look else 0)]) + b"\x0a" + look + b"more"
-        return struct.pack(">ii", copies, len(data)) + data + (struct.pack(">i", 1) * copies if copies > 1 else b"")
+        return struct.pack(">ii", copies, len(data)) + data + struct.pack(">i", 1) * (copies - 1)  # the first one's number is in its own part
 
     def visual(name, tint=(), choice=None):
         return bytes([bool(tint) | (4 if choice is not None else 0)]) + text("Base." + name) + text("") + text(name) + bytes(tint) + (bytes([choice]) if choice is not None else b"") + b"\2\0\0" + bytes(5)

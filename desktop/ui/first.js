@@ -29,7 +29,7 @@ $('form').onsubmit = async (event) => {
   event.preventDefault();
   $('why').textContent = '';
   $('go').disabled = true;
-  $('go').textContent = 'looking for it';
+  $('go').textContent = 'connecting';
   try {
     await ask('connect', { text: $('address').value });
     $('address').value = '';  // a pairing link is a key, so it doesn't stay here
@@ -38,7 +38,7 @@ $('form').onsubmit = async (event) => {
     $('address').focus();
   }
   $('go').disabled = false;
-  $('go').textContent = 'open it';
+  $('go').textContent = 'connect';
 };
 $('back').onclick = () => { $('address').value = ''; ask('back'); };
 $('demo').onclick = () => ask('demo').catch((error) => { $('why').textContent = error; });

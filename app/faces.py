@@ -21,6 +21,7 @@ NEEDED = {f"{kind}Body0{n}" for kind in ("Male", "Female") for n in range(1, 6)}
 WANTED = NEEDED | {f"MaleBody0{n}a" for n in range(1, 6)} | {"F_Hair_Braids", "F_HairCurly_Long", "F_HairCurly_Short"}
 PARTS = {2: "Pelvis", 3: "LeftArm", 4: "LeftHand", 5: "RightArm", 6: "RightHand", 7: "LeftLeg", 8: "LeftFoot", 9: "RightLeg", 10: "RightFoot", 11: "Dress",
          12: "Chest", 13: "Waist", 14: "Belt", 15: "Crotch", 0: "Head"}  # of the body, as the game numbers them, for what clothes cover
+PLAIN = (("Foot", (48, 44, 42)), ("Pelvis Thigh Calf Foot", (58, 64, 78)))  # shoes and trousers for when what they wear isn't known, by bone
 SHIRTS = ((64, 84, 102), (112, 58, 48), (76, 90, 56), (128, 107, 51), (92, 74, 104), (56, 96, 92), (120, 116, 106))
 
 
@@ -118,10 +119,16 @@ class Model:
             raise ValueError("no model in it")
         take = self.numbers(text, mesh.end())
         self.corners, self.faces = self.triples(take), self.lists(take)
-        take = self.numbers(text, text.index("{", text.index("MeshNormals", mesh.end())))
-        self.looks, self.look_of = self.triples(take), self.lists(take)
-        take = self.numbers(text, text.index("{", text.index("MeshTextureCoords", mesh.end())))
-        self.spots = [(take(), take()) for _ in range(int(take()))]
+        packed = re.search(r"DeclData\s*\{\s*3;\s*2;0;3;0;,\s*2;0;6;0;,\s*1;0;5;0;;\s*\d+;([^;]*);", text)
+        if packed:  # a few have which way each corner looks, 3 numbers for its light, and its place on the picture, all in one list
+            numbers = [struct.unpack("f", struct.pack("I", int(n)))[0] for n in packed[1].split(",")]
+            rows = [numbers[at:at + 8] for at in range(0, len(numbers), 8)]
+            self.looks, self.look_of, self.spots = [tuple(row[:3]) for row in rows], self.faces, [tuple(row[6:]) for row in rows]
+        else:
+            take = self.numbers(text, text.index("{", text.index("MeshNormals", mesh.end())))
+            self.looks, self.look_of = self.triples(take), self.lists(take)
+            take = self.numbers(text, text.index("{", text.index("MeshTextureCoords", mesh.end())))
+            self.spots = [(take(), take()) for _ in range(int(take()))]
         self.bones, self.rest = {}, {}  # which corners follow a bone and how much, and where that bone was when the model was made
         for name, inside in re.findall(r'SkinWeights\s*\{\s*"(\w+)";(.*?)\}', text, re.S):
             values = [float(n) for n in NUMBER.findall(inside)]
@@ -236,7 +243,7 @@ def clothing(media, name):
         text = f.read(200_000)
 
     def every(what):
-        return [one.strip() for one in re.findall(rf"<{what}>(.*?)</{what}>", text, re.S) if one.strip().lower() not in ("", "null", "none")]
+        return [re.sub("^x:", "", one.strip(), flags=re.I) for one in re.findall(rf"<{what}>(.*?)</{what}>", text, re.S) if one.strip().lower() not in ("", "null", "none")]
     return {"Male": every("m_MaleModel"), "Female": every("m_FemaleModel"), "bone": every("m_AttachBone"), "hat": [one.lower() for one in every("m_HatCategory")],
             "covers": [int(n) for n in every("m_Masks") if n.isdigit()], "masks": plain((every("m_MasksFolder") or ["body/masks"])[0]),
             "pictures": [plain(one) for one in every("textureChoices")], "prints": [plain(one) for one in every("m_BaseTextures")]}
@@ -407,10 +414,17 @@ def portrait(media, pictures, look, player, turned=False, whole=False):
             cover(skin, mask)
     head = body.follows({"Bip01_Head"})
     bare = range(len(body.faces))
-    if not dressed:  # what they wear isn't known, so it's something plain
-        naked = body.follows({"Bip01_Head", "Bip01_Neck"})
-        bare = [n for n in bare if naked.issuperset(body.faces[n])]
-        parts.append((body, sorted(set(range(len(body.faces))) - set(bare)), SHIRTS[int(player[:4], 16) % len(SHIRTS)], None))
+    if not dressed and look.get("worn") != []:  # what they wear isn't known, so it's something plain. The body's picture says where there's a body at all
+        cloth = (skin[0], skin[1], b"".join(b"\xff\xff\xff" + skin[2][at:at + 1] for at in range(3, len(skin[2]), 4)))
+        naked, left = body.follows({name for name in body.rest if re.search("Head|Neck|Hand|Finger", name)}), set(bare)
+        left -= {n for n in bare if naked.issuperset(body.faces[n])}
+        bare = sorted(set(bare) - left)
+        for bones_of, color in PLAIN:
+            these = body.follows({name for name in body.rest if name.split("_")[-1] in bones_of.split()})
+            these = sorted(n for n in left if these.issuperset(body.faces[n]))
+            parts.append((body, these, color, cloth))
+            left.difference_update(these)
+        parts.append((body, sorted(left), SHIRTS[int(player[:4], 16) % len(SHIRTS)], cloth))
     parts.append((body, bare, (255, 255, 255), skin))
     for what, file, tag, folder in (("hair", "hairStyles.xml", kind.lower(), "Hair"), ("beard", "beardStyles.xml", "style", "Beards")):
         if any("no" + what in hat for hat in hats):

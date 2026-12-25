@@ -85,18 +85,24 @@ async function allItems() {
 
 // What you can do then. It only starts one of the stories in the view, on this screen.
 const IDLE = {
-  minecraft: { name: 'down in the mineshaft', about: 'only on your screen. start the server for the real ones.', list: [
-    { id: 'nest', name: 'poke a cobweb', about: 'someone lives there.' }, { id: 'runaway', name: 'push a minecart', about: 'see what\'s in it.' }, { id: 'eyes', name: 'blow out the torch', about: 'what could happen?' }, { id: 'break', name: 'light a campfire', about: 'somebody will come.' }] },
+  minecraft: { name: 'out in the dark', about: 'only on your screen. start the server for the real ones.', list: [
+    { id: 'nest', name: 'poke a cobweb', about: 'someone lives there.' }, { id: 'runaway', name: 'push a minecart', about: 'see what\'s in it.' }, { id: 'eyes', name: 'blow out the torch', about: 'what could happen?' }, { id: 'break', name: 'light a campfire', about: 'somebody will come.' },
+    { id: 'icicle', name: 'shout in an ice cave', about: 'mind your head.' }, { id: 'statues', name: 'turn your back', about: 'on the pale garden, that is.' }] },
   zomboid: { name: 'inside the house', about: 'only on your screen. start the server for the real ones.', list: [
-    { id: 'cheese', name: 'drop some cheese', about: 'don\'t blink.' }, { id: 'signal', name: 'hit the tv', about: 'that always helps.' }, { id: 'power', name: 'try the lamp', about: 'is there power?' }, { id: 'knock', name: 'listen at the door', about: 'it\'s quiet. too quiet.' }] },
+    { id: 'cheese', name: 'drop some cheese', about: 'don\'t blink.' }, { id: 'signal', name: 'hit the tv', about: 'that always helps.' }, { id: 'power', name: 'try the lamp', about: 'is there power?' }, { id: 'knock', name: 'listen at the door', about: 'it\'s quiet. too quiet.' },
+    { id: 'radio', name: 'turn the radio on', about: 'is anyone there?' }, { id: 'phone', name: 'wait by the phone', about: 'who still calls?' }] },
 };
 Object.assign(DRAWN, {
   nest: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M12 7.4l4 2.3v4.6l-4 2.3-4-2.3V9.7z',
   runaway: 'M2.6 7.4h18.8M4.2 7.4l1.6 8.6h12.4l1.6-8.6M10 18.4a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0zM17.6 18.4a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0z',
   eyes: 'M10 12h4v9.4h-4zM10 12l-1.4-3L12 3l3.4 6-1.4 3',
   break: 'M4 20.4l16-4.4M4 16l16 4.4M12 3c.6 3.4 4.6 4.6 4.6 8a4.6 4.6 0 0 1-9.2 0c0-1.8 1.2-2.6 1.8-3.8.8.6 1.2 1 1.4 1.8C11.8 7.4 12.4 5 12 3z',
+  icicle: 'M3 4h18M5.4 4l2.2 8 2.2-8M9.8 4L13 20.4 16.2 4M16.2 4l1.6 6 1.6-6',
+  statues: 'M9 10h6v11H9zM9 10V6.4h6V10M9.4 6.4L7 2.8M14.6 6.4L17 2.8M9 13.4L4.4 10.2M15 13.4l4.6-3.2M10.8 8.2h.1M13.2 8.2h.1',
   cheese: 'M3 17.6V12L17.6 5a6 6 0 0 1 3.4 5.4v7.2zM3 12h18M8.6 15.4h.1M15.4 14.6h.1',
   signal: 'M3.6 8.4h16.8v11.2H3.6zM8 3.2l4 5 4.6-4.4M7 11.6h7v5H7zM17.4 12h.1M17.4 15.4h.1',
+  radio: 'M3 9h18v11.4H3zM6.6 9L17 3M8 12.2a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2zM14 12.6h4M14 16.6h4',
+  phone: 'M3 10.4c0-7 18-7 18 0v1.4h-5.2V9.4H8.2v2.4H3zM8.2 11.8L5 20.4h14l-3.2-8.6M12 13.6a2 2 0 1 1 0 4 2 2 0 0 1 0-4z',
   power: 'M12 2.6v4.8M8.6 7.4h6.8l4.6 8H4zM9.6 15.6a2.5 2.5 0 0 0 4.8 0M12 19.6v1.8',
   knock: 'M6 21V3h12v18M3.6 21h16.8M14.8 12.2h.1M2.6 8.6l18.8-2M2.6 14.6l18.8 2.4',
 });

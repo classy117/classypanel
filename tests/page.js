@@ -566,11 +566,11 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   { const there = () => document.body.children.filter((one) => one.className === 'parade').length; for (let i = 0; i < 4; i++) $('version').click(); assert.equal(there(), 0); $('version').click(); assert.equal(there(), 1); }
   // Our friend waves when you tap them, the one who goes along gets a heart, and the sky has something too
   { const walk = Journey.journey('zomboid', 500, 1), pen = ink(); sky = 'clear'; hour = 23; walk.paint(pen, 1, outdoors(), true); const { x } = walk.face(); assert.equal(touch(walk, x, 70), null, 'a wave'); for (const spot of [[x + 27, 90], [400, 20]]) { const draw = touch(walk, ...spot); for (let t = 0; t < 4; t += .2) draw(pen, t); } assert.equal(touch(walk, 400, 80), null); hour = 12; touch(walk, 400, 20)(pen, 1); sky = 'rain'; assert.equal(touch(walk, 400, 20), null, 'not behind clouds'); sky = ''; hour = null; }
-  // Every story plays from start to end, on a phone and on a big screen, also when the window changes its size halfway. After a trip our friend is home again.
+  // Every story plays from start to end, on a phone and on a big screen, also when the window changes its size halfway. After a trip our friend is home again, and a story in another room stays there.
   if (!phone) for (const place of PLACES) { const all = Journey.TALES[place]; assert.equal(new Set(all.map((one) => one.id)).size, all.length);
     for (const one of all.filter(({ hidden, id }) => !hidden && (!process.env.ONLY || process.env.ONLY === id))) for (const wide of [330, 1000]) {
       const walk = Journey.journey(place, wide, 1), pen = ink(), env = { hour: 21, sky: one.sky?.[0] || '', light: { night: 1, low: 0 }, days: [] }; let now = 1, seen = false;
-      walk.paint(pen, now, env); assert.ok(walk.start(one.id)); const until = one.time + 160, was = walk.land;
+      walk.paint(pen, now, env); assert.ok(walk.start(one.id)); const until = one.time + 160, was = Journey.LANDS[place].rooms ? Journey.LANDS[one.in || place] : walk.land;
       while (now < until && !(seen && !walk.on && !walk.away)) { walk.paint(pen, now += .1, env); seen ||= walk.on?.from != null; if (Math.abs(now - one.time / 2) < .05) walk.fit(wide + 40, 1.2); }
       assert.ok(seen && !walk.on && !walk.away && walk.land === was, [place, one.id, wide, seen, walk.on?.one.id, walk.on?.from, walk.away, Math.round(now)].join(' ')); } }
   state.players = { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }; await refresh();

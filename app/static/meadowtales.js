@@ -8,6 +8,7 @@ const run = (one) => ({ x: one.x, step: one.step, moves: one.moves, way: one.way
 const pick = (tone = '#5fd6cf') => (p, a = .9) => { p.rotate((1.35 - a) * .9); p.scale(.78, .78); box(p, -1, -13, 2.2, 16.4, '#7a4d24'); box(p, -1, -13, .8, 16.4, '#94652f'); box(p, -4.4, -15.4, 9, 2.4, tone); box(p, -6.6, -14.2, 2.6, 2.4, tone); box(p, 4.2, -14.2, 2.6, 2.4, tone); box(p, -7.6, -12.4, 1.8, 2.6, tone); box(p, 6, -12.4, 1.8, 2.6, tone); box(p, -4.4, -15.4, 9, .8, 'rgba(255,255,255,.35)'); };
 const flower = (color = '#d8352a') => (p) => { box(p, -.6, -6, 1.2, 8, '#5b8844'); box(p, -2.4, -9.4, 4.8, 4.4, color); box(p, -.8, -8, 1.6, 1.6, '#2b1a1e'); };
 const sword = (p) => { p.rotate(.3); box(p, -1, -2, 2.2, 5, '#6b4b34'); box(p, -3, -3.4, 6, 1.8, '#4a4f5a'); box(p, -1.2, -16, 2.6, 13, '#dfe5ea'); };
+const bow = (p) => { p.strokeStyle = '#8a5a34'; p.lineWidth = 1.6; p.beginPath(); p.arc(-3, 0, 9, -1.1, 1.1); p.stroke(); line(p, .5, '#e8e4da', [1, -8], [1, 8]); };
 const torch = (T) => (p) => S.drawTorch(p, T.clock, 1, .8);
 const lob = (p, a, b, up) => [mix(a[0], b[0], p), mix(a[1], b[1], p) - Math.sin(p * Math.PI) * up];
 const block = (T, x, y, color, size = 16, seed = 1) => { const p = T.ink; box(p, x - size / 2 - .5, y - size - .6, size, size, 'rgba(255,240,210,.35)'); box(p, x - size / 2, y - size, size, size, color); specks(p, x - size / 2, y - size, size, size, 'rgba(20,12,10,.22)', seed, 5, 3); };
@@ -27,7 +28,7 @@ const windowLit = (T, p) => { if (p <= 0) return; T.shine(51, T.floor - 28, 46, 
 // A rowing boat with its middle at x. It lies in the water, so a bit of water goes in front of it. grows: 0 to 1 while it's put down
 const rowboat = (T, x, { grows = 1, rows = 0, water = '#2f6a92' } = {}) => { if (grows <= .01) return; const pen = T.ink, y = T.floor + 1 + Math.sin(T.clock * 1.7) * .5, light = T.rim(x, y - 8); pen.save(); pen.translate(x, y); pen.scale(grows, grows); pen.rotate(Math.sin(T.clock * 1.3) * .012 + rows * .01); for (const [a, b, tone] of [[light[0] * .8, light[1] * .8, css(light[2], light[3])], [0, 0, null]]) { const c = (v) => tone || v; box(pen, -19 + a, -8 + b, 38, 5, c('#a8713c')); box(pen, -22 + a, -10 + b, 5, 5, c('#a8713c')); box(pen, 17 + a, -10 + b, 5, 5, c('#a8713c')); box(pen, -17 + a, -3 + b, 34, 5, c('#8a5a2e')); } box(pen, -19, -8, 38, 1.2, '#c99458'); box(pen, -19, -4.6, 38, .8, '#7a4d24'); pen.restore(); box(pen, x - 24 * grows, y + 1, 48 * grows, 3, water); box(pen, x - 21 * grows, y + 1, 42 * grows, .9, 'rgba(210,236,250,.6)'); if (rows) for (let i = 0; i < 4; i++) { const p = (T.clock * .7 + i / 4) % 1; box(pen, x - 24 - p * 22, y + 2 + (i % 2), 7 * (1 - p), .8, 'rgba(210,236,250,' + .7 * (1 - p) + ')'); } };
 const oar = (p, a = 1) => { p.rotate(-.55 - (a - 1) * .8); box(p, -1, -9, 1.8, 24, '#8a5a34'); box(p, -2.2, 12, 4.4, 8, '#a8713c'); };
-Object.assign(S, { rowboat, oar, phantom, wyrm, lob, block, dusts, HANDS: { pick, flower, sword, torch } });
+Object.assign(S, { rowboat, oar, phantom, wyrm, lob, block, dusts, HANDS: { pick, flower, sword, torch, bow } });
 
 // The creeper's cave: a hill with a hole right through it, cut from three sheets of rock behind each other, so the back is uneven and far away.
 // Everything counts in blocks of 12, from -42 to 186. The other end is open too, but blocked with fallen rock. WALL: where there's rock behind the path
@@ -35,19 +36,21 @@ const HILL = [1, 2, 5, 5.5, 6.5, 7, 7.5, 7.5, 7.5, 7, 7, 7.5, 7, 6.5, 6.5, 6, 5.
 const ROCK = ['#8b8f97', '#7e828b', '#969aa1'];
 const rock = (p, i, from, to, tones, seed = 0) => { for (let b = Math.floor(from); b < to; b++) { const low = Math.max(from, b), high = Math.min(to, b + 1); if (high <= low) continue; box(p, i * 12, 96 - high * 12, 12.2, (high - low) * 12 + .2, tones[Math.floor(chance(i * 5 + b * 11 + seed) * tones.length)]); specks(p, i * 12, 96 - high * 12, 12, (high - low) * 12, 'rgba(14,14,28,.2)', i * 9 + b * 4 + seed, 3, 3); } };
 const spike = (p, i, y, long, tone, up = 0) => { const x = i * 12 + 6; for (let k = 0; k < 3; k++) box(p, x - 3 + k, up ? y - long * (k + 1) / 3 : y + long * k / 3, 6 - k * 2, long / 3 + .3, tone); };
-const caveBack = (T) => T.prop('cave', 72, T.floor + 1, 228, 96, (pen, cut) => {
+const caveBack = (T, land = earth(T)) => T.prop('cave' + land.top[0], 72, T.floor + 1, 228, 96, (pen, cut) => {
   cut((p) => WALL.forEach((h, i) => { if (h) rock(p, i, 0, h + .5, ['#3b3e4b', '#343743', '#414553'], 3); }), { drop: 1 });
   cut((p) => { for (const [x, y, color] of [[66, 44, '#1f2029'], [74, 36, '#1f2029'], [70, 40, '#1f2029'], [150, 48, '#c9a07e'], [156, 42, '#c9a07e'], [147, 40, '#c9a07e'], [50, 58, '#67dfe0'], [55, 52, '#67dfe0'], [47, 51, '#67dfe0']]) { box(p, x, y, 4, 4, color); box(p, x, y, 2, 1.4, 'rgba(255,255,255,.35)'); } }, { drop: 0, edge: 0 });
   box(pen, 92, 56, 32, 40, '#2c2e39'); box(pen, 96, 60, 24, 36, '#1b1b25'); box(pen, 99, 65, 18, 27, '#14141d'); box(pen, 102, 70, 12, 19, '#0e0d15');  // the way deeper into the rock
   cut((p) => WALL.forEach((h, i) => { if (!h) return; rock(p, i, RING[i], h + .5, ['#565a68', '#4d515e', '#5e6271'], 8); rock(p, i, 0, BUMPS[i], ['#565a68', '#4d515e'], 5); }), { drop: 4 });
   cut((p) => { spike(p, 6, 34, 10, '#6d6a72'); spike(p, 11, 36, 12, '#6d6a72'); spike(p, 7, 90, 9, '#5f5c66', 1); }, { drop: 2 });
-  cut((p) => { for (const i of [0, 1]) { rock(p, i, 0, HILL[i] - .4, ['#82593c', '#8a6142'], 2); grass(p, i); } rock(p, 14, 0, 1.2, ROCK, 4); rock(p, 15, 0, .5, ROCK, 4); }, { drop: 3 });
+  cut((p) => { for (const i of [0, 1]) { rock(p, i, 0, HILL[i] - .4, land.dirt, 2); grass(p, i, land); } rock(p, 14, 0, 1.2, ROCK, 4); rock(p, 15, 0, .5, ROCK, 4); }, { drop: 3 });
 });
-const grass = (p, i) => { const y = 96 - HILL[i] * 12; box(p, i * 12, y, 12.2, 5, i % 2 ? '#7ba45f' : '#749d58'); for (let k = 0; k < 4; k++) box(p, i * 12 + k * 3, y + 4.6, 3.1, 1 + Math.floor(chance(i * 7 + k) * 3) * 1.4, '#749d58'); if (chance(i * 3.3) > .7) for (const a of [2, 5, 8]) box(p, i * 12 + a, y - 2 - chance(i + a) * 3, 1.5, 6, '#6a9b4c'); };
-const caveRoof = (T) => T.prop('caveroof', 72, T.floor + 1, 228, 96, (pen, cut) => {
+// The hill has the ground of the country it's in: grass, snow, sand
+const EARTH = { top: ['#7ba45f', '#749d58'], dirt: ['#8a6142', '#82593c'], tuft: '#6a9b4c' }, earth = (T) => T.turf || EARTH;
+const grass = (p, i, { top, tuft }) => { const y = 96 - HILL[i] * 12; box(p, i * 12, y, 12.2, 5, top[i & 1]); for (let k = 0; k < 4; k++) box(p, i * 12 + k * 3, y + 4.6, 3.1, 1 + Math.floor(chance(i * 7 + k) * 3) * 1.4, top[1]); if (tuft && chance(i * 3.3) > .7) for (const a of [2, 5, 8]) box(p, i * 12 + a, y - 2 - chance(i + a) * 3, 1.5, 6, tuft); };
+const caveRoof = (T, land = earth(T)) => T.prop('caveroof' + land.top[0], 72, T.floor + 1, 228, 96, (pen, cut) => {
   cut((p) => { for (const [i, long] of [[4, 8], [8, 11], [12, 7]]) spike(p, i, 96 - HOLE[i] * 12 - 1, long, '#8a7f7c'); }, { drop: 2 });
-  cut((p) => HOLE.forEach((h, i) => { if (!h) return; const dirt = Math.max(h, HILL[i] - 1.3); rock(p, i, h, dirt, ROCK, 6); rock(p, i, dirt, HILL[i], ['#8a6142', '#82593c'], 2); }), { drop: 5 });
-  cut((p) => { HOLE.forEach((h, i) => { if (h) grass(p, i); }); for (const [i, n] of [[2, 3], [16, 2]]) for (let k = 0; k < n; k++) box(p, i * 12 + 4 + (k % 2) * 2, 96 - HOLE[i] * 12 - 3 + k * 4, 3, 4.2, k % 2 ? '#5f8a45' : '#6fa050'); }, { drop: 1.5 });
+  cut((p) => HOLE.forEach((h, i) => { if (!h) return; const dirt = Math.max(h, HILL[i] - 1.3); rock(p, i, h, dirt, ROCK, 6); rock(p, i, dirt, HILL[i], land.dirt, 2); }), { drop: 5 });
+  cut((p) => { HOLE.forEach((h, i) => { if (h) grass(p, i, land); }); for (const [i, n] of [[2, 3], [16, 2]]) for (let k = 0; k < n; k++) box(p, i * 12 + 4 + (k % 2) * 2, 96 - HOLE[i] * 12 - 3 + k * 4, 3, 4.2, land.tuft ? S.shade(land.tuft, k % 2 ? -.06 : .04) : land.top[k & 1]); }, { drop: 1.5 });
 });
 // Where it's dark in there: from the mouth to the blocked end, in the shape of the hole
 const caveDark = (T, near, far) => { const pen = T.ink, all = pen.createLinearGradient(-18, 0, 114, 0); for (const [at, a] of [[0, near * .45], [.2, near], [.62, mix(near, far, .7)], [1, far]]) all.addColorStop(at, 'rgba(7,7,16,' + clamp(a) + ')'); pen.fillStyle = all; pen.beginPath(); for (let i = 2; i <= 12; i++) pen.rect(-42 + i * 12, T.floor + 1 - HOLE[i] * 12, 12.05, HOLE[i] * 12); pen.fill(); };

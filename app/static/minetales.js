@@ -1,10 +1,9 @@
 'use strict';
 // The stories in the old mineshaft, while Minecraft's server is off. The middle of the picture is 0. journey.js says how a story works.
 {
-const S = Stage, { clamp, mix, ease, over, span, back, settle, css, shade, box, oval, line, poly, TAU, chance, go, walk, away, hold, BOXY, turned, MINE: M, shaft, lob, block, dusts, HANDS: { pick, flower, sword } } = S, F = 100;
+const S = Stage, { clamp, mix, ease, over, span, back, settle, css, shade, box, oval, line, poly, TAU, chance, go, walk, away, hold, BOXY, turned, MINE: M, shaft, lob, block, dusts, HANDS: { pick, flower, sword, bow } } = S, F = 100;
 const run = (one) => ({ x: one.x, step: one.step, moves: one.moves, way: one.way });
 const DIG = { ...BOXY.friend, hat: '#e9b93e', cap: 'miner' }, OTHER = { ...BOXY.hero, coat: '#7a4a6a', hat: '#5f7f86', scarf: null, pack: null };
-const bow = (p) => { p.strokeStyle = '#8a5a34'; p.lineWidth = 1.6; p.beginPath(); p.arc(-3, 0, 9, -1.1, 1.1); p.stroke(); line(p, .5, '#e8e4da', [1, -8], [1, 8]); };
 const fish = (T, x, y, way, t) => { const pen = T.ink, light = T.rim(x, y); for (const [a, b, tone] of [[light[0] * .7, light[1] * .7, css(light[2], light[3])], [0, 0, null]]) for (let i = 0; i < 5; i++) { pen.fillStyle = tone || (i ? shade('#8d929c', -.06 * i) : '#a9afb9'); const h = [3, 3.6, 3.2, 2.4, 1.4][i]; pen.fillRect(x + a - way * i * 2.4 - 1.2, y + b - h + Math.sin(t * 16 - i) * .7, 2.6, h); } T.ink.fillStyle = '#1c1210'; T.ink.fillRect(x + way * .6, y - 2.4, .8, .8); };
 const eyes = (T, x, y, wide, color, open) => { if (open > .02) T.after((pen) => { pen.fillStyle = color; for (const s of [-1, 1]) pen.fillRect(x + s * wide - 1.2, y - 1.2 * open, 2.4, 2.4 * open); }); };
 const rubble = (T, x, y, size, turn, i) => { const pen = T.ink; pen.save(); pen.translate(x, y); pen.rotate(turn); box(pen, -size / 2, -size / 2, size, size, ['#5b6072', '#4d5263', '#6d7284'][i % 3]); box(pen, -size / 2, -size / 2, size, 1.2, 'rgba(220,228,255,.25)'); pen.restore(); };

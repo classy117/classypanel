@@ -4,6 +4,7 @@
 - Added: minecraft's live view goes through a lot more of the world. There's a dappled forest full of falling leaves, snowy country with igloos and ice spikes, cherry groves and the badlands, next to the green and the sand it had. You don't see the same kind of place twice in a row.
 - Added: rain turns into snow when you walk into the cold, like in the game, and the snowy moments come more often there.
 - Added: while the minecraft server is off, the view isn't only in the mineshaft anymore. It also visits an ice cave and a pale garden, each with its own light and its own stories.
+- Improved: the fox in the live view is built like the game's fox now, with its wide face, black paws and white tail.
 - Added: 20 new stories in all those places, and two more things to do in the actions window of each game while the server is off.
 
 ## 2.0.1: Dressed again (2026-12-25)

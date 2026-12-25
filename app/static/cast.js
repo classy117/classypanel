@@ -63,11 +63,20 @@ const BEASTS = {
   sheep: { u: .9, grazes: 9, legs: [5, -5, 4, 12], fur: '#f6f4ef', skin: '#c39c80', hoof: '#6b5344', neck: [8, 18], cuffs: 1, wool: 1, boxes: [[-10, 10, 10, 20]], head: [[7, 14.4, 16, 22, '#cfa88c'], [5.4, 11.8, 15.4, 23]], nose: [], eye: [12.8, 18.8] },
   cow: { u: .86, grazes: 9, legs: [6.5, -6.5, 4, 12], fur: '#5a4032', hoof: '#33251f', neck: [8.4, 19], boxes: [[-6.4, -1.4, 10.8, 12, '#d9a59c'], [-9, 9, 12, 22]], spots: [[-6, 0, 16, 22], [3, 7, 12, 17], [-9, -7, 12, 15]], head: [[11, 12.4, 23, 26, '#c9c2b6'], [8, 14, 16, 24, 0, .05], [10, 12, 20, 24, '#e6ddd0'], [14, 15.4, 16, 19.4, '#d9b0a4']], nose: [[14.5, 18]], eye: [12, 20.6] },
   wolf: { u: 1.02, legs: [4.5, -5.5, 2, 8], fur: '#cfcac6', skin: '#e4dfd9', neck: [6, 11], dog: 1, tail: [-7, 12, 8, 2.2], boxes: [[-7.4, 1.6, 7, 13], [.6, 7.4, 6.4, 13.8, 0, -.12]], head: [[6.6, 8.4, 13, 15.4, 0, -.2], [6, 10.4, 7.6, 13.6, 0, .05], [10.4, 13.6, 7.6, 10.6, '#efe9e0'], [12.6, 13.8, 9.4, 10.8, '#231a20']], ear2: [8.6, 10, 13, 15.2], nose: [], eye: [8.6, 11] },
-  fox: { u: 1, legs: [3.6, -4.4, 2, 6], fur: '#ea7f2c', skin: '#33262a', neck: [5.6, 9], dog: 1, tail: [-5, 9.6, 10, 5], boxes: [[-5.6, 5.6, 5, 11], [2.4, 5.6, 5, 7.6, '#f8f0e2'], [-3.4, 2.4, 5, 6, '#f3dcc0']], head: [[5.6, 7.6, 11.6, 14.2, '#33262a'], [4.8, 11, 5.8, 12, 0, .05], [7.4, 11, 5.8, 8, '#f8f0e2'], [11, 14, 5.8, 7.9, '#f8f0e2'], [13, 14.2, 6.9, 8.2, '#231a20']], ear2: [8.6, 10.4, 11.6, 14], nose: [], eye: [9.2, 9.6] },
+  fox: { u: 1.04, legs: [3.5, -3.5, 2, 5.6], fur: '#e27c21', skin: '#cf6a20', hoof: '#2a1c20', neck: [6.4, 7], tail: [-5.4, 8.4, 9, 5], boxes: [[-5.5, 5.5, 4.5, 10.5]], head: [], face: 1 },
   rabbit: { u: .66, legs: [3.4, -3.6, 2.4, 3], fur: '#9a7452', neck: [4, 8], tail2: 1, boxes: [[-5.4, 4.6, 2.4, 9], [-7, -5.2, 5, 8, '#f2ece2']], head: [[3, 9, 6.6, 12.4, 0, .05], [8.4, 9.4, 8.6, 9.8, '#d9948c']], ear2: [5.6, 7.2, 12.4, 18], nose: [], eye: [6.8, 10] },
   bear: { u: 1.02, legs: [7, -8, 6, 10], fur: '#f2f3f1', hoof: '#d2d4cd', neck: [12, 15], boxes: [[-13, 1, 8, 19], [0, 13, 8, 18, 0, .02]], head: [[16, 18, 16.6, 18.6, '#dcdcd4'], [11.6, 19, 10, 17], [19, 22, 10, 13.2, '#e2e0d8'], [21, 22.6, 11.6, 13.2, '#1c211f']], nose: [], eye: [17.2, 14.6] },
   armadillo: { u: 1, legs: [3.6, -4, 2.2, 3], fur: '#ad716d', skin: '#d98a78', neck: [6, 6], boxes: [[-6.4, 6, 3, 11], [-2.6, -1.6, 3, 10, '#824848'], [-.4, .6, 3, 10, '#824848'], [1.8, 2.8, 3, 10, '#824848'], [-6.4, 6, 2.2, 3.6, '#824848'], [-8.4, -6, 3, 5, '#c98071']], head: [[5.4, 8.4, 3.4, 8.4, '#c98071'], [7.6, 9.6, 2.8, 5, '#dc9080']], ear2: [5.4, 6.6, 8, 10.6], nose: [], eye: [7.2, 6.4] },
   llama: { u: .84, legs: [6.4, -6.4, 4, 14], fur: '#e6d3ae', hoof: '#8f7450', neck: [9, 20], fringe: 1, boxes: [[-9, 9, 14, 24]], cloth: 1, head: [[6.4, 8.6, 32, 36, 0, -.12], [6, 12, 16, 33, 0, .04], [12, 16, 26.6, 30.8, 0, .1]], ear2: [9.4, 11.4, 32, 35.6], nose: [[15, 29.4]], eye: [9.6, 30.2] } };
+
+// The fox looks a little our way, so its wide, low head shows: a flat box with an eye at each edge, the white along the bottom, black ears on the corners and a short snout
+function foxFace(pen, c, tone, main, snow, blink) {
+  const at = (x0, x1, y0, y1, color, s) => { pen.fillStyle = c(color, s); pen.fillRect(x0, -y1, x1 - x0, y1 - y0); }, black = '#1c1418', white = snow ? '#fffef8' : '#f9f4f0', L = 7.6, R = 14.4;
+  at(5.2, L, 3.5, 9.5, main, -.14); at(L, R, 3.5, 9.5, main, .02); for (const [a, b] of [[L - .5, L + 1.9], [R - 1.9, R + .3]]) at(a, b, 9.5, 11.7, snow ? main : black, snow ? -.1 : 0);
+  if (!tone) { at(5.2, L, 8.1, 9.5, main, -.06); at(L, R, 8.1, 9.5, main, .08); at(L + 1.9, R - 1.9, 5.2, 9.5, main, .12); for (const x of [L + .7, R - 1.5]) at(x, x + .8, 9.5, 10.6, white); at(6.2, L, 3.5, 4.7, white, -.1); at(L, R, 3.5, 4.7, white);
+    for (const [x, eye] of [[L, 0], [R - 2, 1]]) { at(x, x + 2, 5.5, 5.5 + 1.5 * blink, white); at(x + eye, x + eye + 1, 5.5, 5.5 + 1.5 * blink, black); } }
+  at(9.5, 10.7, 3.2, 5.4, main, -.1); at(10.7, 14, 3.2, 5.4, white); if (!tone) { at(9.5, 10.7, 3.2, 4.2, white, -.12); at(10.7, 14, 4.4, 5.4, main, .06); at(11.5, 13.2, 4.3, 5.4, black); }
+}
 
 class Troupe {
   // ink: where they're drawn. dx: how far their own zero is from the edge of the picture. floor: where their feet are.
@@ -193,10 +202,10 @@ class Troupe {
       const c = (color, s = 0) => tone || (s ? shade(color, s) : css(color));
       // one box of the model: an even color, a little lighter on top, a little darker below. No speckles, those only look like spots at this size
       const part = ([x0, x1, y0, y1, color, s = 0], plain = 0) => { const own = color || main; pen.fillStyle = c(own, s); pen.fillRect(x0, -y1, x1 - x0, y1 - y0); if (tone || plain || x1 - x0 < 3) return; pen.fillStyle = shade(own, s + .09); pen.fillRect(x0, -y1, x1 - x0, 2); pen.fillStyle = shade(own, s - .09); pen.fillRect(x0, -y0 - 2, x1 - x0, 2); };
-      const leg = ([x, late, dim]) => { const [a, up] = boxLeg(step + late, wide), hind = x < 0, high = lh - up * 1.6 * moves; turned(pen, x, -lh - .4 + (hind ? p * lh * .7 : 0), -a * moves - air * (hind ? -.85 : .85) - (hind ? p * 1.3 : 0), () => { pen.fillStyle = c(K.skin || main, dim ? -.32 : -.06); pen.fillRect(-lw / 2, 0, lw, high + .4); if (K.hoof) { pen.fillStyle = c(K.hoof, dim ? -.3 : 0); pen.fillRect(-lw / 2, high - 1.6, lw, 2); } if (K.cuffs) { pen.fillStyle = c(main, dim ? -.26 : -.02); pen.fillRect(-lw / 2 - .6, 0, lw + 1.2, 6.4); if (!tone) { pen.fillStyle = c(main, dim ? -.36 : -.12); pen.fillRect(-lw / 2 - .6, 5.2, lw + 1.2, 1.2); } } }); };
+      const leg = ([x, late, dim]) => { const [a, up] = boxLeg(step + late, wide), hind = x < 0, high = lh - up * 1.6 * moves; turned(pen, x, -lh - .4 + (hind ? p * lh * .7 : 0), -a * moves - air * (hind ? -.85 : .85) - (hind ? p * 1.3 : 0), () => { pen.fillStyle = c(K.face && fur ? '#cbd9ce' : K.skin || main, dim ? -.32 : -.06); pen.fillRect(-lw / 2, 0, lw, high + .4); if (K.hoof) { pen.fillStyle = c(K.face && fur ? '#315b5f' : K.hoof, dim ? -.3 : 0); pen.fillRect(-lw / 2, high - 1.6, lw, 2); } if (K.cuffs) { pen.fillStyle = c(main, dim ? -.26 : -.02); pen.fillRect(-lw / 2 - .6, 0, lw + 1.2, 6.4); if (!tone) { pen.fillStyle = c(main, dim ? -.36 : -.12); pen.fillRect(-lw / 2 - .6, 5.2, lw + 1.2, 1.2); } } }); };
       const legs = [[front, 0, 0], [front + 1, .5, 1], [rear, .5, 0], [rear + 1, 0, 1]]; legs.filter((l) => l[2]).forEach(leg);
       turned(pen, front, -lh - bob, -p * .62 - air * .12, () => { pen.translate(-front, lh);
-        if (K.tail) { const [x, y, long, thick] = K.tail, wags = Math.sin(t * 9 * wag) * .3; turned(pen, x + 1, -y, kind === 'fox' ? Math.PI - .3 + wags * .4 + p * .98 : Math.PI + (happy ? .7 : -.55) + wags * 1.2 + p * .3, () => { const q = thick / 2; pen.fillStyle = c(main, -.06); pen.fillRect(0, -q, long, thick); if (kind !== 'fox') return; pen.fillStyle = c('#f8f0e2'); pen.fillRect(long - 3, -q, 3, thick); if (!tone) { pen.fillStyle = c(main, -.2); pen.fillRect(0, q - 1, long - 3, 1); } }); }
+        if (K.tail) { const [x, y, long, thick] = K.tail, wags = Math.sin(t * 9 * wag) * .3; turned(pen, x + 1, -y, K.face ? Math.PI - .1 + wags * .4 + p * .84 : Math.PI + (happy ? .7 : -.55) + wags * 1.2 + p * .3, () => { const q = thick / 2; pen.fillStyle = c(main, -.06); pen.fillRect(0, -q, long, thick); if (!K.face || tone) return; pen.fillStyle = shade(main, .09); pen.fillRect(0, q - 2, long, 2); pen.fillStyle = shade(main, -.16); pen.fillRect(0, -q, long, 1.6); pen.fillStyle = fur ? '#fffef8' : '#f9f4f0'; pen.fillRect(long - 2.6, -q, 2.6, thick); for (const a of [0, 2, 4]) pen.fillRect(long - 3.6, -q + a, 1.1, 1); }); }
         if (K.wool) { // plain wool: one big, even box
           const [L, R, B, U] = K.boxes[0]; pen.fillStyle = c(main); pen.fillRect(L, -U, R - L, U - B); if (!tone) { pen.fillStyle = shade(main, -.06); pen.fillRect(L, -B - 2, R - L, 2); pen.fillRect(L, -U, 1.4, U - B); }
         } else K.boxes.forEach((one) => part(one));
@@ -207,13 +216,14 @@ class Troupe {
       legs.filter((l) => !l[2]).forEach(leg);
       const drop = p * 1.4 - (K.grazes || 0) * clamp(head / .72), [nx, ny] = K.neck, big = small ? 1.3 : 1;  // the young ones have the big heads they have in the game
       turned(pen, nx, -ny - bob - drop, head, () => { pen.scale(big, big); pen.translate(-nx, ny);
-        if (K.ear2) { const [a, b, d, e] = K.ear2; pen.fillStyle = c(kind === 'fox' ? '#33262a' : main, -.32); pen.fillRect(a, -e, b - a, e - d); }
+        if (K.ear2) { const [a, b, d, e] = K.ear2; pen.fillStyle = c(main, -.32); pen.fillRect(a, -e, b - a, e - d); }
+        if (K.face) return foxFace(pen, c, tone, main, fur, blink);
         K.head.forEach((one, i) => part(one, i > 1 || K.wool));
         if (K.wool && !tone) { pen.fillStyle = shade(main, -.1); pen.fillRect(5.4, -23, 1.2, 7.6); pen.fillRect(5.4, -16.6, 6.4, 1.2); }
         if (collar) { pen.fillStyle = c(collar); pen.fillRect(4.6, -9.8, 1.8, 3.6); pen.fillRect(4.6, -13, 1.8, 4); if (!tone) { pen.fillStyle = '#ffe08a'; pen.fillRect(4.9, -6.6, 1.4, 1.6); } }
         if (tone) return; if (K.cloth) { pen.fillStyle = '#3f6fae'; pen.fillRect(6, -21, 6, 2); pen.fillStyle = '#e9b93e'; pen.fillRect(6, -19, 6, .9); pen.fillStyle = '#c4503a'; pen.fillRect(8.2, -18.2, 1.8, 1.8); }
         const [ex, ey] = K.eye; pen.fillStyle = '#fbf8f2'; pen.fillRect(ex - 1, -ey - .8, 1, 1.6 * blink); pen.fillStyle = '#1e1620'; pen.fillRect(ex, -ey - .8, 1.2, 1.6 * blink);
-        pen.fillStyle = '#4a2a2e'; for (const [x, y] of K.nose) pen.fillRect(x, -y, .9, .9); if (K.dog) { pen.fillStyle = 'rgba(35,26,32,.6)'; const [a, b, d] = K.head[kind === 'fox' ? 3 : 2]; pen.fillRect(a, -d - .9, b - a - .6, .5); if (happy) { pen.fillStyle = '#e8746e'; pen.fillRect(b - 1.8, -d - .3, 1.3, 2 + Math.sin(t * 13) * .3); } }
+        pen.fillStyle = '#4a2a2e'; for (const [x, y] of K.nose) pen.fillRect(x, -y, .9, .9); if (K.dog) { pen.fillStyle = 'rgba(35,26,32,.6)'; const [a, b, d] = K.head[2]; pen.fillRect(a, -d - .9, b - a - .6, .5); if (happy) { pen.fillStyle = '#e8746e'; pen.fillRect(b - 1.8, -d - .3, 1.3, 2 + Math.sin(t * 13) * .3); } }
       });
     });
   }

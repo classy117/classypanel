@@ -30,6 +30,8 @@ pub fn answer(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         "/town.js" => ("text/javascript", file!("town.js")),
         "/meadow.js" => ("text/javascript", file!("meadow.js")),
         "/places.js" => ("text/javascript", file!("places.js")),
+        "/vistas.js" => ("text/javascript", file!("vistas.js")),
+        "/villages.js" => ("text/javascript", file!("villages.js")),
         "/house.js" => ("text/javascript", file!("house.js")),
         "/mine.js" => ("text/javascript", file!("mine.js")),
         "/quiet.js" => ("text/javascript", file!("quiet.js")),

@@ -18,10 +18,12 @@ const Journey = (() => {
 
   // The land from here to there. Pieces are cut out once and then kept for a while.
   function terrain(land, fine, seed = Math.floor(Math.random() * 1e6)) {
-    const list = [], cutouts = new Map(), planned = []; let end = land.inOrder || -1500, count = seed, area = null, left = 0, last = []; const been = [];
-    const add = (one) => { list.push({ x: end, one, seed: count }); end += one.long; count++; if (list.length > 60) list.shift(); };
+    const list = [], cutouts = new Map(), planned = []; let end = land.inOrder || -1500, count = seed, area = null, left = 0, last = [], view = null; const been = [], looked = [];
+    const add = (one) => { if (land.vistas && view?.clime !== (one.clime || 'plain')) look(one.clime || 'plain'); list.push({ x: end, one, seed: count, view: view?.one }); end += one.long; count++; if (list.length > 60) list.shift(); };
+    // What's far behind it: another view for every area, and not one that was there not long ago
+    const look = (clime) => { const all = land.vistas[clime], late = looked.filter((one) => all.includes(one)).slice(-Math.ceil(all.length * .6)), free = all.filter((one) => !late.includes(one)); const one = free[Math.floor(chance(count * 5.9 + 1) * free.length)] || all[0]; view = { clime, one }; looked.push(one); if (looked.length > 40) looked.shift(); };
     // Somewhere else, and not where it has just been: with many kinds of country it takes a while until one comes back
-    const kind = (name) => land.areas[name]?.[0].clime, enter = (to) => { const names = Object.keys(land.areas).filter((name) => !name.startsWith('_')), late = been.slice(-Math.floor(names.length * .7)), free = names.filter((name) => !late.includes(name) && name !== area), other = free.filter((name) => kind(name) !== kind(area)); const from = other.length ? other : free; area = to || (from.length ? from[Math.floor(chance(count * 3.1) * from.length)] : names[0]); been.push(area); if (been.length > 12) been.shift(); left = 3 + Math.floor(chance(count * 1.7) * 3); last = []; };
+    const kind = (name) => land.areas[name]?.[0].clime, enter = (to) => { const names = Object.keys(land.areas).filter((name) => !name.startsWith('_')), late = been.slice(-Math.floor(names.length * .7)), free = names.filter((name) => !late.includes(name) && name !== area), other = free.filter((name) => kind(name) !== kind(area)); const from = other.length ? other : free; area = to || (from.length ? from[Math.floor(chance(count * 3.1) * from.length)] : names[0]); been.push(area); if (been.length > 12) been.shift(); left = 3 + Math.floor(chance(count * 1.7) * 3); last = []; if (land.vistas) look(kind(area) || 'plain'); };
     const grow = (to) => { while (end < to) {
       if (planned.length) { add(planned.shift()); if (!land.climes) { area = null; left = 0; } continue; }
       if (left <= 0) { enter(null); }
@@ -32,6 +34,8 @@ const Journey = (() => {
       reach(climes, from) { grow(from); if (!climes.includes(list.at(-1)?.one.clime)) enter(Object.keys(land.areas).filter((name) => climes.includes(kind(name)))[0]); left = Math.max(left, 4); const at = end; grow(end + 700); return at; },
       // Which kinds there are around here, and how much of each. Together that's 1
       around(x, reach) { const all = {}, f = (a) => ease((a + reach) / (reach * 2)); for (const { x: a, one } of list) { const p = f(a + one.long - x) - f(a - x); if (p > 0) all[one.clime || 'plain'] = (all[one.clime || 'plain'] || 0) + p; } return all; },
+      // The same for the views, in the order they come in
+      views(x, reach) { const all = [], f = (a) => ease((a + reach) / (reach * 2)); for (const { x: a, one, view } of list) { const p = f(a + one.long - x) - f(a - x); if (p <= 0 || !view) continue; const was = all.find((it) => it[0] === view); if (was) was[1] += p; else all.push([view, p]); } return all; }, ahead: (from) => [...new Set(list.filter(({ x, one }) => x + one.long > from).map((one) => one.view))].filter(Boolean),
       at(x) { grow(x + 1); return list.find((one) => x >= one.x && x < one.x + one.one.long)?.one; },
       seen(a, b) { grow(b + 400); return list.filter(({ x, one }) => x < b && x + one.long > a); }, ready(a, b) { for (const { one } of this.seen(a, b)) if (!cutouts.has(one)) { sheetOf(one); return; } }, sheetOf };
   }
@@ -110,13 +114,15 @@ const Journey = (() => {
       for (let k = 0; k < land.far.length; k++) { let sum = 0; for (const name of names) { sum += mood[name]; const p = clamp((mood[name] / sum - .012 * k) / (1 - .024 * k)), layer = (climes[name].far || land.far)[k]; if (sum === mood[name]) list.push([layer, 1]); else if (p > .01) list.push([layer, p]); } }
       return list;
     }
+    // The same for the views: the next one comes over the last, and only then does the last one go. So the land is always closed, whatever its shape
+    function behind(x) { const all = ground.views(x, 330), most = Math.max(...all.map(([, p]) => p)), list = []; for (let k = 0; k < land.far.length; k++) for (const [one, p] of all) { const strong = clamp(p / most * 1.12 - .06); if (one.far[k] && !list.some(([was]) => was === one.far[k])) list.push([one.far[k], strong]); } return list; }
     function draw(pen, env) {
       const { hour, sky } = env, snowy = white, inside = land.air, air0 = S.wetter(S.hourly(hour), Math.min(1, wet)), mood = climes && land === home ? (ground.grow(x0of() + w + 400), ground.around(x0of() + w * .5, 330)) : null, air = inside ? inside(air0, clock, env) : mood ? colored(air0, mood, Math.max(snowy, Math.min(1, wet) * cold(x0of() + w / 2, 200))) : snowy > .02 ? { ...air0, light: S.blend(air0.light, [206, 220, 246], snowy * .22 * (1 - air0.lamps * .5)) } : air0, x0 = roomy() ? 0 : eye.x, lights = [], late = [], floor = land.floor, dark = air.lamps;
       const bolt = storm > .4 && !land.sheltered ? clock % 7.3 : 9, flare = Math.max(bolt < .1 ? .8 : bolt < .16 ? .2 : bolt < .32 ? .6 : Math.max(0, .5 - (bolt - .32) * 1.6), env.flare || 0) * (bolt < 2 ? 1 : 0);
       const seen = roomy() ? [] : ground.seen(x0 - 60, x0 + w + 60);
       const put = (T, at, t) => T.on(T.ink, { turf: climes?.[clime(at)], air, lights, t, clock, dx: at - x0, w, floor, later: late });
       stage.paint(pen, { air, drift: x0, clock, lights, flare: land.flare ?? flare, ground: land.horizon || 96, wind: 1 + storm,
-        sky: land.sky, far: mood ? hills(mood) : land.far ? land.far.map((layer) => [layer, 1]) : [], front: mood ? hills(mood, 'front') : land.front ? [[land.front, 1]] : [], lift: land.lift || 0,
+        sky: land.sky, far: mood ? (land.vistas ? behind(x0 + w * .5) : hills(mood)) : land.far ? land.far.map((layer) => [layer, 1]) : [], front: mood ? hills(mood, 'front') : land.front ? [[land.front, 1]] : [], lift: land.lift || 0,
         behind: (ink) => { troupe.ink = ink; land.behind?.(ink, w, clock, x0, env); for (const play of plays) if (play.one.behind && play.land === land) { put(troupe, play.at, Math.max(0, play.from === null ? 0 : clock - play.from)); ink.save(); ink.translate(play.at - x0, 0); play.one.behind(troupe, play.k); ink.restore(); } },
         near: (ink) => {
           if (dark > .2 && !roomy()) for (const play of plays) if (play.land === land) lights.push({ x: play.at - x0, y: 58, size: 150, color: '#93a4dc', strong: .34 * dark, haze: 0 });
@@ -204,7 +210,7 @@ const Journey = (() => {
         if (roomy() && !still && plays.length < were && !curtain) { left = S.sheet(w * sharp, H * sharp); left.getContext('2d').drawImage(pen.canvas, 0, 0); leaves = 1; }
         draw(pen, env);
         if (leaves > 0) { leaves -= dt / 1.2; pen.save(); pen.setTransform(1, 0, 0, 1, 0, 0); pen.globalAlpha = ease(leaves); pen.drawImage(left, 0, 0); pen.restore(); if (leaves <= 0) left = null; }
-        if (!still && !roomy()) ground.ready(eye.x + w, eye.x + w + 260);  // what comes next is cut out before it's needed, one at a time
+        if (!still && !roomy()) { ground.ready(eye.x + w, eye.x + w + 260); if (land.vistas) for (const one of ground.ahead(eye.x + w / 2 + 330)) if (one.far.some((layer) => stage.ready(layer))) break; }  // what comes next is cut out before it's needed, one at a time
       }, go, face: () => ({ x: me.x - eye.x, y: land.floor - 20 }) };
     return api;
   }

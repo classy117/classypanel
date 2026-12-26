@@ -1,7 +1,9 @@
 # Patch notes
 
-## 2.1.0: More of the world (2026-12-25)
+## 2.1.0: A whole world (2026-12-25)
 - Added: minecraft's live view goes through a lot more of the world. There's a dappled forest full of falling leaves, snowy country with igloos and ice spikes, cherry groves and the badlands, next to the green and the sand it had. You don't see the same kind of place twice in a row.
+- Added: every country builds its own kind of village. There are sandstone towns with towers, log houses under snow, red pagodas, a mining town with a saloon, a mushroom house and more, with people dressed for the weather. No two villages are the same.
+- Added: 43 landscapes behind the walk, with towns, castles, pyramids, the sea, canyons and high mountains. Some are nothing but wide open land.
 - Added: rain turns into snow when you walk into the cold, like in the game, and the snowy moments come more often there.
 - Added: while the minecraft server is off, the view isn't only in the mineshaft anymore. It also visits an ice cave and a pale garden, each with its own light and its own stories.
 - Improved: the fox in the live view is built like the game's fox now, with its wide face, black paws and white tail.

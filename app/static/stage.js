@@ -81,16 +81,18 @@ const Stage = (() => {
     // The hour and the haze on a layer, only again when they changed
     function dressed(layer, air) {
       let one = layers.get(layer);
-      if (!one) { const base = sheet(layer.long * sharp, h * sharp), pen = base.getContext('2d'); pen.scale(sharp, sharp); layer.draw(pen, layer.long, (work, more) => cut(pen, layer.long, h, sharp, work, { edge: .3, drop: 4, ...more })); layers.set(layer, one = { base, shown: sheet(base.width, base.height), was: '' }); if (layers.size > 11) layers.delete(layers.keys().next().value); } else { layers.delete(layer); layers.set(layer, one); }  // the one that wasn't used for the longest time goes
+      if (!one) { const base = sheet(layer.long * sharp, h * sharp), pen = base.getContext('2d'); pen.scale(sharp, sharp); layer.draw(pen, layer.long, (work, more) => cut(pen, layer.long, h, sharp, work, { edge: .3, drop: 4, ...more })); layers.set(layer, one = { base, shown: sheet(base.width, base.height), was: '' }); if (layers.size > 14) layers.delete(layers.keys().next().value); } else { layers.delete(layer); layers.set(layer, one); }  // the one that wasn't used for the longest time goes
       const key = [...air.light, ...air.haze].map((x) => Math.round(x / 2)).join();
       if (one.was !== key && (!one.was || !redone)) { redone = Boolean(one.was); one.was = key; const { base, shown } = one, ink = shown.getContext('2d'), all = [0, 0, shown.width, shown.height]; ink.globalCompositeOperation = 'copy'; ink.drawImage(base, 0, 0); ink.globalCompositeOperation = 'multiply'; ink.fillStyle = css(air.light); ink.fillRect(...all); ink.globalCompositeOperation = 'destination-in'; ink.drawImage(base, 0, 0); ink.globalCompositeOperation = 'source-atop'; const mist = ink.createLinearGradient(0, 0, 0, shown.height); mist.addColorStop(0, css(air.haze, (layer.haze || 0) * .8)); mist.addColorStop(.86, css(blend(air.haze, air.sky[3], .4), Math.min(1, (layer.haze || 0) * 1.25))); ink.fillStyle = mist; ink.fillRect(...all); }
       return one.shown;
     }
+    // Draws a layer before it's needed. Says if there was something to do
+    let lately = null; const ready = (layer) => { if (!lately || layers.has(layer)) return false; dressed(layer, lately); return true; };
     const roll = (pen, one, long, at, y = 0) => { const wide = long * sharp; let x = -(((at * sharp) % wide) + wide) % wide; for (; x < w * sharp; x += wide) pen.drawImage(one, Math.round(x * 2) / 2, y * sharp); };
-    return { w, h, sharp,
+    return { w, h, sharp, ready,
       // air: from hourly(). far: the layers. near(pen): the place. lights: also what it adds to. glows(pen): what shines by itself. actors(pen, lights): who plays.
       paint(pen, { air, sky, far = [], drift = 0, clock = 0, lift = 0, lights = [], flare = 0, near, behind, glows, actors, after, front, wind = 1, ground = 96, dims = 1 }) {
-        redone = false; pen.save(); place(pen); pen.globalAlpha = 1; pen.globalCompositeOperation = 'source-over';
+        redone = false; lately = air; pen.save(); place(pen); pen.globalAlpha = 1; pen.globalCompositeOperation = 'source-over';
         if (sky) {
           const all = pen.createLinearGradient(0, 0, 0, ground); [0, .42, .8, 1].forEach((at, i) => all.addColorStop(at, css(blend(air.sky[i], [206, 220, 255], flare * .55)))); pen.fillStyle = all; pen.fillRect(0, 0, w, h);
           sky(pen, w, air, clock, drift);

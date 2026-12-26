@@ -549,6 +549,9 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   // Every place is drawn in every kind of weather, at every hour, on a phone and on a big screen
   const ink = () => document.createElement('canvas').getContext('2d'), PLACES = ['zomboid', 'minecraft', 'zomboid off', 'minecraft off'];
   for (const place of PLACES) for (const wide of [340, 900]) { const walk = Journey.journey(place, wide, 1), pen = ink(); let t = 1; for (sky of ['', 'clear', 'rain', 'storm', 'snow']) for (hour of [null, 0, 5.5, 12, 18.5]) { for (let i = 0; i < 3; i++) walk.paint(pen, t += .1, outdoors()); walk.paint(pen, t += .1, outdoors(), true); } }
+  // Every kind of country has its own villages and at least six views behind it, and each of them can be drawn
+  { const land = Journey.LANDS.minecraft, { areas, vistas } = land; for (const [clime, all] of Object.entries(vistas)) { assert.ok(all.length > 5 && new Set(all.map((one) => one.id)).size === all.length, clime); const own = Object.values(areas).filter(([one]) => (one.clime || 'plain') === clime), town = own.flat().filter((one) => one.village); assert.ok(town.length > 9 && own.length > 1, clime + ' has a village'); land.areas = { a: town, b: town };
+      for (const one of all) { land.vistas = { ...vistas, [clime]: [one] }; const walk = Journey.journey('minecraft', 700, 1), pen = ink(); for (hour of [12, 23]) for (let t = 1; t < 1.3; t += .1) walk.paint(pen, t + hour, outdoors()); } } Object.assign(land, { areas, vistas }); hour = null; }
   // The stories in it only come when they fit
   sky = 'snow'; hour = 23; assert.ok(possible('minecraft').some((one) => one.id === 'golem')); assert.ok(!possible('minecraft').some((one) => one.when === 'day' || one.id === 'home'));
   sky = ''; hour = null; for (const place of PLACES) assert.ok(possible(place).length > 2, 'also when the game says nothing');

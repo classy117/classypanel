@@ -18,18 +18,19 @@ const Journey = (() => {
 
   // The land from here to there. Pieces are cut out once and then kept for a while.
   function terrain(land, fine, seed = Math.floor(Math.random() * 1e6)) {
-    const list = [], cutouts = new Map(), planned = []; let end = land.inOrder || -1500, count = seed, area = null, left = 0, last = [], view = null; const been = [], looked = [];
+    const list = [], cutouts = new Map(), dressed = new Map(); let end = land.inOrder || -1500, count = seed, area = null, left = 0, last = [], view = null; const been = [], looked = [];
     const add = (one) => { if (land.vistas && view?.clime !== (one.clime || 'plain')) look(one.clime || 'plain'); list.push({ x: end, one, seed: count, view: view?.one }); end += one.long; count++; if (list.length > 60) list.shift(); };
     // What's far behind it: another view for every area, and not one that was there not long ago
     const look = (clime) => { const all = land.vistas[clime], late = looked.filter((one) => all.includes(one)).slice(-Math.ceil(all.length * .6)), free = all.filter((one) => !late.includes(one)); const one = free[Math.floor(chance(count * 5.9 + 1) * free.length)] || all[0]; view = { clime, one }; looked.push(one); if (looked.length > 40) looked.shift(); };
     // Somewhere else, and not where it has just been: with many kinds of country it takes a while until one comes back
     const kind = (name) => land.areas[name]?.[0].clime, enter = (to) => { const names = Object.keys(land.areas).filter((name) => !name.startsWith('_')), late = been.slice(-Math.floor(names.length * .7)), free = names.filter((name) => !late.includes(name) && name !== area), other = free.filter((name) => kind(name) !== kind(area)); const from = other.length ? other : free; area = to || (from.length ? from[Math.floor(chance(count * 3.1) * from.length)] : names[0]); been.push(area); if (been.length > 12) been.shift(); left = 3 + Math.floor(chance(count * 1.7) * 3); last = []; if (land.vistas) look(kind(area) || 'plain'); };
     const grow = (to) => { while (end < to) {
-      if (planned.length) { add(planned.shift()); if (!land.climes) { area = null; left = 0; } continue; }
       if (left <= 0) { enter(null); }
       const all = land.areas[area]; if (land.inOrder) { add(all[(count - seed) % all.length]); continue; } const free = all.filter((one) => !last.includes(one)); const one = free[Math.floor(chance(count * 7.3) * free.length)] || all[0]; last.push(one); if (last.length > Math.min(3, all.length - 1)) last.shift(); left--; add(one); } };
     const sheetOf = (one) => { let made = cutouts.get(one); if (made) { cutouts.delete(one); cutouts.set(one, made); return made; } made = S.sheet((one.long + 1) * fine, H * fine); const pen = made.getContext('2d'); pen.scale(fine, fine); const cut = (work, more) => S.cut(pen, one.long + 1, H, fine, work, more); (land.under || (() => 0))(pen, one.long, cut, one); one.draw(pen, one.long, cut); (land.ground || (() => 0))(pen, one.long + 1, cut, one); cutouts.set(one, made); if (cutouts.size > 10) cutouts.delete(cutouts.keys().next().value); return made; };
-    return { fit(now) { fine = now; cutouts.clear(); }, grow, get end() { return end; }, plan(name, n, from) { grow(from); const all = land.quiet?.[list.at(-1)?.one.clime] || land.areas[name], at = end; for (let i = 0; i < n; i++) planned.push(all[i % all.length]); return at; },
+    return { fit(now) { fine = now; cutouts.clear(); }, grow, get end() { return end; }, 
+      // Puts down what a story brings along, like a portal or a dock, in the colors of the country it's in. For "_quiet" that's a clearing of that country
+      plan(name, n, from) { grow(from); const clime = list.at(-1)?.one.clime, own = name === '_quiet' && land.quiet?.[clime], all = own || land.areas[name], at = end; for (let i = 0; i < n; i++) { const one = all[i % all.length], key = name + i % all.length + clime; if (!own && clime && !dressed.has(key)) dressed.set(key, { ...one, clime }); add(own || !clime ? one : dressed.get(key)); } if (!land.climes) { area = null; left = 0; } return at; },
       // Goes on in this kind of country, for a story that needs it
       reach(climes, from) { grow(from); if (!climes.includes(list.at(-1)?.one.clime)) enter(Object.keys(land.areas).filter((name) => climes.includes(kind(name)))[0]); left = Math.max(left, 4); const at = end; grow(end + 700); return at; },
       // Which kinds there are around here, and how much of each. Together that's 1

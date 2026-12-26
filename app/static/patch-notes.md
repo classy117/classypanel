@@ -1,5 +1,8 @@
 # Patch notes
 
+## 2.1.1: The portal is back (2026-12-26)
+- Fixed: in Minecraft's live view, your friend sometimes jumped through a nether portal that had no frame, or down to the end without its stairs. That happened in the desert, the snow, the dappled forest, the cherry grove and the badlands. Now both are there everywhere, and the trees next to them fit the place.
+
 ## 2.1.0: A whole world (2026-12-25)
 - Added: minecraft's live view goes through a lot more of the world. There's a dappled forest full of falling leaves, snowy country with igloos and ice spikes, cherry groves and the badlands, next to the green and the sand it had. You don't see the same kind of place twice in a row.
 - Added: every country builds its own kind of village. There are sandstone towns with towers, log houses under snow, red pagodas, a mining town with a saloon, a mushroom house and more, with people dressed for the weather. No two villages are the same.

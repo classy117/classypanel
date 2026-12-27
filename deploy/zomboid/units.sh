@@ -10,7 +10,8 @@ NAME=$(cat "$HOME_DIR/name")
 RCON_PORT=$(sed -n 's/^RCONPort=\([0-9]\+\).*/\1/p' "$HOME_DIR/data/Server/$NAME.ini" 2>/dev/null | tail -n 1)
 RCON_PORT=${RCON_PORT:-27015}
 
-install -d -m 750 -o zomboid -g zomboid "$HOME_DIR/panel-files" "$HOME_DIR/steam"
+# Everything in $HOME_DIR is made as the zomboid user, who can change what's in it, and never as root.
+runuser -u zomboid -- install -d -m 750 "$HOME_DIR/panel-files" "$HOME_DIR/steam"
 install -m 755 zomboid-start.sh zomboid-backup.sh zomboid-restore.sh /opt/classypanel/
 install -m 644 zomboid-stop.py ../minecraft/rcon.py /opt/classypanel/
 install -m 644 zomboid.service zomboid-backup.service zomboid-backup.timer zomboid-restore@.service zomboid-delete@.service \
@@ -63,7 +64,7 @@ mv /etc/classypanel/servers.json.new /etc/classypanel/servers.json
 
 # A server that never started yet: only people with an account on it can join, until you say otherwise in its settings.
 ini="$HOME_DIR/data/Server/$NAME.ini"
-if [ -f "$ini" ] && ! grep -q '^Open=' "$ini" && ! systemctl is-active -q zomboid.service; then echo "Open=false" >> "$ini"; fi
+if [ -f "$ini" ] && ! grep -q '^Open=' "$ini" && ! systemctl is-active -q zomboid.service; then runuser -u zomboid -- sh -c 'echo "Open=false" >> "$1"' sh "$ini"; fi
 
 systemctl daemon-reload
 systemctl enable -q zomboid-backup-list.path zomboid-backup-list.service classypanel-zomboid.socket classypanel-workshop.socket classypanel-zomboid-download.socket

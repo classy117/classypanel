@@ -141,7 +141,14 @@ else
 install -m 644 "$out"/*.service "$out"/*.path "$out"/*.socket "$out"/*.timer /etc/systemd/system/
 install -d -m 755 "/etc/systemd/system/$MC_UNIT.d"
 install -m 644 "$out/classypanel-save.conf" "$out/classypanel-mods.conf" "$out/classypanel-doorman.conf" "/etc/systemd/system/$MC_UNIT.d/"
-install -d -m 750 -o "$MC_USER" -g "$MC_USER" "$MC_BASE/panel-files" "$MC_BASE/kept-backups" "$MC_BASE/panel-test"
+# Made as the server's own user, because that user can change what's in $MC_BASE. Root only makes them if that user can't.
+for folder in "$MC_BASE/panel-files" "$MC_BASE/kept-backups" "$MC_BASE/panel-test"; do
+  if runuser -u "$MC_USER" -- test -w "$MC_BASE"; then
+    runuser -u "$MC_USER" -- install -d -m 750 "$folder"
+  else
+    install -d -m 750 -o "$MC_USER" -g "$MC_USER" "$folder"
+  fi
+done
 # The panel picks the version from now on. Until you choose another one, this is the same command as before.
 wanted=$(sed -n 's/^ExecStart=//p' "/etc/systemd/system/$MC_UNIT" | tail -n 1)
 echo "$wanted" > /opt/classypanel/minecraft-command.new

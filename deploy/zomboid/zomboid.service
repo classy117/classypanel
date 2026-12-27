@@ -15,7 +15,9 @@ TimeoutStopSec=3min
 KillSignal=SIGINT
 # How it ends when it is closed before its world was open.
 SuccessExitStatus=143
-Restart=no
+# Start again after a crash, but not after a normal stop.
+Restart=on-failure
+RestartSec=10
 MemoryMax=6G
 OOMScoreAdjust=500
 NoNewPrivileges=true

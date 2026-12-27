@@ -1168,7 +1168,7 @@ class Panel:
             self.sessions[session_key(token)] = [now + SESSION_SECONDS, who]
             save_state("sessions.json", self.sessions)
             name = self.helpers[who]["name"] if who else ""
-        note(None, f"{name} signed in" if name else "someone signed in")
+        note(None, "signed in" if name and getattr(WHO, "name", None) == name else f"{name or 'the owner'} signed in")
         return token
 
     def me(self, token, door=False):

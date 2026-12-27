@@ -7,6 +7,8 @@
 - Improved: a friend who opens an invite link reads what it's for, and what a passkey is.
 - Fixed: opening your invite link again, after you joined with it, told you to ask for a new one. Now it opens the panel, or lets you sign in.
 - Fixed: after a restart of your own, the panel sometimes said again that earlier changes were in.
+- Fixed: a zomboid server that crashed hard stayed off. It starts again by itself now, like minecraft does.
+- Improved: while a server is built, you see what it's doing and how far it is. The technical lines are under "show the details".
 - Improved: "how to join" has a way to the steps for friends who aren't at your home, and the first page says what to do when you lost its code.
 
 ## 2.2.0: Straight to the console (2026-12-27)

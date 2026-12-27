@@ -1003,7 +1003,31 @@ function drawBuilding(building) {
     $('buildTimes').onchange();
   }
   $('buildingTitle').textContent = building.running ? 'building…' : building.failed ? 'the build stopped' : 'built';
-  setText('buildingLines', building.lines.join('\n'));
+  const [step, percent] = buildStep(building.lines);
+  $('buildingNow').hidden = !building.running;
+  setText('buildingStep', step + (percent === null ? '' : ': ' + percent + '%'));
+  if (percent === null) $('buildingBar').removeAttribute('value'); else $('buildingBar').value = percent;
+  if (building.failed && !buildFailed) openBuilding(true);  // then those lines are what matters
+  buildFailed = Boolean(building.failed);
+  setText('buildingLines', building.lines.join('\n').replace(/\x1b?\[\d*m/g, ''));
+}
+let buildFailed = false;
+function openBuilding(on) {
+  $('buildingLines').hidden = !on;
+  $('buildingMore').setAttribute('aria-expanded', String(on));
+  if (on) $('buildingLines').scrollTop = $('buildingLines').scrollHeight;
+}
+$('buildingMore').onclick = () => openBuilding($('buildingLines').hidden);
+// What the build is doing, in words, from the newest line that says so. Steam and Linux write for people who know them.
+const BUILD_STEPS = [[/state \(0x\w+\) downloading, progress: ([\d.]+)/, 'downloading the game'], [/state \(0x\w+\) verifying\b.*progress: ([\d.]+)/, 'checking the download'],
+  [/state \(0x\w+\) committing, progress: ([\d.]+)/, 'putting the game in place'], [/^The server is ready|fully installed/, 'almost done'], [/^Downloading Zomboid|Steam's downloader|steamcmd/, 'talking to steam'],
+  [/^(Downloading|Getting|Installing) .*(minecraft|fabric|paper|server)/i, 'getting minecraft'], [/needs Java|^(Get|Hit|Ign):\d|^(Unpacking|Setting up|Preparing to unpack|Selecting) /, 'getting java, which minecraft needs']];
+function buildStep(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) for (const [pattern, words] of BUILD_STEPS) {
+    const found = pattern.exec(lines[i]);
+    if (found) return [words, found[1] && /^[\d.]+$/.test(found[1]) ? Math.floor(Number(found[1])) : null];
+  }
+  return ['getting ready', null];
 }
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {
@@ -2500,7 +2524,7 @@ function tellServer(request, button) {
     try {
       const { reply } = await api('/api/' + current + '/player', request);
       if (/\bnot\b|already|nothing changed|no player|n't\b|^invalid/i.test(reply.replace(request.name || '', ''))) showProblem(reply.toLowerCase());
-      else { toast(reply || 'done'); $('allowName').value = ''; }
+      else { toast(/created without password/i.test(reply) ? 'added ' + request.name + ' to the whitelist' : reply || 'done'); $('allowName').value = ''; }
       await loadPeople();
     } catch (error) { failed(error); }
   });

@@ -549,6 +549,13 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   $('buildForm').fire('submit'); await settle(); assert.match($('buildError').textContent, /terms/);
   $('buildAgree').checked = true; $('buildForm').fire('submit'); await until(() => asked.some(([what]) => what === 'build')); const { memory, hours, eula } = asked.findLast(([what]) => what === 'build')[1]; assert.deepEqual([memory, hours, eula], [4, [0, 12], true]);
   both({ game: 'minecraft', adopt: 'sudo bash x' }); await visit('minecraft'); assert.deepEqual([asks(), $('buildAgree').checked, $('buildMemory').value, $('adoptBox').hidden], [[false, false], false, '12', false]); assert.match($('missingText').textContent, /minecraft/);
+  // The build says what it does in words. The technical lines stay folded, until it fails.
+  for (const [line, says] of [[' \x1b[0mUpdate state (0x61) downloading, progress: 62.34 (4513943508 / 7240773647)', ['downloading the game', 62]], ['Get:2 http://example.com noble/main amd64 java', ['getting java, which minecraft needs', null]],
+    ['something else', ['getting ready', null]]]) assert.deepEqual(buildStep([line, 'a line about nothing']), says);
+  both({ game: 'zomboid', running: true, lines: ['Update state (0x101) committing, progress: 5.0 (1 / 2)'] }); await refresh();
+  assert.deepEqual([$('buildingStep').textContent, $('buildingNow').hidden, $('buildingLines').hidden], ['putting the game in place: 5%', false, true]);
+  both({ game: 'zomboid', failed: true, lines: ['ERROR: no'] }); await refresh();
+  assert.deepEqual([$('buildingNow').hidden, $('buildingLines').hidden], [true, false]);
   state.installed = true; delete state.building; await refresh();
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.

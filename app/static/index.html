@@ -503,7 +503,7 @@
             <div id="inviteBox" class="invite" hidden>
               <p id="inviteText"></p>
               <div class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
-              <button id="inviteLink" class="btn small" type="button">make it a link that works from anywhere</button>
+              <button id="inviteLink" class="btn small" type="button">make it a link instead</button>
               <button id="inviteCancel" class="plain words" type="button">cancel it</button>
             </div>
             </div>
@@ -648,7 +648,11 @@
     </section>
     <section id="building" hidden aria-live="polite">
       <div class="row"><h2 id="buildingTitle">building</h2></div>
-      <div class="glass box"><div class="pad"><pre id="buildingLines"></pre></div></div>
+      <div class="glass box">
+        <div id="buildingNow" class="pad" role="status"><b id="buildingStep"></b><progress id="buildingBar" max="100" aria-labelledby="buildingStep"></progress><small>you can close this page. it goes on without you.</small></div>
+        <button id="buildingMore" class="plain fold" type="button" aria-expanded="false" aria-controls="buildingLines">show the details</button>
+        <pre id="buildingLines" hidden></pre>
+      </div>
     </section>
   </main>
   <footer><span id="whoami" hidden></span><span id="version"></span><button id="notesOpen" class="plain words">patch notes</button></footer>

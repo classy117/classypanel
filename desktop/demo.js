@@ -444,7 +444,7 @@
 
   // What only makes sense on a panel of your own isn't on the page. On the website, a line on top says what this is.
   const style = document.createElement('style');
-  style.textContent = '#logout,#alertsLine,#pairBox,#releaseBox,#doorBox,#copyStart{display:none!important}' +
+  style.textContent = '#logout,#alertsLine,#pairBox,#releaseBox,#doorBox,#inviteLink,section:has(>.list>#doorBox),#copyStart{display:none!important}' +
     '#demoLine{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 18px;padding:max(8px,env(safe-area-inset-top)) 18px 8px;border-bottom:1px solid rgb(255 138 42/.4);background:rgb(28 18 10);color:var(--soft);font-size:14px;text-align:center}' +
     '#demoLine a{color:var(--ink);line-height:32px;text-underline-offset:3px}';
   document.head.append(style);

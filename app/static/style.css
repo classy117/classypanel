@@ -165,12 +165,14 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
 .activity{margin-bottom:24px}
-.activity .stats{grid-template-columns:1fr 1.7fr 1.7fr .8fr;margin-bottom:0}
+.activity .stats{grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;gap:20px 28px;margin-bottom:0}
 .pace{display:flex;align-items:baseline;gap:10px}
 /* a number, and next to it how it went the last day, in one line. the dot is the moment the words are about: now, or where you point */
 .trend{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:20px}
 .graph{display:contents}
-@media(max-width:960px){.activity .stats{grid-template-columns:1fr 1fr}.trend{order:1}}
+.activity :is(.pace,small){white-space:nowrap}
+#paceMore{max-width:26ch}
+@media(max-width:1060px){.activity .stats{grid-template-columns:1fr 1fr}.trend{order:1}}
 .graph .plot{grid-area:2/2;align-self:center;position:relative;height:30px;margin-top:4px;border-bottom:1px solid rgb(255 255 255/.14);cursor:crosshair;touch-action:pan-y}
 .graph svg{display:block;width:100%;height:100%}
 .graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
@@ -338,10 +340,10 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job li progress{grid-column:2/4}
 .job li small{grid-column:2/4;overflow-wrap:anywhere}
 .job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.job progress{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
-.job progress::-webkit-progress-bar{background:rgb(255 255 255/.12)}
-.job progress::-webkit-progress-value{background:var(--ink);transition:width 1.1s linear}
-.job progress::-moz-progress-bar{background:var(--ink)}
+.job progress,#buildingBar{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
+.job progress::-webkit-progress-bar,#buildingBar::-webkit-progress-bar{background:rgb(255 255 255/.12)}
+.job progress::-webkit-progress-value,#buildingBar::-webkit-progress-value{background:var(--ink);transition:width 1.1s linear}
+.job progress::-moz-progress-bar,#buildingBar::-moz-progress-bar{background:var(--ink)}
 /* a button stays pressed in while its work goes on, and most say what they're doing. a wheel would often be the second one, next to
    the card that shows the progress. only what can take long without such a card has its own */
 .btn.busy{cursor:default;scale:.97;border-color:rgb(255 255 255/.1);background-color:rgb(255 255 255/.05);box-shadow:inset 0 2px 7px rgb(0 0 0/.55);color:var(--soft)}
@@ -739,7 +741,10 @@ option{background:#1c1c1b;color:var(--ink)}
 .missing p.bad{margin-top:12px}
 .missing p.bad:empty{display:none}
 #releaseLines{margin:0 0 14px;max-height:220px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);text-transform:none;white-space:pre-wrap;overflow-wrap:anywhere}
-#buildingLines{margin:0;text-transform:none;max-height:280px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
+#buildingNow{display:grid;gap:10px}
+#buildingNow b{font-weight:500}
+#buildingNow small{color:var(--dim);font-size:14px}
+#buildingLines{margin:0;padding:0 var(--pad) 18px;text-transform:none;max-height:280px;overflow:auto;font:13px/1.6 var(--mono);color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}
 .login{position:relative;display:grid;place-items:center;min-height:100vh;padding:24px}
 .login form{display:grid;gap:12px;width:min(380px,100%);padding:32px}
 .login h1{display:flex;align-items:center;gap:12px;margin-bottom:12px;font-size:36px;line-height:1.1;letter-spacing:-.04em}

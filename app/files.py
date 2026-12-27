@@ -180,7 +180,10 @@ def configs(kinds=("mods", "plugins")):
                 return found
             for name in sorted(names):
                 path, real = "/".join([*parts, name]), os.path.join(folder, name)
-                if name.startswith(".") or not name.lower().endswith(TEXT) or os.path.islink(real) or not 0 < os.path.getsize(real) <= MAX_TEXT:
+                try:
+                    if name.startswith(".") or not name.lower().endswith(TEXT) or os.path.islink(real) or not 0 < os.path.getsize(real) <= MAX_TEXT:
+                        continue
+                except OSError:  # its mod just took it away
                     continue
                 first = parts[1] if len(parts) > 1 else name.rsplit(".", 1)[0]
                 # "lithium.properties", "voicechat/server.toml" and "terrablender-common.toml" belong to the mod they're named after

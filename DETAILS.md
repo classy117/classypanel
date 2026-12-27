@@ -359,8 +359,8 @@ backup script, and what was done in the panel, which the panel logs itself as `d
 
 `minecraft.service` runs `start.py`, which starts the version and mode in `server/.classypanel.json`.
 That file is inside the server folder, so every backup goes with the version it was made on. Without
-it, the jar in `minecraft.service` is used. The memory limit comes from `minecraft.service` too:
-change it there, then run `install.sh` again.
+it, the jar in `minecraft.service` is used. The memory limit comes from `minecraft.service` too,
+and the settings page changes it there.
 
 - Modded: Fabric, with all mods and datapacks that aren't turned off one by one.
 - Datapacks: Mojang's own server, so no mods. They stay installed.

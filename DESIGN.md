@@ -28,7 +28,7 @@ Before something ships:
 
 | page | what's on it, in this order |
 | --- | --- |
-| **overview** | how it's doing, who's on, the console and the chat, backups, logs, and the last 24 hours at the bottom |
+| **overview** | how it's doing now and over the last 24 hours, who's on, the console and the chat, backups, logs |
 | **players** | everyone who has played, how to join, the whitelist, bans |
 | **game** | the version and mode, mods, worlds, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |

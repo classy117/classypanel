@@ -1877,7 +1877,7 @@ function make(tag, className, text) {
   return node;
 }
 
-// The strip itself: a rounded piece for each [kind, share of the whole], a small gap between them, and the rest is free. A piece too small
+// The strip itself: a piece with a round end for each [kind, share of the whole], the next one curved around it, and the rest is free. A piece too small
 // to see is left out, and one that's hardly there is a dot.
 function stripOf(pieces) {
   const strip = make('div', 'strip'), rest = 1 - pieces.reduce((all, [, share]) => all + share, 0);
@@ -1885,7 +1885,7 @@ function stripOf(pieces) {
   for (const [kind, share] of [...pieces, ['free', rest]]) {
     if (share < .002) continue;
     const piece = make('i', kind);
-    if (kind !== 'free') piece.style.width = share * 100 + '%';
+    if (kind !== 'free') piece.style.setProperty('--long', share * 100 + '%');
     strip.append(piece);
   }
   return strip;

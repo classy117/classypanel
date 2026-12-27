@@ -396,9 +396,11 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #memoryGuide .item>div{flex:1;min-width:0}
 #memoryGuide .amount{flex:none;white-space:nowrap}
 #memoryGuide .amount.off{color:var(--faint)}
-/* every part has round ends and a small gap to the next, and what's free is a part too. see stripOf */
-.strip{display:flex;gap:2px;height:6px}
-.strip i{flex:0 1 auto;min-width:4px;border-radius:999px;background:var(--part)}
+/* the parts flow into each other: each has a round end, and the next one starts in a curve around it. so it starts 3 pixels early, under that
+   end, and the same curve is cut out of it, a tiny gap further. see stripOf */
+.strip{display:flex;height:6px}
+.strip i{flex:0 1 auto;width:var(--long);min-width:6px;border-radius:999px;background:var(--part)}
+.strip i+i{width:calc(var(--long) + 3px);min-width:7px;margin-left:-3px;border-radius:0 999px 999px 0;-webkit-mask:var(--curve);mask:var(--curve);--curve:radial-gradient(circle at 0 50%,#0000 3.9px,#000 4.1px)}
 .strip .free{flex:1 1 0;min-width:0}
 :is(.strip,.roombar li) i{--part:rgb(255 255 255/.12)}
 :is(.strip,.roombar li) i.one{--part:var(--ink)}

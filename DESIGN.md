@@ -97,8 +97,9 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
 - What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
 - A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space, or this computer's memory. If everything has
-  one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. Every part, the free
-  one too, has round ends and a gap of 2 pixels to the next, and the strip is 6 pixels high (`stripOf`, so all of them stay the same). When things may
+  one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. The parts flow
+  into each other like pills on top of each other: each has a round end, and the next one, the free one too, starts in the same curve with a gap of
+  1 pixel that follows it. The strip is 6 pixels high (`stripOf`, so all of them stay the same). When things may
   not fit together, each gets a line of its own and then one for all of them (`roomLines`), with a mark for where this computer ends. What goes
   past the mark is orange, and it says how much that is. How something went over time is a line (`graph`), or bars
   if it counts whole things, like players (`hourly`). Those are thin, 3 pixels with 4 between them, and a bit wider where the graph is. Gray is what was, off-white is now: that goes for the

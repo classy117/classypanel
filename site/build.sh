@@ -16,7 +16,11 @@ cp app/static/*.{js,css,woff2,svg} app/static/{glow,icon-180}.png app/static/pat
 cp desktop/skins/*.png "$out/demo/skins/"
 rm -f "$out/demo/sw.js"
 : > "$out/demo/names.js"
-: > "$out/demo/commands.js"  # the console's suggestions are made on a real server
+: > "$out/demo/commands.js"  # a real server makes these lists. the demo's few commands are in demo.js
+version=$(sed -n 's/^## \([0-9][0-9.]*\): .*/\1/p' app/static/patch-notes.md | head -n 1)
+sed -i "s/\"version\":\"demo\"/\"version\":\"$version, a demo\"/g" "$out/demo/demo.json"
+sed -i "s/current: 'demo', newest/current: '$version', newest/" "$out/demo/demo.js"
+grep -q "\"$version, a demo\"" "$out/demo/demo.json" || { echo "the demo doesn't say its version"; exit 1; }
 sed -E -e 's/@NAME@/demo/g' -e '/apple-touch-startup-image|rel="manifest"/d' -e 's/(href|src)="\/([^"]*)"/\1="\2"/g' \
   -e 's#<title>[^<]*</title>#<title>classypanel demo</title>#' -e 's#<script src="minecraft.js">#<script src="demo.js" data-home="../"></script>\n&#' app/static/index.html > "$out/demo/index.html"
 sed -i -E "s#url\((['\"]?)/#url(\1#g" "$out/demo/style.css"

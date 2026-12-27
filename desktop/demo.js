@@ -171,6 +171,11 @@
       forget: () => { list.players = list.players.filter((p) => p !== one && p.id !== id); return 'removed ' + n + ' from the list'; },
     }[what]?.() ?? refuse(NOT_HERE, 403);
   }
+  // The commands this demo knows, for the console's suggestions, in the shape of commands.js: what can follow, by its place in this list, and
+  // the first word last. A real server has all of them, made from the game itself.
+  const end = 0, words = (text) => Object.fromEntries(text.split(' ').map((word) => [word, end])), who = 1, said = 2;
+  globalThis.COMMANDS = [[1, {}, []], [0, {}, [['player', end]]], [0, {}, [['rest', end]]], [0, words('clear rain thunder'), []], [0, { set: 5 }, []], [0, words('day noon night midnight'), []],
+    [0, { list: end, seed: end, say: said, weather: 3, time: 4, kick: who, ban: who, pardon: who, op: who, deop: who }, []]];
   function command(server, text) {
     if (server.status !== 'online') refuse('the server isn\'t online.');
     const [word, ...rest] = text.replace(/^\//, '').split(/\s+/), said = rest.join(' '), known = { kick: 'kick', ban: 'ban', op: 'op', deop: 'deop', pardon: 'unban' }[word];
@@ -182,11 +187,12 @@
     if (word === 'list' || word === 'players') return 'There are ' + server.here.length + ' of a max of ' + server.max + ' players online: ' + server.here.join(', ');
     if (known && said) return player(server, { do: known, name: rest[0] });
     if (word === 'weather' && ['clear', 'rain', 'thunder'].includes(rest[0])) return 'Set the weather to ' + rest[0];
+    if (word === 'time' && rest[0] === 'set' && ['day', 'noon', 'night', 'midnight'].includes(rest[1])) return 'Set the time to ' + rest[1];
     const does = { startrain: 'Rain started', stoprain: 'Rain stopped', startstorm: 'Thunderstorm started', stopweather: 'Weather stopped', chopper: 'Chopper launched', gunshot: 'Gunshot fired', lightning: 'Lightning triggered',
       createhorde: 'Horde spawned.', additem: 'Item added.', addvehicle: 'Vehicle spawned.' }[word];
     if (server.id === 'zomboid' && does) return does;
     if (word === 'seed') return 'Seed: [20261224]';
-    return 'in this demo the console only knows a few commands, like list, say, weather, kick and ban. on your own server it\'s the game\'s real console.';
+    return 'in this demo the console only knows a few commands, like list, say, weather, time, kick and ban. on your own server it\'s the game\'s real console.';
   }
 
   // ---------- mods and worlds ----------

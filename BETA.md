@@ -112,6 +112,7 @@ All in settings:
 
 ## what's new
 
+- **2.2, straight to the console:** the numbers, who's on, the console and the backups on one screen. The console finds a command by what it does.
 - **2.0, two games, one panel:** Minecraft and Project Zomboid are both complete. Backup copies on another computer are easier to set up, and you see when a download is done.
 - **1.51, copies of both games:** the computers that keep copies of your backups take Zomboid's too.
 - **Project Zomboid:** the same pages as Minecraft, with mods and maps from the Steam Workshop, every setting, saves, and players the way they look in the game.

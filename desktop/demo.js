@@ -208,14 +208,14 @@
   const extras = () => ({ ...addons, trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
   const drop = (kind, file) => { addons.pending = addons.pending.filter((one) => one.kind !== kind || (one.file !== file && one.replaced !== file)); };
   function goIn() {
-    for (const { do: what, kind, file, replaced } of addons.pending) {
+    for (const { do: what, kind, file, replaced, info } of addons.pending) {
       if (kind === 'worlds') {
         for (const world of addons.worlds) world.now = false;
         let world = addons.worlds.find((one) => one.name === file);
         if (!world) addons.worlds.push(world = { name: file, size: 12000000, version: game, hardcore: false });
         Object.assign(world, { now: true, played: Date.now() });
         addons.worlds.sort((a, b) => b.now - a.now);
-      } else if (what === 'add') { if (!addons[kind].some((one) => one.file === file)) addons[kind].push(file.startsWith('lithium') ? item(file, 'Lithium', '0.27.2', { game: '26.4' }) : item(file, '', '')); }
+      } else if (what === 'add') { if (!addons[kind].some((one) => one.file === file)) addons[kind].push(file.startsWith('lithium') ? item(file, 'Lithium', '0.27.2', { game: '26.4' }) : item(file, info?.name || '', '', info && { game: '26.4' })); }
       else {
         const one = addons[kind].find((other) => other.file === file);
         if (!one) continue;
@@ -236,7 +236,25 @@
       }); });
     });
   }
-  function updates(server, { op, hash, mode, version }) {
+  // A few to find, so the search has something to show. On a real server it's all of Modrinth.
+  const SHELF = [['veinminer', 'VeinMiner', 'Mine a whole vein of ore at once.', 'free', 118000000], ['simple-voice-chat', 'Simple Voice Chat', 'Talk to the players near you.', 'free', 82000000],
+    ['biomes-o-plenty', 'Biomes O\' Plenty', 'More than 50 new biomes, with their own trees and flowers.', 'all', 40000000], ['chunky', 'Chunky', 'Makes the land around your spawn ahead of time, so exploring doesn\'t slow the server down.', 'free', 21000000],
+    ['worldedit', 'WorldEdit', 'Build and change big things quickly.', 'none', 12000000]];
+  function shelf({ kind, text = '', easy }) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean), file = (id) => id + '.jar';
+    return { game, more: false, items: kind !== 'mods' ? [] : SHELF.filter(([id, name, about, friends]) => words.every((word) => (id + ' ' + name + ' ' + about).toLowerCase().includes(word)) && !(easy && friends === 'all')).map(([id, name, about, friends, downloads]) =>
+      ({ id, name, about, friends, downloads, by: '', picture: false, page: 'https://modrinth.com/mod/' + id, have: addons.mods.some((one) => one.file === file(id)) || addons.pending.some((one) => one.file === file(id)) })) };
+  }
+  function updates(server, body) {
+    const { op, hash, mode, version } = body;
+    if (op === 'find') return shelf(body);
+    if (op === 'take') {
+      const one = SHELF.find(([id]) => id === body.id);
+      if (!one) refuse('modrinth doesn\'t have that one.', 404);
+      drop('mods', one[0] + '.jar');
+      addons.pending.push({ do: 'add', kind: 'mods', file: one[0] + '.jar', info: { name: one[1], version: '', game: '26.4', sha512: one[0] } });
+      return { ...extras(), took: [one[1]] };
+    }
     if (op === 'check') {
       const old = addons.mods.find((one) => one.info.version === '0.27.1');
       addons.updates = { time: Date.now(), game, files: old ? { [old.info.sha512]: { state: 'update', version: '0.27.2', type: 'release', page: 'https://modrinth.com/mod/lithium', needs: [], clashes: [] } } : {} };

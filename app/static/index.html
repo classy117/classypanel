@@ -364,6 +364,19 @@
           <div id="linkGo" class="notice" hidden><span id="linkSum" role="status"></span> <button id="linkAdd" class="btn fills">add</button></div>
         </div>
       </section>
+      <section id="findBox" hidden>
+        <div class="row"><h2 id="findTitle">add mods</h2><button id="findFile" class="btn small">use a file</button><button id="findClose" class="btn small">close</button></div>
+        <div class="glass box">
+          <form id="findForm">
+            <input id="findText" aria-label="Search Modrinth" placeholder="search modrinth, or paste a link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="200">
+            <button id="findGo" class="btn small" type="submit">search</button>
+          </form>
+          <label id="findEasyLine" class="setting"><span><span>only what friends don't have to install</span></span><input id="findEasy" type="checkbox" role="switch" class="switch-box"></label>
+          <p id="findSay" role="status"></p>
+          <div id="findList"></div>
+          <button id="findMore" class="plain fold" hidden>show more</button>
+        </div>
+      </section>
       <div class="columns">
         <section id="workshopBox" class="half" hidden>
           <div class="row"><h2>mods</h2><button id="addWorkshop" class="btn small turns">add mods</button></div>

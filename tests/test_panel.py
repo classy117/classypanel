@@ -1753,6 +1753,7 @@ class UpdatesTest(FilesTest):
         self.served = self.new
         self.java, self.fabric, self.vanilla = 25, True, zipped(version__json="{}")
         self.paper_jars, self.paper_served, self.paper_unstable = {}, None, {"26.5"}
+        self.maps_needs, self.maps_served = [("needed", "required"), ("lithium", "optional")], None
 
         def version(ident, project, number, date, kind="release", data=b"", games=("26.4",), **more):
             return {"id": ident, "project_id": project, "version_number": number, "date_published": date, "version_type": kind,
@@ -1804,7 +1805,7 @@ class UpdatesTest(FilesTest):
                     return self.answer({"properties": [{"name": "textures", "value": packed}]})
                 if self.path.startswith("/texture/"):
                     return self.answer(b"\x89PNG\r\n\x1a\nface")
-                if self.path.startswith("/cdn/") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar"):
+                if self.path.startswith("/cdn/") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/lithium.png", "/cdn/maps.png"):
                     return self.answer(test.served)
                 if self.path == "/mc/game/version_manifest_v2.json":
                     return self.answer({"latest": {"release": "26.4.1"}, "versions": [
@@ -1819,6 +1820,29 @@ class UpdatesTest(FilesTest):
                     return self.answer(zipped(install__properties=f"fabric-loader-version={loader}\ngame-version={game}"))
                 if self.path.startswith("/v2/versions/loader/"):
                     return self.answer([{"loader": {"version": "0.20.1", "stable": True}}] if test.fabric else [])
+                if self.path.startswith("/search?"):
+                    asked = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2], keep_blank_values=True).items()}
+                    test.asked.append(asked)
+                    hit = lambda ident, client, server, **more: {"project_id": ident, "slug": ident, "title": ident.title(), "description": "about it", "downloads": 5,  # noqa: E731
+                                                                 "client_side": client, "server_side": server, "icon_url": f"{test.web}/cdn/{ident}.png", **more}
+                    return self.answer({"total_hits": 0 if asked["query"] == "nothing" else 12, "hits": [] if asked["query"] == "nothing" else [
+                        hit("lithium", "optional", "optional"), hit("maps", "unsupported", "required"), hit("trees", "required", "required"), hit("minimap", "required", "optional", icon_url="https://elsewhere.example/x.png")]})
+                if self.path == "/project/maps":
+                    return self.answer({"id": "maps", "slug": "maps", "title": "Maps", "description": "", "downloads": 5, "client_side": "unsupported", "server_side": "required", "icon_url": None})
+                if self.path.startswith("/project/gone"):
+                    self.send_response(404)
+                    return self.end_headers()
+                if self.path.startswith("/project/maps/"):
+                    needs = [{"project_id": p, "dependency_type": kind} for p, kind in test.maps_needs]
+                    return self.answer([version("M1", "maps", "1", "2026-01-01", data=test.mod("maps", "1"), dependencies=needs)])
+                if self.path.startswith("/project/late/"):
+                    return self.answer([])
+                if self.path == "/cdn/maps.jar":
+                    return self.answer(test.maps_served or test.mod("maps", "1"))
+                if self.path == "/cdn/lithium.png":
+                    return self.answer(b"\x89PNG\r\n\x1a\npicture")
+                if self.path == "/cdn/maps.png":
+                    return self.answer(b"<svg onload=alert(1)>")
                 if self.path.startswith("/project/needed/"):
                     return self.answer([version("N1", "needed", "1", "2026-01-01", data=test.mod("needed", "1"))])
                 if self.path == "/cdn/server.jar":
@@ -1826,7 +1850,7 @@ class UpdatesTest(FilesTest):
                 if self.path == "/cdn/needed.jar":
                     return self.answer(test.mod("needed", "1"))
                 if self.path.startswith("/projects"):
-                    return self.answer([{"id": "dep", "title": "Needed Mod"}])
+                    return self.answer([{"id": "dep", "title": "Needed Mod"}, {"id": "maps", "title": "Maps"}, {"id": "needed", "title": "Needed"}, {"id": "late", "title": "Late"}, {"id": "lithium", "title": "Lithium"}])
                 test.asked.append(self.path)
                 self.answer([version("L1", "lithium", "1", "2026-01-01"),
                              version("L2", "lithium", "2", "2026-02-01", data=test.new,
@@ -2253,6 +2277,48 @@ esac""")
         self.assertEqual((status, reply["problems"]), (200, []), reply)
         self.assertIn("needed-1.jar", [c["file"] for c in reply["pending"]])
         self.assertEqual(self.updates("add", id="needed")[0], 404)
+
+    def test_finding_something_new(self):
+        status, found = self.updates("find", kind="mods", text="")
+        self.assertEqual((status, found["more"], found["game"]), (200, True, "26.4"), found)
+        self.assertEqual([(i["id"], i["friends"], i["have"]) for i in found["items"]],
+                         [("lithium", "free", True), ("maps", "none", False), ("trees", "all", False), ("minimap", "own", False)])
+        asked = next(a for a in self.asked if isinstance(a, dict) and "facets" in a)
+        self.assertEqual((asked["index"], asked["query"]), ("downloads", ""))
+        self.assertIn(["versions:26.4"], json.loads(asked["facets"]))
+        self.assertIn(["categories:fabric"], json.loads(asked["facets"]))
+        self.assertEqual(self.updates("find", kind="mods", text="nothing", easy=True)[1]["items"], [])
+        self.assertIn(["client_side!=required"], json.loads(self.asked[-1]["facets"]))
+        found = self.updates("find", kind="mods", text="https://modrinth.com/mod/maps/versions")[1]
+        self.assertEqual([i["id"] for i in found["items"]], ["maps"])
+        self.assertIn("modpack", self.updates("find", kind="mods", text="https://modrinth.com/modpack/big")[1]["error"])
+        self.assertIn("check the link", self.updates("find", kind="mods", text="modrinth.com/mod/gone")[1]["error"])
+        for bad in ({"kind": "server"}, {"kind": "mods", "text": 5}, {"kind": "mods", "from": -1}, {"kind": "mods", "from": "x"}, {}):
+            self.assertNotEqual(self.updates("find", **bad)[0], 200, bad)
+        self.assertEqual(self.extras()["pending"], [])
+
+    def test_pictures_come_through_the_panel(self):
+        self.updates("find", kind="mods", text="")
+        self.assertEqual(self.ask("/api/minecraft/picture?project=lithium")[0], 200)
+        for bad in ("maps", "minimap", "gone", "../x", "a"):  # not a picture, from somewhere else, not there, not a name
+            self.assertNotEqual(self.ask("/api/minecraft/picture?project=" + bad)[0], 200, bad)
+
+    def test_adding_something_found_brings_what_it_needs(self):
+        status, reply = self.updates("take", kind="mods", id="maps")
+        self.assertEqual((status, reply.get("took")), (200, ["Maps", "Needed"]), reply)
+        self.assertEqual([(c["do"], c["file"], c["info"]["name"]) for c in reply["pending"]], [("add", "needed-1.jar", "Needed"), ("add", "maps-1.jar", "Maps")])
+        self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])  # nothing goes in before the restart
+
+    def test_adding_all_of_it_or_nothing(self):
+        self.maps_served = b"something else" * 9
+        self.assertNotEqual(self.updates("take", kind="mods", id="maps")[0], 200)
+        self.assertEqual(self.extras()["pending"], [])
+        self.maps_served, self.maps_needs = None, [("late", "required")]
+        self.assertIn("Maps needs Late, and that isn't out for minecraft 26.4", self.updates("take", kind="mods", id="maps")[1]["error"])
+        self.maps_needs = [("lithium", "incompatible")]
+        self.assertIn("Maps doesn't work together with Lithium", self.updates("take", kind="mods", id="maps")[1]["error"])
+        self.assertIn("Late isn't out", self.updates("take", kind="mods", id="late")[1]["error"])
+        self.assertEqual(self.extras()["pending"], [])
 
     def test_clashes_and_wrong_versions(self):
         self.send("mods", "a.jar", self.mod("a", "1", breaks={"spark": "*"}))

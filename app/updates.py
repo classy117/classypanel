@@ -41,6 +41,15 @@ PAPER_JAR = re.compile(r"paper-([0-9][0-9A-Za-z.-]*?)-([0-9]{1,6})\.jar")
 ALLOWED = {"release": {"release"}, "beta": {"release", "beta"}, "alpha": {"release", "beta", "alpha"}}
 MAX_SIZE = 400_000_000
 VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
+PROJECT = re.compile(r"[A-Za-z0-9_-]{2,64}")
+HASH = re.compile(r"[0-9a-f]{128}")
+ENDS = {"mods": ".jar", "datapacks": ".zip", "plugins": ".jar"}
+LINK = re.compile(r"(?:https?://)?(?:www\.)?modrinth\.com/(mod|plugin|datapack|modpack|resourcepack|shader|project)/([A-Za-z0-9_-]{2,64})(?:[/?#]\S*)?")
+SHOWN = 10  # found at a time
+MOST_NEEDED = 20  # other mods that come along with one
+PICTURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"))
+pictures = {}  # where each project's picture is, so the page only has to name the project
+projects = {}  # which project a file is from. None if modrinth doesn't know it
 
 
 class Problem(Exception):
@@ -110,6 +119,123 @@ def find(project, game):
     if not best:
         raise Problem(f"i couldn't find {project} for minecraft {game} on modrinth. add it by hand, or turn off the mod that needs it.")
     return offer(best, "mods")
+
+
+# ---------- finding something new ----------
+
+def remember(known, key, value):
+    if len(known) > 5000:
+        known.clear()
+    known[key] = value
+
+
+def which(hashes):
+    """The projects that these files are from."""
+    hashes = [h for h in hashes if isinstance(h, str) and HASH.fullmatch(h)][:400]
+    unknown = [h for h in hashes if h not in projects]
+    if unknown:
+        found = api("version_files", {"hashes": unknown, "algorithm": "sha512"})
+        for mark in unknown:
+            remember(projects, mark, (found.get(mark) or {}).get("project_id"))
+    return {projects.get(h) for h in hashes} - {None}
+
+
+def friends(client, server):
+    """What a mod means for the people who play: do they have to install it too?"""
+    if client == "required":
+        return "own" if server == "optional" else "all"
+    return {"unsupported": "none", "optional": "free"}.get(client)
+
+
+def shown(project, kind, have):
+    """One project, the way the page shows it."""
+    ident = project.get("project_id") or project["id"]
+    remember(pictures, ident, project.get("icon_url"))
+    downloads = project.get("downloads")
+    return {"id": ident, "name": str(project["title"]).strip()[:80], "about": str(project.get("description") or "")[:300], "by": str(project.get("author") or "")[:60],
+            "downloads": downloads if isinstance(downloads, int) else 0, "picture": bool(project.get("icon_url")), "have": ident in have,
+            "friends": friends(project.get("client_side"), project.get("server_side")) if kind == "mods" else None,
+            "page": f"https://modrinth.com/{PAGES[kind]}/{quote(str(project.get('slug') or ident), safe='')}"}
+
+
+def search(kind, game, text="", start=0, easy=False, hashes=()):
+    """What's on Modrinth for this server, the most used first. "easy" leaves out what players have to install too."""
+    if kind not in LOADERS or not VERSION.fullmatch(str(game)) or not isinstance(text, str) or len(text) > 200 or not isinstance(start, int) or not 0 <= start <= 1000:
+        raise Problem("bad request")
+    text, have = text.strip(), which(hashes)
+    if link := LINK.fullmatch(text):
+        if link[1] in ("modpack", "resourcepack", "shader"):
+            raise Problem({"modpack": "that's a whole modpack. the panel can't add those yet.", "resourcepack": "that's a resource pack. those go in your own game, not on the server.",
+                           "shader": "that's a shader. those go in your own game, not on the server."}[link[1]])
+        try:
+            project = api(f"project/{link[2]}")
+        except Problem as problem:
+            raise Problem("modrinth doesn't have that one. check the link.") if problem.code == 404 else problem
+        return {"items": [shown(project, kind, have)], "more": False}
+    facets = [[f"project_type:{PAGES[kind]}"], [f"versions:{game}"]]
+    if kind != "datapacks":
+        facets.append([f"categories:{loader}" for loader in LOADERS[kind]])
+    if kind == "mods":
+        facets.append(["server_side!=unsupported"])
+        if easy:
+            facets.append(["client_side!=required"])
+        elif not text:  # what's only for someone's own game doesn't belong among the suggestions
+            facets.append(["server_side:required", "client_side!=required"])
+    if not text:
+        facets.append(["categories!=library"])  # those come along with what needs them
+    found = api("search?" + urlencode({"query": text, "facets": json.dumps(facets), "index": "relevance" if text else "downloads", "offset": start, "limit": SHOWN}))
+    return {"items": [shown(hit, kind, have) for hit in found["hits"]], "more": found["total_hits"] > start + SHOWN}
+
+
+def take(kind, project, game, hashes=()):
+    """The newest release of a mod for this server, and of everything it needs that isn't here yet. What it needs comes first."""
+    if kind not in LOADERS or not PROJECT.fullmatch(str(project)) or not VERSION.fullmatch(str(game)):
+        raise Problem("bad request")
+    have, chosen, waiting = which(hashes), {}, [(project, None)]
+    query = urlencode({"loaders": json.dumps(LOADERS[kind]), "game_versions": json.dumps([game])})
+
+    def names(idents):
+        return {p["id"]: str(p["title"])[:80] for p in api("projects?" + urlencode({"ids": json.dumps(sorted(idents))}))}
+    while waiting:
+        ident, wanted_by = waiting.pop(0)
+        if ident in chosen or wanted_by and ident in have:
+            continue
+        if len(chosen) > MOST_NEEDED:
+            raise Problem("that one needs too many other mods to add in one go. add what it needs first.")
+        found = api(f"project/{quote(str(ident), safe='')}/version?{query}")
+        listed = [v for v in found if str((main_file(v) or {}).get("filename")).lower().endswith(ENDS[kind])]
+        best = newest({}, listed) or newest({"version_type": "alpha"}, listed)  # some only ever make test versions
+        if not best:
+            name = names([ident]).get(ident, "that one")
+            raise Problem(f"{names([wanted_by]).get(wanted_by, 'it')} needs {name}, and that isn't out for minecraft {game} yet." if wanted_by else
+                          f"{name} isn't out for minecraft {game} yet.")
+        chosen[ident] = best
+        waiting += [(d["project_id"], ident) for d in best.get("dependencies", []) if d.get("project_id") and d.get("dependency_type") == "required"]
+    all_of_them = have | set(chosen)
+    clash = next(((ident, d["project_id"]) for ident, v in chosen.items() for d in v.get("dependencies", [])
+                  if d.get("dependency_type") == "incompatible" and d.get("project_id") in all_of_them - {ident}), None)
+    known = names(set(chosen) | set(clash or ()))
+    if clash:
+        raise Problem(f"{known.get(clash[0], 'that one')} doesn't work together with {known.get(clash[1], 'something')}" + (", which you have. turn that off first." if clash[1] in have else "."))
+    return {"files": [{**offer(v, kind), "name": known.get(ident, ident)} for ident, v in reversed(chosen.items())]}
+
+
+def picture(project):
+    """A project's picture, from Modrinth."""
+    if not PROJECT.fullmatch(str(project)):
+        raise Problem("bad request")
+    if project not in pictures:
+        remember(pictures, project, api(f"project/{project}").get("icon_url"))
+    url = pictures[project]
+    if not isinstance(url, str) or not url.startswith(CDN + "/"):
+        return None
+    try:
+        with web.open(urllib.request.Request(quote(url, safe=":/%+~()[]!$&',;=@"), headers={"User-Agent": HEADERS["User-Agent"]}), timeout=20) as reply:
+            data = reply.read(1_000_001)
+    except (OSError, http.client.HTTPException):
+        return None
+    kind = next((name for start, name in PICTURES if data.startswith(start)), "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None)
+    return {"kind": kind, "data": base64.b64encode(data).decode()} if kind and len(data) <= 1_000_000 else None
 
 
 def versions(game=None):
@@ -332,6 +458,12 @@ def serve_one(conn):
                 reply = {"address": outside()}
             elif request["op"] == "knock":
                 reply = {"answers": knock(request["address"], request["port"])}
+            elif request["op"] == "search":
+                reply = search(request["kind"], request["game"], request.get("text") or "", request.get("from") or 0, bool(request.get("easy")), request.get("have") or [])
+            elif request["op"] == "take":
+                reply = take(request["kind"], request["project"], request["game"], request.get("have") or [])
+            elif request["op"] == "picture":
+                reply = {"picture": picture(request["project"])}
             elif request["op"] == "find":
                 reply = find(request["project"], request["game"])
             else:

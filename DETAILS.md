@@ -318,6 +318,11 @@ SHA-512 of each mod, plugin and datapack that is on, plus the Minecraft version 
 the server's files. Downloads are checked against Modrinth's SHA-512, then queued like any other
 change. Nothing is updated without a click.
 
+"Add mods" searches Modrinth through `updates.py` as well, for the server's Minecraft version and loader. It sends what you type and the
+same fingerprints, to tell what you already have. A mod's required mods are downloaded with it, all of them or none, and they wait
+for the restart like a file you add yourself. The pictures come through the panel, so your browser never talks to Modrinth.
+CurseForge isn't searched: its rules don't let an open source program share the key it needs.
+
 ## logs
 
 The logs on the overview come straight from systemd's journal: what Minecraft's service did, the last line of each

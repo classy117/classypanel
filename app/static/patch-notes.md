@@ -1,6 +1,10 @@
 # Patch notes
 
-## 2.4.0: Friends from anywhere (2026-12-27)
+## 2.4.0: Mods and friends (2026-12-27)
+- Added: "add mods" finds mods for you. Search all of modrinth from the game page, or paste a link. You only see what's made for your version, and what a mod needs comes along by itself. It works for plugins and datapacks too.
+- Added: with every mod you see if your friends have to install it as well, and one switch leaves those out.
+- Improved: what waits for the restart has its real name in the list, instead of its file name.
+- Improved: adding a file of your own is still there, under "use a file". Dropping it on the page works like before.
 - Added: "let friends join from anywhere", on the players page under "how to join". If your router lets programs do this, it's one switch, and the address to send your friends appears.
 - Added: for other routers there are three steps, with your router's address, the port and this computer's address filled in.
 - Added: "check it" tries a minecraft server from outside and says if friends can get in.

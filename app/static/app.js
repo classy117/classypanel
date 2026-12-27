@@ -843,6 +843,7 @@ function switchTo(id) {
   if (person) showPerson('');
   showWorldForm(false);
   closeLink();
+  closeFind();
   hideOld(true);
   historyAt = 0;
   wasOffline = extras = power = saving = null;
@@ -3152,7 +3153,7 @@ function hold() {
   $('pending').hidden = working || !extras || !waiting(extras) || view !== 'mods';
   $('pendingRestart').disabled = working || Boolean(extras && extras.problems.length);
   for (const button of [$('pendingClear'), $('upgrade'), $('mode'), $('undo'), ...$('problems').querySelectorAll('button'), ...$('packProblems').querySelectorAll('button')]) button.disabled = working;
-  for (const button of [$('addMods'), $('addDatapacks'), $('addPlugins'), $('linkAdd')]) button.disabled = (working && !job.alone && job.step !== 'moving') || button.classList.contains('busy');
+  for (const button of [$('addMods'), $('addDatapacks'), $('addPlugins'), $('linkAdd'), $('findFile')]) button.disabled = (working && !job.alone && job.step !== 'moving') || button.classList.contains('busy');
   if (extras) updateButton();
 }
 
@@ -3375,7 +3376,7 @@ function drawExtras(data) {
   $('updateText').textContent = ready.length ? updates : here ? here + (here === 1 ? ' update downloaded' : ' updates downloaded') : !data.updates ? 'not checked yet' :
     data.upgrade || data.build ? 'your ' + (paper ? 'plugins' : 'mods') + ' and datapacks are up to date' : behind ? 'no updates available' : 'you\'re on the latest version';
   next = { does: ready.length ? 'download' : 'check', hashes: ready.map((i) => i.info.sha512) };
-  setText('pendingRestart', here ? (here === 1 ? 'apply update and restart' : 'apply updates and restart') : 'back up, test and restart');
+  setText('pendingRestart', here && here === data.pending.filter((c) => c.do === 'add').length ? (here === 1 ? 'apply update and restart' : 'apply updates and restart') : 'back up, test and restart');
   updateButton();
   $('updateNote').textContent = data.updates ? 'checked ' + day(data.updates.time) + ', ' + clock(data.updates.time) + ', for minecraft ' + data.updates.game + '.' + (ready.length ? ' downloads wait here until you choose when to restart.' : here ? (here === 1 ? ' it goes in with "apply update and restart" below.' : ' they go in with "apply updates and restart" below.') : '') : (paper ? 'plugins' : 'mods') + ' and datapacks are looked up on modrinth.';
   const found = [data.upgrade && 'minecraft ' + data.upgrade + ' is out', data.build && 'paper build ' + data.build + ' is out', ready.length && updates].filter(Boolean);
@@ -3675,6 +3676,97 @@ $('linkAdd').onclick = () => spin($('linkAdd'), async () => {
   } catch (error) { failed(error); }
 }, 'getting started…');
 
+// ---------- finding mods, plugins and datapacks on modrinth ----------
+
+const FRIENDS = { none: 'only the server needs it.', free: 'friends can join without it.', all: 'everyone who joins has to install it too.', own: 'this one is for your own game. on the server it only adds a little.' };
+const many = (n) => (n >= 1e6 ? Math.round(n / 1e6) + ' million' : n >= 1e3 ? Math.round(n / 1e3) + ' thousand' : String(n)) + (n === 1 ? ' download' : ' downloads');
+let finding = '', findTurn = 0, findFrom = 0;  // which kind the box is open for, and which search is the last one
+function openFind(kind) {
+  if (finding !== kind) {
+    foundEnough(false);
+    finding = kind;
+    $('findText').value = '';
+    $('findEasyLine').hidden = kind !== 'mods';
+    setText('findTitle', 'add ' + kind);
+    lookUp();
+  }
+  $('findBox').hidden = false;
+  $('findBox').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' });
+  if (matchMedia('(hover:hover)').matches) $('findText').focus({ preventScroll: true });  // on a phone, the keyboard would cover the list
+}
+function closeFind() { finding = ''; findTurn++; $('findBox').hidden = true; $('findList').replaceChildren(); $('findMore').hidden = true; }
+folded.push(closeFind);
+// Once something is added, "close" becomes "done", and leads to what's left to do: the restart.
+function foundEnough(yes) { setText('findClose', yes ? 'done' : 'close'); $('findClose').classList.toggle('solid', yes); }
+$('findClose').onclick = () => {
+  const from = $(ADD_BUTTONS[finding]), added = $('findClose').classList.contains('solid') && !$('pending').hidden;
+  closeFind();
+  if (added) $('pending').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'center' });
+  (added ? $('pendingRestart') : from).focus({ preventScroll: true });
+};
+$('findFile').onclick = () => choose(finding);
+$('findForm').onsubmit = (event) => { event.preventDefault(); return spin($('findGo'), () => lookUp()); };
+$('findText').addEventListener('input', () => { if (!$('findText').value) lookUp(); });  // emptied: back to what's popular
+$('findEasy').onchange = () => lookUp();
+$('findMore').onclick = () => spin($('findMore'), () => lookUp(true), 'looking…');
+
+async function lookUp(more) {
+  const turn = ++findTurn, id = current, kind = finding, text = $('findText').value.trim(), easy = kind === 'mods' && $('findEasy').checked;
+  if (!more) { findFrom = 0; setText('findSay', 'looking…'); }
+  try {
+    const reply = await api('/api/' + id + '/updates', { op: 'find', kind, text, easy, from: findFrom });
+    if (turn !== findTurn) return;
+    findFrom += 10;
+    const rows = reply.items.map(foundRow);
+    if (more) $('findList').append(...rows); else $('findList').replaceChildren(...rows);
+    $('findMore').hidden = !reply.more;
+    const off = kind === 'mods' && extras && extras.setup && (extras.next || extras.setup).mode !== 'modded' ? ' mods are turned off right now. "change mode" above turns them on.' : '';
+    setText('findSay', (!rows.length && !more ? 'nothing found for minecraft ' + reply.game + '. try fewer words' + (easy ? ', or turn off the switch above' : '') + '. it may also not be out for this version yet.' :
+      text ? 'everything here is made for minecraft ' + reply.game + '.' : 'popular for minecraft ' + reply.game + '.') + off);
+  } catch (error) {
+    if (turn !== findTurn) return;
+    if (error.status === 401) return failed(error);
+    if (!more) { $('findList').replaceChildren(); $('findMore').hidden = true; }
+    setText('findSay', error.message);
+  }
+}
+function foundRow(item) {
+  const row = make('div', 'item mod'), text = make('div'), title = make('div', 'title name'), page = make('a', '', item.name), buttons = make('div', 'buttons');
+  Object.assign(page, { href: item.page, target: '_blank', rel: 'noopener noreferrer' });
+  title.append(page);
+  text.append(title, make('small', 'about', item.about), make('small', ''));
+  if (item.friends) text.lastChild.append(make('span', item.friends === 'all' ? 'warn' : '', FRIENDS[item.friends]), ' ');
+  text.lastChild.append(many(item.downloads) + '.');
+  const added = () => buttons.replaceChildren(make('small', '', 'added'));
+  if (item.have) added();
+  else buttons.append(link('add', 'Add ' + item.name, (button) => takeIt(item, button, added)));
+  const tile = make('span', 'face', item.name.slice(0, 1));
+  tile.setAttribute('aria-hidden', 'true');
+  if (item.picture) {
+    const picture = make('img', 'whole');
+    picture.alt = '';
+    picture.onload = () => tile.replaceChildren(picture);
+    picture.src = '/api/' + current + '/picture?project=' + encodeURIComponent(item.id);
+  }
+  row.append(tile, text, buttons);
+  return row;
+}
+function takeIt(item, button, added) {
+  const id = current, kind = finding;
+  showProblem('');
+  return spin(button, async () => {
+    try {
+      const data = await api('/api/' + id + '/updates', { op: 'take', kind, id: item.id });
+      if (id !== current) return;
+      drawExtras(data);
+      added();
+      foundEnough(true);
+      const others = data.took.slice(1);
+      toast(item.name + ' is ready' + (others.length ? ', with ' + others.join(', ').replace(/, ([^,]*)$/, ' and $1') + ', which it needs' : '') + '. it goes in at the restart');
+    } catch (error) { failed(error); }
+  }, 'adding…');
+}
+
 function choose(kind) {
   $('picker').accept = kind === 'datapacks' ? '.zip' : '.jar';
   $('picker').value = '';
@@ -3848,9 +3940,7 @@ $('alertsOn').onchange = async () => {
   }
 };
 
-$('addMods').onclick = () => choose('mods');
-$('addDatapacks').onclick = () => choose('datapacks');
-$('addPlugins').onclick = () => choose('plugins');
+for (const kind of ADDONS) $(ADD_BUTTONS[kind]).onclick = () => openFind(kind);
 $('trashEmpty').onclick = () => {
   const n = extras.items ? extras.trash.length : extras.trash_all.count, list = extras.items ? extras.trash : [], what = extras.items && !list.some((item) => item.kind) ? 'mod' : extras.items ? 'thing' : 'file';
   ask('empty the trash? this deletes ' + (n === 1 ? 'the ' + what : 'all ' + n + ' ' + what + 's') + ' in it for good.' + (extras.undo ? ' after that, the last changes can\'t be undone any more.' : ''), 'empty trash', async () => { if (await change({ op: 'empty' }, $('trashEmpty'), 'emptying…')) toast('trash emptied'); }, true);

@@ -451,7 +451,8 @@ def extras():
               "setup": setup_now(), "next": load("setup.json", None), "problems": problems(), "worlds": worlds()}
     for kind in KINDS:
         result[kind] = sorted(installed(kind).values(), key=lambda i: (i["info"].get("name") or i["file"]).lower())
-    result["pending"] = [{**c, "info": packs.label(c["file"])} if c["kind"] == "datapacks" else c for c in changes]
+    result["pending"] = [{**c, "info": {**(describe(waiting(c["kind"], c["file"])) if c["do"] == "add" and os.path.isfile(waiting(c["kind"], c["file"])) else {}),
+                                       **(packs.label(c["file"]) if c["kind"] == "datapacks" else {})}} for c in changes]
     going = load("world.json", None)
     if going:
         result["pending"].append({"do": going["do"], "kind": "worlds", "file": going["name"]})

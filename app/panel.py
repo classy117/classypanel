@@ -2596,6 +2596,43 @@ class Panel:
             self.helper(server, {"op": "cancel", "kind": "mods", "file": new["file"]})  # a different mod with that name
         raise last or Problem(f"i couldn't find {ident} on modrinth. add it by hand, or turn off the mod that needs it.")
 
+    def game_after(self, found):
+        """The Minecraft version once the waiting changes are in."""
+        return (found["next"] or known_setup(found))["version"]
+
+    def here(self, found, after=False):
+        """The fingerprints of the mods, plugins and datapacks that are here or waiting. With "after", only what's on after the restart."""
+        gone = {(c["kind"], c["file"]) for c in found["pending"] if c["do"] in ("remove", "off")} if after else set()
+        back = {(c["kind"], c["file"]) for c in found["pending"] if c["do"] == "on"}
+        items = [i["info"] for kind in ADDONS for i in found[kind] if not after or (kind, i["file"]) not in gone and (i["on"] or (kind, i["file"]) in back)]
+        return [info["sha512"] for info in items + [c.get("info") or {} for c in found["pending"] if c["do"] == "add"] if info.get("sha512")]
+
+    def find(self, server, body):
+        """Look on Modrinth for something new. Nothing changes."""
+        found = self.helper(server, {"op": "extras"})
+        reply = self.online(server, {"op": "search", "kind": body.get("kind"), "game": self.game_after(found), "text": body.get("text"), "from": body.get("from"),
+                                     "easy": body.get("easy"), "have": self.here(found)})
+        return {**reply, "game": self.game_after(found)}
+
+    def take(self, server, body):
+        """Get something from Modrinth, with what it needs, and queue it. If one of them doesn't come, none of them stay."""
+        kind = body.get("kind")
+        found = self.helper(server, {"op": "extras"})
+        files = self.online(server, {"op": "take", "kind": kind, "project": body.get("id"), "game": self.game_after(found), "have": self.here(found, True)})["files"]
+        added = []
+        try:
+            for new in files:
+                self.fetch_mod(server, kind, new)
+                added.append(new)
+        except Problem:
+            for new in added:
+                self.helper(server, {"op": "cancel", "kind": kind, "file": new["file"]})
+            raise
+        return [new["name"] for new in reversed(files)]
+
+    def project_picture(self, server, project):
+        return self.online(server, {"op": "picture", "project": project})["picture"]
+
     # Zomboid's mods come from the Steam Workshop. workshop.py asks Steam and downloads, zomboid.py knows what the server uses.
 
     def mods(self, server, request=None):
@@ -2806,6 +2843,12 @@ class Panel:
             with self.action_lock:
                 self.need_quiet(server)
                 self.begin(server, "download", self.run_prepare, body.get("version"), body.get("mode"), bool(body.get("fabric")))
+        elif op == "find":
+            return self.find(server, body)
+        elif op == "take":
+            self.need_quiet(server)
+            took = self.take(server, body)
+            return {**self.files(ident, {"op": "extras"}), "took": took}
         elif op in ("get", "add"):
             self.need_quiet(server)
             if op == "get":
@@ -3956,9 +3999,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.panel.skin(skin[1], player[1], bool(player[3]), bool(player[2])), "image/png", cache="private, max-age=" + ("86400" if self.panel.server(skin[1]).get("updates_socket") else "120"))
         picture = re.fullmatch(r"/api/([a-z0-9]+)/picture", url.path)
         shown = re.fullmatch(r"id=([0-9]{6,20})", url.query)
+        project = re.fullmatch(r"project=([A-Za-z0-9_-]{2,64})", url.query)
         if picture:
             self.need_session(owner=True)
             server = self.panel.server(picture[1])
+            if project and server.get("updates_socket"):
+                found = self.panel.project_picture(server, project[1])
+                if not found or found["kind"] not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+                    raise Problem("not found", 404)
+                return self.reply(200, base64.b64decode(found["data"]), found["kind"], cache="private, max-age=86400")
             if not shown or "workshop" not in abilities(server):
                 raise Problem("not found", 404)
             found = ask_steam(server["workshop_socket"], {"op": "picture", "id": shown[1]})

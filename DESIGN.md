@@ -101,7 +101,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   one too, has round ends and a gap of 2 pixels to the next, and the strip is 6 pixels high (`stripOf`, so all of them stay the same). When things may
   not fit together, each gets a line of its own and then one for all of them (`roomLines`), with a mark for where this computer ends. What goes
   past the mark is orange, and it says how much that is. How something went over time is a line (`graph`), or bars
-  if it counts whole things, like players (`hourly`). Those are thin, 3 pixels, with space between them. Gray is what was, off-white is now: that goes for the
+  if it counts whole things, like players (`hourly`). Those are thin, 3 pixels with 4 between them, and a bit wider where the graph is. Gray is what was, off-white is now: that goes for the
   most memory of the last day too, next to what's in use.
 - On the overview every number looks the same: its name and one thing to know above it, the number at the left and its picture at the right.
   On a phone they're under each other and every picture starts at the same line. Say a thing once: what's free is next to the name, so not in the list as well.

@@ -100,7 +100,9 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. What doesn't fit is striped
   orange, because it waits for you, and what isn't running now is striped too. How something went over time is a line (`graph`), not a strip.
 - On the overview every number looks the same: its name and one thing to know above it, the number at the left and its picture at the right.
-  The console has to stay on the first screen, so a new number has to fit there without pushing it down.
+  On a phone they're under each other and every picture starts at the same line. Say a thing once: "last 24 hours" is above the first line only.
+  The console has to stay on the first screen, so a new number has to fit there without pushing it down. Try it with nobody on, a full house,
+  long names, the server off and a full disk.
 - Icons only where there's no room for words, or next to a word in the phone's menu: filled, simple and one color. Every icon has a label
   for screen readers.
 

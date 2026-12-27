@@ -165,14 +165,17 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
 .activity{margin-bottom:24px}
-.activity .stats{grid-template-columns:auto minmax(0,.86fr) minmax(0,1fr) minmax(0,1.08fr);gap:20px 28px;margin-bottom:0}
+.activity .stats{grid-template-columns:auto minmax(0,1fr) minmax(0,.9fr) minmax(0,1.15fr);gap:20px 36px;margin-bottom:0}
 .pace{display:flex;align-items:baseline;gap:10px}
 /* a number, and next to it how it went the last day, in one line. the dot is the moment the words are about: now, or where you point */
 .trend{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:20px}
 .graph{display:contents}
 .activity :is(.pace,small){white-space:nowrap}
-#paceMore{max-width:26ch}
-@media(max-width:1060px){.activity .stats{grid-template-columns:1fr 1fr}.trend{order:1}}
+.trend>dd:first-of-type{grid-row:2}
+.going>dd:first-of-type{grid-column:1/-1}
+#paceMore{grid-area:1/2;justify-self:end;margin:0;white-space:nowrap}
+#paceMore.long{grid-area:3/1/auto/-1;justify-self:start;max-width:30ch;margin-top:3px;white-space:normal}
+@media(max-width:1060px){.activity .stats{grid-template-columns:1fr 1fr}}
 .graph .plot{grid-area:2/2;align-self:center;position:relative;height:30px;margin-top:4px;border-bottom:1px solid rgb(255 255 255/.14);cursor:crosshair;touch-action:pan-y}
 .graph svg{display:block;width:100%;height:100%}
 .graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
@@ -184,6 +187,7 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .disk .strip{grid-area:2/2;align-self:center;margin-top:4px}
 .disk ul{grid-area:3/1/auto/-1;margin-top:3px}
 .disk li:has(.free){display:none}
+.disk small.low{color:var(--brand)}
 dt{font-size:14px;color:var(--dim)}
 dd{margin-top:2px;font:500 24px/1.3 var(--head);letter-spacing:-.02em}
 dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);text-transform:none;overflow-wrap:anywhere}
@@ -356,7 +360,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #memoryGuide .item>div{flex:1;min-width:0}
 #memoryGuide .amount{flex:none;white-space:nowrap}
 #memoryGuide .amount.off{color:var(--faint)}
-.roombar .strip{position:relative;display:flex;gap:2px;height:14px;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
+.roombar .strip{position:relative;display:flex;gap:2px;height:8px;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .roombar .strip i{flex:0 1 auto;min-width:3px;background:var(--part)}
 .roombar i.one{--part:var(--ink)}
 .roombar i.two{--part:#94938d}
@@ -364,10 +368,10 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .roombar i.other{--part:#777671}
 /* not in use now: only its stripes */
 .roombar i.maybe{background:repeating-linear-gradient(135deg,var(--part) 0 3px,transparent 3px 6px)}
-.roombar .strip i.past{position:absolute;inset:0 0 0 auto;border-left:2px solid #000;background:repeating-linear-gradient(135deg,var(--brand) 0 5px,transparent 5px 9px)}
+.roombar .strip i.past{position:absolute;inset:0 0 0 auto;border-left:2px solid #000;background:repeating-linear-gradient(135deg,var(--brand) 0 4px,transparent 4px 7px)}
 .roombar ul{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:14px;line-height:1.45}
 .roombar li span{color:var(--ink);white-space:nowrap}
-.roombar li i{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:3px;background:var(--part)}
+.roombar li i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:3px;background:var(--part)}
 .roombar li i.free{background:rgb(255 255 255/.12)}
 .roombar li i.past{background:var(--brand)}
 .job progress,#buildingBar{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
@@ -478,10 +482,14 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views b{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;font-size:12px;line-height:18px}
 .views .under{color:#fff}
 .stats{grid-template-columns:1fr 1fr;gap:16px 20px}
-.activity .stats{grid-template-columns:1.4fr 1fr;gap:14px 16px}
-.trend,.stats>:first-child{grid-column:1/-1}
-.activity .stats>:first-child{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:10px}
-.activity .stats>:first-child dt{width:100%}
+/* one under the other, and every line and strip starts at the same place. who's online is right under how many */
+.activity{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 20px;padding:18px var(--pad)}
+.activity .stats{display:contents}
+.activity .trend{grid-column:1/-1;grid-template-columns:subgrid}
+.activity .trend{order:2}
+.activity :is(.going,.here){order:0}
+.activity #names{order:1;grid-column:1/-1;margin:-12px -6px -6px;padding:0;border:0;gap:0 2px;font-size:14px}
+.activity #names .who{gap:6px;padding:4px 6px}
 .stats dd:not(.names){font-size:20px}
 }
 /* the keyboard needs the room */
@@ -539,6 +547,7 @@ dialog>.actions .btn{flex:1 1 auto}
 .face canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
 #names{display:flex;flex-wrap:wrap;gap:0 10px;padding:6px calc(var(--pad) - 8px);border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
 #names:empty{display:none}
+#names .who>span:last-child:not(.face){max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #names .who{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:4px 10px 4px 8px;border-radius:10px;font:inherit;color:inherit;text-transform:none}
 #names .who:is(:hover,[aria-expanded=true]){background:rgb(255 255 255/.08);color:var(--ink)}
 /* one player */
@@ -599,6 +608,7 @@ footer>:not(#whoami){white-space:nowrap}
 .item .buttons{display:flex;gap:4px;flex:none;margin-right:-5px}
 .item>.pill{margin-right:-5px}
 #linkBox,#findBox,#modSetBox{margin-bottom:32px;scroll-margin-top:150px}
+#joinBox{scroll-margin-top:calc(90px + env(safe-area-inset-top))}
 #findList .buttons{align-self:center}
 #findList .buttons small{padding:0 12px}
 #findBox h2{margin-right:auto}

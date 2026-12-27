@@ -1121,11 +1121,11 @@ let diskShown = '';
 function drawDisk(d) {
   setText('disk', gb(d.used) + ' of ' + gb(d.total) + ' gb');
   const parts = d.worlds == null ? [] : [{ name: 'worlds', size: d.worlds, kind: 'one' }, { name: 'backups', size: d.backups, kind: 'two' }, { name: 'other', size: d.used - d.worlds - d.backups, kind: 'system' }];
-  const key = [d.total, ...parts.map((p) => gb(p.size))].join();
+  const free = d.free ?? d.total - d.used, low = free < d.total / 10, key = [d.total, gb(free), ...parts.map((p) => gb(p.size))].join();
   if (key === diskShown) return;
   diskShown = key;
   $('diskBar').hidden = !parts.length;
-  $('diskBar').replaceChildren(make('small', '', gb(d.free ?? d.total - d.used) + ' gb free'), roomBar(parts, d.total, 'what fills the disk', gb));
+  $('diskBar').replaceChildren(make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), roomBar(parts, d.total, 'what fills the disk', gb));
 }
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {
@@ -2405,7 +2405,7 @@ async function loadHistory() {
     if (id !== current) return;
     const size = (n) => gb(n) + ' gb', limit = last.memory.limit;
     graph($('playersGraph'), points.map((p) => [p[0], p[2]]), every, { top: (most) => Math.max(most, 4), steps: true, say: String, sum: (low, most) => (most ? 'last 24 hours: up to ' + most : 'nobody in the last 24 hours') });
-    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => 'last 24 hours: ' + (size(low) === size(most) ? '' : gb(low) + ' to ') + size(most) });
+    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? '' : gb(low) + ' to ') + size(most) });
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
@@ -2464,7 +2464,9 @@ const PACE = { smooth: ['on', 'running smoothly'], busy: ['wait', 'working hard'
 function drawPace(data) {
   const pace = data.status === 'online' && data.pace, [color, text] = pace ? PACE[pace.word] : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
   if ($('pace').textContent !== text) $('pace').replaceChildren(make('i', 'dot ' + color), text);
-  setText('paceMore', !pace ? '' : pace.word === 'slow' ? 'the game can\'t keep up, so players may notice lag.' : pace.load === null ? '' : 'busy ' + Math.round(pace.load * 100) + '% of the time.');
+  const slow = Boolean(pace) && pace.word === 'slow';
+  $('paceMore').classList.toggle('long', slow);
+  setText('paceMore', !pace ? '' : slow ? 'the game can\'t keep up, so players may notice lag.' : pace.load === null ? '' : 'at ' + Math.min(100, Math.round(pace.load * 100)) + '% of its limit');
 }
 
 // ---------- the logs on the settings page ----------
@@ -2537,7 +2539,9 @@ let upBefore = {};  // whether the server was up at the last look
 function drawHere(id, here) {
   const box = $('names'), first = hereFor !== id, old = new Map(first ? [] : [...box.children].filter((one) => !one.dataset.gone).map((one) => [one.dataset.name, one]));
   hereFor = id;
-  const rows = here.names.map((name) => {
+  // So a full house doesn't push the console away: the rest are one press further, on the players page.
+  const most = matchMedia('(max-width: 640px)').matches ? 5 : 12, shown = here.names.length > most ? here.names.slice(0, most - 1) : here.names;
+  const rows = shown.map((name) => {
     if (old.has(name) && old.get(name).dataset.id === (here.ids[name] || '')) return old.get(name);
     const one = make('button', 'plain who');
     one.type = 'button';
@@ -2550,7 +2554,14 @@ function drawHere(id, here) {
     if (!first && !old.has(name)) moves(one, [{ opacity: 0, scale: .9 }, { opacity: 1, scale: 1 }], 260);
     return one;
   });
-  const left = [...old].filter(([name]) => !here.names.includes(name)).map(([, one]) => one);
+  const left = [...old].filter(([name]) => name && !shown.includes(name)).map(([, one]) => one);
+  if (shown.length < here.names.length) {
+    const rest = make('button', 'plain who', 'and ' + (here.names.length - shown.length) + ' more');
+    rest.type = 'button';
+    rest.dataset.name = '';
+    rest.onclick = () => openPage('players');
+    rows.push(rest);
+  }
   box.replaceChildren(...rows, ...left);
   for (const one of left) { one.dataset.gone = 'yes'; moves(one, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: .9 }], 200, () => one.remove()); }
 }

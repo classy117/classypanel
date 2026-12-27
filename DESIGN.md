@@ -97,8 +97,9 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
 - What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
 - A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space, or this computer's memory. If everything has
-  one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. What doesn't fit is striped
-  orange, because it waits for you, and what isn't running now is striped too. How something went over time is a line (`graph`), or bars
+  one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. When things may
+  not fit together, each gets a line of its own and then one for all of them (`roomLines`), with a mark for where this computer ends. What goes
+  past the mark is orange, and it says how much that is. How something went over time is a line (`graph`), or bars
   if it counts whole things, like players (`hourly`). Gray is what was, off-white is now.
 - On the overview every number looks the same: its name and one thing to know above it, the number at the left and its picture at the right.
   On a phone they're under each other and every picture starts at the same line. Say a thing once: what's free is next to the name, so not in the list as well.

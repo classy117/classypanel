@@ -7,6 +7,7 @@
 - Added: with every mod you see if your friends have to install it as well, and "show server-side mods only" leaves those out.
 - Added: the settings files of your mods and plugins. A mod that has them says "settings" in its menu, and you edit them right there. You can always bring back the version before.
 - Added: how much memory the game gets is a setting now, for both games, with a word about what's enough. It goes in the next time the game starts.
+- Added: "disk used" on the overview shows what fills it: your worlds, your backups and the rest, and how much is free.
 - Improved: what waits for the restart has its real name in the list, instead of its file name.
 - Improved: adding a file of your own is still there, under "use a file". Dropping it on the page works like before.
 - Added: "getting your friends in", on the players page. It checks from outside if friends can reach your server. If not, it takes you through it one step at a time, and says at the end if it works, with a message to send your friends. If it doesn't work yet, it says what to try.

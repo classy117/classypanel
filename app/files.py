@@ -1178,6 +1178,8 @@ def handle(request, stream):
     if op == "extras":
         with Locked():  # or a file could move away while it's being looked at, for example when Minecraft starts
             return extras()
+    if op == "room":  # how much of the disk the worlds take
+        return {"worlds": sum(one["size"] for one in worlds())}
     if op == "players":
         return players()
     if op == "person":

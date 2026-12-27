@@ -612,6 +612,7 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/state?cursor=s=1;i=1")[1]["log"]["lines"], [])
         self.assertTrue(self.ask("/api/state?cursor=gone")[1]["log"]["reset"])
         self.assertFalse(self.ask("/api/state?server=zomboid")[1]["installed"])
+        self.assertEqual(set(s["disk"]), {"used", "total", "free"})  # nothing here can say what fills it
 
     def test_locked_settings(self):
         self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": False})[0], 401)
@@ -1217,6 +1218,7 @@ class FilesTest(PanelTest):
 
     def settings(self, config):
         config["servers"][0]["files_socket"] = os.path.join(self.dir, "files.sock")
+        config.setdefault("watch_seconds", 0.5)
 
     def file(self, path, data=None):
         path = f"{self.base}/server/{path}"
@@ -1313,6 +1315,19 @@ class FilesTest(PanelTest):
         self.game.then = lambda text: self.file("server.properties", "level-name=myworld\nmotd=hi\nrcon.password=SECRET\nenable-rcon=true\nwhite-list=true\n") if text == "whitelist on" else None
         self.assertEqual(self.ask("/api/minecraft/command", {"command": "/whitelist on"})[0], 200)
         self.assertEqual(self.file("server.properties"), "level-name=myworld\nmotd=new\nwhite-list=true\nrcon.password=SECRET\nenable-rcon=true\n")
+
+    def test_what_fills_the_disk(self):
+        ask, disk = lambda: panel.ask_helper(os.path.join(self.dir, "files.sock"), {"op": "room"}), {}  # noqa: E731
+        first = ask()["worlds"]
+        self.assertGreater(first, 0)
+        deadline = time.time() + 20
+        while "worlds" not in disk and time.time() < deadline:  # it's counted in the background
+            time.sleep(0.1)
+            disk = self.ask("/api/state")[1]["disk"]
+        self.assertEqual(disk["worlds"], first)
+        self.assertEqual(disk["backups"], sum(b["size"] for b in self.ask("/api/state")[1]["backups"]["items"]))
+        self.assertLessEqual(disk["worlds"] + disk["backups"], disk["used"])
+        self.assertLessEqual(disk["used"] + disk["free"], disk["total"])
 
     def test_another_world(self):
         names = lambda: [(w["name"], w["now"]) for w in self.do("extras")[1]["worlds"]]  # noqa: E731
@@ -3248,6 +3263,11 @@ class ZomboidSettingsTest(unittest.TestCase):
 
     def test_it_reads_what_the_game_wrote(self):
         self.assertEqual(self.ask("/api/zomboid/options", {"op": "read"})[0], 401)
+        folder = f"{self.dir}/pz/data/Saves/Multiplayer/knox/map"
+        os.makedirs(folder)
+        with open(folder + "/1_1.bin", "wb") as f:
+            f.write(bytes(5000))
+        self.assertEqual(panel.ask_helper(f"{self.dir}/zomboid.sock", {"op": "room"}), {"worlds": 5000})
         self.sign_in()
         self.assertIn("options", self.ask("/api/state")[1]["can"])
         status, found = self.ask("/api/zomboid/options", {"op": "read"})

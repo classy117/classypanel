@@ -112,6 +112,7 @@ MAX_HELPERS = 20
 DOOR_SOCKET = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "door.sock")
 ROUTER_SOCKET = os.environ.get("CLASSYPANEL_ROUTER", "/run/classypanel-router.sock")
 ROUTER_AGAIN = 1800  # seconds. a line in the router runs out after two hours, so nothing stays open if this computer is gone
+ROOM_AGAIN = 1800  # seconds between two looks at how much of the disk the worlds take
 PLACE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
 DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
@@ -884,6 +885,7 @@ class Panel:
             helper.setdefault("console", helper["role"] == "moderator")
         self.far = load_state("far.json")  # for each server, how friends outside this home get in, see from_anywhere()
         self.far_lock, self.far_renewed = threading.Lock(), {}
+        self.rooms, self.measured = {}, {}
         self.known = load_state("known.json")  # devices someone signed in on before: [whose, last used], by fingerprint
         self.release = load_state("release.json")  # the newest signed classypanel on GitHub, when it was last asked
         threading.Thread(target=self.watch, daemon=True).start()
@@ -1412,12 +1414,10 @@ class Panel:
         result.update(self.status(server, info, found))
         result["restarts"] = int(info.get("NRestarts") or 0)  # after crashes, since someone last started it
         used, limit = process_memory(info.get("MainPID", "0"))
-        disk = os.statvfs(server.get("disk", "/"))
         result["memory"] = {"used": used, "limit": limit}
         if chosen := chosen_memory(server):
             result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=most_memory(server), total=memory_total())
-        result["disk"] = {"used": (disk.f_blocks - disk.f_bfree) * disk.f_frsize,
-                          "total": disk.f_blocks * disk.f_frsize}
+        result["disk"] = self.disk(server)
         minecraft, talks = "log" in games.of(server).can, "chat" in abilities(server)
         # The first time, the page also wants what's older. Those are three searches, so they run at the same time.
         with ThreadPoolExecutor(2) as pool:
@@ -1912,6 +1912,7 @@ class Panel:
                     except Exception as error:
                         print(f"visits: {error!r}", file=sys.stderr, flush=True)
                 self.keep_far(server)
+                self.measure(server)
                 for work in [w for w, need in ((self.revive, "revive"), (self.sample, "pace")) if need in can]:
                     try:
                         work(server)
@@ -2402,6 +2403,34 @@ class Panel:
         if said.get("outside"):
             self.far_change(server, outside=said["outside"])
         return said
+
+    def measure(self, server):
+        """How much of the disk a server's worlds take. Counting many files takes a while, so it's done now and then, in a thread."""
+        ident, place = server["id"], server.get("files_socket") or server.get("options_socket")
+        if not place or time.monotonic() - self.measured.get(ident, -ROOM_AGAIN) < self.config.get("room_seconds", ROOM_AGAIN):
+            return
+        self.measured[ident] = time.monotonic()
+
+        def count():
+            try:
+                self.rooms[ident] = int(ask_helper(place, {"op": "room"})["worlds"])
+            except (Problem, KeyError, TypeError, ValueError) as problem:
+                print(f"room: {problem!r}", file=sys.stderr, flush=True)
+        threading.Thread(target=count, daemon=True).start()
+
+    def disk(self, server):
+        """How full the disk is, and what the worlds and backups of every server on it take, once that's been counted."""
+        place = server.get("disk", "/")
+        said = os.statvfs(place)
+        found = {"used": (said.f_blocks - said.f_bfree) * said.f_frsize, "total": said.f_blocks * said.f_frsize, "free": said.f_bavail * said.f_frsize}
+        here = [s for s in self.servers.values() if s.get("unit") and s.get("disk", "/") == place]
+        counted = [s for s in here if s.get("files_socket") or s.get("options_socket")]
+        if counted and all(s["id"] in self.rooms for s in counted):
+            worlds = sum(self.rooms[s["id"]] for s in counted)
+            backups = sum(b["size"] for s in here if s.get("backup_list") for b in self.backups(s)["items"])
+            if worlds + backups <= found["used"]:  # or the backups are on another disk
+                found.update(worlds=worlds, backups=backups)
+        return found
 
     def keep_far(self, server):
         """The line in the router runs out by itself, so ask for it again now and then. In a thread, because a router can be slow."""

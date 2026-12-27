@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const gb = (n) => { const v = n / 2 ** 30; return v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10); };
 const mb = (n) => (n < 1e5 ? Math.max(1, Math.round(n / 1e3)) + ' kb' : n < 1e7 ? Math.round(n / 1e5) / 10 + ' mb' : Math.round(n / 1e6) + ' mb');
-const big = (n) => (n < 2 ** 30 ? mb(n) : gb(n) + ' gb');  // a backup can be a few mb or a few gb
+const big = (n) => (n < 2 ** 30 ? mb(n) : gb(n) + ' gb');  // a backup or a world can be a few mb or a few gb
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -792,7 +792,6 @@ function draw(data) {
   settle();
   buttons();
   drawPace(data);
-  drawEvents();
   if (view === 'main' && Date.now() - historyAt > 300000) loadHistory();
   if (!arrived) { arrived = true; fresh(); follow(); }  // a notification may ask for a part of the page
 }
@@ -850,7 +849,6 @@ function switchTo(id) {
   showTab(id);  // right away, not once the server answers
   cursor = shown = '';
   closeAsk();
-  $('events').close();
   showProblem('');
   refresh();
 }
@@ -1480,9 +1478,7 @@ $('notesOpen').onclick = () => spin($('notesOpen'), async () => {
 });
 $('notesClose').onclick = () => $('notes').close();
 // Pressing beside a window closes it too. Not while you're typing a reason: then that press only puts the keyboard away.
-wireEvents();
-wireFinds();
-for (const box of [$('confirm'), $('notes'), $('events')]) {
+for (const box of [$('confirm'), $('notes')]) {
   let began = false;
   const beside = (event) => { const { left, right, top, bottom } = box.getBoundingClientRect(); return event.target === box && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom); };
   box.addEventListener('pointerdown', (event) => { began = beside(event) && document.activeElement !== $('why'); });
@@ -1643,6 +1639,8 @@ function loadNames() {
   script.onerror = () => script.remove();  // the next time you go to the console, it tries again
   document.body.append(script);
 }
+const things = {};  // zomboid's items and vehicles, for each server
+const allThings = async (id) => things[id] ||= await api('/api/' + id + '/options', { op: 'things' });
 $('command').onfocus = async () => {
   if (!last || last.files) loadNames();
   if ($('command').value) showHints();
@@ -2238,8 +2236,8 @@ async function loadHistory() {
     const { points, every } = await api('/api/' + id + '/history');
     if (id !== current) return;
     const size = (n) => gb(n) + ' gb', limit = last.memory.limit;
-    graph($('playersGraph'), points.map((p) => [p[0], p[2]]), every, { top: (most) => Math.max(most, 4), steps: true, say: String, sum: (low, most) => (most ? 'most at once in 24 hours: ' + most : 'nobody in the last 24 hours') });
-    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? 'steady at ' + size(most) : 'from ' + size(low) + ' to ' + size(most)) + ', last 24 hours' });
+    graph($('playersGraph'), points.map((p) => [p[0], p[2]]), every, { top: (most) => Math.max(most, 4), steps: true, say: String, sum: (low, most) => (most ? 'most at once: ' + most : 'nobody has been on') });
+    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? 'steady at ' + size(most) : 'from ' + size(low) + ' to ' + size(most)) });
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
@@ -3298,11 +3296,11 @@ function drawExtras(data) {
 
 function drawTrash(list, all, kind, title, about) {
   $('trashBox').hidden = !all.count;
-  $('trashMore').textContent = count(all.count, kind) + ', ' + mb(all.size);
+  $('trashMore').textContent = count(all.count, kind) + ', ' + big(all.size);
   $('trashNote').textContent = about;
   $('trash').replaceChildren(...list.map((item) => {
     const row = make('div', 'item'), text = make('div');
-    text.append(make('div', 'title name', title(item)), make('small', '', day(item.time) + ', ' + clock(item.time) + ', ' + mb(item.size)));
+    text.append(make('div', 'title name', title(item)), make('small', '', day(item.time) + ', ' + clock(item.time) + ', ' + big(item.size)));
     row.append(text, link('put back', 'Put back ' + title(item), (button) => change({ op: 'restore', kind: item.kind, id: item.id }, button)));
     return row;
   }));
@@ -3343,7 +3341,7 @@ function drawWorlds(data, steam) {
     text.append(make('div', 'title name', one.name));
     if (one.hardcore) text.lastChild.append(make('i', 'made', 'hardcore'));
     if (waits) text.append(make('small', 'wait', one.fresh ? 'will be made at the restart' : 'will be played after the restart'));
-    else text.append(make('small', '', [one.now ? 'in use now' : one.played && 'last played ' + day(one.played), one.size > 0 && mb(one.size), !one.now && one.version && 'minecraft ' + one.version].filter(Boolean).join(', ')));
+    else text.append(make('small', '', [one.now ? 'in use now' : one.played && 'last played ' + day(one.played), one.size > 0 && big(one.size), !one.now && one.version && 'minecraft ' + one.version].filter(Boolean).join(', ')));
     if (one.without && one.without.length) text.append(make('small', 'warn', 'it had mods that are off now: ' + one.without.slice(0, 5).join(', ') + (one.without.length > 5 ? ' and more' : '') + '. what came from those is gone if you play on it without them.'));
     if (waits) buttons.append(link('cancel', 'Cancel going to ' + one.name, (button) => change(steam ? { op: 'cancel', id: 'world' } : { op: 'cancel', kind: 'worlds', file: one.name }, button), ' danger'));
     else if (!one.now) {
@@ -3441,7 +3439,7 @@ function drawWorkshop(data) {
     if (item.wait) text.append(make('small', 'wait', waits[item.wait]));
     else if (!item.on) text.append(make('small', '', 'off'));
     else if (item.update) text.append(make('small', 'new', 'update available'));
-    else text.append(make('small', '', [item.size && mb(item.size), item.maps.length && 'has ' + (item.maps.length === 1 ? 'a map' : item.maps.length + ' maps')].filter(Boolean).join(', ')));
+    else text.append(make('small', '', [item.size && big(item.size), item.maps.length && 'has ' + (item.maps.length === 1 ? 'a map' : item.maps.length + ' maps')].filter(Boolean).join(', ')));
     if (item.gone) text.append(make('small', 'warn', 'steam doesn\'t have it any more, so new players can\'t get it.'));
     if (item.mods.length && item.mods.every((mod) => mod.old)) text.append(make('small', 'warn', 'made for build 41, an older version of the game. it does nothing here.'));
     if (item.mods.some((mod) => mod.java && mod.on)) text.append(make('small', 'warn', 'this one changes the game itself, so every player has to set that up by hand.'));
@@ -3508,7 +3506,7 @@ function offer(items) {
   $('linkFound').replaceChildren(...items.map((item) => {
     const row = make('div', 'item mod'), text = make('div'), buttons = make('div', 'buttons'), title = make('div', 'title name');
     title.append(workshopPage(item, item.name));
-    text.append(title, make('small', '', [mb(item.size), item.map && 'a map', item.updated && 'last changed ' + day(item.updated * 1000)].filter(Boolean).join(', ')));
+    text.append(title, make('small', '', [big(item.size), item.map && 'a map', item.updated && 'last changed ' + day(item.updated * 1000)].filter(Boolean).join(', ')));
     if (item.extra) text.append(make('small', 'new', 'needed by what you picked.'));
     if (item.banned) text.append(make('small', 'warn', 'steam took this one down.'));
     else if (item.old) text.append(make('small', 'warn', 'made for build 41, an older version of the game. it probably won\'t work.'));

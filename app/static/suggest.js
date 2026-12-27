@@ -339,6 +339,12 @@
       + 'FlintKnapping|knapping;Glassmaking;Butchering;Husbandry|animal care;Tracking;Aiming;Reloading;Axe;Blunt|long blunt;SmallBlunt|short blunt;LongBlade;SmallBlade|short blade;Spear;Maintenance;Fitness;Strength;Sprinting;Lightfoot|lightfooted;Nimble;Sneak|sneaking')
       .map((one) => ({ ...one, word: one.word + '=', half: true })),
   };
+  // What comes first before you type, and another name for the cars whose brand says little.
+  const FIRST = {
+    item: ['Axe', 'Sledgehammer', 'Katana', 'Pistol', 'Bullets9mmBox', 'Shotgun', 'ShotgunShellsBox', 'Bag_ALICEpack', 'FirstAidKit', 'TinnedBeans', 'PetrolCan', 'Generator'].map((name) => 'Base.' + name),
+    vehicle: ['CarNormal', 'SmallCar', 'SUV', 'OffRoad', 'SportsCar', 'PickUpTruck', 'Van', 'VanAmbulance', 'CarLightsPolice', 'VanSpiffo'].map((name) => 'Base.' + name),
+  };
+  const CALLED = { 'Base.CarNormal': 'sedan', 'Base.SmallCar': 'compact', 'Base.SUV': 'suv', 'Base.OffRoad': 'off-road', 'Base.SportsCar': 'sports car', 'Base.PickUpTruck': 'pickup', 'Base.Van': 'van' };
   const WHO = { online: (p) => p.online, anyone: () => true, free: (p) => !p.banned, banned: (p) => p.banned, listed: (p) => p.listed };
 
   // Cut at spaces, but not between quotes. The last piece is the one being typed.
@@ -360,8 +366,8 @@
   function options(kind, before, people, own) {
     if (WHO[kind]) return people.filter(WHO[kind]).filter((p) => kind !== 'online' || before.at(-1) !== '"' + p.name + '"').map((p) => ({ word: '"' + p.name + '"', note: kind !== 'online' && p.online ? 'online' : '' }));
     if (kind === 'item' || kind === 'vehicle') {
-      const { first, called = {} } = GIVE.zomboid[kind + 's'], all = own[kind + 's'] || [], found = new Map(all.map((one) => [one[0], one]));
-      return [...new Set([...first.map((id) => found.get(id)).filter(Boolean), ...all])].map(([id, name]) => ({ word: '"' + id + '"', note: called[id] ? called[id] + ', ' + name.toLowerCase() : name.toLowerCase(), named: true }));
+      const all = own[kind + 's'] || [], found = new Map(all.map((one) => [one[0], one]));
+      return [...new Set([...FIRST[kind].map((id) => found.get(id)).filter(Boolean), ...all])].map(([id, name]) => ({ word: '"' + id + '"', note: CALLED[id] ? CALLED[id] + ', ' + name.toLowerCase() : name.toLowerCase(), named: true }));
     }
     if (kind === 'option') return (own.options || []).map(({ key }) => ({ word: key }));
     if (kind === 'value') {
@@ -386,6 +392,7 @@
       if (bare === low && !quoted && !more) continue;  // it's all there already
       let hit = where(word.slice(quoted), low), named_at = named || kind === 'skill' ? where(note, low) : -1;
       if (hit < 0 && named_at < 0 && kind === 'command' && low.length > 2) hit = whole.indexOf(low);  // these are written as one word: "horde" finds createhorde
+      if (hit < 0 && named_at < 0 && kind === 'command' && low.length > 2) named_at = where(note, low);  // "heli" finds chopper, by what it does
       if (hit < 0 && named_at < 0) continue;
       const one = { word, note, hit: hit < 0 ? word.length : hit + quoted, more };
       // What's called exactly that comes first, then what begins with it.

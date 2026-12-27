@@ -1,16 +1,14 @@
 # Patch notes
 
-## 2.1.1: The portal is back (2026-12-26)
-- Fixed: in Minecraft's live view, your friend sometimes jumped through a nether portal that had no frame, or down to the end without its stairs. That happened in the desert, the snow, the dappled forest, the cherry grove and the badlands. Now both are there everywhere, and the trees next to them fit the place.
-
-## 2.1.0: A whole world (2026-12-25)
-- Added: minecraft's live view goes through a lot more of the world. There's a dappled forest full of falling leaves, snowy country with igloos and ice spikes, cherry groves and the badlands, next to the green and the sand it had. You don't see the same kind of place twice in a row.
-- Added: every country builds its own kind of village. There are sandstone towns with towers, log houses under snow, red pagodas, a mining town with a saloon, a mushroom house and more, with people dressed for the weather. No two villages are the same.
-- Added: 43 landscapes behind the walk, with towns, castles, pyramids, the sea, canyons and high mountains. Some are nothing but wide open land.
-- Added: rain turns into snow when you walk into the cold, like in the game, and the snowy moments come more often there.
-- Added: while the minecraft server is off, the view isn't only in the mineshaft anymore. It also visits an ice cave and a pale garden, each with its own light and its own stories.
-- Improved: the fox in the live view is built like the game's fox now, with its wide face, black paws and white tail.
-- Added: 20 new stories in all those places, and two more things to do in the actions window of each game while the server is off.
+## 2.2.0: Straight to the console (2026-12-27)
+- Improved: the top of every page is a lot smaller. On the overview you see how it's doing, who's on and the console without scrolling, and on a phone it all sits closer together too.
+- Improved: the overview only has what you need to run your server. What the console can do, you do there: type a few letters, and it suggests the rest.
+- Improved: zomboid's console also finds a command by what it does. "heli" finds chopper, and "clear" finds stopweather.
+- Improved: the page's own code is a third of its old size, so it opens faster and asks less of your phone.
+- Improved: the lines of the last 24 hours have a place of their own at the bottom of the overview, and they're wider.
+- Fixed: on the players page, the whitelist stood a bit lower than the list next to it.
+- Fixed: a world of a few gb says so, instead of "3900 mb".
+- For who makes something with the panel's api: it's version 2 now. API.md says what's in it.
 
 ## 2.0.1: Dressed again (2026-12-25)
 - Fixed: a zomboid player who carried a stack of the same thing, like nails, lost their clothes on their page and turned into one smooth blob. The panel reads their clothes again, and how long they've survived.
@@ -20,26 +18,17 @@
 
 ## 2.0.0: Two games, one panel (2026-12-24)
 - Added: minecraft and project zomboid are both complete now, played on and tested. That makes it 2.0. The windows app 2.0 comes out together with this.
-- Improved: the live view is drawn all over again, as a little world cut from paper, with layers, soft light, and a sun and moon that glide across the sky. It's a bit bigger too.
-- Added: in the live view, someone goes on an endless walk with their dog or cat. They meet people and animals, get into trouble, and sometimes travel to a whole other place and back. Press the dog or the cat.
-- Added: while a server is off, the live view shows another place with its own little stories, one for each game.
-- Improved: every gift, action and hidden thing is drawn again in the same style, with names in each game's own kind of lettering.
 - Added: a new way to set up backup copies on another computer. It's one file to open, it says what to do and how it went, and the panel only shows the steps for your kind of computer.
 - Added: when something downloads, the panel says so with an orange light, and with a green one when it's really there. For backups and scripts, only the windows app can see the end. A browser shows that by itself.
 - Added: a notification you press opens the server it's about, on your phone and in the windows app.
 - Added: a demo to try in your browser, and one line that installs classypanel on a new computer. Both are on the website.
 - Improved: before you remove a computer that keeps copies, the panel says that it stops for every game.
 - Improved: minecraft's player menu says "op" and "deop" now, like the game does.
-- Improved: zomboid's lightning button says what you get, a flash and thunder. The game itself doesn't draw a bolt. The gunshot says it's far away.
-- Fixed: the live view sometimes stood still after you opened the page, until you scrolled away and back.
 - Fixed: the progress wheel jumped a little on every turn while a server started, stopped or restarted. All wheels and progress bars move smoothly now.
 
 ## 1.55.0: All together now (2026-12-23)
 - Improved: every server goes on and off by itself, and as many as you like can be on together. The panel only stops you when there isn't enough memory, and then it says how much is missing.
-- Fixed: with nobody on, minecraft kept raining after you pressed "clear sky". The game pauses an empty world, so the panel now wakes it for a moment to let the weather change.
-- Improved: the little scenes in the live view vary more. The panel remembers which ones played last, also when you come back later, and santa leaves more room for the others.
-- Improved: in the actions window, "give it" and the other last buttons always stay in sight, however long the list is.
-- Added: the demo in the windows app has a zomboid server too, and both have the live view and its actions. You get it with the app's next version.
+- Added: the demo in the windows app has a zomboid server too. You get it with the app's next version.
 
 ## 1.54.0: Spring cleaning (2026-12-23)
 - Fixed: a password you type in zomboid's console, such as for a new account, no longer shows up in the logs.
@@ -51,14 +40,7 @@
 - Improved: zomboid's chat and players take less work, because the panel only reads the game's logs again when they changed.
 - Improved: the guide covers zomboid and everything that's new, and the front page has new pictures.
 
-## 1.53.0: Did you see that? (2026-12-23)
-- Added: 33 new little moments in the live view of your world, 17 for zomboid and 16 for minecraft. Many belong to one kind of weather or one time of the day, a few are rare, and some only come on special dates.
-- Improved: the live view remembers what it showed last, so you see the same one again less soon.
-- Added: a few things to find around the panel. That's all it says here. They're only for fun and never touch your server.
-
-## 1.52.0: Signs of life (2026-12-23)
-- Added: now and then something small happens in the live view of your world, for both games. Survivors come by, someone builds a snow golem, or a car is in a hurry. Some only come in the rain, the snow or the dark, and a few are rare. It's only for looking at: your server doesn't notice.
-- Improved: the pictures and animations of the items you can give are drawn again. The elytra and the ender pearl have their old look back, and you can tell what the totem is.
+## 1.52.0: Zomboid from nothing (2026-12-23)
 - Added: a new panel can build a project zomboid server too, right from its zomboid tab. Pick the memory and the backup times, agree to steam's terms, and it does the rest. If you have a server already, nothing changes for you.
 
 ## 1.51.0: Two worlds, two homes (2026-12-23)
@@ -67,29 +49,7 @@
 - Fixed: on a server the panel built itself, computers couldn't fetch their copies.
 - Improved: the logs say how zomboid's monthly backup test went.
 
-## 1.50.1: Just an arrow (2026-12-23)
-- Improved: the live view on the overview has a small arrow in its corner instead of the word "actions". Tap anywhere on it to open them.
-
-## 1.50.0: Room with a view (2026-12-23)
-- Added: the live view of your world is now on the overview, on top of the activity. You see the weather and the time in the game right away, for both games. It goes dark when the server is off.
-- Changed: tap that view to open the actions. The separate button is gone.
-
-## 1.49.0: Look outside (2026-12-23)
-- Changed: the "events" button is now called "actions", for both games.
-- Added: the little window in there shows what it's really like on your server. If it rains in the game, it rains in the window, and it's the same time of day. It changes by itself too. Zomboid can be up to two minutes behind.
-- Improved: all 24 items are drawn again and look a lot more like the ones in the game, with new animations. The beef is beef now, and the elytra's wings stay out of each other's way.
-- Improved: the animations are shorter and softer, and stay out of your way. Tap or scroll and they're gone.
-
-## 1.48.0: Look what's in the box (2026-12-23)
-- Added: giving someone one of the items the events window starts with shows that item, and what it does. For both games. The list has small pictures of them too.
-- Improved: "clear sky" is calmer. The rays are gone, and what's under it stays readable.
-
-## 1.47.0: What was that sound (2026-12-23)
-- Added: events for minecraft, behind the same button as zomboid's. Change the weather or the time of day, let someone hear a creeper, turn off their lights, send monsters, give them an item or light some fireworks.
-- Added: minecraft's events have their own animations, all made of blocks. Now and then the rain comes out as snow, and then it's worth watching until the end.
-
-## 1.46.0: Something's out there (2026-12-23)
-- Added: events for zomboid. Make it rain, call in a helicopter, send a horde after a friend, or drop them a katana. The button is at the top of the overview, and only you as the owner have it. You'll see it happen in the panel too.
+## 1.46.0: Safe and sound (2026-12-23)
 - Added: zomboid's backups can be downloaded, from the menu next to each one, like minecraft's.
 - Added: zomboid's newest backup is tested every month, by unpacking all of it, like minecraft's. You hear about it if that ever fails.
 

@@ -100,8 +100,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#eventFind,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#eventFind,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -147,8 +147,11 @@ nav{display:flex}
 #tabs .slider{top:5px;bottom:5px}
 nav [aria-pressed=true],nav .under{color:var(--ink)}
 
-.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px;padding:48px 0 32px}
-.top h1,.missing h1{margin-bottom:14px;font-size:clamp(52px,8vw,104px);line-height:.95;letter-spacing:-.05em}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;padding:24px 0 16px}
+.top>div:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;min-width:0}
+.top h1,.missing h1{font-size:44px;line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
+.missing h1{margin-bottom:14px}
+.top .actions{flex:none}
 .status{display:flex;align-items:center;gap:10px;color:var(--soft)}
 .actions{display:flex;flex-wrap:wrap;gap:10px}
 .notice{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 24px;padding:14px var(--pad)}
@@ -161,6 +164,11 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 #offline{margin-top:24px}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
+.activity{margin-bottom:24px}
+.activity .stats,#lately .stats{margin-bottom:0}
+#lately{margin-top:32px}
+#lately .stats>div:has(.graph[hidden]),#lately:not(:has(.graph:not([hidden]))){display:none}
+#lately .graph{margin-top:4px}
 .pace{display:flex;align-items:baseline;gap:10px}
 /* a day in one line. the dot is the moment the words are about: now, or where you point */
 .graph{margin-top:8px}
@@ -181,7 +189,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .halves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(400px,100%),1fr));gap:32px;align-items:start}
 .stack{display:grid;gap:32px}
 /* next to the console, the logs take the room that's left, so both sides end on the same line */
-@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:200px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
+@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:134px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
 .side{flex:1 1 320px;display:grid;gap:32px}
 .dark{overflow:hidden;background:rgb(8 8 8/.5);text-transform:none}
 :is(#log,#foundLines){height:380px;overflow-y:auto;padding:18px 20px;font:400 13px/1.75 var(--mono);color:var(--soft)}
@@ -351,7 +359,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 @keyframes spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,#glance::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
 /* one control with the current page filled in, so it's clear these belong together and where you are. it stays up under the header */
-.views{position:sticky;top:calc(80px + env(safe-area-inset-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 32px;padding:4px;border-radius:999px;touch-action:pan-y}
+.views{position:sticky;top:calc(80px + env(safe-area-inset-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 24px;padding:4px;border-radius:999px;touch-action:pan-y}
 .views button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:0 20px;border-radius:999px}
 .views svg{display:none;width:25px;height:25px;fill:currentColor}
 .views b,.switch b{min-width:20px;padding:0 6px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:600;line-height:20px;text-align:center}
@@ -438,13 +446,15 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views svg{display:block}
 .views b{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;font-size:12px;line-height:18px}
 .views .under{color:#fff}
-.stats{grid-template-columns:1fr 1fr;gap:24px 20px}
+.stats{grid-template-columns:1fr 1fr;gap:16px 20px}
 .stats dd:not(.names){font-size:20px}
 }
 /* the keyboard needs the room */
 @media(max-width:640px) and (pointer:coarse){body:has(:is(textarea,input:not([type=checkbox],[type=range])):focus) .views{visibility:hidden}}
 /* a phone on its side is too low for bars that stay in view */
 @media(min-width:641px) and (max-height:500px){header,.views{position:relative;top:auto}}
+/* the console, with the box you type in, fits on the screen under what's above it */
+@media(min-width:961px) and (min-height:501px){:is(#log,#chat,#foundLines,#chatHits){height:clamp(320px,calc(100dvh - 575px),640px)}}
 /* the bigger console. on a phone it fills the screen, above everything but messages */
 @media(min-width:641px) and (min-height:501px){.room{scroll-margin-top:150px}.big :is(#log,#chat,#logs){height:max(380px,calc(100dvh - 300px));max-height:none}}
 /* next to the console there's no room to grow, so the logs go below it, as wide as the page */
@@ -492,7 +502,9 @@ dialog>.actions .btn{flex:1 1 auto}
 .face{flex:none;display:grid;place-items:center;width:40px;height:40px;overflow:hidden;border-radius:8px;background:rgb(255 255 255/.1);color:var(--dim);font:600 18px/1 var(--head);text-transform:uppercase}
 .face .whole,:is(#chat,#chatHits) .face .whole{display:block;width:100%;height:100%}
 .face canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
-#names .who{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:2px 8px 0 -6px;padding:4px 8px 4px 6px;border-radius:10px;font:inherit;color:inherit;text-transform:none}
+#names{display:flex;flex-wrap:wrap;gap:0 10px;padding:6px calc(var(--pad) - 8px);border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
+#names:empty{display:none}
+#names .who{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:4px 10px 4px 8px;border-radius:10px;font:inherit;color:inherit;text-transform:none}
 #names .who:is(:hover,[aria-expanded=true]){background:rgb(255 255 255/.08);color:var(--ink)}
 /* one player */
 .hello{display:flex;align-items:center;gap:16px;margin:12px 0 24px}
@@ -535,69 +547,6 @@ footer>:not(#whoami){white-space:nowrap}
 #notes{width:min(620px,calc(100% - 28px))}
 #notes .row h2{margin:0}
 #notes section{padding:16px 0;border-top:1px solid var(--line)}
-/* what happens in the world: a view of it, and then what you can do */
-#events{width:min(560px,calc(100% - 28px))}
-#events .row h2{margin:0}
-#events :is(h3,h4){margin:0;outline:0}
-#events h4{margin:20px 0 8px;font:500 15px/1.5 Inter,system-ui,sans-serif}
-#events small{display:block;font-size:14px;line-height:1.45;color:var(--dim)}
-#events section{margin-top:16px}
-.outside{position:relative;height:168px;overflow:hidden;margin-top:12px;border-radius:var(--in);background:#0e0b0a}
-.outside canvas{display:block;width:100%;height:100%}
-.outside p{pointer-events:none;font-size:15px;position:absolute;left:14px;top:10px;right:14px;margin:0;color:#fff;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
-.parade{position:fixed;left:0;bottom:0;z-index:60;width:100%;height:170px;pointer-events:none;animation:dusk .5s both}
-@keyframes dusk{from{opacity:0}}
-@media(max-width:640px){.parade{bottom:calc(82px + env(safe-area-inset-bottom))}.outside{height:136px}}
-.xmas{position:absolute;left:21px;top:0;width:19px;rotate:14deg;pointer-events:none}
-.xmas svg{display:block;width:100%}
-.names .xmas{opacity:0}
-.outside p.bad{color:#ffb4b6}
-.outside p.now{top:auto;bottom:8px;font-size:14px;text-align:right}
-/* the same view across the top of the activity card. all of it is the button that opens the actions */
-.activity{overflow:hidden;margin-bottom:32px}
-.activity .stats{margin-bottom:0}
-.strip{display:block;width:100%;height:168px;margin:0;padding:0;border-radius:0;border-bottom:1px solid var(--line);text-align:left}
-.strip[hidden]{display:none}
-.strip:focus-visible{outline-offset:-4px;border-radius:20px 20px 0 0}
-.strip canvas{transition:filter .5s,transform .5s var(--out)}
-.strip .now{position:absolute;left:var(--pad);bottom:16px;color:#fff;font-size:15px;font-weight:500;text-shadow:0 1px 8px rgb(0 0 0/.9),0 0 2px rgb(0 0 0/.9)}
-.strip .more{position:absolute;right:18px;bottom:16px;width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 4px rgb(0 0 0/.9));transition:transform .16s var(--out)}
-@media(prefers-reduced-motion:reduce){.strip canvas,.strip .more{transition:none;transform:none!important}}
-.strip:disabled{opacity:1;cursor:default}
-.strip:disabled canvas{filter:grayscale(1) brightness(.4)}
-.strip:disabled .more{display:none}
-.strip:disabled .now{color:var(--soft)}
-@media(hover:hover){.strip:hover:enabled .more{transform:translateX(4px)}.strip:hover:enabled canvas{transform:scale(1.015)}}
-.strip:active:enabled .more{transform:translateX(4px)}
-@media(max-width:640px){.strip{height:136px}.strip .now{bottom:14px}.strip .more{right:14px;bottom:14px}}
-.tiles{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:10px;margin-top:8px}
-.tile{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;border:1px solid rgb(255 255 255/.12);border-radius:var(--in);background:rgb(255 255 255/.05);color:var(--ink);font:500 16px/1.4 Inter,system-ui,sans-serif;text-align:left;text-transform:inherit;cursor:pointer}
-.tile small{margin-top:2px;font-weight:350}
-.tile svg{flex:none;width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.tile:disabled{opacity:.42;cursor:default}
-.tile.busy{background:rgb(255 255 255/.02);box-shadow:inset 0 2px 7px rgb(0 0 0/.55)}
-@media(max-width:480px){.tile{gap:10px;padding:10px 12px}.tile svg{width:24px;height:24px}.tiles[style*="3"] .tile{flex-direction:column;gap:4px;padding:10px 4px;text-align:center}}
-@media(hover:hover){.tile:hover:enabled:not(.busy){border-color:rgb(255 255 255/.3);background:rgb(255 255 255/.1)}}
-#eventStep .back{margin:12px 0 4px}
-#eventFind{display:block;width:100%;min-height:48px;margin:16px 0 12px;padding:0 20px;font-size:16px}
-.picks-of{display:flex;flex-wrap:wrap;gap:8px}
-#eventFind[hidden]{display:none}
-#eventFind[hidden]+#eventWhat{margin-top:14px}
-#eventWhat small{flex:1 1 100%}
-.picks-of .one{display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:left}
-.one:has(.gift){gap:6px;padding:0 14px 0 9px}
-.gift{flex:none;width:26px;height:26px}
-#eventWhat i{font-style:normal;font-weight:350;color:var(--dim)}
-#eventWho .one{padding-left:10px;text-transform:none}
-#eventWho .face{width:24px;height:24px;border-radius:5px;font-size:13px}
-/* it stays in sight at the bottom, also while what there is to pick is longer than the window */
-#eventStep .foot{position:sticky;z-index:1;bottom:-24px;margin:0 -24px -24px;padding:24px;background:linear-gradient(to bottom,transparent,rgb(22 22 22) 24px)}
-#eventStep .foot:has([hidden]){display:none}
-#eventGo{width:100%}
-#eventGo:disabled{opacity:1;background-color:#3a3a38;border-color:#3a3a38;color:var(--dim)}
-#eventsStage{position:fixed;inset:0;width:100vw;height:100vh;height:100lvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;pointer-events:none}
-#eventsStage:not(:popover-open,.on){display:none}
-#eventsStage.on{display:block;z-index:40}
 #notes small{display:block;font-size:14px;color:var(--dim)}
 #notes ul{margin:8px 0 0;padding-left:20px;color:var(--soft)}
 #notes li{margin-bottom:4px}
@@ -615,7 +564,7 @@ footer>:not(#whoami){white-space:nowrap}
 .item .buttons{display:flex;gap:4px;flex:none;margin-right:-5px}
 .item>.pill{margin-right:-5px}
 #linkBox{margin-bottom:32px}
-.half>section+section{margin-top:32px}
+.half>section:not([hidden])~section{margin-top:32px}
 .fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
 .fresh>:is(p,label){grid-column:1/-1;padding:0;border:0;color:var(--dim);font-size:14px}
 .fresh>button{justify-self:start}
@@ -811,21 +760,21 @@ option{background:#1c1c1b;color:var(--ink)}
 .login p{color:#ff8a8d}
 .login p[role=alert]:empty{margin-top:-12px}
 .login p.lead{min-height:0;margin:-8px 0 4px;color:var(--dim);line-height:1.45}
-@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}.top{padding-top:32px}:is(#log,#foundLines){height:320px;padding:14px}#chat{height:320px}#logs .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
+@media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}:is(#log,#foundLines){height:320px;padding:14px}#chat{height:320px}#logs .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
 /* room for "sign out" on the first line, on the smaller phones */
 @media(max-width:640px){
-#server:has(#mainPage[hidden]) .top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 12px;padding:20px 0 24px}
-#server:has(#mainPage[hidden]) .top>div:first-child{display:contents}
-#server:has(#mainPage[hidden]) h1{margin:0;font-size:34px;line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
-#server:has(#mainPage[hidden]) .status{order:1;grid-column:1/-1;font-size:14px}
-#server:has(#mainPage[hidden]) .top .actions{flex-wrap:nowrap;gap:6px}
-#server:has(#mainPage[hidden]) .top .btn{padding:0 16px;font-size:15px}
+.top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 12px;padding:20px 0 24px}
+.top>div:first-child{display:contents}
+.top h1{margin:0;font-size:clamp(26px,8.7vw,34px);line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
+.top .status{order:1;grid-column:1/-1;font-size:14px}
+.top .actions{flex-wrap:nowrap;gap:6px}
+.top .btn{padding:0 16px;font-size:15px}
 }
 @media(max-width:640px){.logo{margin-right:-1.6px}}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#eventFind,#chatText,#editText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#worldName,#worldSeed,#helperNew,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass

@@ -158,22 +158,11 @@ def free_port(tries=random.SystemRandom()):
                 pass  # something has it already
 
 
-# What Zomboid says to what the events window sends
-EVENT_SAYS = {"startrain": "Rain started", "startstorm": "Thunderstorm started", "stopweather": "Weather stopped", "chopper": "Chopper launched", "gunshot": "Gunshot fired", "lightning": "Lightning triggered",
-              "createhorde": "Horde spawned.", "additem": "Item Base.Axe Added in classy117's inventory.", "addvehicle": "ERROR: I can not spawn the vehicle. Invalid position. Try to change position."}
-# And Minecraft. An "execute" that worked says how often, and one that didn't says nothing.
-BLOCK_SAYS = (("execute if entity @a[name=classy117]", "Test passed. Count: 1"), ("execute if entity", "Test failed"), ("weather ", "Set the weather to rain"), ("time set", "Set minecraft:overworld to 18000 tick(s)"),
-              ("execute as classy117", "Played sound minecraft:entity.creeper.primed to classy117"), ("effect give classy117", "Applied effect Darkness to classy117"), ("give classy117 minecraft:nothing", "Unknown item 'minecraft:nothing'"),
-              ("give classy117", "Gave 5 [Diamond] to classy117"), ("difficulty", "The difficulty is Peaceful"))
-
-
 class FakeGame:
     """Speaks just enough of the Minecraft status and RCON protocols."""
 
     def __init__(self):
         self.then = None  # what else a command does
-        self.room = []  # for each monster that's summoned, from last to first: is there room for it?
-        self.sky, self.old = {"raining": False, "thundering": False, "time": 6000}, False  # old: it calls the predicate's type "condition"
         self.rules = {"keep_inventory": "false", "pvp": "true", "random_tick_speed": "3"}
         self.commands, self.online, self.silent = [], 1, 0  # silent: how many questions to ignore
         self.status = self.listen(self.on_status)
@@ -230,23 +219,12 @@ class FakeGame:
                     else:
                         self.rules[rule] = value[0] if value else self.rules[rule]
                         send(ident, 0, f"Game rule {rule} is {'now' if value else 'currently'} set to {self.rules[rule]}".encode())
-                elif text.startswith("execute if predicate "):
-                    said = f"Test {'passed' if self.sky['raining' if 'raining' in text else 'thundering'] else 'failed'}" if self.old == ("condition" in text) else "Failed to parse structure"
-                    send(ident, 0, said.encode())
-                elif text.startswith("time query "):
-                    send(ident, 0, (f"The time is {self.sky['time']}" if self.old else f"Timeline minecraft:day is at {self.sky['time']} tick(s)").encode() if self.old == text.endswith("daytime") else b"Unknown or incomplete command")
                 elif text == "players":  # Project Zomboid
                     send(ident, 0, ("Players connected (%d): \n" % self.online + "-classy117\n" * self.online).encode())
                 elif text == "list" and not self.online:  # Minecraft
                     send(ident, 0, b"There are 0 of a max of 20 players online: ")
                 elif text.startswith("servermsg "):
                     send(ident, 0, b"Message sent.")
-                elif " summon " in text:
-                    send(ident, 0, b"Summoned new Firework Rocket" if " run summon " in text else b"Test passed. Count: 1" if self.room and self.room.pop() else b"")
-                elif any(text.startswith(start) for start, _ in BLOCK_SAYS):
-                    send(ident, 0, next(says for start, says in BLOCK_SAYS if text.startswith(start)).encode())
-                elif text.split()[0] in EVENT_SAYS:
-                    send(ident, 0, EVENT_SAYS[text.split()[0]].encode() if "Nobody" not in text else b"No such user")
                 elif text == "long":
                     send(ident, 0, b"x" * 4096)
                     send(ident, 0, b"y" * 10)
@@ -821,64 +799,6 @@ class PanelTest(unittest.TestCase):
         for text in ("<a> b", "* a b", "[Not Secure] [Rcon] b", "System chat: a left the game"):
             self.assertRegex("[12:00:00] [Server thread/INFO]: " + text, panel.CHAT_SEARCH)
 
-    def test_events_of_minecraft(self):
-        send = lambda **body: self.ask("/api/minecraft/event", body)  # noqa: E731
-        self.assertEqual(send(do="rain")[0], 401)
-        self.sign_in()
-        self.assertIn("events", self.ask("/api/state")[1]["can"])
-        for do, command in (("rain", "weather rain"), ("storm", "weather thunder"), ("clear", "weather clear"), ("sunrise", "time set 23500"), ("sunset", "time set 12500"), ("midnight", "time set 18000")):
-            self.assertEqual((send(do=do), self.game.commands[-1]), ((200, {"ok": True}), command))
-        self.assertFalse([line for line in self.game.commands if line.startswith("tick")])  # someone is on, so the world runs
-        self.game.online = 0
-        self.assertEqual(send(do="clear")[0], 200)
-        self.assertEqual(self.game.commands[-2:], ["weather clear", "tick sprint 120"])  # wakes a paused world, or it would go on raining
-        self.game.online = 1
-        me = {"who": "classy117"}
-        for body, command in (({"do": "hiss", **me}, "execute as classy117 at @s run playsound "), ({"do": "dark", **me}, "effect give classy117 minecraft:darkness 15"),
-                              ({"do": "item", **me, "what": "diamond", "amount": 5}, "give classy117 minecraft:diamond 5")):
-            self.assertEqual(send(**body), (200, {"ok": True}))
-            self.assertTrue(self.game.commands[-1].startswith(command), self.game.commands[-1])
-        self.game.room = [True]
-        self.assertEqual(send(do="lightning", **me)[0], 200)
-        self.assertEqual(send(do="fireworks", **me)[0], 200)
-        self.assertEqual(sum("firework_rocket" in line for line in self.game.commands), 5)
-        # Where there's no room for a monster, it tries another place, and it stops once there are enough
-        before, self.game.room = len(self.game.commands), [True, False, True, False, True]
-        self.assertEqual(send(do="monsters", what="zombie", amount=3, **me)[0], 200)
-        summons = [line for line in self.game.commands[before:] if "summon minecraft:zombie" in line]
-        self.assertEqual((len(summons), len(set(summons)), self.game.room), (5, 5, []))
-        self.assertIn("peaceful", send(do="monsters", what="zombie", amount=3, **me)[1]["error"])
-        self.assertIn("isn't online", send(do="monsters", who="Nobody", what="zombie", amount=3)[1]["error"])
-        self.assertIn("minecraft said: Unknown item", send(do="item", what="nothing", amount=1, **me)[1]["error"])
-        self.assertIn("no such", send(do="monsters", what="warden", amount=1, **me)[1]["error"].lower())
-        before = len(self.game.commands)
-        for body in ({"do": "monsters", "what": "zombie", "amount": 21, **me}, {"do": "item", "what": "diamond[x=1]", "amount": 1, **me}, {"do": "item", "what": "a b", "amount": 1, **me}, {"do": "dark"}, {"do": "dark", "who": "@a"}):
-            self.assertEqual(send(**body)[0], 400, body)
-        self.assertEqual(send(do="helicopter")[0], 404)
-        self.assertEqual(before, len(self.game.commands))
-
-    def test_what_it_is_like_outside_in_minecraft(self):
-        self.assertEqual(self.ask("/api/minecraft/outside")[0], 401)
-        self.sign_in()
-        look = lambda: self.ask("/api/minecraft/outside")[1]  # noqa: E731
-        self.assertEqual(look(), {"weather": "clear", "hour": 12.0, "month": None, "fresh": True, "ago": 0, "day": 1200, "moves": None})
-        before = len(self.game.commands)
-        self.game.sky.update(raining=True, thundering=True, time=18500)
-        self.assertEqual((look()["weather"], len(self.game.commands)), ("clear", before))  # not asked again so soon
-        self.ask("/api/minecraft/event", {"do": "storm"})  # but it is after a change
-        self.assertEqual(look(), {"weather": "storm", "hour": 0.5, "month": None, "fresh": False, "ago": 0, "day": 1200, "moves": None})
-        import games
-        # It knows if time goes by from what it was the last time: with nobody online it stands still
-        self.game.old, ask = False, lambda lines: panel.rcon(self.game.rcon, "rcon-secret", lines)
-        for ago, was, moves in ((20, 0.1, True), (20, 0.5, False), (20, 0.48, False), (2, 0.5, None), (900, 0.1, None)):
-            self.assertIs(games.KINDS["minecraft"].outside(ask, None, {"was": (was, time.time() - ago)})["moves"], moves, (ago, was))
-        for old in (False, True):
-            memo, self.game.old = {}, old
-            self.game.sky.update(raining=True, thundering=False)
-            ask = lambda lines: panel.rcon(self.game.rcon, "rcon-secret", lines)  # noqa: E731
-            self.assertEqual([games.KINDS["minecraft"].outside(ask, None, memo)["weather"] for _ in range(2)], ["rain", "rain"])
-            self.assertEqual((memo["key"], games.KINDS["minecraft"].outside(ask, None, memo)["hour"]), ("condition" if old else "type", 0.5))
-
     def test_events(self):
         self.assertEqual(self.ask("/api/minecraft/events")[0], 401)
         self.sign_in()
@@ -1211,7 +1131,7 @@ class PanelTest(unittest.TestCase):
                 self.assertEqual(self.ask(path, {} if kind == "POST" else None)[0], 401, path)
         self.sign_in()
         about = self.ask("/api/about")[1]
-        self.assertEqual((about["api"], about["name"], about["version"]), (1, "homebase", panel.version()))
+        self.assertEqual((about["api"], about["name"], about["version"]), (2, "homebase", panel.version()))
         minecraft, zomboid = about["servers"]
         self.assertEqual((minecraft["game"], zomboid["installed"], zomboid["can"]), ("minecraft", False, []))
         self.assertLessEqual({"power", "count", "console", "chat", "rules", "players", "files", "updates", "backups", "restore"}, set(minecraft["can"]))
@@ -3191,30 +3111,6 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual((usual["game:PVP"], usual["game:BadWordPolicy"], usual["game:DiscordToken"], usual["game:PublicName"]), ("true", "3", "", 'knox = "town"'))  # a name of its own is no change
         self.assertEqual((usual["world:Zombies"], usual["world:RemovalList"]), ("4", "Base.Hat"))  # what no comment says is as in the first preset
 
-    def test_events(self):
-        send = lambda **body: self.ask("/api/zomboid/event", body)  # noqa: E731
-        self.assertEqual(send(do="rain", amount=50)[0], 401)
-        self.sign_in()
-        self.assertIn("events", self.ask("/api/state")[1]["can"])
-        said = []
-        for body in ({"do": "rain", "amount": 50}, {"do": "storm"}, {"do": "clear"}, {"do": "helicopter"}, {"do": "gunshot"}, {"do": "lightning", "who": "classy117"},
-                     {"do": "horde", "who": "classy117", "amount": 25}, {"do": "item", "who": "classy117", "what": "Base.Axe", "amount": 2}):
-            self.assertEqual(send(**body), (200, {"ok": True}), body)
-            said.append([line for line in self.game.commands if line != "players"][-1])
-        self.assertEqual(said, ["startrain 50", "startstorm", "stopweather", "chopper", "gunshot", 'lightning "classy117"', 'createhorde 25 "classy117"', 'additem "classy117" "Base.Axe" 2'])
-        self.assertIn("open spot", send(do="vehicle", who="classy117", what="Base.Van")[1]["error"])
-        self.assertIn("isn't online", send(do="horde", who="Nobody", amount=5)[1]["error"])
-        self.assertIn("zomboid said", send(do="leave")[1]["error"])  # the made-up game always says it left
-        before = len(self.game.commands)
-        for body in ({"do": "horde", "who": "classy117", "amount": 501}, {"do": "horde", "who": "classy117", "amount": True}, {"do": "horde", "who": 'a" b', "amount": 5}, {"do": "horde", "amount": 5},
-                     {"do": "rain", "amount": 0}, {"do": "rain", "amount": "5"}, {"do": "item", "who": "classy117", "what": 'Base.Axe" 5', "amount": 1}, {"do": "item", "who": "classy117", "amount": 1}):
-            self.assertEqual(send(**body)[0], 400, body)
-        self.assertEqual(send(do="quit")[0], 404)
-        self.assertEqual(before, len(self.game.commands))
-        self.game.online = 0
-        self.assertIn("nobody is online", send(do="gunshot")[1]["error"])
-        self.assertEqual(send(do="clear")[0], 200)
-
     def test_the_last_day_of_zomboid(self):
         self.sign_in()
         self.stop()
@@ -3230,58 +3126,6 @@ class ZomboidSettingsTest(unittest.TestCase):
             time.sleep(0.05)
         self.assertGreater(len(points), 2)
         self.assertEqual(points[-1][2], self.game.online)  # enough for the graph on the overview, like minecraft's
-
-    def test_what_it_is_like_outside(self):
-        self.sign_in()
-        look = lambda: self.ask("/api/zomboid/outside")[1]  # noqa: E731
-        self.assertEqual(look(), {"weather": None, "hour": None, "month": None, "fresh": False, "ago": 0, "day": None, "moves": None})
-        words = lambda text: struct.pack(">I", len(text)) + text.encode("utf-16-be")  # noqa: E731
-        front = struct.pack(">3fi2fI2f", 0, -1, -1, 0, 0, .2, 2, 1, 1)
-
-        def world(stages=(), at=0, falls=None, white=0.0):
-            table = struct.pack(">BI", 1, 2) + b"\0" + words("radio") + b"\2" + struct.pack(">I", 1) + b"\0" + words("on") + b"\3\1" + b"\0" + words("n") + b"\1" + struct.pack(">d", 5)
-            told = b"".join(struct.pack(">Bf", *((1, falls) if n == 3 and falls is not None else (0, 0))) for n in range(14))
-            period = struct.pack(">B?", 1, bool(stages))
-            if stages:
-                period += struct.pack(">i2f3B", at, .9, .1, 0, 0, 0) + front + struct.pack(">I", len(stages)) + b"".join(struct.pack(">id", one, 5) + struct.pack(">d3f2iB", 0, 0, 0, 0, 0, 0, 0) + b"\1" + words("x") + bytes(4) for one in stages) + bytes(32)
-            return (b"GMTM" + struct.pack(">ifiiff3i2fi", 253, 1, 0, 750, 13.4, 13.5, 8, 6, 1993, 0, 0, 0) + table + words("Base.Berry") + words("Base.Mushroom") + struct.pack(">3i", 6, 16, 17) +
-                    b"\1" + bytes(32) + front + struct.pack(">2f2Bf", white, 0, 0, 0, .2) + period + b"\1\1" + bytes(4 * 4 + 4 * 4 + 24 + 4) + told)
-        import zomboid
-        for made, weather in ((world(), "clear"), (world(falls=.5), "rain"), (world(falls=0.0), "clear"), (world([0, 3, 4]), "storm"), (world([0, 3, 4], 1), "storm"), (world([0, 3, 4], 2), "clear"),
-                              (world([0, 6, 4], 1), "rain"), (world([0, 6, 4], 1, white=.3), "snow"), (world([7]), "snow"), (world([0, 3, 4], 1)[:200], None), (world([77]), None)):
-            self.assertEqual(zomboid.sky_in(made), {"hour": 13.5, "month": 6, "weather": weather})
-        self.assertRaises(ValueError, zomboid.sky_in, b"nothing like it at all" * 9)
-        saves = f"{self.dir}/pz/data/Saves/Multiplayer/knox"
-        os.makedirs(saves)
-
-        def save(*what, ago=0, **more):
-            with open(f"{saves}/map_t.bin", "wb") as f:
-                f.write(world(*what, **more))
-            os.utime(f"{saves}/map_t.bin", (time.time() - ago,) * 2)
-        self.ask("/api/zomboid/event", {"do": "clear"})  # asks again
-        self.game.commands.clear()
-        save([0, 3, 4], ago=300)
-        self.game.then = lambda text: text == "save" and save(falls=.5)
-        self.assertEqual({**look(), "ago": 300}, {"weather": "storm", "hour": 13.5, "month": 6, "fresh": False, "ago": 300, "day": None, "moves": None})
-        self.assertNotIn("save", self.game.commands)  # too soon after the change
-        import games
-        game, memo, helper = games.KINDS["zomboid"], {}, lambda request: {"weather": "clear", "hour": 1, "month": 1, "saved": saved}
-        ask = lambda lines: self.game.commands.extend(lines)  # noqa: E731
-        for saved, more, fresh, saves in ((time.time() - 300, {}, False, 1), (time.time() - 300, {}, False, 0), (time.time(), {}, True, 0), (time.time() - 60, {"changed": time.time() - 30, "asked": 0}, False, 1),
-                                          (time.time() - 60, {}, False, 0), (time.time() - 60, {"changed": time.time() - 90}, True, 0)):
-            memo.update(more)
-            self.game.commands.clear()
-            self.assertEqual((game.outside(ask, helper, memo)["fresh"], self.game.commands), (fresh, ["save"] * saves))
-        # A glance at the overview only makes it save after a change
-        for saved, memo, fresh, ago, saves in ((time.time() - 300, {}, True, 300, 0), (time.time() - 9000, {}, True, 0, 0), (time.time() - 60, {"changed": time.time() - 30}, False, 60, 1)):
-            self.game.commands.clear()
-            found = game.outside(ask, helper, memo, True)
-            self.assertEqual((found["fresh"], found["ago"], self.game.commands), (fresh, ago, ["save"] * saves))
-        with open(self.lua, "a") as f:
-            f.write("SandboxVars = {\n    ClimateCycle = 4,\n    DayLength = 27,\n}\n")
-        self.assertEqual(self.ask("/api/zomboid/options", {"op": "outside"})[0], 404)  # that's not for the page
-        told = panel.ask_helper(f"{self.dir}/zomboid.sock", {"op": "outside"})
-        self.assertEqual((told["weather"], told["day"]), ("storm", 86400))
 
     def test_what_there_is_to_give(self):
         media = f"{self.dir}/pz/server/media"

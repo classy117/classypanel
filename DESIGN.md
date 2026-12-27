@@ -28,7 +28,7 @@ Before something ships:
 
 | page | what's on it, in this order |
 | --- | --- |
-| **overview** | how it's doing, who's on, the console and the chat, backups, logs. The owner makes things happen in the world with the live view on top of the activity: it shows the weather and the time in the game, and pressing it opens the actions |
+| **overview** | how it's doing, who's on, the console and the chat, backups, logs, and the last 24 hours at the bottom |
 | **players** | everyone who has played, how to join, the whitelist, bans |
 | **game** | the version and mode, mods, worlds, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
@@ -36,6 +36,8 @@ Before something ships:
 - Names in the menu are one word.
 - **Something you add or swap** (a version, a mod, a world) is on the game page. **Something you set** (a number, a switch, a choice) is in the
   settings. Something you do to a person is on the players page.
+- What the game's own console already does gets no buttons of its own, unless people need it in a hurry or on a phone: start, stop, restart,
+  chat, and kick, ban or op. The console suggests everything else while you type.
 - The panel's own settings (access, notifications, devices, updates) are one and the same on every game's tab.
 - The panel opens on the overview of the game you used last, with everything folded.
 - Picking another game keeps you on the same page: players to players, a section of the settings to the same section. If the other game doesn't
@@ -102,24 +104,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Quick and small, between 0.12 and 0.3 seconds. It shows where something came from, and never makes you wait.
 - The big effects are for fun, and only happen when you press for them, like a player's picture. They come from the game: a creeper for
   Minecraft, zombies for Zomboid.
-- What only the owner uses now and then gets no page of its own. It's a button where you'd look for it, that opens a window. The actions are one (events, in the
-  code): the same window for each game, with weather first, then trouble, then gifts. The way in is the live view on the overview. All of it is one button, and a small arrow in its corner says so. It shows the weather and the hour the game has, only moves while you can see it, and is dark while the server is off. A new game brings its own list
-  (in `events.js`), a land and its stories.
-- **The view is cut from paper.** Every world is a few layers of paper that hang behind each other, with real light on them: the hour colors everything, and
-  lamps, fires and windows light whoever walks past. Zomboid's paper is cut with scissors, Minecraft's in squares. The same friend with the orange hat and scarf
-  walks through both, with a dog or a cat. The rules: it never stops and never jumps. Nobody pops up or vanishes in the middle of the picture, they walk in or are there already when the view gets there.
-  Feet stand still on the ground. What's dangerous is seen first and comes later. Zomboid may be sad and grim, with a drop of blood that's never a person's. Minecraft is gentler. While a
-  server is off it's another place, a boarded up house or an old mineshaft, and you see that right away.
-  `journey.js` says how a land and a story work, and `stage.js` and `cast.js` have the light and everyone who plays.
-- **Everything stands where it could really stand.** A shadow lies on the ground, only under whoever touches it: not in the air, in the water or on someone's back. Whoever walks past a fire, a candle or its smoke walks in front of it.
-- **Minecraft is made of blocks.** Animals and creatures there are a few straight boxes in even colors, without speckles, in the measure of the game (`BEASTS` in `cast.js`), and never rounder or more lifelike than that. Hills and caves too. Still our own drawings.
-  Nobody walks over water; there's a bridge, a boat or a way around. Whoever rides, sleeps or holds something really sits, lies and grips.
-- A gift's name is only its name, in the lettering of its game: square pixel letters for Minecraft, smooth lowercase ones for Zomboid.
-- An action plays over the whole page, most of them for about five seconds and never more than eight, on a little paper stage that folds up from the bottom, with
-  the weather on threads. You can still read what's under it, and a press or a scroll ends it. Only something that hits, like a shot, shakes the window, and only a little. The
-  shapes are our own, look like the thing in the game at a glance, and fit the game: Minecraft's are all squares. There
-  are never more than two flashes in a second, because fast ones are dangerous for some people.
-- The others use `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.
+- Everything that moves uses `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.
 
 ## a new game
 

@@ -413,17 +413,6 @@ tab does this for you, as root through `classypanel-build-zomboid.service`: it a
   folder once, on the players page. What characters look like and wear (about 25 MB) goes to `/opt/zomboid/panel-files/pictures`,
   and what's drawn to `faces` next to it. Clothes from mods aren't drawn. If the save can't be read as far as the clothes, for
   example after an update of the game, players show up in a plain shirt.
-- Actions, for both games (events, in the code): the live view on the overview's activity opens a window that makes something happen in the world. In Zomboid that's rain, a storm, a helicopter,
-  a gunshot, lightning, a horde, an item or a vehicle. In Minecraft it's the weather, the time of day, the sound of a creeper, darkness, lightning (which
-  can start a fire), monsters, an item or fireworks. Monsters only come where there's room, and not on peaceful. Only the owner sees it, and only while the server is on. The panel sends the game's own console commands
-  (`startrain`, `createhorde`, `weather rain`, `summon` and so on, in `games.py`), checks what the game answers and writes it in the logs. Zomboid's
-  items and vehicles come from the game's own files on the server, and those of its mods. What moves on the page is drawn on the page:
-  `view.js` runs the live view and plays an action over the page (`shows.js`, and `gifts.js` for the items). In the view someone walks through a paper world that never ends (`journey.js`), and now and then there's a story
-  on the way (`towntales.js`, `meadowtales.js`, `placetales.js`), or a trip to somewhere else (`trips.js`). Minecraft's walk goes through six kinds of country (`places.js`): plains, desert, dappled forest, snow, cherry grove and badlands. They blend into each other, and rain is snow where it's cold. Each has villages in its own style, put together from plots (`villages.js`), and six to nine views far behind it (`vistas.js`), another one for every stretch of the way. While a server is off the view is in a boarded up house, or in an old mineshaft, an ice cave or a pale garden (`quiet.js`), with stories (`housetales.js`, `minetales.js`, `quiettales.js`) and a few actions of its own. They're made up on the page, so the server never sees them. One in four times Minecraft's rain is drawn as snow; in the world it depends on where you are.
-  Between two answers the view has its own clock, at the speed of the game's day. That's why the sun glides. It's corrected with every answer, and stands still while the game does.
-  That view, on the overview and in the window, shows the weather and the time the game has. Minecraft tells the panel right away. Zomboid only writes it in its save, so
-  while the window is open the panel asks it to save when that's older than two minutes, and the view can be that far behind. The overview never makes it
-  save, except right after an action: there the weather can be ten minutes behind, and the time since the save is added to the clock while someone plays. If neither says, it's a quiet evening.
 - Backups: at noon and midnight (or the times picked on the zomboid tab's settings page), and with "back up now", the
   world, its players and its settings go to `/opt/zomboid/backups`. Each is read back in full before it counts, and the
   newest 12 are kept. At those times a world that was off and hasn't changed is skipped. Log: `journalctl -t pz-backup`

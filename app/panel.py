@@ -76,29 +76,6 @@ FILES = {
     "/minecraft.js": ("minecraft.js", "text/javascript; charset=utf-8"),
     "/zomboid.js": ("zomboid.js", "text/javascript; charset=utf-8"),
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
-    "/events.js": ("events.js", "text/javascript; charset=utf-8"),
-    "/stage.js": ("stage.js", "text/javascript; charset=utf-8"),
-    "/cast.js": ("cast.js", "text/javascript; charset=utf-8"),
-    "/journey.js": ("journey.js", "text/javascript; charset=utf-8"),
-    "/town.js": ("town.js", "text/javascript; charset=utf-8"),
-    "/meadow.js": ("meadow.js", "text/javascript; charset=utf-8"),
-    "/places.js": ("places.js", "text/javascript; charset=utf-8"),
-    "/vistas.js": ("vistas.js", "text/javascript; charset=utf-8"),
-    "/villages.js": ("villages.js", "text/javascript; charset=utf-8"),
-    "/house.js": ("house.js", "text/javascript; charset=utf-8"),
-    "/mine.js": ("mine.js", "text/javascript; charset=utf-8"),
-    "/quiet.js": ("quiet.js", "text/javascript; charset=utf-8"),
-    "/play.js": ("play.js", "text/javascript; charset=utf-8"),
-    "/towntales.js": ("towntales.js", "text/javascript; charset=utf-8"),
-    "/meadowtales.js": ("meadowtales.js", "text/javascript; charset=utf-8"),
-    "/housetales.js": ("housetales.js", "text/javascript; charset=utf-8"),
-    "/placetales.js": ("placetales.js", "text/javascript; charset=utf-8"),
-    "/minetales.js": ("minetales.js", "text/javascript; charset=utf-8"),
-    "/quiettales.js": ("quiettales.js", "text/javascript; charset=utf-8"),
-    "/trips.js": ("trips.js", "text/javascript; charset=utf-8"),
-    "/gifts.js": ("gifts.js", "text/javascript; charset=utf-8"),
-    "/shows.js": ("shows.js", "text/javascript; charset=utf-8"),
-    "/view.js": ("view.js", "text/javascript; charset=utf-8"),
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
@@ -120,7 +97,7 @@ FILES = {
 }
 OPENS = {"down": "console", "backup": "backups", "copy": "backups", "test": "backups"}  # where the page goes when a notification is pressed
 ASKED_LATELY = 600  # seconds after an app asked what's wrong that the panel keeps looking for it
-API = 1  # goes up when something in API.md stops working the way it's written there
+API = 2  # goes up when something in API.md stops working the way it's written there
 SESSION_SECONDS = 30 * 24 * 3600
 # Helpers: people the owner lets in with a role. A moderator runs the game with players, a viewer only looks.
 # Everything else, like files, backups, settings and helpers, stays the owner's.
@@ -672,7 +649,7 @@ def abilities(server):
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and (server.get("files_socket") or server.get("options_socket")), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
             "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
             "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
-            "events": "events" in can and server.get("rcon_port") and (server.get("files_socket") or server.get("options_socket")), "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
+            "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
     return [name for name, there in have.items() if there] if server.get("unit") else []
 
 
@@ -868,8 +845,6 @@ class Panel:
         self.history = load_state("history.json")  # for each server, a [time, memory, players] for every five minutes of the last day
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
-        self.outsides = {}  # for each server, what it was like in its world just now, and what its game wants to remember about that
-        self.outside_lock = threading.Lock()
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
         self.timings = load_state("timings.json")  # how long each step took last time
         for server in self.servers.values():
@@ -1684,8 +1659,6 @@ class Panel:
             return {"locked": self.locked(server)}
         if action == "player":
             return {"reply": self.player(server, body)}
-        if action == "event":
-            return self.event(server, body)
         if action == "cancel":
             with self.action_lock:
                 if ident not in self.countdowns:
@@ -3265,49 +3238,6 @@ class Panel:
                           "whitelist-off": "turned the whitelist off"}[body["do"]].format(name))
         return reply
 
-    def event(self, server, body):
-        """Something happens in the world, because the owner says so. The game itself does it."""
-        if "events" not in abilities(server):
-            raise Problem("this server has no events", 404)
-        game, do = games.of(server), str(body.get("do"))
-        if do not in game.events:
-            raise Problem("unknown action", 404)
-        command, worked, words, most = game.events[do]
-        who, what, amount = body.get("who"), body.get("what"), body.get("amount", 1)
-        if "{who}" in command and not (isinstance(who, str) and game.name.fullmatch(who)):
-            raise Problem("pick a player first.", 400)
-        if "{what}" in command and not (isinstance(what, str) and game.thing.fullmatch(what)):
-            raise Problem("pick something first.", 400)
-        if most and not (type(amount) is int and 1 <= amount <= most):
-            raise Problem(f"that has to be a number from 1 to {most}.", 400)
-        if do not in game.alone and self.online_players(server) == 0:
-            raise Problem("nobody is online for that.")
-        reply = game.happen(lambda commands: self.ask_console(server, commands), do, who, what, amount)
-        if not re.search(rf"\b{worked}\b", reply, re.I):
-            if re.search(r"no such user|not found|no (player|entity) was found", reply, re.I):
-                raise Problem(f"{who} isn't online any more.")
-            if "invalid position" in reply.lower():
-                raise Problem(f"there's no room for it where {who} is. it needs an open spot{'' if game.kind == 'minecraft' else ' outside'}.")
-            if reply == "Peaceful":
-                raise Problem("there are no monsters on peaceful. change the difficulty in the settings first.")
-            raise Problem(f"{game.kind} said: {reply[:200]}" if reply else f"{game.kind} didn't say if that worked.")
-        note(server, words.format(who=who, what=what, amount=amount))
-        if do in game.alone:  # the weather or the time
-            with self.outside_lock:
-                self.outsides[server["id"]] = {"memo": {**self.outsides.get(server["id"], {}).get("memo", {}), "changed": time.time()}}
-        return {"ok": True}
-
-    def outside(self, server, glance=False):
-        """The weather and the time in the world, for the small window. Asked at most once in five seconds, however many people look."""
-        if "events" not in abilities(server):
-            raise Problem("this server has no events", 404)
-        with self.outside_lock:
-            mine = self.outsides.setdefault(server["id"], {"memo": {}})
-            if time.monotonic() - mine.get("at", -9) > 5:
-                mine["found"] = games.of(server).outside(lambda commands: self.ask_console(server, commands), lambda request: ask_helper(server["options_socket"], request), mine["memo"], glance)
-                mine["at"] = time.monotonic()
-            return {**mine["found"], "ago": round(mine["found"]["ago"] + time.monotonic() - mine["at"], 1)}  # someone else may have asked just before
-
     def whitelist(self, server, on):
         """Zomboid's whitelist is a setting: "let anyone join"."""
         with self.action_lock:
@@ -3899,10 +3829,6 @@ class Handler(BaseHTTPRequestHandler):
             if me["role"] != "owner":
                 found = [{**event, "text": hide_addresses(event["text"])} for event in found]
             return self.reply(200, {"events": found})
-        outside = re.fullmatch(r"/api/([a-z0-9]+)/outside", url.path)
-        if outside:
-            self.need_session(owner=True)
-            return self.reply(200, self.panel.outside(self.panel.server(outside[1]), "glance" in parse_qs(url.query)))
         script = re.fullmatch(r"/api/([a-z0-9]+)/copies/(windows|mac-linux)", url.path)
         if script:
             self.need_session(owner=True)

@@ -6,7 +6,7 @@
 
 <br>
 
-<p align="center"><a href="https://classy117.github.io/classypanel/demo/"><img src="brand/screens/clip.gif" alt="a short look at the panel on a computer and a phone: the live view of a world, sending a horde, and the backups" width="800"></a></p>
+<p align="center"><a href="https://classy117.github.io/classypanel/demo/"><img src="brand/screens/clip.gif" alt="a short look at the panel on a computer and a phone: the console, a command, and the backups" width="800"></a></p>
 
 <p align="center"><b><a href="https://classy117.github.io/classypanel/demo/">try it in your browser</a></b>, with made-up servers. nothing to install.</p>
 

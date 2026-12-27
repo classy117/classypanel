@@ -30,9 +30,9 @@
     tabs = all.minecraft.state.servers;
     helpers = [{ id: 'h1', name: 'MossyMo', role: 'moderator', console: false, joined: now - 3 * 86400000, invited: false, expired: false, invite_until: null }];
     for (const id of ['minecraft', 'zomboid']) {
-      const { state, players, people, events, history, outside, things } = all[id];
-      servers[id] = { id, state, list: players, people, events: events.events, history, outside, things, told: [], status: 'online', since: now - state.uptime * 1000, lines: state.log.lines,
-        here: [...state.players.names], max: state.players.max, memory: state.memory.used, began: now, job: null, waits: null, plan: null, unapplied: [], locked: id === 'zomboid' ? [] : ['difficulty', 'gamemode'] };
+      const { state, players, people, events, history, things } = all[id];
+      servers[id] = { id, state, list: players, people, events: events.events, history, things, told: [], status: 'online', since: now - state.uptime * 1000, lines: state.log.lines,
+        here: [...state.players.names], max: state.players.max, memory: state.memory.used, job: null, waits: null, plan: null, unapplied: [], locked: id === 'zomboid' ? [] : ['difficulty', 'gamemode'] };
     }
     for (const server of Object.values(servers)) live(server);
   });
@@ -181,16 +181,12 @@
     }
     if (word === 'list' || word === 'players') return 'There are ' + server.here.length + ' of a max of ' + server.max + ' players online: ' + server.here.join(', ');
     if (known && said) return player(server, { do: known, name: rest[0] });
-    if (word === 'weather' && ['clear', 'rain', 'thunder'].includes(rest[0])) { server.outside.weather = rest[0] === 'thunder' ? 'storm' : rest[0]; return 'Set the weather to ' + rest[0]; }
+    if (word === 'weather' && ['clear', 'rain', 'thunder'].includes(rest[0])) return 'Set the weather to ' + rest[0];
+    const does = { startrain: 'Rain started', stoprain: 'Rain stopped', startstorm: 'Thunderstorm started', stopweather: 'Weather stopped', chopper: 'Chopper launched', gunshot: 'Gunshot fired', lightning: 'Lightning triggered',
+      createhorde: 'Horde spawned.', additem: 'Item added.', addvehicle: 'Vehicle spawned.' }[word];
+    if (server.id === 'zomboid' && does) return does;
     if (word === 'seed') return 'Seed: [20261224]';
-    return 'in this demo the console knows list, say, weather, kick and ban. on your own server it\'s the game\'s real console.';
-  }
-  const DAY = { minecraft: 1200, zomboid: 5400 };  // seconds
-  function event(server, { do: what }) {
-    const { outside } = server, sky = { rain: 'rain', storm: 'storm', snow: 'snow', clear: 'clear' }[what], hour = EVENTS[server.id].flatMap((group) => group.list).find((one) => one.id === what)?.hour;
-    if (sky) outside.weather = sky;
-    if (hour !== undefined) { outside.hour = hour; server.began = Date.now(); }
-    return { ok: true };
+    return 'in this demo the console only knows a few commands, like list, say, weather, kick and ban. on your own server it\'s the game\'s real console.';
   }
 
   // ---------- mods and worlds ----------
@@ -373,7 +369,6 @@
       if (what === 'state') return state(server, asked('cursor'));
       if (what === 'events') return { events: server.events };
       if (what === 'history') return server.history;
-      if (what === 'outside') return { ...server.outside, hour: (server.outside.hour + (Date.now() - server.began) / 1000 / DAY[server.id] * 24) % 24 };
       if (what === 'person') return server.people[asked('player')] || { played: 0, first: null, deaths: 0, travelled: 0, visits: [] };
       if (what === 'search') return { more: false, lines: server.lines.filter((line) => line.text.toLowerCase().includes(asked('q').toLowerCase()) && (asked('in') !== 'chat' || line.chat)).reverse() };
       refuse('not found', 404);
@@ -384,7 +379,6 @@
     if (what === 'rule') { fillSettings(); rules[body.rule] = body.value; return {}; }
     if (what === 'player') return { reply: player(server, body) };
     if (what === 'command') return { reply: command(server, body.command) };
-    if (what === 'event') return event(server, body);
     if (what === 'lock') { server.locked = [...server.locked.filter((key) => key !== body.key), ...(body.on ? [body.key] : [])]; return { locked: server.locked }; }
     if (what === 'whenempty') { server.waits = body.on ? { since: null, wait: server.state.empty_wait } : null; return {}; }
     if (what === 'times') { backups.hours = [...body.hours].sort((a, b) => a - b); return { ok: true, hours: backups.hours }; }

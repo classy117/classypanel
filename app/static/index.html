@@ -157,15 +157,14 @@
     </nav>
 
     <div id="mainPage" class="page">
-    <div class="row"><h2>activity</h2></div>
-    <section class="activity glass">
-    <button id="eventsOpen" class="plain outside strip" type="button" aria-haspopup="dialog" aria-describedby="overNow" aria-label="actions" title="actions" hidden><canvas id="overView" aria-hidden="true"></canvas><span id="overNow" class="now"></span><svg class="more" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></button>
+    <section class="activity glass" aria-label="How it's doing">
     <dl class="stats">
       <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
-      <div><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd><dd id="names" class="names"></dd></div>
-      <div><dt>server memory</dt><dd id="memory"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
+      <div><dt>players</dt><dd id="players"></dd></div>
+      <div><dt>server memory</dt><dd id="memory"></dd></div>
       <div><dt>disk used</dt><dd id="disk"></dd></div>
     </dl>
+    <div id="names" role="group" aria-label="Who's online"></div>
     </section>
     <div class="columns">
       <div id="place" class="place"><section id="console" class="console room">
@@ -233,6 +232,13 @@
       </section></div>
       </div>
     </div>
+    <section id="lately">
+      <div class="row"><h2>last 24 hours</h2></div>
+      <dl class="stats glass">
+        <div><dt>players</dt><dd id="playersGraph" class="names graph" hidden></dd></div>
+        <div><dt>server memory</dt><dd id="memoryGraph" class="names graph" hidden></dd></div>
+      </dl>
+    </section>
     </div>
 
     <div id="playersPage" class="page" hidden>
@@ -646,22 +652,6 @@
   <div class="row"><h2 id="notesTitle">patch notes</h2><button id="notesClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
   <div id="notesList"></div>
 </dialog>
-<dialog id="events" class="glass" aria-labelledby="eventsTitle">
-  <div class="row"><h2 id="eventsTitle">actions</h2><button id="eventsClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-  <small id="eventsAbout">things you can make happen in the world, right now.</small>
-  <div class="outside"><canvas id="eventsView" aria-hidden="true"></canvas><p id="eventsSaid" role="status"></p><p id="eventsNow" class="now"></p></div>
-  <div id="eventsList"></div>
-  <form id="eventStep" hidden>
-    <button id="eventBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>all actions</button>
-    <h3 id="eventName" tabindex="-1"></h3>
-    <small id="eventAbout"></small>
-    <div id="eventWhatBox"><input id="eventFind" type="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="60"><div id="eventWhat" class="picks-of"></div></div>
-    <div id="eventWhoBox"><h4>who?</h4><div id="eventWho" class="picks-of"></div></div>
-    <div id="eventLevelBox"><h4 id="eventLevelAsk"></h4><div id="eventLevels" class="picks-of"></div></div>
-    <div class="foot"><button id="eventGo" class="btn solid" type="submit"></button></div>
-  </form>
-</dialog>
-<canvas id="eventsStage" popover="manual" aria-hidden="true"></canvas>
 <dialog id="confirm" class="glass" aria-labelledby="confirmTitle" aria-describedby="confirmText">
   <h2 id="confirmTitle"></h2>
   <p id="confirmText"></p>
@@ -675,29 +665,6 @@
 <script src="/minecraft.js"></script>
 <script src="/zomboid.js"></script>
 <script src="/settings.js"></script>
-<script src="/events.js"></script>
-<script src="/stage.js"></script>
-<script src="/cast.js"></script>
-<script src="/journey.js"></script>
-<script src="/town.js"></script>
-<script src="/meadow.js"></script>
-<script src="/places.js"></script>
-<script src="/vistas.js"></script>
-<script src="/villages.js"></script>
-<script src="/house.js"></script>
-<script src="/mine.js"></script>
-<script src="/quiet.js"></script>
-<script src="/play.js"></script>
-<script src="/towntales.js"></script>
-<script src="/meadowtales.js"></script>
-<script src="/housetales.js"></script>
-<script src="/placetales.js"></script>
-<script src="/minetales.js"></script>
-<script src="/quiettales.js"></script>
-<script src="/trips.js"></script>
-<script src="/gifts.js"></script>
-<script src="/shows.js"></script>
-<script src="/view.js"></script>
 <script src="/app.js"></script>
 <link rel="prefetch" as="script" href="/names.js" id="namesFile">
 <script src="/commands.js"></script>

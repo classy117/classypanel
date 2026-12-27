@@ -71,8 +71,9 @@ if [ -e /opt/classypanel/static/names.js ] && [ ! -e /var/lib/classypanel-lists/
   install -m 644 -o classypanel -g classypanel /opt/classypanel/static/commands.js /opt/classypanel/static/names.js /var/lib/classypanel-lists/now/
   echo 0 | install -m 644 -o classypanel -g classypanel /dev/stdin /var/lib/classypanel-lists/now/version
 fi
-rm -f /opt/classypanel/static/commands.js /opt/classypanel/static/names.js
-rm -f /opt/classypanel/static/blocks.js /opt/classypanel/static/scenes.js /opt/classypanel/static/moments.js  # the drawings before 2.0
+for file in /opt/classypanel/static/*.js; do  # and scripts an older version had, which nothing uses any more
+  [ -e "app/static/${file##*/}" ] || rm -f "$file"
+done
 install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh deploy/mc-save.sh deploy/mc-tell.sh deploy/send-backup.sh deploy/download-backup.sh \
   deploy/build-minecraft.sh deploy/build-zomboid.sh deploy/backup-times.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
 install -m 644 deploy/release-signers /opt/classypanel/release-signers  # the key releases from GitHub must be signed with

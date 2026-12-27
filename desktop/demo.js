@@ -40,10 +40,10 @@
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
     const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
-    return { ...s, servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'copies', 'schedule', ...(server.id === 'minecraft' ? ['updates'] : [])],
+    return { ...s, servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', ...(server.id === 'minecraft' ? ['updates'] : [])],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
-      memory: { ...s.memory, used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
+      memory: { ...s.memory, limit: (server.has || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: 15, total: 16, used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
       log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, locked: server.locked, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
   }
@@ -113,6 +113,7 @@
   function goOn(server, names) {
     Object.assign(server, { status: 'online', since: Date.now() });
     say(server, 'Done! The server is online.');
+    server.has = server.gb;
     note(server, 'the server started');
     names.forEach((name, i) => later(3 + i * 3, () => join(server, name)));
   }
@@ -205,6 +206,9 @@
     datapacks: ['armor statues', 'coordinates hud', 'double shulker shells', 'fast leaf decay', 'graves', 'more mob heads', 'multiplayer sleep'].map((name) => item(name + ' v2.0.zip', name, '2.0.0', { made: '26.4' })),
     worlds: [{ name: 'world', now: true, size: 3900000000, played: Date.now(), version: game, hardcore: false }, { name: 'creative plots', now: false, size: 210000000, played: Date.now() - 40 * 86400000, version: '26.3', hardcore: false }] };
   addons.mods[2].on = false;
+  const configs = { 'config/ferritecore.mixin.properties': '# replace the way blocks look up their neighbors\nreplaceNeighborLookup = true\n# share the shapes of blocks that look the same\ndeduplicateShapes = true\n',
+    'config/spark/config.json': '{\n  "backgroundProfiler": false\n}\n', 'config/fabric_loader_dependencies.json': '{\n  "version": 1,\n  "overrides": {}\n}\n' };
+  addons.configs = [{ path: 'config/ferritecore.mixin.properties', of: addons.mods[1].file }, { path: 'config/spark/config.json', of: addons.mods[5].file }, { path: 'config/fabric_loader_dependencies.json', of: null }];
   const extras = () => ({ ...addons, trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
   const drop = (kind, file) => { addons.pending = addons.pending.filter((one) => one.kind !== kind || (one.file !== file && one.replaced !== file)); };
   function goIn() {
@@ -284,6 +288,10 @@
     const { op, kind, file } = body;
     if (op === 'players') return { ...server.list, join: { address: '192.168.1.20', port: server.id === 'zomboid' ? '16261' : 25565, password: false } };
     if (server.id === 'zomboid') refuse(NOT_HERE, 403);
+    if (body.path && configs[body.path] !== undefined) {
+      if (op === 'write') configs[body.path] = body.text;
+      return { path: body.path, mark: 'demo', text: configs[body.path], versions: [], locked: false };
+    }
     if (op === 'read' || op === 'write') {
       fillSettings();
       if (body.path !== 'server.properties') refuse(NOT_HERE, 403);
@@ -418,6 +426,7 @@
     if (what === 'command') return { reply: command(server, body.command) };
     if (what === 'lock') { server.locked = [...server.locked.filter((key) => key !== body.key), ...(body.on ? [body.key] : [])]; return { locked: server.locked }; }
     if (what === 'whenempty') { server.waits = body.on ? { since: null, wait: server.state.empty_wait } : null; return {}; }
+    if (what === 'memory') { server.gb = body.gb; return { ok: true, gb: body.gb }; }
     if (what === 'times') { backups.hours = [...body.hours].sort((a, b) => a - b); return { ok: true, hours: backups.hours }; }
     if (what === 'schedule') { server.plan = body.on ? { day: body.day, hour: body.hour } : null; return { restarts_at: server.plan }; }
     if (what === 'copies') {

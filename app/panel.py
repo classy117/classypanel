@@ -54,6 +54,7 @@ BUILDS = {"minecraft": ("mc-build", "build.json", "https://aka.ms/MinecraftEULA"
 # When backups run: a drop-in next to each backup timer, which classypanel-backup-times.service writes as root.
 UNIT_DIR = os.environ.get("CLASSYPANEL_UNIT_DIR", "/etc/systemd/system")
 TIMES_UNIT = "classypanel-backup-times.service"
+MEMORY_UNIT = "classypanel-memory.service"  # and how much memory a server may use
 COPIES_UNIT = "classypanel-copies.service"
 PAIR_SECONDS = 600  # how long a pairing code works
 SELF_UPDATE_UNIT, SELF_UPDATE_TAG = "classypanel-self-update.service", "classypanel-update"  # updates of the panel itself, from GitHub
@@ -650,7 +651,7 @@ def abilities(server):
     can = games.of(server).can
     have = {"power": server.get("unit"), "count": server.get("players") in games.KINDS, "console": server.get("rcon_port"), "chat": "log" in can or "chat" in can and server.get("options_socket"),
             "rules": "rules" in can and server.get("rcon_port"), "players": "players" in can and (server.get("files_socket") or server.get("options_socket")), "files": server.get("files_socket"), "updates": server.get("updates_socket"),
-            "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "copies": server.get("copy_tag"),
+            "backups": server.get("backup_unit"), "restore": server.get("restore_unit"), "times": backup_timer(server), "memory": chosen_memory(server), "copies": server.get("copy_tag"),
             "download": server.get("download_socket") and os.path.exists(server["download_socket"]), "schedule": "schedule" in can,
             "options": server.get("options_socket"), "workshop": server.get("options_socket") and server.get("workshop_socket")}
     return [name for name, there in have.items() if there] if server.get("unit") else []
@@ -660,6 +661,25 @@ def backup_timer(server):
     """The timer that starts this server's backups, if it's the one that does. Backups that cron makes can't be moved from here."""
     timer = server.get("backup_timer") or (server.get("backup_unit") or "").replace(".service", ".timer")
     return timer if timer.endswith(".timer") and os.path.exists(os.path.join(UNIT_DIR, "timers.target.wants", timer)) else None
+
+
+def chosen_memory(server):
+    """How much memory the game gets the next time it starts, in GB, or None if that can't be told. memory.sh writes it."""
+    unit, zomboid = server.get("unit") or "", server.get("players") == "zomboid"
+    found = None
+    for path in (os.path.join(UNIT_DIR, unit), os.path.join(UNIT_DIR, unit + ".d", "classypanel-memory.conf")) if unit else ():
+        with contextlib.suppress(OSError), open(path) as f:
+            shape = r"^MemoryMax=(\d+)([GgMm])$" if zomboid else r"^ExecStart=.*\s-Xmx(\d+)([GgMm])\s"
+            found = (re.findall(shape, f.read(), re.M) or [found])[-1]
+    if not found:
+        return None
+    gb = int(found[0]) / (1 if found[1] in "Gg" else 1024) - (2 if zomboid else 0)  # Zomboid's limit has 2 GB on top of what the game gets
+    return round(gb, 1) if gb > 0 else None
+
+
+def most_memory(server):
+    """The most a server can get here. The computer needs some for itself."""
+    return memory_total() - (2 if server.get("players") == "zomboid" else 1)
 
 
 def backup_hours(server):
@@ -1391,6 +1411,8 @@ class Panel:
         used, limit = process_memory(info.get("MainPID", "0"))
         disk = os.statvfs(server.get("disk", "/"))
         result["memory"] = {"used": used, "limit": limit}
+        if chosen := chosen_memory(server):
+            result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=most_memory(server), total=memory_total())
         result["disk"] = {"used": (disk.f_blocks - disk.f_bfree) * disk.f_frsize,
                           "total": disk.f_blocks * disk.f_frsize}
         minecraft, talks = "log" in games.of(server).can, "chat" in abilities(server)
@@ -1598,6 +1620,22 @@ class Panel:
         note(server, "set the backups to " + ", ".join(f"{h:02}:00" for h in hours))
         return {"ok": True, "hours": hours}
 
+    def set_memory(self, server, body):
+        """How much memory the game may use from its next start on. classypanel-memory.service reads the answer as root, and checks it again."""
+        gb = body.get("gb")
+        if not chosen_memory(server):
+            raise Problem("this server's memory isn't set in a way the panel knows, so it can't be changed here.", 409)
+        if type(gb) is not int or not (2 if server.get("players") == "zomboid" else 1) <= gb <= most_memory(server):
+            raise Problem("bad request", 400)
+        path = os.path.join(os.path.dirname(SESSION_FILE), "memory.json")
+        with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"unit": server["unit"], "gb": gb}, f)
+        os.replace(path + ".new", path)
+        if systemctl("start", MEMORY_UNIT, 60):
+            raise Problem("the memory didn't change. " + (last_problem("classypanel-memory") or "try again in a moment."), 500)
+        note(server, f"set the memory to {gb} gb")
+        return {"ok": True, "gb": gb}
+
     def act(self, ident, action, body):
         server = self.server(ident)
         if action == "build":
@@ -1608,6 +1646,9 @@ class Panel:
         if action == "times":
             with self.action_lock:
                 return self.set_times(server, body)
+        if action == "memory":
+            with self.action_lock:
+                return self.set_memory(server, body)
         if action == "schedule":
             return self.plan_restarts(server, body)
         if action == "options":

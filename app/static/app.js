@@ -768,6 +768,8 @@ function draw(data) {
   $('copiesBox').hidden = !(data.backups && data.can?.includes('copies'));
   $('planBox').hidden = !data.can?.includes('schedule');
   $('backupsBox').hidden = $('timesBox').hidden && $('copiesBox').hidden && $('planBox').hidden;
+  $('memoryBox').hidden = !data.can?.includes('memory');
+  if (!$('memoryBox').hidden) drawMemory(m); else if (partShown === 'memory') showPart('');
   if (!$('timesBox').hidden) drawTimes(data.backups);
   if (!$('planBox').hidden) drawPlan(data.restarts_at);
   $('views').hidden = !data.files && !data.can?.includes('options');
@@ -844,6 +846,7 @@ function switchTo(id) {
   showWorldForm(false);
   closeLink();
   closeFind();
+  closeModSet();
   hideOld(true);
   historyAt = 0;
   wasOffline = extras = power = saving = null;
@@ -942,6 +945,33 @@ $('times').onchange = async () => {
   } finally {
     $('times').disabled = false;
   }
+};
+
+// How much memory the game gets. It's Java's, so it only changes when the game starts.
+const memoryAdvice = (n, m) => (n > m.total * .75 ? 'that leaves ' + String(+(m.total - n).toFixed(1)) + ' gb for the rest of this computer. it can get slow if that\'s not enough.' :
+  last.id === 'zomboid' ? (n < 4 ? 'enough for a few friends.' : n < 7 ? 'good for a group of friends, with some mods.' : 'for many players or a lot of mods.') :
+    n < 3 ? 'enough for a few friends without mods.' : n < 6 ? 'good for a group of friends, with some mods.' : 'for many players or a lot of mods.');
+function drawMemory(m) {
+  const pick = $('memoryPick');
+  setText('memorySum', m.chosen + ' gb.');
+  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - m.chosen) < 0.06;
+  if (pick === document.activeElement || pick.disabled) return;  // not while it's being picked or saved
+  const choices = [...new Set([...Array.from({ length: Math.max(0, m.most - m.least + 1) }, (_, i) => m.least + i), m.chosen])].sort((a, b) => a - b);
+  if ([...pick.options].map((o) => o.value).join() !== choices.join()) pick.replaceChildren(...choices.map((n) => new Option(n + ' gb', String(n))));
+  pick.value = String(m.chosen);
+  setText('memoryNote', 'this computer has ' + m.total + ' gb. ' + memoryAdvice(m.chosen, m));
+}
+$('memoryPick').onchange = async () => {
+  const pick = $('memoryPick'), gb = Number(pick.value), on = last.memory.used;
+  pick.disabled = true;
+  try {
+    await api('/api/' + current + '/memory', { gb });
+    last.memory.chosen = gb;
+    toast(on ? gb + ' gb from the next restart on' : gb + ' gb from the next start on');
+  } catch (error) { failed(error); }
+  pick.disabled = false;
+  pick.blur();
+  drawMemory(last.memory);
 };
 
 // A restart every day or week. It waits until nobody is online, like "restart when empty".
@@ -1757,6 +1787,7 @@ function failed(error) { if (error.status === 401) showLogin(); else showProblem
 function dirty() { return settingsDirty(); }
 
 function leaveEditor(then) {
+  if (modSetTyped()) return leaveModSet(() => { closeModSet(); leaveEditor(then); });
   if (!dirty()) return then();
   ask('leave without saving? your changes to the server settings will be lost.', 'discard changes', then, true);
 }
@@ -2210,7 +2241,7 @@ $('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'
 
 // The settings page is a list. With room for it, what you pick opens next to the list, and something is always open. On a phone each
 // line opens a page of its own. Never deeper than that. The names are for the address.
-const PARTS = { backups: 'backups', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
+const PARTS = { backups: 'backups', memory: 'memory', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
 const spotOf = (name) => PARTS[name] || name, partAt = (spot) => Object.keys(PARTS).find((key) => PARTS[key] === spot) || (isSection(spot) ? spot : '');  // the game's own sections have their id there
 const wide = matchMedia('(min-width: 900px)');  // style.css has the same number
 let part = '', partShown = '', partPushed = false;  // the one you picked, the one you see, and whether the browser's back button leads out of it
@@ -2228,7 +2259,7 @@ function placeParts() {
   $('rawLine').hidden = partShown === 'text' || (Boolean(partShown) && !wide.matches);
 }
 function showPart(name) {
-  const mine = (key) => (isSection(key) ? owner() : key in PARTS && (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(key === 'backups' && $('backupsBox').hidden));
+  const mine = (key) => (isSection(key) ? owner() : key in PARTS && (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(['backups', 'memory'].includes(key) && $(key + 'Box').hidden));
   if (name && !mine(name)) name = '';
   const was = partShown;
   part = name;
@@ -3418,7 +3449,9 @@ function drawExtras(data) {
       else if (!wait && found.state === 'none' && !item.info.made) text.append(make('small', '', 'nothing on modrinth for minecraft ' + data.updates.game + '.'));
       if (wait) buttons.append(link('cancel', 'Cancel the change to ' + title, (button) => change({ op: 'cancel', kind, file: item.file }, button), ' danger'));
       else {
+        const sets = (data.configs || []).filter((one) => one.of === item.file).map((one) => one.path);
         const more = dots('Change ' + title, () => [
+          ...(sets.length && kind !== 'datapacks' ? [link('settings', 'Settings of ' + title, () => { closeMenu(); openModSet('settings of ' + title, sets); })] : []),
           link(item.on ? 'turn off' : 'turn on', (item.on ? 'Turn off ' : 'Turn on ') + title, () => change({ op: item.on ? 'off' : 'on', kind, file: item.file }, more)),
           link('remove', 'Remove ' + title, () => change({ op: 'remove', kind, file: item.file }, more))]);
         buttons.append(more);
@@ -3428,6 +3461,12 @@ function drawExtras(data) {
       return row;
     });
     listRows(kind, rows, quiet);
+  }
+  const other = (data.configs || []).filter((one) => !one.of).map((one) => one.path);
+  for (const button of [$('modsFiles'), $('pluginsFiles')]) {
+    button.hidden = !other.length;
+    button.textContent = count(other.length, 'other settings file');
+    button.onclick = () => openModSet('other settings files', other);
   }
 }
 
@@ -3767,6 +3806,71 @@ function takeIt(item, button, added) {
   }, 'adding…');
 }
 
+// ---------- the settings files of mods and plugins ----------
+
+let modSet = null;  // the file that's open: {path, text, mark, versions}
+const modSetTyped = () => Boolean(modSet) && $('modSetText').value !== modSet.text;
+function leaveModSet(then) {
+  if (!modSetTyped()) return then();
+  ask('leave without saving? what you changed in ' + modSet.path.split('/').pop() + ' is lost.', 'leave', () => { $('modSetText').value = modSet.text; then(); }, true);
+}
+function closeModSet() { modSet = null; $('modSetBox').hidden = true; $('modSetText').value = ''; }
+folded.push(() => { if (!modSetTyped()) closeModSet(); });
+$('modSetClose').onclick = () => leaveModSet(closeModSet);
+function openModSet(title, paths) {
+  leaveModSet(() => {
+    setText('modSetTitle', title);
+    const tail = (path) => path.split('/').slice(1).join('/') || path;
+    $('modSetPick').replaceChildren(...paths.map((path) => new Option(tail(path), path)));
+    $('modSetBox').hidden = false;
+    $('modSetBox').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' });
+    openModFile(paths[0]);
+  });
+}
+$('modSetPick').onchange = () => {
+  const path = $('modSetPick').value;
+  if (modSet) $('modSetPick').value = modSet.path;  // it only moves once it's sure
+  leaveModSet(() => { $('modSetPick').value = path; openModFile(path); });
+};
+function showModFile(file, note) {
+  modSet = file;
+  file.text = file.text.replace(/\r\n/g, '\n');  // a text box does that too
+  $('modSetText').value = file.text;
+  $('modSetText').scrollTop = 0;
+  $('modSetOld').hidden = !file.versions.length;
+  setText('modSetNote', note || 'the game reads this when it starts, so a change goes in at the next restart. every version you save over is kept.');
+}
+async function openModFile(path, version) {
+  const id = current;
+  modSet = null;
+  $('modSetText').value = '';
+  $('modSetText').disabled = true;
+  try {
+    const file = await files({ op: 'read', path });
+    if (id === current && $('modSetPick').value === path) showModFile(file);
+  } catch (error) { if (error.status === 401) failed(error); else setText('modSetNote', error.message); }
+  $('modSetText').disabled = false;
+}
+$('modSetSave').onclick = () => modSet && spin($('modSetSave'), async () => {
+  const id = current;
+  try {
+    const file = await files({ op: 'write', path: modSet.path, text: $('modSetText').value, mark: modSet.mark });
+    if (id !== current) return;
+    const at = $('modSetText').scrollTop;
+    showModFile(file);
+    $('modSetText').scrollTop = at;
+    toast('saved. it goes in at the next ' + (last.status === 'offline' ? 'start' : 'restart'));
+  } catch (error) { if (error.status === 401) failed(error); else setText('modSetNote', error.message); }
+}, 'saving…');
+// It only fills in the text, so you can look at it first. Saving puts it back.
+$('modSetOld').onclick = () => spin($('modSetOld'), async () => {
+  try {
+    const old = await files({ op: 'read', path: modSet.path, version: modSet.versions[0] });
+    $('modSetText').value = old.text.replace(/\r\n/g, '\n');
+    setText('modSetNote', 'this is from ' + day(modSet.versions[0]) + ', ' + clock(modSet.versions[0]) + '. press save to use it again.');
+  } catch (error) { failed(error); }
+});
+
 function choose(kind) {
   $('picker').accept = kind === 'datapacks' ? '.zip' : '.jar';
   $('picker').value = '';
@@ -3954,4 +4058,4 @@ function applyChanges() {
   ask($('pendingRestart').textContent.trim() + '?' + (extras.setup && extras.next && extras.next.version !== extras.setup.version ? ' the backup it makes first is kept, because a world can\'t go back to an older minecraft version.' : '') + (players && names ? ' ' + names.replace(/, ([^,]*)$/, ' and $1') + (players === 1 ? ' is' : ' are') + ' online and will get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + ' first.' : who() + counted()), 'yes', () => spin($('pendingRestart'), () => act('apply', { players }), 'getting started…'));
 }
 startSettings();
-window.addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });
+window.addEventListener('beforeunload', (event) => { if (dirty() || modSetTyped()) event.preventDefault(); });

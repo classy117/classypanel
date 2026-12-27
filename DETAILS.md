@@ -212,6 +212,15 @@ hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/cla
 (then `sudo systemctl daemon-reload`) to go back to noon and midnight. By hand:
 `sudo /opt/classypanel/backup-times.sh minecraft-backup.timer 0,6,12,18`. Zomboid's work the same way.
 
+## memory
+
+How much memory a game may use is under "memory" in the settings. The panel can only start `classypanel-memory.service`, which runs
+`/opt/classypanel/memory.sh` as root: it checks the number again, writes it to `-Xmx` in `minecraft.service`, or to `/opt/zomboid/heap`
+and Zomboid's memory limit, and restarts nothing. The game gets it at its next start. By hand: `sudo /opt/classypanel/memory.sh minecraft.service 6`.
+Zomboid can only get less while it's off, because systemd would hold it to the lower limit right away.
+
+## backup downloads
+
 "Download" in a backup's menu sends the file to the browser. The panel itself can't read the backups:
 `classypanel-download.socket` starts `download-backup.sh` as the `minecraft` user for each one, which can read the two backup folders
 and change nothing. The whole world is in a backup, so only the owner can do this, never a helper and never at the friends' address.
@@ -310,6 +319,13 @@ join from anywhere". It's a program of its own, which runs as a throwaway user a
 - If the provider shares one address between homes, no router can let players in, and the page says so.
 
 What's kept is in `/var/lib/classypanel-sessions/far.json`.
+
+### settings files of mods and plugins
+
+- They're the text files in `config` and `plugins`, and with Paper also `bukkit.yml` and `spigot.yml`. "settings" in the menu of a mod opens the ones that are named after it. The rest are under the list, as "other settings files".
+- The game reads them when it starts, so a change goes in at the next restart. Unlike a new mod, it isn't test started first.
+- The version you save over is kept, and "bring back the version before" fills it in again.
+- A json file with a typo isn't saved. One that had comments in it already is, because then its mod can read those.
 
 ## mod updates
 

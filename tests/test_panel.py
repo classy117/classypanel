@@ -2278,6 +2278,25 @@ esac""")
         self.assertIn("needed-1.jar", [c["file"] for c in reply["pending"]])
         self.assertEqual(self.updates("add", id="needed")[0], 404)
 
+    def test_settings_files_of_mods(self):
+        os.makedirs(f"{self.base}/server/config/spark/deep")
+        self.file("config/lithium-server.toml", "x = 1\n")
+        self.file("config/spark/deep/c.json", "{ // a comment\n}")
+        self.file("config/spark/data.db", "x")
+        self.file("config/.hidden.json", "{}")
+        os.symlink("/etc/hostname", f"{self.base}/server/config/link.txt")
+        found = {one["path"]: one["of"] for one in self.extras()["configs"]}
+        self.assertEqual(found["config/lithium-server.toml"], "lithium-1.jar")
+        self.assertEqual(found["config/spark/deep/c.json"], "spark.jar")
+        self.assertIsNone(found["config/a.json"])
+        self.assertFalse([path for path in found if "etc" in path or "link" in path or "hidden" in path or path.endswith(".db")], found)
+        for path in found:
+            self.assertEqual(self.do("read", path=path)[0], 200, path)  # whatever is listed can be opened
+        opened = self.do("read", path="config/spark/deep/c.json")[1]
+        self.assertEqual(self.do("write", path="config/spark/deep/c.json", text="{ // another\n}", mark=opened["mark"])[0], 200)  # it had comments already
+        opened = self.do("read", path="config/a.json")[1]
+        self.assertEqual(self.do("write", path="config/a.json", text="{ // no\n}", mark=opened["mark"])[0], 422)
+
     def test_finding_something_new(self):
         status, found = self.updates("find", kind="mods", text="")
         self.assertEqual((status, found["more"], found["game"]), (200, True, "26.4"), found)
@@ -4808,6 +4827,78 @@ class TimesTest(unittest.TestCase):
         self.assertIn("isn't switched on", run({"timer": "minecraft-backup.timer", "hours": "6"}).stdout)
 
 
+class MemoryTest(unittest.TestCase):
+    """Memory picked on the page: the panel asks classypanel-memory.service, which checks it again as root."""
+    more_env = {}
+    UNIT = "[Service]\nUser=minecraft\nExecStart=/usr/bin/java -Xms5G -Xmx5G -jar server.jar nogui\nRestart=on-failure\n"
+
+    def settings(self, config):
+        os.makedirs(f"{self.dir}/units")
+
+    def memory(self):
+        state = self.ask("/api/state?server=minecraft")[1]
+        return "memory" in state["can"], state["memory"].get("chosen")
+
+    def test_the_page_picks_it(self):
+        self.sign_in()
+        self.assertEqual(self.memory(), (False, None))  # no unit that says it
+        self.assertEqual(self.ask("/api/minecraft/memory", {"gb": 1})[0], 409)
+        self.put("units/minecraft.service", self.UNIT)
+        self.assertEqual(self.memory(), (True, 5))
+        for bad in (None, 0, -1, "2", True, 1.5, 9999):
+            self.assertEqual(self.ask("/api/minecraft/memory", {"gb": bad})[0], 400, bad)
+        self.assertFalse(os.path.exists(f"{self.dir}/memory.json"))
+        self.assertEqual(self.ask("/api/minecraft/memory", {"gb": 1}), (200, {"ok": True, "gb": 1}))
+        with open(f"{self.dir}/memory.json") as f:
+            self.assertEqual(json.load(f), {"unit": "minecraft.service", "gb": 1})
+        with open(f"{self.dir}/calls") as f:
+            self.assertIn("--no-ask-password start classypanel-memory.service", f.read())
+        self.put("units/minecraft.service", self.UNIT.replace("5G", "5500M"))
+        self.assertEqual(self.memory(), (True, 5.4))
+
+    def test_the_root_side_checks_it_again(self):
+        d = self.dir
+        self.put("units/minecraft.service", self.UNIT)
+        self.put("command", "/usr/bin/java -Xmx5G -jar server.jar nogui\n")
+        self.put("meminfo", "MemTotal:       16000000 kB\n")
+        with open(f"{d}/config") as f:
+            config = json.load(f)
+        config["servers"].append({"id": "zomboid", "unit": "zomboid.service", "players": "zomboid"})
+        self.put("config", json.dumps(config))
+        env = {"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "CLASSYPANEL_CONFIG": f"{d}/config", "CLASSYPANEL_UNIT_DIR": f"{d}/units", "MEMORY_ANSWERS": f"{d}/memory.json",
+               "MC_COMMAND": f"{d}/command", "PZ_BASE": d, "MEMINFO": f"{d}/meminfo"}
+
+        def run(answer):
+            self.put("memory.json", json.dumps(answer))
+            return subprocess.run(["bash", f"{ROOT}/deploy/memory.sh"], capture_output=True, text=True, env=env)
+
+        def text(name):
+            with open(f"{d}/{name}") as f:
+                return f.read()
+        ran = run({"unit": "minecraft.service", "gb": 3})
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(text("units/minecraft.service"), self.UNIT.replace("5G", "3G"))  # and nothing else
+        self.assertEqual(text("command"), "/usr/bin/java -Xmx3G -jar server.jar nogui\n")
+        self.assertFalse(os.path.exists(f"{d}/memory.json"))  # used once
+        for bad in ({"unit": "ssh.service", "gb": 3}, {"unit": "../minecraft.service", "gb": 3}, {"unit": "minecraft.service", "gb": 0}, {"unit": "minecraft.service", "gb": 15},
+                    {"unit": "minecraft.service", "gb": "4"}, {"unit": "minecraft.service", "gb": True}, {"unit": "zomboid.service", "gb": 1}, {"unit": "minecraft.service"}, {}):
+            ran = run(bad)
+            self.assertNotEqual(ran.returncode, 0, bad)
+            self.assertIn("ERROR", ran.stdout + ran.stderr, bad)
+        self.assertEqual(text("units/minecraft.service"), self.UNIT.replace("5G", "3G"))
+        self.put("units/minecraft.service", "[Service]\nExecStart=/opt/start.sh\n")
+        self.assertIn("isn't one I know", run({"unit": "minecraft.service", "gb": 3}).stderr)
+        self.put("systemctl", "#!/bin/bash\n[ \"$1\" = is-active ] && cat \"$FAKE/zactive\"\nexit 0\n")
+        self.put("zactive", "active")
+        self.assertEqual(run({"unit": "zomboid.service", "gb": 6}).returncode, 0)  # more is fine while it's on
+        self.assertEqual((text("heap"), "MemoryMax=8G" in text("units/zomboid.service.d/classypanel-memory.conf")), ("6g\n", True))
+        self.assertIn("Turn it off first", run({"unit": "zomboid.service", "gb": 3}).stderr)
+        self.assertEqual(text("heap"), "6g\n")
+        self.put("zactive", "inactive")
+        self.assertEqual(run({"unit": "zomboid.service", "gb": 3}).returncode, 0)
+        self.assertEqual((text("heap"), "MemoryMax=5G" in text("units/zomboid.service.d/classypanel-memory.conf")), ("3g\n", True))
+
+
 class CopiesTest(unittest.TestCase):
     """Computers that keep backup copies: the panel lists and adds them, copies.sh does it as root, and the
     Mac and Linux script makes the copies, against the real send-backup.sh."""
@@ -6349,7 +6440,7 @@ exit 0
             self.assertEqual(self.run_it(*args)[0], 1)
 
 
-for _test in (BuildTest, TimesTest, CopiesTest, HelpersTest, TwoStepTest, PanelUpdateTest, PairTest):
+for _test in (BuildTest, TimesTest, MemoryTest, CopiesTest, HelpersTest, TwoStepTest, PanelUpdateTest, PairTest):
     for _name in ("setUp", "launch", "stop", "put", "calls", "ask", "sign_in"):
         setattr(_test, _name, getattr(PanelTest, _name))
 for _test in (DoorTest,):  # with a set-up of its own

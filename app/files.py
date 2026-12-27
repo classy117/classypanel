@@ -162,6 +162,38 @@ def read(path, version=None):
             "locked": is_main_settings(path)}
 
 
+def configs(kinds=("mods", "plugins")):
+    """The settings files of mods and plugins, and which one each is from, as far as its name tells. [{"path", "of"}]"""
+    owners = {}
+    for kind in kinds:
+        for file, item in installed(kind).items():
+            for name in (item["info"].get("id"), item["info"].get("name")):
+                if name and (plain := re.sub(r"[^a-z0-9]", "", name.lower())):
+                    owners.setdefault((kind, plain), file)
+    found, seen_so_far = [], 0
+    for top, kind in (("config", "mods"), ("plugins", "plugins")):
+        for folder, inner, names in os.walk(os.path.join(SERVER, top)):
+            parts = os.path.relpath(folder, SERVER).split(os.sep)
+            inner[:] = sorted(n for n in inner if not n.startswith(".") and not os.path.islink(os.path.join(folder, n))) if len(parts) < 5 else []
+            seen_so_far += len(names) + len(inner)
+            if seen_so_far > 20_000:
+                return found
+            for name in sorted(names):
+                path, real = "/".join([*parts, name]), os.path.join(folder, name)
+                if name.startswith(".") or not name.lower().endswith(TEXT) or os.path.islink(real) or not 0 < os.path.getsize(real) <= MAX_TEXT:
+                    continue
+                first = parts[1] if len(parts) > 1 else name.rsplit(".", 1)[0]
+                # "lithium.properties", "voicechat/server.toml" and "terrablender-common.toml" belong to the mod they're named after
+                words = re.split(r"[-_. ]+", first.lower())
+                tries = ["".join(re.findall(r"[a-z0-9]", "".join(words[:n]))) for n in range(len(words), 0, -1)]
+                found.append({"path": path, "of": next((owners[kind, t] for t in tries if (kind, t) in owners), None)})
+                if len(found) >= 500:
+                    return found
+    if (setup_now() or {}).get("mode") == "paper":
+        found += [{"path": name, "of": None} for name in ("bukkit.yml", "spigot.yml") if os.path.isfile(os.path.join(SERVER, name))]
+    return found
+
+
 def check(path, text):
     """Catch a typo before it stops the server from starting."""
     try:
@@ -184,7 +216,12 @@ def write(path, text, mark):
     shown = show(path, old)
     if "\r\n" not in shown:
         text = text.replace("\r\n", "\n")
-    check(path, text)
+    try:
+        check(path, shown)
+    except Problem:  # it had something in it that json doesn't know, such as comments, and its mod can read that
+        pass
+    else:
+        check(path, text)
     if is_main_settings(path):
         for line in text.splitlines():
             key = re.split(r"[=:]", line, maxsplit=1)[0]
@@ -448,7 +485,7 @@ def installed(kind):
 def extras():
     changes = load("pending.json", [])
     result = {"pending": changes, "undo": bool(load("last.json", [])), "mark": mark(), "test": load("test.json", None),
-              "setup": setup_now(), "next": load("setup.json", None), "problems": problems(), "worlds": worlds()}
+              "setup": setup_now(), "next": load("setup.json", None), "problems": problems(), "worlds": worlds(), "configs": configs()}
     for kind in KINDS:
         result[kind] = sorted(installed(kind).values(), key=lambda i: (i["info"].get("name") or i["file"]).lower())
     result["pending"] = [{**c, "info": {**(describe(waiting(c["kind"], c["file"])) if c["do"] == "add" and os.path.isfile(waiting(c["kind"], c["file"])) else {}),

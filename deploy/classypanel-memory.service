@@ -1,0 +1,9 @@
+[Unit]
+Description=Change how much memory a game server may use, as chosen on the panel
+
+[Service]
+Type=oneshot
+# Reads the answer the panel left, checks it again, and writes it where that server's start command gets it.
+ExecStart=/opt/classypanel/memory.sh
+SyslogIdentifier=classypanel-memory
+TimeoutStartSec=1min

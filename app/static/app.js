@@ -762,6 +762,8 @@ function draw(data) {
   }
   const m = data.memory;
   setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
+  if ($('memoryBar').dataset.of !== data.id) { $('memoryBar').dataset.of = data.id; memoryDay = false; }
+  drawMemoryBar(m);
   drawDisk(data.disk);
   $('backups').hidden = !data.backups;
   if (logsFor !== data.id) { logsFor = data.id; loadLogs(true); }
@@ -2406,13 +2408,73 @@ async function loadHistory() {
     const { points, every } = await api('/api/' + id + '/history');
     if (id !== current) return;
     const size = (n) => gb(n) + ' gb', limit = last.memory.limit;
-    graph($('playersGraph'), points.map((p) => [p[0], p[2]]), every, { top: (most) => Math.max(most, 4), steps: true, say: String, sum: (low, most) => (most ? 'last 24 hours: up to ' + most : 'nobody in the last 24 hours') });
+    hourly($('playersGraph'), points.map((p) => [p[0], p[2]]));
     graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? '' : gb(low) + ' to ') + size(most) });
+    memoryDay = !$('memoryGraph').hidden;
+    drawMemoryBar(last.memory);
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
+// Memory is a part of a fixed total, so it's a strip like the disk's. A press shows how it went the last day instead, in the same place.
+let memoryDay = false, memoryShown = '';
+function drawMemoryBar(m) {
+  const open = memoryDay && localStorage.getItem('memoryDay') === 'yes', full = m.used && m.limit ? Math.min(1, m.used / m.limit) : 0;
+  const key = [open, memoryDay, m.limit ? 'limit' : '', Math.round(full * 200)].join();
+  if (key === memoryShown) return;
+  memoryShown = key;
+  $('memoryBar').hidden = false;
+  $('memoryCell').classList.toggle('open', open);
+  const flip = make('button', 'plain words', open ? 'close' : 'last 24 hours'), box = make('div', 'roombar'), strip = make('div', 'strip'), piece = make('i', 'one');
+  flip.type = 'button';
+  flip.setAttribute('aria-expanded', String(open));
+  flip.setAttribute('aria-label', open ? 'close the memory of the last 24 hours' : 'show the memory of the last 24 hours');
+  flip.onclick = () => { if (open) localStorage.removeItem('memoryDay'); else localStorage.setItem('memoryDay', 'yes'); drawMemoryBar(last.memory); $('memoryBar').querySelector('button').focus({ preventScroll: true }); };
+  piece.style.width = full * 100 + '%';
+  strip.setAttribute('aria-hidden', 'true');
+  if (full) strip.append(piece);
+  box.append(strip);
+  $('memoryBar').replaceChildren(...(memoryDay ? [flip] : []), ...(open || !m.limit ? [] : [box]));
+}
+
+// Whole people, so a bar for each hour: the most that were on at once. The last one is this hour. An hour without a bar has a low mark if
+// nobody was on, and nothing at all if the server was off.
+function hourly(box, points) {
+  const now = new Date();
+  now.setMinutes(0, 0, 0);
+  const first = now.getTime() / 1000 - 23 * 3600, hours = Array(24).fill(null);
+  for (const [time, value] of points) {
+    const at = Math.floor((time - first) / 3600);
+    if (value !== null && at >= 0 && at < 24) hours[at] = Math.max(hours[at] || 0, value);
+  }
+  box.hidden = hours.filter((one) => one !== null).length < 3;
+  if (box.hidden) return box.replaceChildren();
+  const most = Math.max(...hours), high = Math.max(most, 4), usual = most ? 'last 24 hours: up to ' + most : 'nobody in the last 24 hours';
+  const plot = make('div', 'plot bars'), words = make('small', '', usual), ends = make('div', 'ends');
+  const bars = hours.map((value) => { const bar = make('i', value ? 'some' : value === 0 ? 'none' : ''); if (value) bar.style.height = Math.max(12, value / high * 100) + '%'; return bar; });
+  ends.append(make('span', '', '24 hours ago'), make('span', '', 'now'));
+  ends.setAttribute('aria-hidden', 'true');
+  let at = 23;
+  const show = (i) => {
+    at = Math.max(0, Math.min(23, i));
+    bars.forEach((bar, one) => bar.classList.toggle('at', one === at));
+    words.textContent = (at === 23 ? 'this hour' : 'after ' + clock((first + at * 3600) * 1000)) + ': ' + (hours[at] === null ? 'off' : hours[at] ? 'up to ' + hours[at] : 'nobody');
+  };
+  const rest = () => { at = 23; for (const bar of bars) bar.classList.remove('at'); words.textContent = usual; };
+  plot.onpointerdown = plot.onpointermove = (event) => { const area = plot.getBoundingClientRect(); show(Math.floor((event.clientX - area.left) / area.width * 24)); };
+  plot.onpointerleave = plot.onpointercancel = plot.onblur = rest;
+  plot.onkeydown = (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step) { event.preventDefault(); show(at + step); plot.setAttribute('aria-label', words.textContent); }
+  };
+  plot.tabIndex = 0;
+  plot.setAttribute('role', 'img');
+  plot.setAttribute('aria-label', usual);
+  plot.append(...bars);
+  box.replaceChildren(plot, words, ends);
+}
+
 // A small line under a number. Pointing at it, or the arrow keys, says what it was at that moment.
-function graph(box, points, every, { top, steps, say, sum }) {
+function graph(box, points, every, { top, say, sum }) {
   const known = points.filter(([, value]) => value !== null);
   box.hidden = known.length < 3;
   if (box.hidden) return box.replaceChildren();
@@ -2427,7 +2489,7 @@ function graph(box, points, every, { top, steps, say, sum }) {
     pieces.at(-1).push([x(time), y(value)]);
     before = time;
   }
-  const line = (piece) => piece.map(([a, b], i) => (!i ? 'M' : steps ? 'H' + a.toFixed(2) + 'V' : 'L') + (i && steps ? b.toFixed(1) : a.toFixed(2) + ' ' + b.toFixed(1))).join('');
+  const line = (piece) => piece.map(([a, b], i) => (i ? 'L' : 'M') + a.toFixed(2) + ' ' + b.toFixed(1)).join('');
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 100 40');
   svg.setAttribute('preserveAspectRatio', 'none');

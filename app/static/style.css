@@ -179,12 +179,24 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .graph .plot{grid-area:2/2;align-self:center;position:relative;height:30px;margin-top:4px;border-bottom:1px solid rgb(255 255 255/.14);cursor:crosshair;touch-action:pan-y}
 .graph svg{display:block;width:100%;height:100%}
 .graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
-.graph .area{fill:rgb(255 255 255/.07)}
+.graph .area{fill:rgb(255 255 255/.05)}
+/* a bar for each hour. the one of this hour is bright, like the number next to it */
+.graph .bars{display:flex;align-items:flex-end;gap:2px;margin-right:0;border:0}
+.graph .bars i{position:static;flex:1 1 0;width:auto;height:2px;max-width:10px;margin:0;border-radius:2px 2px 0 0;background:none;box-shadow:none}
+.graph .bars .none{background:rgb(255 255 255/.18)}
+.graph .bars .some{background:#777671}
+.graph .bars i:is(.some:last-child,.at){background:var(--ink)}
+.graph .ends{grid-area:3/2;display:flex;justify-content:space-between;margin-top:3px;font-size:12px;line-height:1.4;color:var(--faint)}
+.room-of.open .graph .plot{height:22px;margin-right:4px}
+.room-of:not(.open) #memoryGraph{display:none}
+#memoryBar button{grid-area:1/2;justify-self:end;align-self:center;margin:-12px -4px;font-size:14px;line-height:1.5}
+.room-of.open #memoryBar button{position:relative;z-index:1}
+.room-of.open #memoryGraph small{margin-right:50px}
 .graph i{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #111;pointer-events:none}
 :is(.graph,.disk) small{grid-area:1/2;justify-self:end;font-size:14px;text-transform:lowercase}
 /* the disk has a strip where the others have their line, with what's in it under both. what's free is at the top already */
-.disk :is(#diskBar:not([hidden]),.roombar){display:contents}
-.disk .strip{grid-area:2/2;align-self:center;margin-top:4px}
+.room-of :is(#memoryBar,#diskBar):not([hidden]),.room-of .roombar{display:contents}
+.room-of .strip{grid-area:2/2;align-self:center;margin-top:4px}
 .disk ul{grid-area:3/1/auto/-1;margin-top:3px}
 .disk li:has(.free){display:none}
 .disk small.low{color:var(--brand)}

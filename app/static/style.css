@@ -342,6 +342,15 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 /* a strip for something that has a fixed size, like memory: see roomBar */
 .roombar{display:grid;gap:10px}
+#confirmBar{margin:16px 0 14px}
+#memoryRoom{display:grid;gap:12px}
+#memoryBoth{color:var(--dim)}
+#memoryBoth.over{color:var(--brand)}
+#memoryRough{margin:10px var(--pad) 0;color:var(--dim);font-size:14px}
+#memoryBoth:empty{display:none}
+#memoryGuide .item>div{flex:1;min-width:0}
+#memoryGuide .amount{flex:none;white-space:nowrap}
+#memoryGuide .amount.off{color:var(--faint)}
 .roombar .strip{position:relative;display:flex;gap:2px;height:14px;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .roombar .strip i{flex:0 1 auto;min-width:3px;background:var(--part)}
 .roombar i.one{--part:var(--ink)}

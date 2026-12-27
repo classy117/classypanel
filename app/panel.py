@@ -150,7 +150,9 @@ MAX_VISITS = 100  # that are kept for each player
 VISITS_SECONDS = 3600  # how often the panel writes down who came and went, before the journal forgets
 ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plugins only on a Paper server
 # The steps the page shows for a long job, and how long each takes until we've seen it ourselves.
-STEPS = {"download": ("download what it needs", 20), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
+SPARE = 512 * 2 ** 20  # memory that stays free next to the games
+MEMORY_SOLD = (4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256)  # in GB, the way computers come
+STEPS = {"other": ("turn off the other server", 45), "download": ("download what it needs", 20), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
          "boot": ("start the copy with the changes", 35), "warning": ("warn the players", 30), "stop": ("save and stop the server", 10), "restart": ("save and restart the server", 15),
          "swap": ("put the changes in", 10), "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
 BACKUP_ID = re.compile(r"\d{4}(?:-\d\d){4}")
@@ -1224,6 +1226,8 @@ class Panel:
             raise Problem("the owner hasn't given you the full console, and this is part of it.", 403)
         if action == "stop":
             raise Problem("the owner hasn't given you the full console, and stopping the server is part of it. you can restart it.", 403)
+        if action == "start" and body.get("instead"):
+            raise Problem("the owner hasn't given you the full console, and turning a server off is part of it.", 403)
 
     def renew(self, token):
         """Using the panel keeps you signed in. True if the browser has to hear about it, which is once a day at most."""
@@ -1626,8 +1630,19 @@ class Panel:
         note(server, "set the backups to " + ", ".join(f"{h:02}:00" for h in hours))
         return {"ok": True, "hours": hours}
 
+    def memory_room(self):
+        """What the page needs to draw this computer's memory: the servers in the order of the tabs, and the size that all of them fit in."""
+        here = [one for one in self.servers.values() if one.get("unit")]
+        now = room.look([one["unit"] for one in here], SPARE)
+        servers = [{"id": one["id"], "name": one["name"], **now["each"][one["unit"]]} for one in here]
+        need = now["system"] + sum(one["most"] for one in servers)
+        # What's sold as 8 GB is a bit less for programs: the computer's own hardware keeps some.
+        return {"total": now["total"], "free": now["free"], "system": now["system"], "servers": servers, "enough": next((gb for gb in MEMORY_SOLD if gb * 2 ** 30 * .92 >= need), None)}
+
     def set_memory(self, server, body):
         """How much memory the game may use from its next start on. classypanel-memory.service reads the answer as root, and checks it again."""
+        if body.get("op") == "look":
+            return self.memory_room()
         gb = body.get("gb")
         if not chosen_memory(server):
             raise Problem("this server's memory isn't set in a way the panel knows, so it can't be changed here.", 409)
@@ -1640,7 +1655,7 @@ class Panel:
         if systemctl("start", MEMORY_UNIT, 60):
             raise Problem("the memory didn't change. " + (last_problem("classypanel-memory") or "try again in a moment."), 500)
         note(server, f"set the memory to {gb} gb")
-        return {"ok": True, "gb": gb}
+        return {"ok": True, "gb": gb, "room": self.memory_room()}
 
     def act(self, ident, action, body):
         server = self.server(ident)
@@ -1734,6 +1749,10 @@ class Panel:
             elif action in ("stop", "restart") and self.online_players(server, 3):
                 self.begin(server, "warning", self.run_power, action, why)
             elif action in ("start", "stop", "restart"):
+                if action == "start" and body.get("instead"):
+                    self.start_instead(server, body["instead"])
+                    note(server, "pressed start, and turned off " + " and ".join(self.servers[one]["name"] for one in body["instead"]) + " for it")
+                    return {"ok": True}
                 if action == "start":
                     self.need_room(server)
                 self.notice(server, action, why)
@@ -2959,11 +2978,66 @@ class Panel:
     def need_room(self, server):
         """Any number of servers can be on, as long as the memory is there. One too many could take the others down with it."""
         names = {other["unit"]: other["name"] for other in self.servers.values() if other is not server and other.get("unit")}
-        lack = room.short(server["unit"], list(names), 512 * 2 ** 20)
+        lack = room.short(server["unit"], list(names), SPARE)
         if lack:
             on = " and ".join(names[unit] for unit in lack[2])
             raise Problem(f"there isn't enough memory for {server['name']} right now. it may use {lack[0] / 2 ** 30:.1f} gb, and {lack[1] / 2 ** 30:.1f} gb is left while {on} is on. "
-                          "turn something off first, or give a game less memory.")
+                          "turn something off first, or give a game less memory.", room=self.memory_room(), instead=self.in_the_way(server, lack))
+
+    def in_the_way(self, server, lack):
+        """Which servers have to be off for this one, as few as it takes, and who is playing on them."""
+        now, off, left = room.look([one["unit"] for one in self.servers.values() if one.get("unit")], SPARE)["each"], [], lack[1]
+        on = [one for one in self.servers.values() if one.get("unit") in lack[2]]
+        for other in sorted(on, key=lambda one: (now[one["unit"]]["most"] < lack[0] - lack[1], now[one["unit"]]["most"])):
+            if left >= lack[0]:
+                break
+            left += now[other["unit"]]["most"]
+            players = self.status(other, unit_info(other["unit"]))["players"]
+            off.append({"id": other["id"], "name": other["name"], "online": players and players["online"], "names": (players or {}).get("names", [])[:20]})
+        return off
+
+    def start_instead(self, server, others):
+        """Turn the other servers off the way the stop button does, with its countdown if someone is on, and then start this one."""
+        if not isinstance(others, list) or not others or len(others) > 20 or any(not isinstance(one, str) or one == server["id"] or not self.servers.get(one, {}).get("unit") for one in others):
+            raise Problem("bad request", 400)
+        others = [self.servers[one] for one in others]
+        for other in others:
+            self.need_quiet(other)
+            if self.backing_up(other):
+                raise Problem(f"a backup of {other['name']} is running, and stopping it now could spoil that. try again when it's done, in about two minutes.")
+        self.begin(server, "other", self.run_instead, others)
+
+    def run_instead(self, server, job, others):
+        self.plan(server, job, "other", "starting")
+        job["steps"][0]["label"] = "turn off " + " and ".join(other["name"] for other in others)
+        self.go(job, "other")
+        for other in others:
+            with self.action_lock:
+                self.need_quiet(other)
+                if unit_info(other["unit"]).get("ActiveState") not in ("active", "activating", "reloading"):
+                    continue
+                if self.online_players(other, 3):
+                    self.begin(other, "warning", self.run_power, "stop", "")
+                else:
+                    self.notice(other, "stop")
+                    unit_action("stop", other["unit"])
+            note(other, f"stopped, to make room for {server['name']}")
+        end = time.time() + 300
+        while waiting := [other for other in others if unit_info(other["unit"]).get("ActiveState") in ("active", "activating", "reloading", "deactivating")]:
+            if stays := next((other for other in waiting if (self.jobs.get(other["id"]) or {}).get("cancelled") or (self.jobs.get(other["id"]) or {}).get("step") == "failed"), None):
+                raise CalledOff(f"{stays['name']} stays on, so {server['name']} didn't start.")
+            if time.time() > end:
+                raise Problem(f"{waiting[0]['name']} didn't turn off, so {server['name']} didn't start.")
+            time.sleep(server.get("poll_seconds", 2))
+        with self.action_lock:
+            self.need_room(server)
+            self.notice(server, "start")
+            self.go(job, "starting")
+            unit_action("start", server["unit"])
+        if not self.wait_online(server, time.time(), server.get("start_seconds", 240)):
+            raise Problem("the server hasn't come online. look at the console.")
+        self.close(job, "done")
+        job.update(step="done", done="the server is online.")
 
     def plan(self, server, job, *steps):
         """Set out the steps for the page. "seconds" is how long a finished one took, "expect" how long it usually takes."""

@@ -49,16 +49,27 @@ def used(info):
     return int(found[1]) if found else 0
 
 
+def look(units, spare=0):
+    """All of this computer's memory: how much there is, what the computer itself takes with everything that isn't a game, and what each
+    server may use at most, in bytes. The page draws this, and short() decides with it, so the two always agree. "spare" stays free."""
+    found, memory = ask(units), text("/proc/meminfo")
+    total, free = (int(re.search(name + r":\s+(\d+) kB", memory)[1]) * 1024 for name in ("MemTotal", "MemAvailable"))
+    each = {}
+    for unit in units:
+        info = found.get(unit, {})
+        has, may = used(info), most(info)
+        each[unit] = {"on": info.get("ActiveState") in ("active", "activating", "reloading"), "used": has, "most": max(has, may) if may else 0}
+    return {"total": total, "free": free, "system": max(0, total - free - sum(one["used"] for one in each.values())) + spare, "each": each}
+
+
 def short(unit, others, spare=0):
     """None if the server fits next to the others that are on. Otherwise what it may use, what's left for it, and which are on.
     With nothing else on, it always may start: then it's up to whoever chose its memory."""
-    found = ask([unit, *others])
-    mine, on = found.get(unit, {}), [one for one in others if found.get(one, {}).get("ActiveState") in ("active", "activating", "reloading")]
-    wants = most(mine)
+    now = look([unit, *others], spare)
+    on, wants = [one for one in others if now["each"][one]["on"]], now["each"][unit]["most"]
     if not on or not wants:
         return None
-    free = int(re.search(r"MemAvailable:\s+(\d+) kB", text("/proc/meminfo"))[1]) * 1024 + used(mine)
-    left = free - spare - sum(max(0, most(found[one]) - used(found[one])) for one in on)  # the others can still grow
+    left = now["total"] - now["system"] - sum(max(now["each"][one]["most"], now["each"][one]["used"]) for one in on)  # the others can still grow
     return None if wants <= left else (wants, max(0, left), on)
 
 

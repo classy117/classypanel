@@ -491,6 +491,8 @@ function ask(text, label, action, forGood, why, other) {
   $('confirmText').textContent = text.slice(cut).trim();
   $('confirmText').hidden = !$('confirmText').textContent;
   $('whyBox').hidden = !why;
+  $('confirmBar').hidden = true;
+  $('confirmYes').hidden = false;
   $('why').value = '';
   pickWhy();
   $('confirmYes').className = forGood ? 'btn danger' : label === 'yes' ? 'btn fills' : 'btn solid';
@@ -515,7 +517,7 @@ async function act(action, body) {
   buttons();
   let ok = false;
   try { await api('/api/' + current + '/' + action, body || {}); ok = true; }
-  catch (error) { if (error.status === 401) return showLogin(); showProblem(error.message); }
+  catch (error) { if (error.status === 401) return showLogin(); if (error.data && error.data.instead && error.data.instead.length && action === 'start') askRoom(error.data); else showProblem(error.message); }
   finally { busy = false; }
   await refresh();  // so a wheel turns until the new state is on screen
   return ok;
@@ -947,25 +949,79 @@ $('times').onchange = async () => {
   }
 };
 
-// How much memory the game gets. It's Java's, so it only changes when the game starts.
-const memoryAdvice = (n, m) => (n > m.total * .75 ? 'that leaves ' + String(+(m.total - n).toFixed(1)) + ' gb for the rest of this computer. it can get slow if that\'s not enough.' :
-  last.id === 'zomboid' ? (n < 4 ? 'enough for a few friends.' : n < 7 ? 'good for a group of friends, with some mods.' : 'for many players or a lot of mods.') :
-    n < 3 ? 'enough for a few friends without mods.' : n < 6 ? 'good for a group of friends, with some mods.' : 'for many players or a lot of mods.');
+// How much memory the game gets. It's Java's, so it only changes when the game starts. The guide's numbers are from hosting companies'
+// measurements and advice in 2026, so they're only a start: for whom, from, and to, in gb.
+const MEMORY_GUIDE = {
+  minecraft: [['a few friends, no mods', 2, 4], ['up to 20 players, or some mods', 4, 6], ['a modpack with a few friends', 6, 8], ['heavily modded, lots of active players', 10, 16]],
+  zomboid: [['a few friends, no mods', 3, 5], ['up to 10 players, or some mods', 6, 8], ['up to 20 players, or many mods', 8, 12], ['heavily modded, lots of active players', 12, 16]],
+};
+let space = null;  // this computer's memory, with every server in it: see memory_room() in panel.py
+const KINDS_OF_ROOM = ['one', 'two', 'other'];
+const roomParts = (now, on = () => true) => [{ name: 'this pc itself', size: now.system, kind: 'system' }, ...now.servers.map((one, i) => ({ name: one.name, size: one.most, kind: KINDS_OF_ROOM[Math.min(i, 2)], maybe: !one.on, id: one.id }))
+  .filter((one) => one.size && on(one.id))];
+const both = (list) => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
+async function lookSpace() {
+  const id = current;
+  try {
+    const now = await api('/api/' + id + '/memory', { op: 'look' });
+    if (id === current) { space = now; drawMemory(last.memory); }
+  } catch (error) { if (error.status === 401) failed(error); }
+}
+function drawSpace() {
+  $('memoryRoom').hidden = $('memoryHave').hidden = !space;
+  if (!space) return;
+  const parts = roomParts(space), games = parts.slice(1), over = parts.reduce((sum, part) => sum + part.size, 0) - space.total, all = both(games.map((one) => one.name));
+  setText('memoryHave', 'this pc has ' + gb(space.total) + ' gb, and ' + gb(space.free) + ' gb is free now');
+  $('memoryBar').replaceChildren(roomBar(parts, space.total, 'memory'));
+  $('memoryBoth').className = over > 0 ? 'over' : '';
+  setText('memoryBoth', !games.length ? '' : over <= 0 ? (games.length > 1 ? all + ' can run at the same time.' : 'it fits.') :
+    games.length === 1 ? all + ' can use more than this pc has. give it less, or it may stop by itself.' :
+      all + ' don\'t fit at the same time. together they\'re ' + gb(over) + ' gb over.' + (space.enough ? ' for ' + (games.length === 2 ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') + ' if you start one while another is on, the panel asks before it turns anything off.');
+}
+function drawGuide(m) {
+  const rows = MEMORY_GUIDE[last.id] || MEMORY_GUIDE.minecraft, least = (gb) => (last.id === 'zomboid' ? gb + 2 : gb * 1.1 + .3) * 2 ** 30;  // what room.py counts on top
+  const near = rows.reduce((best, row, i) => (m.chosen >= row[1] ? i : best), 0);
+  $('memoryGuide').replaceChildren(...rows.map(([who, from, to], i) => {
+    const row = make('div', 'item'), text = make('div'), fits = !space || space.system + least(from) <= space.total;
+    text.append(make('div', 'title', who));
+    if (i === near) text.append(make('small', '', m.chosen < from ? 'closest to yours. you have ' + m.chosen + ' gb.' : 'closest to yours.'));
+    else if (!fits) text.append(make('small', '', 'more than this pc has.'));
+    row.append(text, make('span', fits ? 'amount' : 'amount off', from + ' to ' + to + ' gb'));
+    return row;
+  }));
+}
 function drawMemory(m) {
   const pick = $('memoryPick');
   setText('memorySum', m.chosen + ' gb.');
+  setText('memoryFor', last.name);
   $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - m.chosen) < 0.06;
+  if (partShown === 'memory') { drawSpace(); drawGuide(m); }
   if (pick === document.activeElement || pick.disabled) return;  // not while it's being picked or saved
   const choices = [...new Set([...Array.from({ length: Math.max(0, m.most - m.least + 1) }, (_, i) => m.least + i), m.chosen])].sort((a, b) => a - b);
   if ([...pick.options].map((o) => o.value).join() !== choices.join()) pick.replaceChildren(...choices.map((n) => new Option(n + ' gb', String(n))));
   pick.value = String(m.chosen);
-  setText('memoryNote', 'this computer has ' + m.total + ' gb. ' + memoryAdvice(m.chosen, m));
+  setText('memoryNote', m.chosen > m.total * .75 ? 'that leaves ' + String(+(m.total - m.chosen).toFixed(1)) + ' gb for the rest of this pc. it can get slow if that\'s not enough.' : 'the most it can use while it runs.');
+}
+// Another game is on, and this one doesn't fit next to it.
+function askRoom({ room: now, instead }) {
+  const off = both(instead.map((one) => one.name)), stays = now.servers.filter((one) => one.on || one.id === current).map((one) => one.id), parts = roomParts(now, (id) => stays.includes(id)).map((one) => ({ ...one, maybe: false }));
+  const over = parts.reduce((sum, part) => sum + part.size, 0) - now.total, playing = instead.filter((one) => one.online), unsure = instead.filter((one) => one.online === null);
+  const who = playing.map((one) => (one.names.length ? both(one.names) + (one.names.length === 1 ? ' is' : ' are') : one.online + (one.online === 1 ? ' player is' : ' players are')) + ' playing on ' + one.name + ' and will get a countdown first.').join(' ');
+  ask('turn off ' + off.replaceAll('?', '') + ' and start ' + last.name.replaceAll('?', '') + '? they don\'t fit together: this pc is ' + gb(Math.max(over, 2 ** 30 / 10)) + ' gb short. ' + (who || (unsure.length ? off + ' doesn\'t say if anyone is playing.' : 'nobody is playing on ' + off + '.')) + ' its world is saved.',
+    'turn off and start', () => run('start', { instead: instead.map((one) => one.id) }));
+  $('confirmBar').replaceChildren(roomBar(parts, now.total, 'memory'));
+  $('confirmBar').hidden = false;
+  if (last.me.role === 'owner' || last.me.console) return;
+  $('confirmTitle').textContent = 'not enough memory for ' + last.name;  // they can't turn a server off, so there's nothing to say yes to
+  $('confirmText').textContent = 'this pc is ' + gb(Math.max(over, 2 ** 30 / 10)) + ' gb short while ' + off + (instead.length === 1 ? ' is' : ' are') + ' on. ask the owner to turn ' + (instead.length === 1 ? 'it' : 'them') + ' off first.';
+  $('confirmYes').hidden = true;
+  $('confirmNo').textContent = 'ok';
 }
 $('memoryPick').onchange = async () => {
   const pick = $('memoryPick'), gb = Number(pick.value), on = last.memory.used;
   pick.disabled = true;
   try {
-    await api('/api/' + current + '/memory', { gb });
+    space = (await api('/api/' + current + '/memory', { gb })).room || space;
     last.memory.chosen = gb;
     toast(on ? gb + ' gb from the next restart on' : gb + ' gb from the next start on');
   } catch (error) { failed(error); }
@@ -2301,6 +2357,7 @@ function showPart(name) {
   const back = $(was + 'More') || $('setList').querySelector('[data-part="' + was + '"]') || $('editRaw');
   if (!wide.matches) (partShown ? $(isSection(partShown) ? 'setTitle' : partShown + 'Title') : back).focus({ preventScroll: true });  // next to each other, you stay in the list
   if (partShown === 'pair' && owner()) loadPair();
+  if (partShown === 'memory') { space = null; drawMemory(last.memory); lookSpace(); }
 }
 wide.addEventListener('change', () => { if (view === 'config') { showPart(part); drawSearch(); } });
 function leavePart() {

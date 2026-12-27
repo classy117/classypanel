@@ -215,7 +215,11 @@ hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/cla
 
 ## memory
 
-How much memory a game may use is under "memory" in the settings. The panel can only start `classypanel-memory.service`, which runs
+How much memory a game may use is under "server memory" in the settings. The bar there counts the most each server can use, not what it uses
+now: for Minecraft its `-Xmx` and a tenth, plus 300 MB, and for Zomboid the limit in its service. "This pc itself" is everything that isn't a
+game, and half a gigabyte that stays free. The guide's numbers are rough, from what hosting companies measured and advise in 2026.
+
+The panel can only start `classypanel-memory.service`, which runs
 `/opt/classypanel/memory.sh` as root: it checks the number again, writes it to `-Xmx` in `minecraft.service`, or to `/opt/zomboid/heap`
 and Zomboid's memory limit, and restarts nothing. The game gets it at its next start. By hand: `sudo /opt/classypanel/memory.sh minecraft.service 6`.
 Zomboid can only get less while it's off, because systemd would hold it to the lower limit right away.
@@ -433,7 +437,8 @@ tab does this for you, as root through `classypanel-build-zomboid.service`: it a
 - Memory: Zomboid's heap is in `/opt/zomboid/heap` (4g to start). It's put back after every Steam update.
   If you make it bigger, give the whole server 2 GB more than that: `sudo systemctl edit zomboid.service`, with `MemoryMax=10G` under `[Service]` for 8g.
 - Any number of servers can be on together, and each goes on and off by itself. Before one starts, `app/room.py` looks if the memory it may use is
-  still there, counting what the running ones may still grow. If not, the panel says how much is missing, and the service doesn't start either.
+  still there, counting what the running ones may still grow. If not, the panel shows how much is missing and offers to turn the other one off first, and the service doesn't start by itself either.
+  A moderator without the full console only sees why.
 - Ports: 16261 and 16262 (UDP), opened in ufw by the installer. For friends outside, see [letting players in](#letting-players-in-from-anywhere). The game's own UPnP is off on a new server, so only that switch opens the router.
 - Settings: they come from two files in `/opt/zomboid/data/Server`: `NAME.ini` for the server and `NAME_SandboxVars.lua` for the
   world. The page mixes them, sorted by what they're about, and "edit as text" has both. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,

@@ -2824,19 +2824,19 @@ function drawJoin(join) {
   setText('joinWhere', 'playing in the same house as the server? use this one.');
   $('joinCopy').hidden = !join.address;
   $('joinPortRow').hidden = Boolean(last.files);
-  if (farOf !== current) { far = null; for (const id of ['farRest', 'farForm', 'farRow', 'farNone']) $(id).hidden = true; $('farMore').setAttribute('aria-expanded', 'false'); setText('farWhat', 'looking at your router…'); setText('farSaid', ''); }
+  if (farOf !== current) { far = null; closeGuide(); againAt = 0; for (const id of ['farRest', 'farForm', 'farRow', 'farNone']) $(id).hidden = true; $('farMore').setAttribute('aria-expanded', 'false'); setText('farWhat', 'looking at your router…'); }
   if (owner()) { if (farOf !== current || Date.now() - farTime > 300000) loadFar(); }
   else {
     farOf = current;
     $('farRow').hidden = !join.outside;
     if (join.outside) setText('farAddress', join.outside + (last.files && join.port !== 25565 ? ':' + join.port : ''));
   }
+  joinWord = Boolean(join.password);
   setText('joinPort', String(join.port));
   setText('joinNote', last.files ? 'in minecraft, open multiplayer, choose add server and type the address.' :
     'in zomboid, choose join and add a server with the address and the port. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
 }
-// Friends in their own homes have to get past the router. Some routers let the panel do that, so then it's a switch. For the others there
-// are three steps, with everything filled in.
+// Friends in their own homes have to get past the router. The box says if they can, and the guide below helps with what's left.
 let far = null, farOf = '', farTime = 0;
 async function loadFar(body) {
   const id = current;
@@ -2855,78 +2855,236 @@ async function loadFar(body) {
   }
 }
 const farPort = (d) => d.tries && d.ports.length && d.ports[0][0] !== 25565 ? ':' + d.ports[0][0] : '';
+const farPlace = () => (far.address || far.outside || '') + farPort(far);
 function drawFar(found) {
   far = { ...far, ...found };
-  const r = far.router || {}, address = far.address || far.outside, open = far.on || r.open, sure = far.works || far.given || open;
-  const known = Boolean(address && (sure || far.address)), when = far.works && day(far.works) + ', ' + clock(far.works);
+  const r = far.router || {}, open = far.on || r.open, sure = far.works || far.given || open, known = Boolean((far.address || far.outside) && (sure || far.address) && !far.failed);
+  const left = kept();
   // At the top is the address for friends, or else what's in the way of one, with the button that helps.
   $('farRow').hidden = !known;
   $('farTrust').hidden = Boolean(far.address);
-  if (address) setText('farAddress', address + farPort(far));
+  if (known) setText('farAddress', farPlace());
+  $('farState').replaceChildren(...(far.works ? [far.by === 'friend' ? 'it works. you said a friend got in, ' + day(far.works) + '.' : 'it works. checked from outside ' + day(far.works) + ', ' + clock(far.works) + '.']
+    : ['not checked from outside yet. ', words(far.tries ? 'check it now' : 'how to check it', () => (far.tries ? tryIt('first') : askFriend()))]));
   $('farNone').hidden = known;
   const [title, why, button] = far.home ? ['only people in your home can play', 'friends in other homes can\'t reach this server.', 'change that'] :
     r.shared ? ['your friends can\'t reach your server yet', 'that\'s because of how your internet provider set up your connection.', 'what can i do?'] :
-      r.can ? ['one last step: your router is blocking your friends', 'that\'s the box your wifi comes from. it keeps everyone outside your home out. tell it to let people through to your game, and you get the address to send your friends.', 'unblock my game'] :
-        !far.tries || far.answers === false ? ['one last step: your router ' + (far.tries ? 'is' : 'may be') + ' blocking your friends', 'that\'s the box your wifi comes from. it keeps everyone outside your home out, until you tell it to let people through to your game. you do that once.', 'show me how'] :
-          ['can your friends reach your server?', 'most routers (the box your wifi comes from) block everyone outside your home, until you tell them to let people through to your game. see how it is with yours.', 'check now'];
+      far.failed || !far.tries ? ['one last step: your router ' + (far.failed ? 'is' : 'may be') + ' blocking your friends', 'that\'s the box your wifi comes from. it keeps everyone outside your home out, until you tell it to let people through to your game.', left ? 'go on where i was' : 'help me fix it'] :
+        ['can your friends reach your server?', 'most routers (the box your wifi comes from) block everyone outside your home. see how it is with yours. it takes a few seconds.', left ? 'go on where i was' : 'check now'];
   setText('farTitle', title);
   setText('farWhy', why);
-  if (!$('farGo').classList.contains('busy')) setText('farGo', button);
-  setText('farWhat', far.trouble || (r.shared && !known ? 'it isn\'t possible yet.' : far.works ? 'it works. checked ' + when + '.' : open ? 'your router lets people through to your game, and to nothing else.' : known ? 'at the address you gave.' : 'the steps, a web address of your own, and what\'s safe.'));
+  setText('farGo', button);
+  setText('farWhat', far.trouble || (r.shared && !known ? 'it isn\'t possible yet.' : open ? 'your router lets people through to your game, and to nothing else.' : 'the steps, a web address of your own, and what\'s safe.'));
   $('farWhat').className = far.trouble ? 'wait' : '';
   $('farOff').hidden = !far.on;
-  $('farSteps').hidden = Boolean(r.can || open || r.shared || far.works);
-  $('farShared').hidden = !r.shared;
-  $('farRouter').hidden = !r.router;
-  $('farNoRouter').hidden = Boolean(r.router);
-  if (r.router) { $('farRouter').href = 'http://' + r.router; setText('farRouter', r.router); }
-  const kinds = [...new Set(far.ports.map((p) => p[1].toLowerCase()))].join(' and ');
-  setText('farLine', 'port' + (far.ports.length > 1 ? 's ' : ' ') + far.ports.map((p) => p[0]).join(' and ') + ', ' + kinds + ', to ' + (r.me || 'this computer'));
-  setText('farCheck', far.tries ? 'check now' : 'show my address');
-  $('farCheck').hidden = Boolean(r.shared && !far.address) || !far.tries && Boolean(address);
   $('farOwn').hidden = !$('farForm').hidden;
-  setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : address ? 'zomboid can\'t be tried from outside by the panel, so ask a friend to.' : 'the panel asks ipify.org for it. zomboid can\'t be tried from outside by the panel, so ask a friend to.');
-  setText('farCare', 'strangers can find the address too. ' + (roster && roster.whitelist ? 'only the players on your whitelist get in.' : 'your whitelist is off, so anyone who finds it can play. you can turn it on further down this page.'));
-  $('farAsks').hidden = $('farCheck').hidden && far.tries;
+  setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : 'the panel asks ipify.org for your home\'s address. it can\'t try zomboid from outside, so a friend has to.');
+  setText('farCare', farCare());
 }
+const farCare = () => (roster && roster.whitelist ? 'strangers can find the address too, but only the players on your whitelist get in.' : 'strangers can find the address too, and your whitelist is off, so anyone who finds it can play. you can turn it on further down this page.');
 const farOpen = (open) => { $('farRest').hidden = !open; $('farMore').setAttribute('aria-expanded', String(open)); };
-const farSwitch = (on) => spin(on ? $('farGo') : $('farOff'), async () => {
-  try {
-    await loadFar({ do: on ? 'on' : 'off' });
-    toast(on ? 'done. send your friends the address' : 'only people in your home can reach it now');
-  } catch (error) { drawFar({}); failed(error); }
+const farSwitch = () => spin($('farOff'), async () => {
+  try { await loadFar({ do: 'off' }); toast('only people in your home can reach it now'); } catch (error) { drawFar({}); failed(error); }
 }, 'asking your router…');
-$('farOff').onclick = () => ask('block everyone outside your home again? friends in other homes can\'t reach this server any more, and whoever is playing from there is disconnected. people in your home can still play.', 'block them', () => farSwitch(false));
-$('farGo').onclick = async () => {
-  const id = current, r = (far && far.router) || {};
-  if (far && far.home) { try { await loadFar({ do: 'home', on: false }); } catch (error) { return failed(error); } }
-  if (id !== current || !$('farRow').offsetParent && !$('farRow').hidden) return;
-  if (r.can && !r.shared) {
-    return ask('unblock your game? the panel asks your router to let people outside your home through to this game, and to nothing else. they can only play: nobody gets into your pc, its files or this panel. you get an address to send your friends. it\'s your home\'s address on the internet, so only give it to people you trust. ' +
-      (roster && roster.whitelist ? 'strangers can find it too, but only the players on your whitelist get in.' : 'your whitelist is off, so anyone who finds it can play. you can turn it on first, further down this page.'), 'unblock my game', () => farSwitch(true));
-  }
-  if (r.shared || !far.tries || far.answers === false) return farOpen(true);
-  await farTry($('farGo'));
-  if (far && far.answers === false) farOpen(true);
-};
+$('farOff').onclick = () => ask('block everyone outside your home again? friends in other homes can\'t reach this server any more, and whoever is playing from there is disconnected. people in your home can still play.', 'block them', farSwitch);
+$('farGo').onclick = () => spin($('farGo'), async () => {
+  const id = current;
+  try { if (far && far.home) await loadFar({ do: 'home', on: false }); } catch (error) { return failed(error); }
+  if (id === current && far) startGuide();
+});
 $('farMore').onclick = () => farOpen($('farRest').hidden);
-const farTry = (button) => spin(button, async () => {
-  setText('farSaid', '');
+$('farAgain').onclick = () => { forget(); startGuide(); };
+
+// ---------- getting your friends in, one step at a time ----------
+// First it looks if friends get in already. If not, there's one step for a router that lets the panel do it, or three for one that doesn't,
+// and then it's tried from outside. It always ends with an answer: it works, it doesn't yet and why, or nobody could check.
+
+const words = (text, action) => { const one = make('button', 'plain words', text); one.type = 'button'; one.onclick = action; return one; };
+const HAND = ['open', 'find', 'add', 'check'], AUTO = ['unblock', 'check'];
+let guideNow = '', guideTurn = 0, byHand = false, joinWord = false;
+// Where you were, for when the phone forgot this page while you were at the router's.
+function kept() { try { const one = JSON.parse(localStorage.getItem('guide')); return one && one.id === current && Date.now() - one.at < 86400000 ? one.step : ''; } catch { return ''; } }
+function forget() { localStorage.removeItem('guide'); }
+const autoWay = () => Boolean(far.router && far.router.can && !byHand);
+
+function startGuide() {
+  byHand = false;
+  const left = kept(), r = far.router || {};
+  if (r.shared) return guide('shared');
+  if (left) { byHand = HAND.includes(left); return guide(left); }
+  if (far.tries && !far.failed) return tryIt('first');
+  guide(autoWay() ? 'unblock' : 'start');
+}
+function closeGuide() {
+  guideTurn++;
+  guideNow = '';
+  $('farGuide').hidden = true;
+  $('joinBox').classList.remove('guided');
+  setText('joinTitle', 'how to join');
+  if (far) drawFar({});
+}
+$('guideLater').onclick = () => { closeGuide(); $('farGo').focus({ preventScroll: true }); };
+
+// Every step: what it's called, what you do and why, and what to press then.
+const para = (...parts) => { const p = make('p'); p.append(...parts); return p; }, strong = (text) => make('b', '', text);
+const listed = (tag, items) => { const list = make(tag); list.append(...items.map((item, i) => { const li = make('li'), text = make('span'); text.append(...[item].flat()); li.append(make('i', '', tag === 'ol' ? String(i + 1) : '?'), text); return li; })); return list; };
+const press = (text, action, solid) => { const one = make('button', 'btn' + (solid ? ' solid' : ''), text); one.type = 'button'; one.onclick = action; return one; };
+function copier(text, what, label = 'copy') {
+  const one = make('button', label === 'copy' ? 'plain pill' : 'btn solid', label);
+  one.type = 'button';
+  one.setAttribute('aria-label', what);
+  one.onclick = async () => { try { await navigator.clipboard.writeText(text); toast('copied'); ticked(one); } catch { showProblem('copy didn\'t work here. select it and copy it by hand.'); } };
+  return one;
+}
+const invitation = () => (far.tries ? 'join my minecraft server! open minecraft (java edition), press multiplayer, then add server, and type this address: ' + farPlace()
+  : 'join my project zomboid server! in the game, press join and add a server with this address: ' + farPlace() + ' and this port: ' + (far.ports[0] || [16261])[0] + '. pick a username and a password: the first time, they become yours.' + (joinWord ? ' i\'ll send you the server password too.' : ''));
+const sending = () => { const box = make('div', 'send', invitation()); return box; };
+function routerForm() {
+  const box = make('div', 'fill'), ports = far.ports.map((p) => p[0]), kinds = [...new Set(far.ports.map((p) => p[1].toLowerCase()))].join(' and ');
+  const row = (value, what, copy = true) => { const line = make('div'), text = make('div'); text.append(make('div', 'name', String(value)), make('small', '', what)); line.append(text); if (copy) line.append(copier(String(value), 'Copy ' + value)); box.append(line); };
+  for (const port of ports) row(port, ports.length > 1 ? 'a port. make a line for each of the two' : 'the port. if there are two boxes for it, fill it in twice');
+  row(kinds, 'the protocol, or type', false);
+  row((far.router && far.router.me) || 'this computer', 'the device it goes to: this computer. it can be called internal ip or server ip');
+  row(far.tries ? 'minecraft' : 'zomboid', 'the name. anything works');
+  return box;
+}
+const STEPS = {
+  trying: () => ({ title: 'trying your server from outside…', body: [para('the panel asks a website, mcstatus.io, to knock on your server the way a friend would. this takes a few seconds.')] }),
+  start: () => ({ title: far.tries ? 'your router is blocking your friends' : 'let your friends past your router', next: 'let\'s start', to: 'open',
+    body: [para('your router is the box your wifi comes from. it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '.'),
+      para('you\'re going to tell it to let people through to your game. ', strong('you do this once, and it takes about five minutes.')),
+      listed('ol', ['open your router\'s page', 'find "port forwarding"', 'add your game there', far.tries ? 'the panel checks if it works' : 'a friend tries if it works']),
+      para('they can only play. nothing else on your pc opens: not your files, and not this panel. ' + farCare())] }),
+  unblock: () => ({ title: far.tries ? 'your router is blocking your friends' : 'let your friends past your router',
+    body: [para('your router is the box your wifi comes from. it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '. yours lets the panel change that, so it\'s one press.'),
+      para('people outside your home can then reach this game, and nothing else. ', strong('they can only play'), ': nobody gets into your pc, its files or this panel. you can block them again any time.'), para(farCare())],
+    buttons: [press('unblock my game', unblock, true), press('i\'ll do it by hand', () => { byHand = true; guide('start'); })] }),
+  open: () => {
+    const place = far.router && far.router.router, next = press('i\'m in, next', () => guide('find'), !place);
+    const away = make('a', 'btn solid', 'open my router\'s page');
+    Object.assign(away, { href: 'http://' + place, target: '_blank', rel: 'noopener noreferrer' });
+    away.onclick = () => { away.classList.remove('solid'); next.classList.add('solid'); };
+    return { title: 'open your router\'s page', buttons: place ? [away, next] : [next],
+      body: [place ? para('every router has a settings page. yours is at ', strong(place), '. it opens in a new tab, and this page waits here.') : para('every router has a settings page. its address is often on a sticker on the router, and starts with 192.168 or 10. type it where you normally type a website.'),
+        listed('ul', [[strong('it asks for a password? '), 'it\'s usually not your wifi password. look on the sticker for "admin" or "router password".'],
+          [strong('your browser says it isn\'t secure? '), 'that\'s normal for a router. the page is in your own home.'],
+          [strong('no page? '), 'some routers only have an app on your phone. use that. the next steps are the same.']])] };
+  },
+  find: () => {
+    const chips = make('div', 'chips');
+    chips.append(...['port forwarding', 'port mapping', 'virtual server', 'nat rules'].map((one) => make('span', '', one)));
+    return { title: 'find "port forwarding"', next: 'found it, next', to: 'add',
+      body: [para('that\'s the list of who your router lets through. look for one of these names in its menu:'), chips,
+        para('it\'s often under advanced, firewall, nat or gaming.'), listed('ul', [[strong('can\'t find it? '), 'search the web for the name on your router and "port forwarding".']])] };
+  },
+  add: () => ({ title: 'add your game to that list', next: far.tries ? 'i saved it, check it' : 'i saved it, next', does: () => (far.tries ? tryIt('last') : askFriend()),
+    body: [para('press something like "add" or "new rule" there, and fill this in:'), routerForm(), para(strong('then press save in your router.'), ' does it have more boxes? leave them as they are. if it offers to "reserve" this computer\'s address, say yes, so it keeps working.')] }),
+  works: () => {
+    const names = roster ? roster.players.filter((p) => p.listed).length : 0, on = roster && roster.whitelist;
+    return { title: 'done. your friends can play', good: true, close: 'done',
+      body: [para(far.by === 'friend' ? 'a friend got in from outside your home, so it works.' : 'the panel just tried it: your server answered from outside your home, the way it will for your friends.'),
+        para('they can only play. the panel and your files stay out of reach.'),
+        para(strong('send this to your friends:')), sending(),
+        on ? para(strong('one thing to know: '), 'your whitelist is on, with ' + (names ? count(names, 'name') : 'nobody') + ' on it. a friend who isn\'t on it can\'t get in. ', words('add a friend', () => { closeGuide(); $('allowName').scrollIntoView({ block: 'center' }); $('allowName').focus({ preventScroll: true }); }))
+          : para(strong('one thing to know: '), 'your whitelist is off, so anyone with the address can play. it\'s your home\'s address, so only give it to people you trust. you can turn the whitelist on further down this page.')],
+      buttons: [copier(invitation(), 'Copy the message for your friends', 'copy the message'), press('done', () => { closeGuide(); $('farRow').scrollIntoView({ block: 'nearest' }); })] };
+  },
+  ask: () => ({ title: 'ask a friend to try it',
+    body: [para('the panel can\'t try zomboid from outside your home. only a friend can tell you if it works.'), para(strong('send this to a friend who isn\'t at your home, while your server is on:')), sending(), para(strong('did they get in?'))],
+    buttons: [copier(invitation(), 'Copy the message for your friend', 'copy the message'), press('yes, it works', worked), press('no', async () => { try { await loadFar({ do: 'worked', on: false }); guide('notyet'); } catch (error) { failed(error); } })] }),
+  notyet: () => ({ title: 'it doesn\'t work yet', bad: true,
+    body: [para((far.tries ? 'your server didn\'t answer from outside your home, so your friends can\'t play yet. ' : 'so your friends can\'t play yet. ') + 'nothing is broken. it\'s usually one of these:'),
+      listed('ol', autoWay() ? ['some routers need a minute. check again.', 'turn your router off and on again, wait until your wifi is back, and check again.'].concat(more())
+        : [[strong('a number is different. '), words('look at them again', () => guide('add')), ' and compare them with your router.'], [strong('it isn\'t saved or turned on. '), 'look in your router if the line is still there, and if it has a switch.'], [strong('your router needs a restart. '), 'turn it off and on again, and wait until your wifi is back.']].concat(more()))],
+    buttons: [far.tries ? press('check again', () => tryIt('last'), true) : press('ask a friend again', () => askFriend(), true), press('go through the steps again', () => { forget(); guide(autoWay() ? 'unblock' : 'start'); })] }),
+  shared: () => ({ title: 'your internet provider is in the way', bad: true,
+    body: [para('they let several homes share one address, so nobody can find yours from outside. ', strong('you did nothing wrong'), ', and your router can\'t fix this. until it\'s changed, only people in your home can play.'),
+      para('ask your provider for an address of your own. it\'s often free. ', strong('you can send them this:')), make('div', 'send', PROVIDER), para('when they\'ve changed it, come back here and check again.')],
+    buttons: [copier(PROVIDER, 'Copy the message for your provider', 'copy the message'), press('check again', async () => { byHand = false; try { await loadFar(); } catch { /* the check says it */ } if (far.router && far.router.shared) toast('it\'s still shared'); else { forget(); startGuide(); } })] }),
+  off: () => ({ title: 'your server has to be on for this', body: [para('it can only be tried while it\'s on. press start at the top of this page, wait until it says online, and check again.')], buttons: [press('check again', () => tryIt('last'), true)] }),
+  unsure: () => ({ title: 'i couldn\'t check it', body: [para('so i don\'t know yet if your friends can get in. what went wrong: ' + guideWhy), para('try again in a minute, or send a friend the message and ask if they get in.'), ...(far.outside || far.address ? [sending()] : [])],
+    buttons: [press('check again', () => tryIt('last'), true), ...(far.outside || far.address ? [press('a friend got in', worked)] : [])] }),
+};
+const PROVIDER = 'hi, i want to run a game server at home for my friends. can you give my connection its own public ipv4 address, instead of a shared one (cgnat)?';
+const more = () => (far.outside && !far.address ? [[strong('your provider shares your address. '), 'your router\'s page also shows its own internet address, or "wan ip". if that isn\'t ' + far.outside + ', ', words('see what to do', () => guide('shared')), '.']] : []);
+let guideWhy = '';
+
+function guide(step) {
+  const turn = ++guideTurn, way = autoWay() ? AUTO : HAND, at = way.indexOf(step), end = ['works', 'notyet', 'shared', 'unsure', 'off', 'ask'].includes(step);
+  const was = guideNow, one = STEPS[step]();
+  guideNow = step;
+  if (['open', 'find', 'add'].includes(step)) localStorage.setItem('guide', JSON.stringify({ id: current, step, at: Date.now() }));
+  if (step === 'works') forget();
+  $('farGuide').hidden = false;
+  $('joinBox').classList.add('guided');
+  setText('joinTitle', 'getting your friends in');
+  // the bars show how far you are. the check is the last one, and it's only full when it works
+  const now = end || step === 'trying' && was !== '' && was !== 'first' ? way.length - 1 : at;
+  $('guideAt').hidden = step === 'start' || now < 0 || step === 'shared';
+  setText('guideStep', step === 'works' ? 'all done' : 'step ' + (now + 1) + ' of ' + way.length);
+  $('guideBars').replaceChildren(...way.map((_, i) => make('i', i < now || step === 'works' ? 'done' : '')));
+  $('guideTitle').replaceChildren(...(one.good ? [make('span', 'dot on')] : one.bad ? [make('span', 'dot new')] : []), one.title);
+  $('guideBody').replaceChildren(...one.body);
+  const back = !end && at > 0 ? way[at - 1] : step === 'open' ? 'start' : '';
+  $('guideDo').replaceChildren(...(one.buttons || []), ...(one.next ? [press(one.next, one.does || (() => guide(one.to)), true)] : []), ...(back ? [press('back', () => guide(back))] : []));
+  $('guideLater').hidden = step === 'works';
+  if (was) $('guideTitle').focus({ preventScroll: true });
+  if (was !== step) $('joinBox').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: matchMedia('(max-width: 899px)').matches ? 'start' : 'nearest' });
+  return turn;
+}
+// Tries it from outside. mcstatus.io gives the same answer for a minute, so a check right after a "no" waits until it really looks again.
+let againAt = 0;
+async function tryIt(which) {
+  if (which === 'first') guideNow = '';
+  const turn = guide('trying'), id = current, here = () => turn === guideTurn && id === current;
+  if (which === 'first') $('guideAt').hidden = true;
+  while (here() && againAt > Date.now()) {
+    setText('guideTitle', 'checking in ' + Math.ceil((againAt - Date.now()) / 1000) + ' seconds…');
+    $('guideBody').replaceChildren(para('the website that tries it, mcstatus.io, only looks once a minute. it goes by itself, so you can leave this open.'));
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+  if (!here()) return;
+  setText('guideTitle', STEPS.trying().title);
   try {
-    const found = await loadFar({ do: 'check' });
-    if (!found) return;
-    const address = (found.address || found.outside) + farPort(found);
-    if (found.tries && found.answers) toast('it works. send your friends the address');
-    setText('farSaid', !found.tries || found.answers ? '' : 'your router still blocks people: nobody outside your home gets through to ' + address + '. ' + (far.on ? 'some routers need a minute, so check it again.' : 'did you do the three steps already? then look at the line in your router again, and check it once more in a minute.'));
-  } catch (error) { failed(error); }
-}, far && far.tries ? 'trying it…' : 'one moment…');
-$('farCheck').onclick = () => farTry($('farCheck'));
+    const [found] = await Promise.all([loadFar({ do: 'check' }), new Promise((done) => setTimeout(done, 900))]);
+    if (!here() || !found) return;
+    againAt = found.answers ? 0 : Date.now() + (found.again || 0) * 1000;
+    guide(found.answers ? 'works' : which === 'first' ? (far.router && far.router.shared ? 'shared' : autoWay() ? 'unblock' : 'start') : 'notyet');
+  } catch (error) {
+    if (!here()) return;
+    if (error.status === 401) { closeGuide(); return failed(error); }
+    guideWhy = error.message;
+    guide(last.status === 'online' ? 'unsure' : 'off');
+  }
+}
+const unblock = (event) => spin(event.currentTarget, async () => {
+  const id = current;
+  try {
+    await loadFar({ do: 'on' });
+    if (id !== current || guideNow !== 'unblock') return;
+    if (far.tries) tryIt('last'); else askFriend();
+  } catch (error) {
+    if (id !== current) return;
+    if (error.status === 401) return failed(error);
+    byHand = true;
+    guide('start');
+    $('guideBody').prepend(para(strong('that didn\'t work, so you do it by hand. '), 'your router said: ' + error.message));
+  }
+}, 'asking your router…');
+// A game the panel can't try itself: it only needs this home's address, and then a friend tries it.
+async function askFriend() {
+  try { if (!far.address && !far.outside) await loadFar({ do: 'check' }); } catch (error) { guideWhy = error.message; return failed(error); }
+  if (guideNow || !$('joinBox').hidden) guide('ask');
+}
+const worked = async () => { try { await loadFar({ do: 'worked' }); guide('works'); } catch (error) { failed(error); } };
 // A new owner is asked once, on the overview, because it's what most people make a server for.
 function drawAskFar() { $('askFar').hidden = last.friends !== 'ask' || last.status !== 'online' || view !== 'main' || !$('nobody').hidden; }
 $('askFarYes').onclick = async () => {
   try { await api('/api/' + current + '/far', { do: 'home', on: false }); last.friends = 'no'; drawAskFar(); } catch (error) { return failed(error); }
   await showView('players');
   $('joinBox').scrollIntoView({ block: 'center' });
+  if (!far || farOf !== current) await loadFar();
+  if (far && $('farRow').hidden) startGuide();
 };
 $('askFarNo').onclick = () => spin($('askFarNo'), async () => {
   try { await api('/api/' + current + '/far', { do: 'home', on: true }); last.friends = 'home'; farOf = ''; drawAskFar(); toast('okay. it\'s on the players page if you change your mind'); } catch (error) { failed(error); }
@@ -2938,7 +3096,7 @@ $('farForm').onsubmit = (event) => {
     try {
       const found = await loadFar({ do: 'address', address: $('farName').value });
       $('farForm').hidden = true;
-      if (found) { setText('farSaid', ''); drawFar({ router: far.router }); toast(found.address ? 'saved' : 'back to your home\'s own address'); }
+      if (found) { againAt = 0; toast(found.address ? 'saved' : 'back to your home\'s own address'); }
     } catch (error) { failed(error); }
   });
 };

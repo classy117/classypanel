@@ -2423,7 +2423,7 @@ class Panel:
     def from_anywhere(self, ident, body):
         """The owner's way to let friends outside this home in: look, on, off, check, or an address of their own."""
         server, what = self.server(ident), body.get("do")
-        if what not in ("look", "on", "off", "check", "address", "home"):
+        if what not in ("look", "on", "off", "check", "address", "home", "worked"):
             raise Problem("bad request", 400)
         if not server.get("unit") or "players" not in games.of(server).can:
             raise Problem("this server isn't installed yet")
@@ -2433,35 +2433,42 @@ class Panel:
             typed = typed.removesuffix(f":{ports[0][0]}")
             if typed and not PLACE.fullmatch(typed):
                 raise Problem("that doesn't look like an address. it's like play.example.net, or four numbers with dots.", 400)
-            far = self.far_change(server, address=typed or None, works=None)
+            far = self.far_change(server, address=typed or None, works=None, failed=None, by=None)
             note(server, f"friends join at {typed} now" if typed else "took away the address for friends")
         elif what == "home":  # whether only people in this home play, as the owner answered on the overview
             far = self.far_change(server, home=body.get("on") is True)
+        elif what == "worked":  # a friend got in, which is the only way to know for a game that can't be tried from outside
+            if not (far.get("address") or far.get("outside")):
+                raise Problem("there's no address for friends yet", 409)
+            now, got_in = int(time.time() * 1000), body.get("on") is not False
+            far = self.far_change(server, works=now if got_in else None, failed=None if got_in else now, by="friend")
         elif what == "check":
             if not far.get("address"):
                 far = self.far_change(server, outside=self.far_online({"op": "outside"})["address"], given=True if server.get("options_socket") else None)
             if not server.get("options_socket"):  # only minecraft can be tried from outside
                 if self.status(server, unit_info(server["unit"]))["status"] != "online":
                     raise Problem("start the server first. it can only be tried while it's on.", 409)
-                answers = self.far_online({"op": "knock", "address": far.get("address") or far["outside"], "port": ports[0][0]})["answers"]
-                far, reply["answers"] = self.far_change(server, works=int(time.time() * 1000) if answers else None), answers
+                answers = self.far_online({"op": "knock", "address": far.get("address") or far["outside"], "port": ports[0][0]})
+                reply.update(answers=answers["answers"], again=answers["again"])
+                now = int(time.time() * 1000)
+                far = self.far_change(server, works=now if reply["answers"] else None, failed=None if reply["answers"] else now, by=None)
         else:
             if what == "off":
-                far = self.far_change(server, on=None, trouble=None, works=None, given=None)
+                far = self.far_change(server, on=None, trouble=None, works=None, failed=None, by=None, given=None)
             if what == "off" and far.get("ports") and far["ports"] != ports:  # the ones it opened, even if the game has others now
                 self.ask_router(server, "close", far["ports"])
             said = self.ask_router(server, {"look": "look", "on": "open", "off": "close"}[what], ports)
             if what == "on":
                 if not said.get("open"):
-                    raise Problem("your router doesn't let programs do this. the steps below do the same.", 409)
+                    raise Problem("your router didn't let the panel do this, so you do it by hand.", 409)
                 self.far_renewed[ident] = time.monotonic()
-                self.far_change(server, on=True, ports=ports, trouble=None, home=False)
+                self.far_change(server, on=True, ports=ports, trouble=None, failed=None, home=False)
             if what != "look":
                 note(server, "let friends join from anywhere" if what == "on" else "closed the way in from outside")
             reply["router"] = {key: said.get(key) for key in ("router", "me", "can", "name", "shared", "open")}
             far = self.far.get(ident, {})
         return {**reply, "ports": ports, "on": bool(far.get("on")), "address": far.get("address"), "outside": far.get("outside"),
-                "works": far.get("works"), "given": bool(far.get("given")), "home": far.get("home") is True, "trouble": far.get("trouble"), "tries": not server.get("options_socket")}
+                "works": far.get("works"), "failed": far.get("failed"), "by": far.get("by"), "given": bool(far.get("given")), "home": far.get("home") is True, "trouble": far.get("trouble"), "tries": not server.get("options_socket")}
 
     def far_online(self, request):
         server = next((s for s in self.servers.values() if s.get("updates_socket")), None)

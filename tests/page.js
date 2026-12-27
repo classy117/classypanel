@@ -383,17 +383,24 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   drawPeople({ whitelist: true, players: [person('CaveDave', { listed: true })] }); assert.deepEqual([$('listToggle').checked, $('listText').textContent], [true, 'on. 1 player can join.']);
   // Friends in their own homes: a switch if the router can do it, or else the steps, with everything filled in.
   const near = { router: '192.0.2.1', me: '192.0.2.7', name: '', shared: false, open: false, can: false }, way = { ports: [[25565, 'TCP']], on: false, address: null, outside: null, works: null, trouble: null, tries: true };
-  const farNow = () => [$('farRow').hidden, $('farNone').hidden, $('farSteps').hidden, $('farShared').hidden, $('farGo').textContent];
-  const farIs = (more) => { far = null; drawFar({ ...way, router: near, ...more }); return farNow(); }, able = { ...near, can: true };
-  assert.deepEqual(farIs({}), [true, false, false, true, 'check now']); assert.deepEqual([$('farLine').textContent, $('farRouter').textContent], ['port 25565, tcp, to 192.0.2.7', '192.0.2.1']);
-  assert.deepEqual(farIs({ answers: false, outside: '1.2.3.4' }), [true, false, false, true, 'show me how']); $('farGo').onclick(); assert.equal($('farRest').hidden, false);
-  assert.deepEqual(farIs({ router: able }), [true, false, true, true, 'unblock my game']); $('farGo').onclick(); assert.equal($('confirm').open, true, 'it asks first'); closeAsk();
-  assert.deepEqual(farIs({ router: { ...able, open: true }, on: true, outside: '1.2.3.4' }).slice(0, 2), [false, true]); assert.deepEqual([$('farAddress').textContent, $('farOff').hidden], ['1.2.3.4', false]);
-  drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
-  assert.deepEqual(farIs({ router: { ...able, shared: true } }), [true, false, true, false, 'what can i do?']); assert.equal($('farCheck').hidden, true);
-  assert.equal(farIs({ home: true })[4], 'change that');
+  const farIs = (more) => { closeGuide(); forget(); far = null; drawFar({ ...way, router: near, ...more }); return [$('farRow').hidden, $('farNone').hidden, $('farGo').textContent]; }, able = { ...near, can: true };
+  const at = () => [guideNow, $('guideAt').hidden ? '' : $('guideStep').textContent], go = (text) => { const one = $('farGuide').querySelectorAll('button').find((b) => b.textContent === text); assert.ok(one, text + ' isn\'t in: ' + $('farGuide').textContent); one.onclick({ currentTarget: one }); };
+  assert.deepEqual(farIs({}), [true, false, 'check now']); assert.equal(farIs({ home: true })[2], 'change that'); assert.equal(farIs({ router: { ...able, shared: true } })[2], 'what can i do?');
+  assert.deepEqual(farIs({ failed: 5, outside: '1.2.3.4', router: { ...able, open: true }, on: true }), [true, false, 'help me fix it'], 'an address that doesn\'t work isn\'t offered');
+  farIs({ router: { ...able, open: true }, on: true, outside: '1.2.3.4' }); assert.deepEqual([$('farRow').hidden, $('farAddress').textContent, $('farOff').hidden], [false, '1.2.3.4', false]); assert.match($('farState').textContent, /^not checked from outside yet/);
+  drawFar({ works: 5 }); assert.match($('farState').textContent, /^it works/); drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
   farIs({ address: 'play.example.net', ports: [[25570, 'TCP']] }); assert.deepEqual([$('farRow').hidden, $('farTrust').hidden, $('farAddress').textContent], [false, true, 'play.example.net:25570']);
-  farIs({ tries: false, ports: [[16261, 'UDP'], [16262, 'UDP']] }); assert.equal($('farLine').textContent, 'ports 16261 and 16262, udp, to 192.0.2.7');
+  // The guide by hand: a step at a time, back and forth, and where you were is kept.
+  farIs({ failed: 5, outside: '1.2.3.4' }); startGuide(); assert.deepEqual([at(), $('joinBox').classList.contains('guided')], [['start', ''], true]);
+  go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']); assert.equal($('guideDo').querySelectorAll('a')[0].href, 'http://192.0.2.1'); go('i\'m in, next'); assert.deepEqual(at(), ['find', 'step 2 of 4']); go('back'); go('i\'m in, next'); go('found it, next');
+  assert.deepEqual(at(), ['add', 'step 3 of 4']); assert.deepEqual($('guideBody').querySelectorAll('.name').map((n) => n.textContent), ['25565', 'tcp', '192.0.2.7', 'minecraft']);
+  $('guideLater').onclick(); assert.deepEqual([guideNow, $('farGo').textContent, $('joinBox').classList.contains('guided')], ['', 'go on where i was', false]); startGuide(); assert.equal(guideNow, 'add');
+  guide('notyet'); assert.deepEqual(at(), ['notyet', 'step 4 of 4']); go('look at them again'); assert.equal(guideNow, 'add'); guide('notyet'); go('see what to do'); assert.equal(guideNow, 'shared');
+  drawFar({ works: Date.now(), failed: null }); guide('works'); assert.deepEqual([at(), kept(), $('guideBars').querySelectorAll('.done').length], [['works', 'all done'], '', 4]); assert.match($('guideBody').textContent, /type this address: 1\.2\.3\.4/); go('done'); assert.equal(guideNow, '');
+  // A router that lets the panel do it has one step, and a game that can't be tried ends with a friend.
+  farIs({ failed: 5, router: able }); startGuide(); assert.deepEqual(at(), ['unblock', 'step 1 of 2']); go('i\'ll do it by hand'); assert.equal(guideNow, 'start'); go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']);
+  farIs({ tries: false, outside: '1.2.3.4', ports: [[16261, 'UDP'], [16262, 'UDP']] }); startGuide(); go('let\'s start'); go('i\'m in, next'); go('found it, next'); assert.deepEqual($('guideBody').querySelectorAll('.name').slice(0, 3).map((n) => n.textContent), ['16261', '16262', 'udp']);
+  go('i saved it, next'); await settle(); assert.deepEqual(at(), ['ask', 'step 4 of 4']); guide('notyet'); assert.equal(guideNow, 'notyet'); go('ask a friend again'); await settle(); assert.equal(guideNow, 'ask'); farIs({});
   // The overview asks once who will play. Someone who has an answer, or who isn't the owner, doesn't see it.
   const seenOn = view; view = 'main'; const before = [last.friends, last.status]; last.status = 'online'; $('nobody').hidden = true;
   for (const [says, hidden] of [['ask', false], ['yes', true], ['home', true], ['no', true], [undefined, true]]) { last.friends = says; drawAskFar(); assert.equal($('askFar').hidden, hidden, says); }

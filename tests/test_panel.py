@@ -6564,7 +6564,7 @@ class FromAnywhereTest(unittest.TestCase):
 
             def do_GET(self):
                 test.seen.append(self.path)
-                text = json.dumps({"ip": "1.2.3.9"} if self.path.startswith("/?") else {"online": test.answers}).encode()
+                text = json.dumps({"ip": "1.2.3.9"} if self.path.startswith("/?") else {"online": test.answers, "expires_at": int(time.time() * 1000) + 45_000}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(text)))
                 self.end_headers()
@@ -6676,8 +6676,16 @@ class RouterSwitchTest(FromAnywhereTest):
         self.answers = False
         found = self.far("check")[1]
         self.assertEqual((found["answers"], found["works"], self.join_says()), (False, None, {}))
+        self.assertTrue(found["failed"] and 40 <= found["again"] <= 46, found)  # the same answer comes back until then
+        found = self.far("worked")[1]  # a friend got in
+        self.assertEqual((found["by"], found["failed"], self.join_says()), ("friend", None, {"outside": "1.2.3.9"}))
+        self.assertTrue(self.far("worked", on=False)[1]["failed"])
+        self.assertEqual(self.join_says(), {})
         self.put("active", "inactive")
         self.assertEqual(self.far("check")[0], 409)
+
+    def test_a_friend_cant_get_in_without_an_address(self):
+        self.assertEqual(self.far("worked")[0], 409)
 
     def test_an_address_of_your_own(self):
         for bad in ("a b.net", "x", "play.example.net/../x", "<b>.net", "-a.net"):

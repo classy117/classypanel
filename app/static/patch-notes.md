@@ -7,11 +7,11 @@
 - Added: how much memory the game gets is a setting now, for both games, with a word about what's enough. It goes in the next time the game starts.
 - Improved: what waits for the restart has its real name in the list, instead of its file name.
 - Improved: adding a file of your own is still there, under "use a file". Dropping it on the page works like before.
-- Improved: "how to join" starts with the address to send your friends. If your router still blocks everyone outside your home, it says so, and helps you fix it. With many routers that's one press.
+- Added: "getting your friends in", on the players page. It checks from outside if friends can reach your server. If not, it takes you through it one step at a time, and says at the end if it works, with a message to send your friends. If it doesn't work yet, it says what to try.
+- Added: many routers let the panel open the way for your friends, and then it's one press. For the others, every number you need is there to copy.
+- Improved: "how to join" starts with the address to send your friends, and says when it was last checked.
 - Added: a new owner is asked on the overview if anyone will play from outside their home, so friends don't get stuck at the router.
 - Improved: a moderator you allow the console gets the stop button too. The console could already stop the server, and this way players get their countdown. Without the console, a moderator can only start and restart it.
-- Added: for other routers there are three steps, with your router's address, the port and this computer's address filled in.
-- Added: "check it" tries a minecraft server from outside and says if friends can get in.
 - Added: a web address of your own, like play.example.net, for your friends to use.
 - Added: the panel says so when your internet provider shares one address between homes, and what to ask them.
 - Improved: a new zomboid server leaves your router alone until you press that. The game used to open its ports there by itself.

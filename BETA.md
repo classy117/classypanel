@@ -88,23 +88,17 @@ Pick **minecraft** or **zomboid** at the top. Not sure about a question? Leave i
 **Then get past your router.** Friends play from their own homes, and most home routers block everyone outside until you change that. On the
 players page, "how to join" says if yours does, and helps you fix it:
 
-- **"Unblock my game":** press it, and send your friends the address that appears.
-- **"Check now":** it tries your server from outside. If friends can already reach it, you get the address right away.
-- **"Show me how":** your router wants you to do it by hand, once. The panel shows the steps with your own numbers filled in.
+1. **Press "check now".** It tries your server from outside. If friends can already get in, you're done.
+2. **If they can't, the panel takes you through it,** one step at a time. Some routers let the panel do it, and then it's one press. For others
+   you do it by hand: open your router's page, find "port forwarding", and copy the numbers the panel shows you.
+3. **Then it checks again.** It says "done. your friends can play", with a message to send them, or what to try next if it doesn't work yet.
+   Zomboid can't be tried from outside by the panel, so there a friend tells you.
 
 This only opens your game. Nobody gets into your computer or the panel. Someone in the same house as the server types the smaller address
 under it.
 
-By hand, it's called port forwarding:
-
-- **Open your router's page.** Its address and password are often on a sticker on it, and some have an app instead.
-- **Find "port forwarding"** and add a line to your server's address from step 1. For Minecraft: port `25565`, TCP. For Zomboid: ports `16261`
-  and `16262`, UDP.
-- **Let the server keep its address**, if your router offers it. It's often called "reserve" or "static".
-- **Press "check now"** on the players page. It says if friends can get in, and shows the address to send them. Only give it to people you trust.
-
-It still doesn't work? Some internet providers share one address between homes, and then forwarding can't work. If your router's page shows
-another internet address than the panel does, ask your provider for a public IPv4 address.
+Want to do it without the steps? In your router, forward these to your server's address from step 1. For Minecraft: port `25565`, TCP. For
+Zomboid: ports `16261` and `16262`, UDP.
 
 ### 6. put the app on your windows pc
 

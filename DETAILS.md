@@ -315,8 +315,9 @@ A home's router only lets people in at a port when it's told to. `app/router.py`
 - Its lines in the router are called "classypanel" and the port. A line for another device is left alone, and so is one you made by hand.
 - A line lasts two hours, and the panel asks for it again every half hour. Some routers only know lines that stay. Turning it off, or `uninstall.sh`,
   takes them away.
-- "Check now" asks ipify.org what this home's address is, and mcstatus.io to try the server there. That only happens when the owner presses it. Zomboid
-  can't be tried that way.
+- "Check now" asks ipify.org what this home's address is, and mcstatus.io to try the server there. That only happens when the owner presses it, or
+  finishes the steps. mcstatus.io gives the same answer for a minute, so after a "no" the page waits until it really looks again. Zomboid can't
+  be tried that way, so there the owner says if a friend got in.
 - If the provider shares one address between homes, no router can let players in, and the page says so.
 
 What's kept is in `/var/lib/classypanel-sessions/far.json`.

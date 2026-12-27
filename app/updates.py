@@ -7,11 +7,13 @@ import base64
 import http.client
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -378,11 +380,14 @@ def outside():
 
 
 def knock(address, port):
-    """Whether a Minecraft server answers at an address, tried from outside by mcstatus.io."""
+    """Whether a Minecraft server answers at an address, tried from outside by mcstatus.io. It gives the same answer for a minute, so
+    "again" says in how many seconds it really looks once more."""
     if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", str(address)) or not 1024 <= int(port) <= 65535:
         raise Problem("bad request")
     said = fetch(f"{KNOCK}/status/java/{address}:{int(port)}", "mcstatus.io")
-    return isinstance(said, dict) and said.get("online") is True
+    until = said.get("expires_at") if isinstance(said, dict) else None
+    return {"answers": isinstance(said, dict) and said.get("online") is True,
+            "again": max(0, min(120, math.ceil(until / 1000 - time.time()))) if isinstance(until, int) else 0}
 
 
 def send_push(request):
@@ -457,7 +462,7 @@ def serve_one(conn):
             elif request["op"] == "outside":
                 reply = {"address": outside()}
             elif request["op"] == "knock":
-                reply = {"answers": knock(request["address"], request["port"])}
+                reply = knock(request["address"], request["port"])
             elif request["op"] == "search":
                 reply = search(request["kind"], request["game"], request.get("text") or "", request.get("from") or 0, bool(request.get("easy")), request.get("have") or [])
             elif request["op"] == "take":

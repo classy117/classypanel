@@ -291,9 +291,16 @@
         </section>
         <div class="half">
         <section id="joinBox" hidden>
-          <div class="row"><h2>how to join</h2></div>
+          <div class="row"><h2 id="joinTitle">how to join</h2></div>
           <div class="glass box">
-            <div id="farRow" class="item" hidden><div><div id="farAddress" class="title name"></div><small>the address to send your friends<span id="farTrust">. it's your home's address on the internet, so only give it to people you trust</span>.</small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
+            <div id="farGuide" hidden>
+              <div id="guideAt"><span id="guideStep"></span><span id="guideBars" aria-hidden="true"></span></div>
+              <h3 id="guideTitle" tabindex="-1"></h3>
+              <div id="guideBody"></div>
+              <div id="guideDo"></div>
+              <button id="guideLater" class="plain words" type="button">finish this later</button>
+            </div>
+            <div id="farRow" class="item" hidden><div><div id="farAddress" class="title name"></div><small>the address to send your friends<span id="farTrust">. it's your home's address on the internet, so only give it to people you trust</span>.</small><small id="farState" class="owner-only"></small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
             <div id="farNone" class="item owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn small" type="button"></button></div>
             <div id="joinPortRow" class="item"><div><div id="joinPort" class="title name"></div><small>port</small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
             <div class="item"><div><div id="joinAddress" class="title name"></div><small id="joinWhere"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your home">copy</button></div>
@@ -301,14 +308,7 @@
             <div id="far" class="owner-only">
               <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>how friends reach your server<small id="farWhat">looking at your router…</small></span></button>
               <div id="farRest" class="pad" hidden>
-                <div id="farSteps" class="steps">
-                  <p><b>1</b><span>open your router's page: <a id="farRouter" target="_blank" rel="noopener noreferrer"></a><span id="farNoRouter">its address is often on a sticker on it, too</span>. its password is often on a sticker on it. some routers have an app instead.</span></p>
-                  <p><b>2</b><span>find "port forwarding". it can also be called "port mapping" or "virtual server". add this there:<br><code id="farLine"></code></span></p>
-                  <p><b>3</b><span>save it there, and come back here to check it.</span></p>
-                </div>
-                <p id="farShared" hidden>your internet provider lets several homes share one address, so nobody can find yours from outside. ask them for "a public ipv4 address". it's often free. until then, only people in your home can play.</p>
-                <p id="farSaid" role="status"></p>
-                <button id="farCheck" class="btn small" type="button"></button>
+                <button id="farAgain" class="btn small" type="button">check it, or go through the steps again</button>
                 <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
                 <form id="farForm" class="add" hidden>
                   <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">

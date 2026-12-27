@@ -2351,6 +2351,17 @@ esac""")
         self.assertEqual([updates.runs_on(v) for v in (None, 0, 8, 16, 17, 21, 25, 29)], [8, 8, 8, 17, 17, 21, 25, 29])
         self.assertIn("1.7.2 and newer", subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "java", "1.6.4"], capture_output=True, text=True).stderr)
 
+    def test_a_mod_for_a_newer_java(self):
+        def made(*javas):
+            data = io.BytesIO(self.mod("late", "1"))
+            with zipfile.ZipFile(data, "a") as z:
+                for i, java in enumerate(javas):
+                    z.writestr(f"a/B{i}.class", b"\xca\xfe\xba\xbe\0\0" + (java + 44).to_bytes(2, "big") + b"rest")
+            return data
+        for javas, runs, bad in (((21, 21), 17, True), ((8, 21), 17, False), ((21,), 21, False), ((21,), None, False), ((), 8, False)):
+            found = compat.problems([("late.jar", compat.scan(made(*javas)))], "26.4", "0.20", runs)
+            self.assertEqual([p["text"] for p in found], ["Late needs java 21, and this server runs on java 17"] if bad else [], (javas, runs))
+
     def test_parts_inside_a_mod(self):
         """Fabric leaves out what doesn't fit inside a mod, unless something asks for it."""
         def inner(ident, **more):
@@ -2360,6 +2371,7 @@ esac""")
         self.assertEqual(said([inner("old", depends={"minecraft": "26.1"}), inner("new", depends={"minecraft": "26.4", "java": ">=17"})]), [])
         self.assertEqual(said([inner("extra", depends={"other": "*"})]), [])
         self.assertEqual(said([inner("extra", depends={"other": "*"})], depends={"extra": "*"}), ["other"])
+        self.assertEqual(said([inner("screens", environment="client")], depends={"screens": "*"}), [])  # Fabric API has some of those
 
     def test_finding_something_new(self):
         status, found = self.updates("find", kind="mods", text="")

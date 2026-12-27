@@ -26,7 +26,7 @@ def scan(source, depth=0):
             data = json.loads(z.read("fabric.mod.json").decode("utf-8", "replace"), strict=False)
             names = z.namelist()
             mod = {"id": str(data["id"])[:100], "name": str(data.get("name") or data["id"])[:100], "version": str(data.get("version", ""))[:100],
-                   "client": data.get("environment") == "client",
+                   "client": data.get("environment") == "client", "java": java_of(z) if not depth else None,
                    "provides": [str(p) for p in data.get("provides", [])],
                    "depends": ranges(data.get("depends")), "breaks": ranges(data.get("breaks")),
                    "adds": [what for what, shape in ADDS if any(shape.fullmatch(n) for n in names)], "inside": []}
@@ -42,6 +42,17 @@ def scan(source, depth=0):
             return mod
     except UNREADABLE:
         return {}
+
+
+def java_of(z):
+    """The oldest Java that can read anything in this mod, from its program files. Many mods need a newer one than their Minecraft does, and don't say so."""
+    found = []
+    for name in [n for n in z.namelist() if n.endswith(".class") and not n.startswith("META-INF/")][:60]:
+        with z.open(name) as f:
+            start = f.read(8)
+        if start[:4] == b"\xca\xfe\xba\xbe" and len(start) == 8:
+            found.append(int.from_bytes(start[6:8], "big") - 44)
+    return min(found, default=None)
 
 
 PLUGIN_FILES = ("paper-plugin.yml", "plugin.yml")
@@ -159,6 +170,7 @@ def made_for(mod, file):
 def problems(mods, game, loader, java):
     """mods: a list of (file, scan). Returns what would stop this set from starting."""
     present, chosen = {"minecraft": [game], "fabricloader": [loader]}, {}
+    asleep = set()
     if java:
         present["java"] = [str(java)]
 
@@ -167,8 +179,10 @@ def problems(mods, game, loader, java):
         return not any(fits(present[ident][0], inner["depends"][ident]) is False for ident in ("minecraft", "java") if ident in present and ident in inner["depends"])
 
     def add(mod, file, top):
-        if not mod or mod["client"]:
-            return  # a server skips client-only mods
+        if not mod:
+            return
+        if mod["client"]:  # a server skips these, and doesn't mind when another mod asks for one
+            return asleep.update([mod["id"], *mod["provides"]])
         for ident in [mod["id"], *mod["provides"]]:
             present.setdefault(ident, []).append(mod["version"])
         old = chosen.get(mod["id"])
@@ -182,7 +196,7 @@ def problems(mods, game, loader, java):
     for file, mod in mods:
         add(mod, file, True)
     # Fabric leaves out a part inside a mod that misses something, unless another mod asks for that part.
-    while spare := next((ident for ident, (mod, _, top) in chosen.items() if not top and any(need not in present and need not in ("mixinextras", "java") for need in mod["depends"]) and
+    while spare := next((ident for ident, (mod, _, top) in chosen.items() if not top and any(need not in present and need not in asleep and need not in ("mixinextras", "java") for need in mod["depends"]) and
                          not any(name in other["depends"] for name in [mod["id"], *mod["provides"]] for other, _, _ in chosen.values() if other is not mod)), None):
         mod = chosen.pop(spare)[0]
         for ident in [mod["id"], *mod["provides"]]:
@@ -193,10 +207,16 @@ def problems(mods, game, loader, java):
             item = {"file": file, "kind": kind, "id": ident, "text": f"{parents[file]} {text}"}
             if item not in found:
                 found.append(item)
+        if java and (mod.get("java") or 0) > java:
+            note("version", "java", f"needs java {mod['java']}, and this server runs on java {java}")
         for ident, wanted in mod["depends"].items():
             have = present.get(ident)
+            if ident == "java" and java and (mod.get("java") or 0) > java:
+                continue  # said already
             name, need = names.get(ident, ident), "" if wanted == ["*"] else " " + " or ".join(wanted)
             if ident == "mixinextras" or ident == "java" and not java:  # the first comes with Fabric itself, often in a newer version than a mod packs
+                continue
+            if have is None and ident in asleep:
                 continue
             if have is None:
                 note("missing", ident, f"needs {name}{need}, which isn't here")

@@ -95,6 +95,8 @@ def main():
         sys.exit(f"ERROR: can't tell which minecraft version to start: {error}")
     if sys.argv[1:] == ["--print"]:
         return print(shlex.join(args))
+    if current(server)["mode"] == "modded":
+        os.makedirs(os.path.join(server, "config"), exist_ok=True)  # some older mods stop when it isn't there yet
     os.chdir(server)
     os.execv(args[0], args)
 

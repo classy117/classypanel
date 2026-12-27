@@ -37,13 +37,21 @@
     for (const server of Object.values(servers)) live(server);
   });
 
+  // How the memory of this made-up computer is used, counted the way app/room.py does.
+  const PC = 15.4, ON_ITS_OWN = 1.9;
+  const may = (server) => { const gb = server.gb || server.state.memory.limit / 2 ** 30; return (server.id === 'zomboid' ? gb + 2 : gb * 1.1 + .3) * 2 ** 30; };
+  function space() {
+    const all = Object.values(servers).map((server) => ({ id: server.id, name: server.state.name, on: server.status !== 'offline', used: server.status !== 'offline' ? server.memory : 0, most: may(server) }));
+    const need = ON_ITS_OWN * 2 ** 30 + all.reduce((sum, one) => sum + one.most, 0);
+    return { total: PC * 2 ** 30, free: (PC - ON_ITS_OWN + .5) * 2 ** 30 - all.reduce((sum, one) => sum + one.used, 0), system: ON_ITS_OWN * 2 ** 30, servers: all, enough: [8, 16, 24, 32, 48, 64].find((gb) => gb * 2 ** 30 * .92 >= need) };
+  }
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
     const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
     return { ...s, servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', ...(server.id === 'minecraft' ? ['updates'] : [])],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
-      memory: { ...s.memory, limit: (server.has || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: 15, total: 16, used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
+      memory: { ...s.memory, limit: (server.has || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(PC) - 1, total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
       log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, locked: server.locked, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       disk: { ...s.disk, worlds: 9.4e9, backups: Object.values(servers).reduce((all, one) => all + one.state.backups.items.reduce((sum, b) => sum + b.size, 0), 0) },
       job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
@@ -429,7 +437,7 @@
     if (what === 'command') return { reply: command(server, body.command) };
     if (what === 'lock') { server.locked = [...server.locked.filter((key) => key !== body.key), ...(body.on ? [body.key] : [])]; return { locked: server.locked }; }
     if (what === 'whenempty') { server.waits = body.on ? { since: null, wait: server.state.empty_wait } : null; return {}; }
-    if (what === 'memory') { server.gb = body.gb; return { ok: true, gb: body.gb }; }
+    if (what === 'memory') { if (body.op === 'look') return space(); server.gb = body.gb; return { ok: true, gb: body.gb, room: space() }; }
     if (what === 'times') { backups.hours = [...body.hours].sort((a, b) => a - b); return { ok: true, hours: backups.hours }; }
     if (what === 'schedule') { server.plan = body.on ? { day: body.day, hour: body.hour } : null; return { restarts_at: server.plan }; }
     if (what === 'copies') {
@@ -449,8 +457,18 @@
     if (working(server) || ['starting', 'stopping', 'restoring'].includes(server.status)) refuse('the server is busy with something else. try again when that\'s done.');
     if (server.saving) refuse('a backup is running. try again when it\'s done.');
     if (what === 'updates') return updates(server, body);
-    if (what === 'start') { Object.assign(server, { status: 'starting', since: Date.now() }); later(5, () => goOn(server, server.told)); }
-    else if (what === 'stop' || what === 'restart') { started = lines(properties); warned(server, what, body.why); }
+    if (what === 'start') {
+      const now = space(), others = now.servers.filter((one) => one.on && one.id !== server.id), short = now.system + may(server) + others.reduce((sum, one) => sum + one.most, 0) - now.total;
+      if (body.instead) {
+        begin(server, [['other', 'turn off ' + others.map((one) => one.name).join(' and '), 12], ['starting', 'wait until it\'s online', 5]]);
+        const off = () => { if (body.instead.some((id) => servers[id].status !== 'offline')) return later(1, off); step(server, 'starting'); Object.assign(server, { status: 'starting', since: Date.now() }); later(5, () => { goOn(server, server.told); finish(server, 'the server is online.'); }); };
+        for (const id of body.instead) warned(servers[id], 'stop', '');
+        later(1, off);
+        return {};
+      }
+      if (short > 0 && others.length) throw Object.assign(new Error('there isn\'t enough memory for ' + server.state.name + ' right now.'), { status: 409, more: { room: now, instead: others.map((one) => ({ id: one.id, name: one.name, online: servers[one.id].here.length, names: servers[one.id].here })) } });
+      Object.assign(server, { status: 'starting', since: Date.now() }); later(5, () => goOn(server, server.told));
+    } else if (what === 'stop' || what === 'restart') { started = lines(properties); warned(server, what, body.why); }
     else if (what === 'backup') save(server);
     else if (what === 'delete') backups.items = backups.items.filter((one) => one.id !== body.backup);
     else if (what === 'restore') {
@@ -473,7 +491,7 @@
     try { said = answer(url, body); } catch (error) {
       if (!error.status) throw error;
       status = error.status;
-      said = { error: error.message };
+      said = { ...error.more, error: error.message };
     }
     return new Response(JSON.stringify(said), { status, headers: { 'Content-Type': 'application/json' } });
   };

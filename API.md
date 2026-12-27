@@ -43,7 +43,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 
 | Request | Needs | What it does |
 | --- | --- | --- |
-| `POST /api/ID/start` | power | |
+| `POST /api/ID/start` | power | If it doesn't fit next to the servers that are on, that's a 409 with the `room` (see memory) and `instead`: which to turn off, and who is playing there. Send `{"instead": ["ID"]}` to turn those off first, with their countdown. That takes the right to stop |
 | `POST /api/ID/stop` | power | `{"why"}`, optional. Players get a countdown first |
 | `POST /api/ID/restart` | power | the same |
 | `POST /api/ID/cancel` | power | stops that countdown |
@@ -65,7 +65,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/restore` | restore | `{"backup"}` |
 | `POST /api/ID/delete` | backups | `{"backup"}` |
 | `POST /api/ID/times` | times | `{"hours"}`: the hours of the day backups run at, like `[0, 12]`. `backups.hours` in the state says what they are now |
-| `POST /api/ID/memory` | memory | `{"gb"}`: how much memory the game may use, in whole GB, from its next start on. The state's `memory` says what's `chosen`, and the `least` and `most` it can be. Owner only |
+| `POST /api/ID/memory` | memory | `{"gb"}`: how much memory the game may use, in whole GB, from its next start on. The state's `memory` says what's `chosen`, and the `least` and `most` it can be. `{"op": "look"}` changes nothing. Both answer with the `room` there is, `look` with only that: `total`, `free` and `system` (what isn't a game) in bytes, `servers` with the `most` each can use, and `enough`, the GB that fits them all. Owner only |
 | `POST /api/ID/build` | | `{"version", "mode", "memory", "hours", "eula"}`: builds a server that isn't there yet, when the state has `building`. `mode` is modded, datapacks or paper. For Zomboid only `memory` (GB, from 2), `hours` and `eula`, which is Steam's agreement. `building.game` says which of the two it is, and `building.eula` where to read it |
 | `POST /api/ID/files` | files | `{"op"}`: read, write, extras, players, on, off, remove, restore, cancel, clear, undo, allow, empty, and world: `{"op": "world", "do": "new", "name", "seed", "packs"}`, or `do` use or remove with a `name`. `extras` lists them in `worlds`, and the settings files of mods and plugins in `configs`: `[{"path", "of"}]`, where `of` is the mod's file or null. `read` and `write` work on those paths |
 | `POST /api/ID/files` | workshop | for Zomboid, all answered with what the game page shows: `{"op": "extras"}`, `{"op": "change", "do", "id"}` with on, off, remove or cancel, `{"op": "change", "do": "mod", "id", "mod", "on"}` for one of the mods in an item, `{"op": "change", "do": "maps", "order"}`, `{"op": "change", "do": "world-new", "name", "seed"}`, and `world-use` or `world-remove` with the `id` of one in `worlds`, `{"op": "mode", "to"}` with one of `modes`: modded, maps or plain, and clear, undo, empty, or restore with `"id"`. Changes wait for `apply`. Owner only |

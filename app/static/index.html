@@ -464,7 +464,7 @@
       <div id="setBox" class="glass list"><div id="setList"></div></div>
       <div class="glass list">
         <section id="backupsBox" class="part" hidden><h3><button id="backupsMore" class="folder" type="button"><span>backups and restarts<small id="backupsSum"></small></span></button></h3></section>
-        <section id="memoryBox" class="part" hidden><h3><button id="memoryMore" class="folder" type="button"><span>memory<small id="memorySum"></small></span></button></h3></section>
+        <section id="memoryBox" class="part" hidden><h3><button id="memoryMore" class="folder" type="button"><span>server memory<small id="memorySum"></small></span></button></h3></section>
       </div>
       </section>
       <section>
@@ -540,10 +540,25 @@
       </section>
       <section id="memoryRest" class="inside owner-only" aria-labelledby="memoryTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="memoryTitle" tabindex="-1">memory</h2>
+        <h2 id="memoryTitle" tabindex="-1">server memory</h2>
+        <div class="intro"><p>memory (ram) is where a running game keeps its world, its players and its mods. too little makes it slow. more than it needs doesn't make it faster, and this pc needs some too.</p></div>
+        <div class="stack">
+        <section>
+        <h3 id="memoryHave">this pc</h3>
+        <div class="glass box pad" id="memoryRoom"><div id="memoryBar"></div><p id="memoryBoth" role="status"></p></div>
+        </section>
+        <section>
+        <h3 id="memoryFor">this server</h3>
         <div class="glass box">
-          <label class="setting picks"><span><span>the game may use</span><small id="memoryNote"></small></span><span class="pop"><select id="memoryPick" aria-label="Memory for the game" aria-describedby="memoryNote"></select></span></label>
+          <label class="setting picks"><span><span>memory for the game</span><small id="memoryNote"></small></span><span class="pop"><select id="memoryPick" aria-label="Memory for the game" aria-describedby="memoryNote"></select></span></label>
           <p id="memoryWait" class="wait" hidden>the game gets this the next time it starts.</p>
+        </div>
+        </section>
+        <section>
+        <h3>how much is enough</h3>
+        <div class="glass box" id="memoryGuide"></div>
+        <p id="memoryRough">rough starting points. bigger worlds and some mods need more.</p>
+        </section>
         </div>
       </section>
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
@@ -726,6 +741,7 @@
 </dialog>
 <dialog id="confirm" class="glass" aria-labelledby="confirmTitle" aria-describedby="confirmText">
   <h2 id="confirmTitle"></h2>
+  <div id="confirmBar" hidden></div>
   <p id="confirmText"></p>
   <div id="whyBox" hidden><label for="why">tell players why (optional)</label><div id="whys" class="actions"><button type="button" class="btn small" data-why="Updating server…" aria-pressed="false">update</button><button type="button" class="btn small" data-why="Configuring server files…" aria-pressed="false">settings</button><button type="button" class="btn small" data-why="Performing server maintenance…" aria-pressed="false">maintenance</button></div><input id="why" placeholder="or type your own" autocomplete="off" enterkeyhint="done" maxlength="100"></div>
   <div class="actions"><button id="confirmYes" class="btn solid"></button><button id="confirmLater" class="btn" hidden></button><button id="confirmNo" class="btn">cancel</button></div>

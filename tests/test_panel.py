@@ -890,6 +890,32 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(status, 409, answer)
         self.assertRegex(answer["error"], r"isn't enough memory for .* right now.* while .* is on")
         self.assertEqual([c for c in self.calls() if "start minecraft.service" in c], [])
+        # The page gets what it needs to draw it and to ask
+        self.assertEqual([(one["id"], one["online"]) for one in answer["instead"]], [("zomboid", None)])
+        self.assertEqual([(one["id"], one["on"]) for one in answer["room"]["servers"]], [("minecraft", False), ("zomboid", True)])
+        self.assertIsNone(answer["room"]["enough"])
+        with self.assertRaisesRegex(panel.Problem, "turning a server off"):  # who can't stop a server can't do it this way either
+            panel.Panel.allowed(None, {"role": "moderator", "console": False}, "minecraft", "start", {"instead": ["zomboid"]})
+        panel.Panel.allowed(None, {"role": "moderator", "console": False}, "minecraft", "start", {})
+        for wrong in ("zomboid", ["minecraft"], ["nothing"], [1]):
+            self.assertEqual(self.ask("/api/minecraft/start", {"instead": wrong})[0], 400, wrong)
+        self.assertEqual([c for c in self.calls() if "stop zomboid.service" in c], [])
+        self.put("hook", f"""#!/bin/bash
+case "$*" in
+  *"stop zomboid.service") printf 'Id=zomboid.service\\nActiveState=inactive\\nMemoryMax={2 ** 50}\\n' > {self.dir}/show-zomboid.service;;
+  *"start minecraft.service") printf 'Id=minecraft.service\\nActiveState=active\\nMemoryMax={2 ** 50}\\n' > {self.dir}/show-minecraft.service;;
+esac""")
+        os.chmod(os.path.join(self.dir, "hook"), 0o755)
+        self.assertEqual(self.ask("/api/minecraft/start", {"instead": ["zomboid"]})[0], 200)
+        for _ in range(200):
+            job = self.ask("/api/state?server=minecraft")[1]["job"]
+            if job and job["step"] in ("done", "failed"):
+                break
+            time.sleep(0.05)
+        self.assertEqual((job["step"], [row["label"] for row in job["steps"]][0][:9]), ("done", "turn off "), job)
+        order = [c for c in self.calls() if "stop zomboid.service" in c or "start minecraft.service" in c]
+        self.assertEqual([c.split()[-2:] for c in order], [["stop", "zomboid.service"], ["start", "minecraft.service"]])
+        self.put("calls", "")
         self.put("show-zomboid.service", f"Id=zomboid.service\nActiveState=active\nMemoryMax={2 ** 20}\n")
         self.put("show-minecraft.service", f"Id=minecraft.service\nActiveState=inactive\nMemoryMax={2 ** 20}\n")
         self.assertEqual(self.ask("/api/minecraft/start", {})[0], 200)
@@ -4130,7 +4156,7 @@ class RoomTest(unittest.TestCase):
                       "pz": {"Id": "pz", "ActiveState": "inactive", "MemoryMax": str(6 * 2 ** 30), "ControlGroup": ""},
                       "third": {"Id": "third", "ActiveState": "inactive", "MemoryMax": str(4 * 2 ** 30), "ControlGroup": ""}}
         self.anon["mc"] = 1
-        real = lambda path: f"MemAvailable: {int(self.free * 2 ** 20)} kB" if path == "/proc/meminfo" else f"anon {self.anon[path.split('/')[-2]] * 2 ** 30}\nfile 9" if path.endswith("memory.stat") else ""  # noqa: E731
+        real = lambda path: f"MemTotal: {16 * 2 ** 20} kB\nMemAvailable: {int(self.free * 2 ** 20)} kB" if path == "/proc/meminfo" else f"anon {self.anon[path.split('/')[-2]] * 2 ** 30}\nfile 9" if path.endswith("memory.stat") else ""  # noqa: E731
         for name, value in (("ask", lambda units: self.found), ("text", real)):
             patch = unittest.mock.patch.object(room, name, value)
             patch.start()
@@ -4154,6 +4180,15 @@ class RoomTest(unittest.TestCase):
     def test_what_is_on_itself_gives_back_what_it_has(self):
         self.free, self.found["pz"]["ActiveState"], self.found["pz"]["ControlGroup"], self.anon["pz"] = 7, "active", "/pz", 4
         self.assertIsNone(self.room.short("pz", ["mc"]))
+
+    def test_the_picture_and_the_answer_agree(self):
+        """The page draws look(), and short() says no: always the same sums."""
+        for self.free in range(1, 16):
+            for mc, pz in ((3, 4), (5, 6), (9, 6), (5, 2)):
+                self.found["mc"]["ExecStart"], self.found["pz"]["MemoryMax"] = f"java -Xmx{mc}G -jar x.jar", str(pz * 2 ** 30)
+                now = self.room.look(["mc", "pz"], 2 ** 29)
+                self.assertEqual(self.room.short("pz", ["mc"], 2 ** 29) is None, now["system"] + sum(one["most"] for one in now["each"].values()) <= now["total"], (self.free, mc, pz))
+        self.assertEqual((now["each"]["mc"]["on"], now["each"]["mc"]["used"], now["each"]["pz"]["on"]), (True, 2 ** 30, False))
 
     def test_only_a_clear_no_stops_a_service(self):
         for unit in ("deploy/zomboid/zomboid.service", "deploy/zomboid/minecraft-room.conf"):
@@ -4944,7 +4979,8 @@ class MemoryTest(unittest.TestCase):
         for bad in (None, 0, -1, "2", True, 1.5, 9999):
             self.assertEqual(self.ask("/api/minecraft/memory", {"gb": bad})[0], 400, bad)
         self.assertFalse(os.path.exists(f"{self.dir}/memory.json"))
-        self.assertEqual(self.ask("/api/minecraft/memory", {"gb": 1}), (200, {"ok": True, "gb": 1}))
+        status, answer = self.ask("/api/minecraft/memory", {"gb": 1})
+        self.assertEqual((status, answer["ok"], answer["gb"], [one["id"] for one in answer["room"]["servers"]]), (200, True, 1, ["minecraft"]))
         with open(f"{self.dir}/memory.json") as f:
             self.assertEqual(json.load(f), {"unit": "minecraft.service", "gb": 1})
         with open(f"{self.dir}/calls") as f:

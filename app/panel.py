@@ -2629,7 +2629,7 @@ class Panel:
         self.fetch_mod(server, old[0], new, old[1])
 
     def add_missing(self, server, ident):
-        """Find the mod that another one needs, and queue it."""
+        """Find the mod that another one needs, and queue it. Returns its file."""
         found = self.helper(server, {"op": "extras"})
         problem = next((p for p in found["problems"] if p["id"] == ident and p["kind"] == "missing"), None)
         if not problem:
@@ -2648,7 +2648,7 @@ class Panel:
                 continue
             after = self.fetch_mod(server, "mods", new)
             if not any(p["id"] == ident and p["kind"] == "missing" for p in after["problems"]):
-                return
+                return new["file"]
             self.helper(server, {"op": "cancel", "kind": "mods", "file": new["file"]})  # a different mod with that name
         raise last or Problem(f"i couldn't find {ident} on modrinth. add it by hand, or turn off the mod that needs it.")
 
@@ -2663,9 +2663,18 @@ class Panel:
         items = [i["info"] for kind in ADDONS for i in found[kind] if not after or (kind, i["file"]) not in gone and (i["on"] or (kind, i["file"]) in back)]
         return [info["sha512"] for info in items + [c.get("info") or {} for c in found["pending"] if c["do"] == "add"] if info.get("sha512")]
 
+    def can_have(self, server, found, kind):
+        """Before 1.14 there's no Fabric, and before 1.13 there are no datapacks. Say so, instead of offering what can never run."""
+        game = self.game_after(found)
+        if kind == "mods" and not (found["next"] or known_setup(found)).get("loader") and not self.online(server, {"op": "versions", "game": game})["loader"]:
+            raise Problem(f"mods need fabric, and there's no fabric for minecraft {game}.")
+        if kind == "datapacks" and newer("1.13", game):
+            raise Problem("datapacks came with minecraft 1.13, so this version doesn't have them.")
+
     def find(self, server, body):
         """Look on Modrinth for something new. Nothing changes."""
         found = self.helper(server, {"op": "extras"})
+        self.can_have(server, found, body.get("kind"))
         reply = self.online(server, {"op": "search", "kind": body.get("kind"), "game": self.game_after(found), "text": body.get("text"), "from": body.get("from"),
                                      "easy": body.get("easy"), "have": self.here(found)})
         return {**reply, "game": self.game_after(found)}
@@ -2674,6 +2683,7 @@ class Panel:
         """Get something from Modrinth, with what it needs, and queue it. If one of them doesn't come, none of them stay."""
         kind = body.get("kind")
         found = self.helper(server, {"op": "extras"})
+        self.can_have(server, found, kind)
         files = self.online(server, {"op": "take", "kind": kind, "project": body.get("id"), "game": self.game_after(found), "have": self.here(found, True)})["files"]
         added = []
         try:
@@ -2684,7 +2694,24 @@ class Panel:
             for new in added:
                 self.helper(server, {"op": "cancel", "kind": kind, "file": new["file"]})
             raise
-        return [new["name"] for new in reversed(files)]
+        return [new["name"] for new in reversed(files)] + (self.unsaid(server, {new["file"] for new in added}) if kind == "mods" else [])
+
+    def unsaid(self, server, mine):
+        """What the new mods need without saying so on Modrinth, which is mostly Fabric API. The mods themselves do say it."""
+        tried, came = set(), []
+        for _ in range(8):
+            found = self.helper(server, {"op": "extras"})
+            missing = next((p["id"] for p in found["problems"] if p["kind"] == "missing" and p["file"] in mine and p["id"] not in tried), None)
+            if not missing:
+                break
+            tried.add(missing)
+            try:
+                new = self.add_missing(server, missing)
+            except Problem:
+                continue  # it's in the list of problems, with what can be done about it
+            mine.add(new)
+            came.append(next((c["info"].get("name") for c in self.helper(server, {"op": "extras"})["pending"] if c["kind"] == "mods" and c["file"] == new and c.get("info")), None) or new)
+        return came
 
     def project_picture(self, server, project):
         return self.online(server, {"op": "picture", "project": project})["picture"]

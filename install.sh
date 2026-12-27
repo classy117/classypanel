@@ -62,7 +62,7 @@ id classypanel >/dev/null 2>&1 || useradd --system --user-group --no-create-home
 
 install -d -m 755 /opt/classypanel /opt/classypanel/static /var/lib/classypanel
 install -d -m 750 -g classypanel /etc/classypanel
-install -m 644 app/*.py /opt/classypanel/
+install -m 644 app/*.py app/*.xml /opt/classypanel/
 install -m 644 app/static/* /opt/classypanel/static/
 # The console's suggestions are made on this computer since 1.33.0 (classypanel-lists@.service). The ones that came with
 # an older classypanel stay in use until then. Their version is 0, so the panel asks for new ones.

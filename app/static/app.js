@@ -1013,7 +1013,8 @@ function drawSpace() {
   setText('memoryHave', !games.length ? 'this pc has ' + gbs(space.total) : over ? (many ? (two ? 'both servers' : 'all servers') + ' together don\'t fit on this pc' : games[0].name + ' can use more than this pc has') :
     (two ? 'both servers fit' : many ? 'all servers fit' : games[0].name + ' fits') + ' on this pc');
   $('memoryNeeds').replaceChildren(roomLines(parts, space.total));
-  setText('memoryBoth', gbs(space.free) + ' is free right now.' + (!over ? '' : many ? (space.enough ? ' to run ' + (two ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') + ' if you start one while it doesn\'t fit, the panel asks what to turn off.' :
+  setText('memoryBoth', gbs(space.free) + ' is free right now.' + (!over ? '' : many ? (space.enough ? ' to run ' + (two ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') +
+    (space.servers.every((one) => one.on) ? ' they\'re ' + (two ? 'both' : 'all') + ' on now, and that works until they need it all at once.' : ' if you start one while it doesn\'t fit, the panel asks what to turn off.') :
     ' give the game less, or it may stop by itself.'));
 }
 const onTop = (gb) => (last.id === 'zomboid' ? 2 : gb * .1 + .3);  // what running the game takes besides, as room.py counts it

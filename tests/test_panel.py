@@ -1196,7 +1196,9 @@ esac""")
         for path in panel.FILES:
             self.assertEqual(self.ask(path)[0], 200)
         with open(os.path.join(ROOT, "app/static/index.html")) as f:
-            ids = set(re.findall(r'id="(\w+)"', f.read()))
+            listed = re.findall(r'\bid="(\w+)"', f.read())
+        ids = set(listed)
+        self.assertEqual([one for one in ids if listed.count(one) > 1], [])  # two with one id: the page would fill the wrong one
         used = set()
         for name in ("app.js", "settings.js", "zomboid.js"):
             with open(os.path.join(ROOT, "app/static", name)) as f:

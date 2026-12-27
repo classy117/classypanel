@@ -67,7 +67,7 @@ trap finish EXIT
 echo "Checking $name"
 # Everything that reads the archive runs as the minecraft user, not as root.
 runuser -u "$RUNAS" -- sh -c 'cd "$1" && sha256sum --status -c "$2.sha256"' sh "$from" "$name"
-install -d -o "$RUNAS" -g "$RUNAS" -m 750 "$new"
+runuser -u "$RUNAS" -- install -d -m 750 "$new"
 echo "Unpacking $name"
 runuser -u "$RUNAS" -- tar -xzpf "$from/$name" -C "$new"
 [ -d "$new/server" ] && [ ! -L "$new/server" ] && [ -f "$new/server/server.properties" ]

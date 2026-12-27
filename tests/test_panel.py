@@ -4895,6 +4895,13 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("Turn it off first", run({"unit": "zomboid.service", "gb": 3}).stderr)
         self.assertEqual(text("heap"), "6g\n")
         self.put("zactive", "inactive")
+        self.put("elsewhere", "not yours\n")
+        for planted in ("heap", "heap.new"):  # the game's own user can put links in that folder, and they aren't followed
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(f"{d}/{planted}")
+            os.symlink(f"{d}/elsewhere", f"{d}/{planted}")
+        run({"unit": "zomboid.service", "gb": 4})
+        self.assertEqual(text("elsewhere"), "not yours\n")
         self.assertEqual(run({"unit": "zomboid.service", "gb": 3}).returncode, 0)
         self.assertEqual((text("heap"), "MemoryMax=5G" in text("units/zomboid.service.d/classypanel-memory.conf")), ("3g\n", True))
 

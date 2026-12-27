@@ -55,10 +55,14 @@ if [ ! -x "$STEAMCMD" ]; then
 fi
 
 id zomboid >/dev/null 2>&1 || useradd --system --user-group --create-home --home-dir "$HOME_DIR" --shell /usr/sbin/nologin zomboid
-install -d -m 750 -o zomboid -g zomboid "$HOME_DIR" "$HOME_DIR/server" "$HOME_DIR/data" "$HOME_DIR/data/Server" "$HOME_DIR/backups"
-[ -e "$HOME_DIR/backups/.lock" ] || install -m 640 -o zomboid -g zomboid /dev/null "$HOME_DIR/backups/.lock"
+install -d -m 750 -o zomboid -g zomboid "$HOME_DIR"
+# Everything in it is made as the zomboid user, who can change what's in there, and never as root.
+as_zomboid() { runuser -u zomboid -- "$@"; }
+put() { as_zomboid sh -c 'umask "$2"; cat > "$1"' sh "$1" "${2:-027}"; }
+as_zomboid install -d -m 750 "$HOME_DIR/server" "$HOME_DIR/data" "$HOME_DIR/data/Server" "$HOME_DIR/backups"
+[ -e "$HOME_DIR/backups/.lock" ] || put "$HOME_DIR/backups/.lock" </dev/null
 secret() { python3 -I -c 'import secrets; print(secrets.token_urlsafe(18))'; }
-install -d -m 750 -o zomboid -g zomboid "$HOME_DIR/steam"
+as_zomboid install -d -m 750 "$HOME_DIR/steam"
 if [ ! -x "$STEAMCMD" ]; then
   echo "Getting Steam's downloader from Valve."
   # As the zomboid user, so nothing in it can touch the rest of this computer.
@@ -68,11 +72,11 @@ if [ ! -x "$STEAMCMD" ]; then
     || { echo "Steam's downloader couldn't be fetched. Run this again."; exit 1; }
 fi
 for f in rcon.pass admin.pass; do
-  [ -s "$HOME_DIR/$f" ] || (umask 077; secret > "$HOME_DIR/$f")
-  chown zomboid:zomboid "$HOME_DIR/$f"; chmod 600 "$HOME_DIR/$f"
+  [ -s "$HOME_DIR/$f" ] || secret | put "$HOME_DIR/$f" 077
+  as_zomboid chmod 600 "$HOME_DIR/$f"
 done
-if [ -n "$memory" ]; then echo "${memory}g" > "$HOME_DIR/heap"; elif [ ! -s "$HOME_DIR/heap" ]; then echo 4g > "$HOME_DIR/heap"; fi
-[ -s "$HOME_DIR/name" ] || echo "$NAME" > "$HOME_DIR/name"
+if [ -n "$memory" ]; then echo "${memory}g" | put "$HOME_DIR/heap"; elif [ ! -s "$HOME_DIR/heap" ]; then echo 4g | put "$HOME_DIR/heap"; fi
+[ -s "$HOME_DIR/name" ] || echo "$NAME" | put "$HOME_DIR/name"
 NAME=$(cat "$HOME_DIR/name")  # a world keeps the name it was made with
 
 echo "Downloading Zomboid from Steam. The first time takes a few minutes."
@@ -83,7 +87,7 @@ runuser -u zomboid -- env HOME="$HOME_DIR" "$STEAMCMD" +force_install_dir "$HOME
 # The first settings. Zomboid adds all the others itself on its first start, and keeps these.
 ini="$HOME_DIR/data/Server/$NAME.ini"
 if [ ! -e "$ini" ]; then
-  cat > "$ini" <<INI
+  put "$ini" <<INI
 PublicName=$NAME
 Public=false
 Open=false
@@ -94,7 +98,6 @@ UPnP=false
 RCONPort=$RCON_PORT
 RCONPassword=$(cat "$HOME_DIR/rcon.pass")
 INI
-  chown zomboid:zomboid "$ini"; chmod 640 "$ini"
 fi
 
 # The whole server may use 2 GB on top of what the game gets. zomboid.service itself says 6, which fits the 4 it starts with.

@@ -69,7 +69,10 @@ if is_zomboid:
     on = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True).stdout.strip() not in ("inactive", "failed", "unknown", "")
     if on and gb + 2 < now:  # systemd holds a running server to a lower limit right away, which could end it with people on it
         sys.exit("ERROR: it's on. Turn it off first to give it less memory")
-    write(os.path.join(zomboid, "heap"), f"{gb}g\n")
+    # That folder is the zomboid user's, who could put a link there that leads anywhere. So this is written as that user, not as root.
+    owner = os.stat(zomboid)
+    who = {"user": owner.st_uid, "group": owner.st_gid, "extra_groups": []} if os.geteuid() == 0 else {}
+    subprocess.run(["sh", "-c", 'umask 027; rm -f heap.new; echo "$1" > heap.new && mv -fT heap.new heap', "sh", f"{gb}g"], cwd=zomboid, check=True, **who)
     os.makedirs(os.path.dirname(drop_in), exist_ok=True)
     write(drop_in, f"# How much memory Zomboid may use, chosen on the panel: /opt/zomboid/heap and 2 GB.\n[Service]\nMemoryMax={gb + 2}G\n")
 else:

@@ -92,7 +92,7 @@ players page, "how to join" says if yours does, and helps you fix it:
 2. **If they can't, the panel takes you through it,** one step at a time. Some routers let the panel do it, and then it's one press. For others
    you do it by hand: open your router's page, find "port forwarding", and copy the numbers the panel shows you.
 3. **Then it checks again.** It says "done. your friends can play", with a message to send them, or what to try next if it doesn't work yet.
-   Zomboid can't be tried from outside by the panel, so there a friend tells you.
+   For Zomboid, you ask a friend to join, and press whether they got in.
 
 This only opens your game. Nobody gets into your computer or the panel. Someone in the same house as the server types the smaller address
 under it.

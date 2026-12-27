@@ -2878,7 +2878,7 @@ function drawFar(found) {
   $('farWhat').className = far.trouble ? 'wait' : '';
   $('farOff').hidden = !far.on;
   $('farOwn').hidden = !$('farForm').hidden;
-  setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : 'the panel asks ipify.org for your home\'s address. it can\'t try zomboid from outside, so a friend has to.');
+  setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : 'the panel asks ipify.org for your home\'s address.');
   setText('farCare', farCare());
 }
 const farCare = () => (roster && roster.whitelist ? 'strangers can find the address too, but only the players on your whitelist get in.' : 'strangers can find the address too, and your whitelist is off, so anyone who finds it can play. you can turn it on further down this page.');
@@ -2944,20 +2944,20 @@ function routerForm() {
   const row = (value, what, copy = true) => { const line = make('div'), text = make('div'); text.append(make('div', 'name', String(value)), make('small', '', what)); line.append(text); if (copy) line.append(copier(String(value), 'Copy ' + value)); box.append(line); };
   for (const port of ports) row(port, ports.length > 1 ? 'a port. make a line for each of the two' : 'the port. if there are two boxes for it, fill it in twice');
   row(kinds, 'the protocol, or type', false);
-  row((far.router && far.router.me) || 'this computer', 'the device it goes to: this computer. it can be called internal ip or server ip');
+  const me = far.router && far.router.me;
+  row(me || 'this computer', 'the device it goes to' + (me ? ': this computer' : '') + '. it can be called internal ip or server ip', Boolean(me));
   row(far.tries ? 'minecraft' : 'zomboid', 'the name. anything works');
   return box;
 }
 const STEPS = {
   trying: () => ({ title: 'trying your server from outside…', body: [para('the panel asks a website, mcstatus.io, to knock on your server the way a friend would.')] }),
   start: () => ({ title: far.tries ? 'your router is blocking your friends' : 'let your friends past your router', next: 'let\'s start', to: 'open',
-    body: [para('it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '.'),
-      para('you\'re going to tell it to let people through to your game. ', strong('you do this once, and it takes about five minutes.')),
+    body: [para('it keeps out everyone outside your home. you\'re going to tell it to let people through to your game. ', strong('you do this once, and it takes about five minutes.')),
       listed('ol', ['open your router\'s page', 'find "port forwarding"', 'add your game there', far.tries ? 'the panel checks if it works' : 'a friend tries if it works']),
       para('they can only play. nothing else on your pc opens: not your files, and not this panel. ' + farCare())] }),
   unblock: () => ({ title: far.tries ? 'your router is blocking your friends' : 'let your friends past your router',
-    body: [para('it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '. yours lets the panel change that, so it\'s one press.'),
-      para('people outside your home can then reach this game, and nothing else. ', strong('they can only play'), ': nobody gets into your pc, its files or this panel. you can block them again any time.'), para(farCare())],
+    body: [para('it keeps out everyone outside your home. yours lets the panel change that, so it\'s one press.'),
+      para(strong('they can only play'), ': nobody gets into your pc, its files or this panel. you can block them again any time.'), para(farCare())],
     buttons: [press('unblock my game', unblock, true), press('i\'ll do it by hand', () => { byHand = true; guide('start'); })] }),
   open: () => {
     const place = far.router && far.router.router, next = press('i\'m in, next', () => guide('find'), !place);
@@ -2982,15 +2982,15 @@ const STEPS = {
   works: () => {
     const names = roster ? roster.players.filter((p) => p.listed).length : 0, on = roster && roster.whitelist;
     return { title: 'done. your friends can play', good: true, close: 'done',
-      body: [para(far.by === 'friend' ? 'a friend got in from outside your home, so it works.' : 'the panel just tried it: your server answered from outside your home, the way it will for your friends.'),
-        para('they can only play. the panel and your files stay out of reach.'),
+      body: [para(far.by === 'friend' ? 'a friend got in from outside your home, so it works. ' : 'the panel just tried it, and your server answered from outside your home. ', 'friends can only play: the panel and your files stay out of reach.'),
         para(strong('send this to your friends:')), sending(),
         on ? para(strong('one thing to know: '), 'your whitelist is on, with ' + (names ? count(names, 'name') : 'nobody') + ' on it. a friend who isn\'t on it can\'t get in. ', words('add a friend', () => { closeGuide(); $('allowName').scrollIntoView({ block: 'center' }); $('allowName').focus({ preventScroll: true }); }))
-          : para(strong('one thing to know: '), 'your whitelist is off, so anyone with the address can play. it\'s your home\'s address, so only give it to people you trust. you can turn the whitelist on further down this page.')],
+          : para(strong('one thing to know: '), 'your whitelist is off, so anyone with the address can play. only give it to people you trust, or turn the whitelist on further down this page.'),
+        ...(far.address ? [] : [para(strong('stops working one day? '), 'your home\'s address can change. check again here, and send your friends the new one.')])],
       buttons: [copier(invitation(), 'Copy the message for your friends', 'copy the message'), press('done', () => { closeGuide(); $('farRow').scrollIntoView({ block: 'nearest' }); })] };
   },
-  ask: () => ({ title: 'ask a friend to try it',
-    body: [para('the panel can\'t try zomboid from outside your home. only a friend can tell you if it works.'), para(strong('send this to a friend who isn\'t at your home, while your server is on:')), sending(), para(strong('did they get in?'))],
+  ask: () => ({ title: 'last step: ask a friend to join',
+    body: [para('if one friend gets in from their own home, all of them can. ', strong('send this to one, while your server is on:')), sending(), para(strong('did they get in?'))],
     buttons: [copier(invitation(), 'Copy the message for your friend', 'copy the message'), press('yes, it works', worked), press('no', async () => { try { await loadFar({ do: 'worked', on: false }); guide('notyet'); } catch (error) { failed(error); } })] }),
   notyet: () => ({ title: 'it doesn\'t work yet', bad: true,
     body: [para((far.tries ? 'your server didn\'t answer from outside your home, so your friends can\'t play yet. ' : 'so your friends can\'t play yet. ') + 'nothing is broken. it\'s usually one of these:'),

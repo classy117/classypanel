@@ -1776,6 +1776,30 @@ function make(tag, className, text) {
   return node;
 }
 
+// One strip for something that has a fixed size, like memory or disk space, with what's in it and what's free. "parts" are {name, size, kind,
+// maybe}: the kind ("system", "one", "two" or "other") is its color, and "maybe" is for what isn't in use now. The names and sizes are always
+// under it, so nobody has to go by the colors. If it's more than there is, the strip gets longer than the total, and that end is striped.
+function roomBar(parts, total, words, say = (n) => gb(n) + ' gb') {
+  const box = make('div', 'roombar'), strip = make('div', 'strip'), list = make('ul'), sum = parts.reduce((all, part) => all + part.size, 0), whole = Math.max(total, sum, 1), over = sum - total;
+  const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', make('span', '', size)); list.append(row); };
+  for (const part of parts) {
+    const kind = part.kind + (part.maybe ? ' maybe' : ''), piece = make('i', kind);
+    piece.style.width = part.size / whole * 100 + '%';
+    if (part.size > 0) strip.append(piece);
+    line(kind, part.name, say(part.size));
+  }
+  if (over > 0) {
+    const past = make('i', 'past');
+    past.style.width = over / whole * 100 + '%';
+    strip.append(past);
+    line('past', 'too much', say(over));
+  } else line('free', 'free', say(-over));
+  strip.setAttribute('aria-hidden', 'true');
+  list.setAttribute('aria-label', words + ', ' + say(total) + ' in all');
+  box.append(strip, list);
+  return box;
+}
+
 function link(text, label, action, more = '') {
   const button = make('button', 'plain pill' + more, text);
   button.type = 'button';

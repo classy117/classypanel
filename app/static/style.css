@@ -340,6 +340,22 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job li progress{grid-column:2/4}
 .job li small{grid-column:2/4;overflow-wrap:anywhere}
 .job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+/* a strip for something that has a fixed size, like memory: see roomBar */
+.roombar{display:grid;gap:10px}
+.roombar .strip{position:relative;display:flex;gap:2px;height:14px;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
+.roombar .strip i{flex:0 1 auto;min-width:3px;background:var(--part)}
+.roombar i.one{--part:var(--ink)}
+.roombar i.two{--part:#94938d}
+.roombar i.system{--part:#5d5c58}
+.roombar i.other{--part:#777671}
+/* not in use now: only its stripes */
+.roombar i.maybe{background:repeating-linear-gradient(135deg,var(--part) 0 3px,transparent 3px 6px)}
+.roombar .strip i.past{position:absolute;inset:0 0 0 auto;border-left:2px solid #000;background:repeating-linear-gradient(135deg,var(--brand) 0 5px,transparent 5px 9px)}
+.roombar ul{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:14px;line-height:1.45}
+.roombar li span{color:var(--ink);white-space:nowrap}
+.roombar li i{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:3px;background:var(--part)}
+.roombar li i.free{background:rgb(255 255 255/.12)}
+.roombar li i.past{background:var(--brand)}
 .job progress,#buildingBar{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-bar,#buildingBar::-webkit-progress-bar{background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-value,#buildingBar::-webkit-progress-value{background:var(--ink);transition:width 1.1s linear}

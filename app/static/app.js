@@ -978,8 +978,9 @@ function drawSpace() {
     games.length === 1 ? all + ' can use more than this pc has. give it less, or it may stop by itself.' :
       all + ' don\'t fit at the same time. together they\'re ' + gb(over) + ' gb over.' + (space.enough ? ' for ' + (games.length === 2 ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') + ' if you start one while another is on, the panel asks before it turns anything off.');
 }
+const onTop = (gb) => (last.id === 'zomboid' ? 2 : gb * .1 + .3);  // what running the game takes besides, as room.py counts it
 function drawGuide(m) {
-  const rows = MEMORY_GUIDE[last.id] || MEMORY_GUIDE.minecraft, least = (gb) => (last.id === 'zomboid' ? gb + 2 : gb * 1.1 + .3) * 2 ** 30;  // what room.py counts on top
+  const rows = MEMORY_GUIDE[last.id] || MEMORY_GUIDE.minecraft, least = (gb) => (gb + onTop(gb)) * 2 ** 30;
   const near = rows.reduce((best, row, i) => (m.chosen >= row[1] ? i : best), 0);
   $('memoryGuide').replaceChildren(...rows.map(([who, from, to], i) => {
     const row = make('div', 'item'), text = make('div'), fits = !space || space.system + least(from) <= space.total;
@@ -1000,7 +1001,8 @@ function drawMemory(m) {
   const choices = [...new Set([...Array.from({ length: Math.max(0, m.most - m.least + 1) }, (_, i) => m.least + i), m.chosen])].sort((a, b) => a - b);
   if ([...pick.options].map((o) => o.value).join() !== choices.join()) pick.replaceChildren(...choices.map((n) => new Option(n + ' gb', String(n))));
   pick.value = String(m.chosen);
-  setText('memoryNote', m.chosen > m.total * .75 ? 'that leaves ' + String(+(m.total - m.chosen).toFixed(1)) + ' gb for the rest of this pc. it can get slow if that\'s not enough.' : 'the most it can use while it runs.');
+  const more = 'running it takes about ' + +onTop(m.chosen).toFixed(1) + ' gb more', left = Math.max(0, m.total - m.chosen - onTop(m.chosen));
+  setText('memoryNote', 'the most the game can use. ' + more + (m.chosen > m.total * .75 ? ', and that leaves ' + +left.toFixed(1) + ' gb for the rest of this pc. it can get slow if that\'s not enough.' : '.'));
 }
 // Another game is on, and this one doesn't fit next to it.
 function askRoom({ room: now, instead }) {

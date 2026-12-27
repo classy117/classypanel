@@ -162,6 +162,10 @@ def problems(mods, game, loader, java):
     if java:
         present["java"] = [str(java)]
 
+    def fitting(inner):
+        """Some mods bring a part for each of several Minecraft versions, and Fabric only takes the ones that fit."""
+        return not any(fits(present[ident][0], inner["depends"][ident]) is False for ident in ("minecraft", "java") if ident in present and ident in inner["depends"])
+
     def add(mod, file, top):
         if not mod or mod["client"]:
             return  # a server skips client-only mods
@@ -171,11 +175,18 @@ def problems(mods, game, loader, java):
         if not old or (newer(mod["version"], old[0]["version"]) and not old[2]):
             chosen[mod["id"]] = (mod, file, top)
         for inner in mod["inside"]:
-            add(inner, file, False)
+            if fitting(inner):
+                add(inner, file, False)
     names = {mod["id"]: mod["name"] for _, mod in mods if mod}
     parents = {file: mod["name"] for file, mod in mods if mod}
     for file, mod in mods:
         add(mod, file, True)
+    # Fabric leaves out a part inside a mod that misses something, unless another mod asks for that part.
+    while spare := next((ident for ident, (mod, _, top) in chosen.items() if not top and any(need not in present and need not in ("mixinextras", "java") for need in mod["depends"]) and
+                         not any(name in other["depends"] for name in [mod["id"], *mod["provides"]] for other, _, _ in chosen.values() if other is not mod)), None):
+        mod = chosen.pop(spare)[0]
+        for ident in [mod["id"], *mod["provides"]]:
+            present.pop(ident, None)
     found = []
     for mod, file, _ in chosen.values():
         def note(kind, ident, text):
@@ -185,7 +196,7 @@ def problems(mods, game, loader, java):
         for ident, wanted in mod["depends"].items():
             have = present.get(ident)
             name, need = names.get(ident, ident), "" if wanted == ["*"] else " " + " or ".join(wanted)
-            if ident == "mixinextras":  # comes with Fabric itself, often in a newer version than a mod packs
+            if ident == "mixinextras" or ident == "java" and not java:  # the first comes with Fabric itself, often in a newer version than a mod packs
                 continue
             if have is None:
                 note("missing", ident, f"needs {name}{need}, which isn't here")

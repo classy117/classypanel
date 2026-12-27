@@ -892,8 +892,11 @@ def setup_now():
 def java_version():
     """The Java that minecraft.service uses."""
     try:
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(start.original()[0][0]))), "release")) as f:
-            return int(re.search(r'JAVA_VERSION="(\d+)', f.read())[1])
+        path = os.path.realpath(start.original()[0][0])
+        if named := re.search(r"/java-(\d+)-openjdk", path):  # Ubuntu's Java 8 has no file that says it
+            return int(named[1])
+        with open(os.path.join(os.path.dirname(os.path.dirname(path)), "release")) as f:
+            return int(re.search(r'JAVA_VERSION="(?:1\.)?(\d+)', f.read())[1])
     except (OSError, ValueError, TypeError):
         return None
 
@@ -979,6 +982,8 @@ def set_setup(wanted):
                       "paper keeps the nether and the end in folders of their own.", 422)
     if new["version"] != now["version"] and compat.newer(new["version"], now["version"]) is not True:
         raise Problem("a world can't go back to an older minecraft version", 422)
+    if new["mode"] == "plain" and not start.safe_mode(new["version"]) and compat.newer("1.13", new["version"]) is False:
+        raise Problem("minecraft can only leave out datapacks since 1.16. turn them off one by one instead.", 422)
     if (wanted.get("java") or 0) > (java_version() or 0):
         raise Problem(f"minecraft {new['version']} needs java {wanted['java']}, and this server has java {java_version()}. "
                       "java has to be updated first.", 422)

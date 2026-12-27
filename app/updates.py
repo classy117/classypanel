@@ -38,10 +38,16 @@ PAPER_FILES = os.environ.get("PAPER_FILES", "https://fill-data.papermc.io")
 HEADERS = {"User-Agent": "classypanel (+https://github.com/classy117/classypanel)", "Content-Type": "application/json"}
 LOADERS = {"mods": ["fabric"], "datapacks": ["datapack"], "plugins": ["paper", "spigot", "bukkit"]}
 PAGES = {"mods": "mod", "datapacks": "datapack", "plugins": "plugin"}
+# Mods often ask for a library by another name than its page on Modrinth has.
+PAGE_OF = {"cloth": "cloth-config", "cloth-config2": "cloth-config", "geckolib3": "geckolib", "geckolib4": "geckolib", "architectury": "architectury-api", "owo": "owo-lib",
+           "puzzleslib": "puzzles-lib", "forgeconfigapiport": "forge-config-api-port", "yet_another_config_lib_v3": "yacl", "yet-another-config-lib": "yacl", "bookshelf": "bookshelf-lib",
+           "fabric-permissions-api-v0": "fabric-permissions-api"}
+FABRIC_API = re.compile(r"fabric(-api(-base)?|-[a-z-]+-v\d+)?")  # Fabric API itself, or one of the parts it's made of
 PAPER_JAR = re.compile(r"paper-([0-9][0-9A-Za-z.-]*?)-([0-9]{1,6})\.jar")
 # Full releases only, unless the installed file is already a test version.
 ALLOWED = {"release": {"release"}, "beta": {"release", "beta"}, "alpha": {"release", "beta", "alpha"}}
 MAX_SIZE = 400_000_000
+JAVAS = (8, 11, 17, 21, 25)  # the ones that are kept up to date
 VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
 PROJECT = re.compile(r"[A-Za-z0-9_-]{2,64}")
 HASH = re.compile(r"[0-9a-f]{128}")
@@ -110,6 +116,7 @@ def find(project, game):
     """The newest release of a missing mod. Most projects are named after the mod's id."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]{2,64}", str(project)) or not VERSION.fullmatch(str(game)):
         raise Problem("bad request")
+    project = PAGE_OF.get(project) or ("fabric-api" if FABRIC_API.fullmatch(project) else project)
     query = urlencode({"loaders": '["fabric"]', "game_versions": json.dumps([game])})
     try:
         versions = api(f"project/{project}/version?{query}")
@@ -193,13 +200,18 @@ def take(kind, project, game, hashes=()):
     """The newest release of a mod for this server, and of everything it needs that isn't here yet. What it needs comes first."""
     if kind not in LOADERS or not PROJECT.fullmatch(str(project)) or not VERSION.fullmatch(str(game)):
         raise Problem("bad request")
-    have, chosen, waiting = which(hashes), {}, [(project, None)]
+    have, chosen, waiting = which(hashes), {}, [(project, None, None)]
     query = urlencode({"loaders": json.dumps(LOADERS[kind]), "game_versions": json.dumps([game])})
 
     def names(idents):
         return {p["id"]: str(p["title"])[:80] for p in api("projects?" + urlencode({"ids": json.dumps(sorted(idents))}))}
+
+    def pinned(exact):
+        """The very file that a mod says it needs. That one counts, also when it's only marked for a version next to this one."""
+        found = api(f"version/{quote(str(exact), safe='')}") if exact else {}
+        return [found] if set(LOADERS[kind]) & set(found.get("loaders") or []) else []
     while waiting:
-        ident, wanted_by = waiting.pop(0)
+        ident, wanted_by, exact = waiting.pop(0)
         if ident in chosen or wanted_by and ident in have:
             continue
         if len(chosen) > MOST_NEEDED:
@@ -207,12 +219,16 @@ def take(kind, project, game, hashes=()):
         found = api(f"project/{quote(str(ident), safe='')}/version?{query}")
         listed = [v for v in found if str((main_file(v) or {}).get("filename")).lower().endswith(ENDS[kind])]
         best = newest({}, listed) or newest({"version_type": "alpha"}, listed)  # some only ever make test versions
+        if not best and wanted_by:
+            if api(f"project/{quote(str(ident), safe='')}").get("project_type") in ("resourcepack", "shader"):
+                continue  # that's for the players' own game
+            best = newest({"version_type": "alpha"}, [v for v in pinned(exact) if str((main_file(v) or {}).get("filename")).lower().endswith(ENDS[kind])])
         if not best:
             name = names([ident]).get(ident, "that one")
-            raise Problem(f"{names([wanted_by]).get(wanted_by, 'it')} needs {name}, and that isn't out for minecraft {game} yet." if wanted_by else
-                          f"{name} isn't out for minecraft {game} yet.")
+            raise Problem(f"{names([wanted_by]).get(wanted_by, 'it')} needs {name}, and there's none for minecraft {game}." if wanted_by else
+                          f"there's no {name} for minecraft {game}.")
         chosen[ident] = best
-        waiting += [(d["project_id"], ident) for d in best.get("dependencies", []) if d.get("project_id") and d.get("dependency_type") == "required"]
+        waiting += [(d["project_id"], ident, d.get("version_id")) for d in best.get("dependencies", []) if d.get("project_id") and d.get("dependency_type") == "required"]
     all_of_them = have | set(chosen)
     clash = next(((ident, d["project_id"]) for ident, v in chosen.items() for d in v.get("dependencies", [])
                   if d.get("dependency_type") == "incompatible" and d.get("project_id") in all_of_them - {ident}), None)
@@ -240,10 +256,17 @@ def picture(project):
     return {"kind": kind, "data": base64.b64encode(data).decode()} if kind and len(data) <= 1_000_000 else None
 
 
+def runs_on(java):
+    """The Java to get for one that needs at least this. 1.17 asks for 16, which nobody offers any more, and 17 runs it too."""
+    return next((one for one in JAVAS if one >= java), java) if isinstance(java, int) and java > 0 else JAVAS[0]
+
+
 def versions(game=None):
     """What's needed to run one Minecraft version, or the newest release."""
     if game is not None and not VERSION.fullmatch(str(game)):
         raise Problem("bad request")
+    if game and re.fullmatch(r"1\.[0-6](\.\d+)*|1\.7", str(game)):
+        raise Problem("the panel works with minecraft 1.7.2 and newer. servers from before that don't answer it.")
     listed = fetch(f"{MOJANG}/mc/game/version_manifest_v2.json", "mojang")
     game = game or listed["latest"]["release"]
     entry = next((v for v in listed["versions"] if v["id"] == game), None)
@@ -251,7 +274,7 @@ def versions(game=None):
         raise Problem(f"mojang has no minecraft {game}")
     details = fetch(entry["url"], "mojang")
     server = details["downloads"]["server"]
-    result = {"game": game, "java": details.get("javaVersion", {}).get("majorVersion", 0),
+    result = {"game": game, "java": runs_on((details.get("javaVersion") or {}).get("majorVersion")),
               "server": {"url": server["url"], "size": server["size"], "sha1": server["sha1"]}, "loader": None}
     try:
         loaders = fetch(f"{FABRIC}/v2/versions/loader/{quote(game)}", "fabric")
@@ -297,7 +320,7 @@ def paper(game=None):
         details = fetch(f"{PAPER}/v3/projects/paper/versions/{quote(version)}", "paper")
         java = ((details.get("version") or {}).get("java") or {}).get("version", {}).get("minimum", 0)
         return {"game": version, "build": best["id"], "file": name, "url": url, "size": size, "sha256": sha256,
-                "java": java if isinstance(java, int) else 0}
+                "java": runs_on(java)}
     raise Problem(f"paper has no stable build for minecraft {game} yet" if game else "paper has no stable build yet")
 
 

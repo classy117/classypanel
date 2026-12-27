@@ -3944,7 +3944,7 @@ async function lookUp(more) {
     if (more) $('findList').append(...rows); else $('findList').replaceChildren(...rows);
     $('findMore').hidden = !reply.more;
     const off = kind === 'mods' && extras && extras.setup && (extras.next || extras.setup).mode !== 'modded' ? ' mods are turned off right now. "change mode" above turns them on.' : '';
-    setText('findSay', (!rows.length && !more ? 'nothing found for minecraft ' + reply.game + '. try fewer words' + (easy ? ', or turn off the switch above' : '') + '. it may also not be out for this version yet.' :
+    setText('findSay', (!rows.length && !more ? 'nothing found for minecraft ' + reply.game + '. try fewer words' + (easy ? ', or turn off the switch above' : '') + '. there may be nothing like it for this version.' :
       text ? 'everything here is made for minecraft ' + reply.game + '.' : 'popular for minecraft ' + reply.game + '.') + off);
   } catch (error) {
     if (turn !== findTurn) return;

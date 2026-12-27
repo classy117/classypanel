@@ -68,7 +68,22 @@ def command(server):
     args[at] = jar(choice)
     if not os.path.isfile(os.path.join(server, args[at])):
         raise ValueError(f"{args[at]} is missing")
-    return args + ["--safeMode"] * (choice["mode"] == "plain")  # Minecraft's own "no datapacks" switch
+    args[1:1] = old_logging(choice)
+    return args + ["--safeMode"] * (choice["mode"] == "plain" and safe_mode(choice["version"]))
+
+
+def safe_mode(version):
+    """Minecraft's own "no datapacks" switch came with 1.16. Older servers don't start with it."""
+    return not re.fullmatch(r"1\.(\d|1[0-5])(\.\d+)?", version)
+
+
+def old_logging(choice):
+    """What Mojang says to start servers from before 1.18.1 with. Paper looks after its own."""
+    parts = [int(p) for p in choice["version"].split(".") if p.isdigit()]
+    if choice["mode"] == "paper" or parts >= [1, 18, 1] or not re.fullmatch(r"1(\.\d+){1,2}", choice["version"]):
+        return []
+    flags = ["-Dlog4j2.formatMsgNoLookups=true"]
+    return flags if parts >= [1, 17] else flags + ["-Dlog4j.configurationFile=" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "old-logging.xml")]
 
 
 def main():

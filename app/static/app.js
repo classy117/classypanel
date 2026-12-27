@@ -762,7 +762,7 @@ function draw(data) {
   }
   const m = data.memory;
   setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
-  setText('disk', gb(data.disk.used) + ' of ' + gb(data.disk.total) + ' gb');
+  drawDisk(data.disk);
   $('backups').hidden = !data.backups;
   if (logsFor !== data.id) { logsFor = data.id; loadLogs(true); }
   if (data.backups) drawBackups(data.backups);
@@ -1115,6 +1115,17 @@ function buildStep(lines) {
     if (found) return [words, found[1] && /^[\d.]+$/.test(found[1]) ? Math.floor(Number(found[1])) : null];
   }
   return ['getting ready', null];
+}
+// How full the disk is, and what fills it once the panel has counted that: every server's worlds and backups, and the rest.
+let diskShown = '';
+function drawDisk(d) {
+  setText('disk', gb(d.used) + ' of ' + gb(d.total) + ' gb');
+  const parts = d.worlds == null ? [] : [{ name: 'worlds', size: d.worlds, kind: 'one' }, { name: 'backups', size: d.backups, kind: 'two' }, { name: 'other', size: d.used - d.worlds - d.backups, kind: 'system' }];
+  const key = [d.total, ...parts.map((p) => gb(p.size))].join();
+  if (key === diskShown) return;
+  diskShown = key;
+  $('diskBar').hidden = !parts.length;
+  $('diskBar').replaceChildren(make('small', '', gb(d.free ?? d.total - d.used) + ' gb free'), roomBar(parts, d.total, 'what fills the disk', gb));
 }
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {

@@ -96,6 +96,11 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - A card (`glass`) holds rows. A row has its name, a gray line under it, and one control at the right. More than one thing to do goes in the `···` menu.
 - Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
 - What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
+- A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space, or this computer's memory. If everything has
+  one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. What doesn't fit is striped
+  orange, because it waits for you, and what isn't running now is striped too. How something went over time is a line (`graph`), not a strip.
+- On the overview every number looks the same: its name and one thing to know above it, the number at the left and its picture at the right.
+  The console has to stay on the first screen, so a new number has to fit there without pushing it down.
 - Icons only where there's no room for words, or next to a word in the phone's menu: filled, simple and one color. Every icon has a label
   for screen readers.
 

@@ -1438,6 +1438,9 @@ class Panel:
         result["when_empty"] = {"since": self.empty_since.get(server["id"]), "wait": wait} if wish and wish["run"] == now else None
         plan = self.planned.get(server["id"])
         result["restarts_at"] = {"day": plan["day"], "hour": plan["hour"]} if plan else None
+        if (me or {}).get("role") == "owner" and "players" in games.of(server).can:
+            far = self.far.get(server["id"], {})
+            result["friends"] = "yes" if self.far_address(server) else {True: "home", False: "no"}.get(far.get("home"), "ask")
         result["job"] = self.shown_job(server, found)
         result["console"] = bool(server.get("rcon_port"))
         if server.get("backup_unit"):
@@ -2417,7 +2420,7 @@ class Panel:
     def from_anywhere(self, ident, body):
         """The owner's way to let friends outside this home in: look, on, off, check, or an address of their own."""
         server, what = self.server(ident), body.get("do")
-        if what not in ("look", "on", "off", "check", "address"):
+        if what not in ("look", "on", "off", "check", "address", "home"):
             raise Problem("bad request", 400)
         if not server.get("unit") or "players" not in games.of(server).can:
             raise Problem("this server isn't installed yet")
@@ -2429,6 +2432,8 @@ class Panel:
                 raise Problem("that doesn't look like an address. it's like play.example.net, or four numbers with dots.", 400)
             far = self.far_change(server, address=typed or None, works=None)
             note(server, f"friends join at {typed} now" if typed else "took away the address for friends")
+        elif what == "home":  # whether only people in this home play, as the owner answered on the overview
+            far = self.far_change(server, home=body.get("on") is True)
         elif what == "check":
             if not far.get("address"):
                 far = self.far_change(server, outside=self.far_online({"op": "outside"})["address"], given=True if server.get("options_socket") else None)
@@ -2447,13 +2452,13 @@ class Panel:
                 if not said.get("open"):
                     raise Problem("your router doesn't let programs do this. the steps below do the same.", 409)
                 self.far_renewed[ident] = time.monotonic()
-                self.far_change(server, on=True, ports=ports, trouble=None)
+                self.far_change(server, on=True, ports=ports, trouble=None, home=False)
             if what != "look":
                 note(server, "let friends join from anywhere" if what == "on" else "closed the way in from outside")
             reply["router"] = {key: said.get(key) for key in ("router", "me", "can", "name", "shared", "open")}
             far = self.far.get(ident, {})
         return {**reply, "ports": ports, "on": bool(far.get("on")), "address": far.get("address"), "outside": far.get("outside"),
-                "works": far.get("works"), "given": bool(far.get("given")), "trouble": far.get("trouble"), "tries": not server.get("options_socket")}
+                "works": far.get("works"), "given": bool(far.get("given")), "home": far.get("home") is True, "trouble": far.get("trouble"), "tries": not server.get("options_socket")}
 
     def far_online(self, request):
         server = next((s for s in self.servers.values() if s.get("updates_socket")), None)

@@ -85,13 +85,15 @@ Pick **minecraft** or **zomboid** at the top. Not sure about a question? Leave i
 **First, say who may join.** A new server only lets in the players on its whitelist, and that list starts empty, so not even you get in. Open the
 **players** page and add your own name in the game, then your friends' names.
 
-**In your home** that's all. The players page shows the address to type in the game, under "how to join".
+**Then get past your router.** Friends play from their own homes, and most home routers block everyone outside until you change that. On the
+players page, "how to join" says if yours does, and helps you fix it:
 
-**Friends in their own homes** have to get past your router first. On the players page, look under "how to join":
+- **"Unblock my game":** press it, and send your friends the address that appears.
+- **"Check now":** it tries your server from outside. If friends can already reach it, you get the address right away.
+- **"Show me how":** your router wants you to do it by hand, once. The panel shows the steps with your own numbers filled in.
 
-- **Is there a switch, "let friends join from anywhere"?** Turn it on, and send your friends the address that appears.
-- **No switch?** Your router wants you to do it by hand, once. Open "friends in their own homes" there: it has these steps with your own numbers
-  filled in.
+This only opens your game. Nobody gets into your computer or the panel. Someone in the same house as the server types the smaller address
+under it.
 
 By hand, it's called port forwarding:
 
@@ -99,7 +101,7 @@ By hand, it's called port forwarding:
 - **Find "port forwarding"** and add a line to your server's address from step 1. For Minecraft: port `25565`, TCP. For Zomboid: ports `16261`
   and `16262`, UDP.
 - **Let the server keep its address**, if your router offers it. It's often called "reserve" or "static".
-- **Press "check it"** on the players page. It says if friends can get in, and shows the address to send them. Only give it to people you trust.
+- **Press "check now"** on the players page. It says if friends can get in, and shows the address to send them. Only give it to people you trust.
 
 It still doesn't work? Some internet providers share one address between homes, and then forwarding can't work. If your router's page shows
 another internet address than the panel does, ask your provider for a public IPv4 address.
@@ -126,7 +128,9 @@ Skipped Tailscale before? `sudo bash ~/classypanel/deploy/tailscale.sh` on the s
 All in settings:
 
 - **backups and restarts:** when backups are made, copies on another Windows, Mac or Linux computer, and restarts when nobody is online.
-- **who has access:** a friend as a moderator or a viewer, with an account of their own. Turn on "invite links work from anywhere" first: then the
+- **who has access:** someone to help you run the server, with an account of their own. A viewer only looks. A moderator can chat, look after
+  players, and start or restart the server. Neither gets into your computer. The console is a switch of its own: it lets a moderator type any command
+  in the game, so keep that for people you fully trust. Turn on "people you invite can open this panel from anywhere" first: then the
   invite is a link they only have to open. That part is new, so please report it if it gives trouble.
 - **notifications:** when the server is down or a backup fails.
 - **devices and sign-in:** two-step sign-in, with any authenticator app.

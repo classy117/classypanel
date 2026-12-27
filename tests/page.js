@@ -383,15 +383,21 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   drawPeople({ whitelist: true, players: [person('CaveDave', { listed: true })] }); assert.deepEqual([$('listToggle').checked, $('listText').textContent], [true, 'on. 1 player can join.']);
   // Friends in their own homes: a switch if the router can do it, or else the steps, with everything filled in.
   const near = { router: '192.0.2.1', me: '192.0.2.7', name: '', shared: false, open: false, can: false }, way = { ports: [[25565, 'TCP']], on: false, address: null, outside: null, works: null, trouble: null, tries: true };
-  const farNow = () => [$('farSwitch').hidden, $('farSteps').hidden, $('farShared').hidden, $('farRow').hidden];
-  far = null; drawFar({ ...way, router: near }); assert.deepEqual([farNow(), $('farLine').textContent, $('farRouter').textContent], [[true, false, true, true], 'port 25565, tcp, to 192.0.2.7', '192.0.2.1']);
-  far = null; drawFar({ ...way, router: { ...near, can: true } }); assert.deepEqual(farNow(), [false, true, true, true]);
-  $('farOn').checked = true; $('farOn').onchange(); assert.deepEqual([$('farOn').checked, $('confirm').open], [false, true]); closeAsk();
-  drawFar({ on: true, outside: '1.2.3.4', router: { ...near, can: true, open: true } }); assert.deepEqual([farNow(), $('farOn').checked, $('farAddress').textContent], [[false, true, true, false], true, '1.2.3.4']);
-  drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farSum').textContent, 'your router doesn\'t answer any more.');
-  far = null; drawFar({ ...way, router: { ...near, can: true, shared: true } }); assert.deepEqual([farNow(), $('farCheck').hidden], [[true, true, false, true], true]);
-  far = null; drawFar({ ...way, address: 'play.example.net', ports: [[25570, 'TCP']], router: near }); assert.equal($('farAddress').textContent, 'play.example.net:25570');
-  far = null; drawFar({ ...way, tries: false, ports: [[16261, 'UDP'], [16262, 'UDP']], router: near }); assert.equal($('farLine').textContent, 'ports 16261 and 16262, udp, to 192.0.2.7');
+  const farNow = () => [$('farRow').hidden, $('farNone').hidden, $('farSteps').hidden, $('farShared').hidden, $('farGo').textContent];
+  const farIs = (more) => { far = null; drawFar({ ...way, router: near, ...more }); return farNow(); }, able = { ...near, can: true };
+  assert.deepEqual(farIs({}), [true, false, false, true, 'check now']); assert.deepEqual([$('farLine').textContent, $('farRouter').textContent], ['port 25565, tcp, to 192.0.2.7', '192.0.2.1']);
+  assert.deepEqual(farIs({ answers: false, outside: '1.2.3.4' }), [true, false, false, true, 'show me how']); $('farGo').onclick(); assert.equal($('farRest').hidden, false);
+  assert.deepEqual(farIs({ router: able }), [true, false, true, true, 'unblock my game']); $('farGo').onclick(); assert.equal($('confirm').open, true, 'it asks first'); closeAsk();
+  assert.deepEqual(farIs({ router: { ...able, open: true }, on: true, outside: '1.2.3.4' }).slice(0, 2), [false, true]); assert.deepEqual([$('farAddress').textContent, $('farOff').hidden], ['1.2.3.4', false]);
+  drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
+  assert.deepEqual(farIs({ router: { ...able, shared: true } }), [true, false, true, false, 'what can i do?']); assert.equal($('farCheck').hidden, true);
+  assert.equal(farIs({ home: true })[4], 'change that');
+  farIs({ address: 'play.example.net', ports: [[25570, 'TCP']] }); assert.deepEqual([$('farRow').hidden, $('farTrust').hidden, $('farAddress').textContent], [false, true, 'play.example.net:25570']);
+  farIs({ tries: false, ports: [[16261, 'UDP'], [16262, 'UDP']] }); assert.equal($('farLine').textContent, 'ports 16261 and 16262, udp, to 192.0.2.7');
+  // The overview asks once who will play. Someone who has an answer, or who isn't the owner, doesn't see it.
+  const seenOn = view; view = 'main'; const before = [last.friends, last.status]; last.status = 'online'; $('nobody').hidden = true;
+  for (const [says, hidden] of [['ask', false], ['yes', true], ['home', true], ['no', true], [undefined, true]]) { last.friends = says; drawAskFar(); assert.equal($('askFar').hidden, hidden, says); }
+  [last.friends, last.status] = before; view = seenOn; drawAskFar();
   // Mods are in view, and a long list shows ten of them. What's off is said, not warned about.
   const jar = (n) => ({ file: 'mod' + n + '.jar', on: n > 1, info: {} }), extras = { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null };
   const list = (n) => { drawExtras({ ...extras, mods: Array.from({ length: n }, (_, i) => jar(i)) }); return [$('mods').children.length, $('modsRest').children.length, $('modsMore').hidden]; };
@@ -475,7 +481,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
   await refresh(); openPage('players'); await settle();
   assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);
-  assert.match($('joinBox').textContent, /192\.0\.2\.7.*16261.*leave the server password empty/);
+  assert.match($('joinBox').textContent, /16261.*192\.0\.2\.7.*leave the server password empty/);
   // Only what's needed goes out of the folder, by its place in it. The body's pictures are known by their name.
   const file = (path) => ({ name: path.split('/').pop(), size: 3, webkitRelativePath: path, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
   $('lookFiles').files = [file('textures/Cow.png'), file('textures/Clothes/Hat/Red.png'), file('textures/other/Red.png')]; asked.length = 0; await $('lookFiles').onchange();

@@ -131,18 +131,19 @@ footer .legal{text-transform:none}
       <li class="glass" id="friends">
         <h3>let your friends play</h3>
         <p><b>first, say who may join.</b> a new server only lets in the players on its whitelist, and that list starts empty, so not even you get in. open the <b>players</b> page and add your own name in the game, then your friends' names.</p>
-        <p><b>in your home</b> that's all. the players page shows the address to type in the game, under "how to join".</p>
-        <p><b>friends in their own homes</b> have to get past your router first. on the players page, look under "how to join":</p>
+        <p><b>then get past your router.</b> friends play from their own homes, and most home routers block everyone outside until you change that. on the players page, "how to join" says if yours does, and helps you fix it:</p>
         <ul class="plain">
-          <li><b>is there a switch, "let friends join from anywhere"?</b> turn it on, and send your friends the address that appears.</li>
-          <li><b>no switch?</b> your router wants you to do it by hand, once. open "friends in their own homes" there: it has these steps with your own numbers filled in.</li>
+          <li><b>"unblock my game":</b> press it, and send your friends the address that appears.</li>
+          <li><b>"check now":</b> it tries your server from outside. if friends can already reach it, you get the address right away.</li>
+          <li><b>"show me how":</b> your router wants you to do it by hand, once. the panel shows the steps with your own numbers filled in.</li>
         </ul>
+        <p>this only opens your game. nobody gets into your computer or the panel. someone in the same house as the server types the smaller address under it.</p>
         <p>by hand, it's called port forwarding:</p>
         <ul class="plain">
           <li><b>open your router's page.</b> its address and password are often on a sticker on it, and some have an app instead.</li>
           <li><b>find "port forwarding"</b> and add a line to your server's address from the first step. for minecraft: port <code>25565</code>, tcp. for zomboid: ports <code>16261</code> and <code>16262</code>, udp.</li>
           <li><b>let the server keep its address</b>, if your router offers it. it's often called "reserve" or "static".</li>
-          <li><b>press "check it"</b> on the players page. it says if friends can get in, and shows the address to send them. only give it to people you trust.</li>
+          <li><b>press "check now"</b> on the players page. it says if friends can get in, and shows the address to send them. only give it to people you trust.</li>
         </ul>
         <p class="small">it still doesn't work? some internet providers share one address between homes, and then forwarding can't work. if your router's page shows another internet address than the panel does, ask your provider for a public ipv4 address.</p>
       </li>
@@ -163,7 +164,7 @@ footer .legal{text-transform:none}
         <p>all in settings:</p>
         <ul class="plain">
           <li><b>backups and restarts:</b> when backups are made, copies on another windows, mac or linux computer, and restarts when nobody is online.</li>
-          <li><b>who has access:</b> a friend as a moderator or a viewer, with an account of their own. turn on "invite links work from anywhere" first: then the invite is a link they only have to open. that part is new, so please report it if it gives trouble.</li>
+          <li><b>who has access:</b> someone to help you run the server, with an account of their own. a viewer only looks. a moderator can chat, look after players, and start or restart the server. neither gets into your computer. the console is a switch of its own: it lets a moderator type any command in the game, so keep that for people you fully trust. turn on "people you invite can open this panel from anywhere" first: then the invite is a link they only have to open. that part is new, so please report it if it gives trouble.</li>
           <li><b>notifications:</b> when the server is down or a backup fails.</li>
           <li><b>devices and sign-in:</b> two-step sign-in, with any authenticator app.</li>
           <li><b>updates:</b> says when a new classypanel is out. every release is signed and checked file by file before it goes in, and your games keep running.</li>

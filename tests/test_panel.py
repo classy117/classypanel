@@ -6678,6 +6678,19 @@ class RouterSwitchTest(FromAnywhereTest):
         self.assertEqual(self.seen, [f"/status/java/play.example.net:{self.door}"])  # nobody has to be asked for this home's address
         self.assertIsNone(self.far("address", address="")[1]["address"])
 
+    def test_who_will_play_is_asked_once(self):
+        friends = lambda: self.ask("/api/state?server=minecraft")[1]["friends"]
+        self.assertEqual(friends(), "ask")
+        self.assertTrue(self.far("home", on=True)[1]["home"])
+        self.assertEqual(friends(), "home")
+        self.far("home", on=False)
+        self.assertEqual(friends(), "no")
+        self.far("home", on=True)
+        self.assertFalse(self.far("on")[1]["home"])
+        self.assertEqual(friends(), "yes")
+        self.far("off")
+        self.assertEqual(friends(), "no")
+
     def test_some_ports_never_open(self):
         for port in (self.game.rcon, self.port, 22):
             with self.assertRaises(panel.Problem):

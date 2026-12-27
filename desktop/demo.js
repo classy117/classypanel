@@ -387,9 +387,10 @@
   // ---------- friends outside this home ----------
 
   function anywhere(server, body) {
-    const far = server.far ||= { on: false, address: null, outside: '203.0.113.7', works: null, trouble: null }, tries = server.id === 'minecraft';
-    if (body.do === 'on' || body.do === 'off') Object.assign(far, { on: body.do === 'on', works: null });
+    const far = server.far ||= { on: true, address: null, outside: '203.0.113.7', works: null, trouble: null, home: false }, tries = server.id === 'minecraft';
+    if (body.do === 'on' || body.do === 'off') Object.assign(far, { on: body.do === 'on', works: null, home: false });
     if (body.do === 'address') Object.assign(far, { address: String(body.address || '').trim().toLowerCase() || null, works: null });
+    if (body.do === 'home') far.home = body.on;
     if (body.do === 'check' && tries && server.status !== 'online') refuse('start the server first. it can only be tried while it\'s on.');
     if (body.do === 'check' && tries) far.works = far.on ? Date.now() : null;
     return { ...far, tries, ports: tries ? [[25565, 'TCP']] : [[16261, 'UDP'], [16262, 'UDP']], router: { router: '192.0.2.1', me: '192.168.1.20', can: true, name: '', shared: false, open: far.on },

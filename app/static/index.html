@@ -158,6 +158,12 @@
       <button id="nobodyAdd" class="btn small">add yourself</button>
     </section>
 
+    <section id="askFar" class="notice glass quiet" aria-label="Who will play" hidden>
+      <i class="dot new"></i><span role="status">will anyone play from outside your home?<small>most routers (the box your wifi comes from) block everyone outside your home, so friends can't reach a new server until you change that. it's one last step, and it only opens your game, not your pc.</small></span>
+      <button id="askFarYes" class="btn small">yes, help me with that</button>
+      <button id="askFarNo" class="btn small">no, only in my home</button>
+    </section>
+
     <nav id="views" class="views glass" aria-label="Pages">
       <i class="slider" aria-hidden="true" hidden></i>
       <button data-view="main" class="plain" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="2.4"/><rect x="13" y="3" width="8" height="6" rx="2.4"/><rect x="3" y="15" width="8" height="6" rx="2.4"/><rect x="13" y="11" width="8" height="10" rx="2.4"/></svg>overview</button>
@@ -287,29 +293,32 @@
         <section id="joinBox" hidden>
           <div class="row"><h2>how to join</h2></div>
           <div class="glass box">
-            <div class="item"><div><div id="joinAddress" class="title name"></div><small id="joinWhere"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address">copy</button></div>
+            <div id="farRow" class="item" hidden><div><div id="farAddress" class="title name"></div><small>the address to send your friends<span id="farTrust">. it's your home's address on the internet, so only give it to people you trust</span>.</small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
+            <div id="farNone" class="item owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn small" type="button"></button></div>
             <div id="joinPortRow" class="item"><div><div id="joinPort" class="title name"></div><small>port</small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
-            <div id="farRow" class="item" hidden><div><div id="farAddress" class="title name"></div><small>address, for friends in their own homes</small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for friends in their own homes">copy</button></div>
+            <div class="item"><div><div id="joinAddress" class="title name"></div><small id="joinWhere"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your home">copy</button></div>
             <p id="joinNote"></p>
             <div id="far" class="owner-only">
-              <label id="farSwitch" class="setting" hidden><span><span>let friends join from anywhere</span><small id="farSum"></small></span><input id="farOn" type="checkbox" role="switch" class="switch-box" aria-label="let friends join from anywhere" aria-describedby="farSum"></label>
-              <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span><span id="farTitle">friends in their own homes</span><small id="farWhat">looking at your router…</small></span></button>
+              <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>how friends reach your server<small id="farWhat">looking at your router…</small></span></button>
               <div id="farRest" class="pad" hidden>
                 <div id="farSteps" class="steps">
                   <p><b>1</b><span>open your router's page: <a id="farRouter" target="_blank" rel="noopener noreferrer"></a><span id="farNoRouter">its address is often on a sticker on it, too</span>. its password is often on a sticker on it. some routers have an app instead.</span></p>
                   <p><b>2</b><span>find "port forwarding". it can also be called "port mapping" or "virtual server". add this there:<br><code id="farLine"></code></span></p>
                   <p><b>3</b><span>save it there, and come back here to check it.</span></p>
                 </div>
-                <p id="farShared" hidden>your internet provider lets several homes share one address, so nobody can find yours from outside. ask them for "a public ipv4 address". it's often free. until then, friends can only join on your home network.</p>
-                <button id="farCheck" class="btn small" type="button"></button>
+                <p id="farShared" hidden>your internet provider lets several homes share one address, so nobody can find yours from outside. ask them for "a public ipv4 address". it's often free. until then, only people in your home can play.</p>
                 <p id="farSaid" role="status"></p>
+                <button id="farCheck" class="btn small" type="button"></button>
                 <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
                 <form id="farForm" class="add" hidden>
                   <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
                   <button id="farSave" class="btn small" type="submit">save</button>
                 </form>
+                <button id="farOff" class="plain words" type="button" hidden>block everyone outside my home again</button>
+                <p id="farCare" class="small"></p>
                 <p id="farAsks" class="small"></p>
               </div>
+              <p>want someone to help you run the server too? that's an invite: <button id="toHelpers" class="plain words" type="button">see who has access</button></p>
             </div>
           </div>
         </section>
@@ -540,6 +549,7 @@
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="helpersTitle" tabindex="-1">who has access</h2>
+        <div class="intro"><p>people who help you run your servers, in this panel. to only play, nobody needs an invite: <button id="toJoin" class="plain words" type="button">see how to join</button></p></div>
         <div class="stack">
         <section>
         <h3>people</h3>
@@ -566,7 +576,7 @@
         <h3>invite links</h3>
         <div class="glass list">
         <section id="doorBox" class="part owner-only">
-        <h3><label class="folder plainly"><span>invite links work from anywhere<small id="doorSum">off. friends also need your tailscale, or another way to reach this computer.</small></span><input id="doorOn" type="checkbox" role="switch" class="switch-box" aria-label="invite links work from anywhere" aria-describedby="doorSum"></label></h3>
+        <h3><label class="folder plainly"><span>people you invite can open this panel from anywhere<small id="doorSum">off. invites only work on your home network, or on your tailscale.</small></span><input id="doorOn" type="checkbox" role="switch" class="switch-box" aria-label="people you invite can open this panel from anywhere" aria-describedby="doorSum"></label></h3>
         <div id="doorRest" class="pad" hidden>
           <p id="doorText"></p>
           <a id="doorAllow" class="btn solid small" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>

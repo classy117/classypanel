@@ -148,7 +148,7 @@ and codes. Behind Cloudflare Access, add each helper's email to the Access rule 
 
 ### friends from anywhere
 
-Off until you turn it on, with "invite links work from anywhere" under "who has access". Then an invite is a link, and a
+Off until you turn it on, with "people you invite can open this panel from anywhere" under "who has access". Then an invite is a link, and a
 friend needs nothing but a browser. It needs [Tailscale](#reaching-it-from-anywhere) on the server, which carries the connection with its
 Funnel. The first time, Tailscale asks you to allow that on its own page. By hand: `sudo /opt/classypanel/door.sh on`, or `off`.
 
@@ -307,14 +307,14 @@ already in don't count, unless the version changes. "Use them anyway" lets it th
 
 ### letting players in from anywhere
 
-A home's router only lets people in at a port when it's told to. `app/router.py` asks it, with UPnP or NAT-PMP, after the owner turns on "let friends
-join from anywhere". It's a program of its own, which runs as a throwaway user and can reach the home network and nothing else. What it does:
+A home's router only lets people in at a port when it's told to. `app/router.py` asks it, with UPnP or NAT-PMP, after the owner presses
+"unblock my game". It's a program of its own, which runs as a throwaway user and can reach the home network and nothing else. What it does:
 
 - It only talks to the router itself, and only asks for the game's own ports. The panel's port and the consoles' ports are refused.
 - Its lines in the router are called "classypanel" and the port. A line for another device is left alone, and so is one you made by hand.
 - A line lasts two hours, and the panel asks for it again every half hour. Some routers only know lines that stay. Turning it off, or `uninstall.sh`,
   takes them away.
-- "Check it" asks ipify.org what this home's address is, and mcstatus.io to try the server there. That only happens when the owner presses it. Zomboid
+- "Check now" asks ipify.org what this home's address is, and mcstatus.io to try the server there. That only happens when the owner presses it. Zomboid
   can't be tried that way.
 - If the provider shares one address between homes, no router can let players in, and the page says so.
 

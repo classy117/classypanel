@@ -1376,7 +1376,7 @@ function drawDoor(d) {
   doorHost = d.host;
   $('doorOn').checked = open || going;
   $('doorOn').disabled = d.state === 'busy';
-  setText('doorSum', open ? 'on. friends open their link and join. only people you invite can sign in.' : d.state === 'busy' ? 'just a moment…' : d.state === 'waiting' ? 'waiting for your yes on tailscale\'s page.' : 'off. friends also need your tailscale, or another way to reach this computer.');
+  setText('doorSum', open ? 'on. they open their link and sign in, and can do what their role says. strangers can find the sign-in page, but only people you invite can sign in.' : d.state === 'busy' ? 'just a moment…' : d.state === 'waiting' ? 'waiting for your yes on tailscale\'s page.' : 'off. invites only work on your home network, or on your tailscale.');
   const text = d.state === 'shut' ? 'it closed itself, because classypanel ' + d.unsafe + ' fixes something urgent. update the panel, then switch it on again.'
     : d.state === 'waiting' ? 'tailscale wants to hear from you that this computer may be reached from outside. press allow on its page, and come back. this page notices by itself when it\'s done.'
       : d.state === 'failed' ? d.error : !d.ready ? 'set up tailscale first. it\'s free, and it carries the connection. paste this on the server:' : open ? 'the address is ' + d.host + '.' : '';
@@ -1394,7 +1394,7 @@ $('doorOn').onchange = () => {
   const on = $('doorOn').checked;
   $('doorOn').checked = !on;  // it moves once it's true
   if (on) {
-    ask('let invite links work from anywhere? friends open their link and join. they don\'t need tailscale. only people you invite can sign in there: your own account doesn\'t work at that address. files, mods, backups and stopping the server stay on your own devices. ' +
+    ask('let people you invite open this panel from anywhere? this is for helping you run the server, not for playing. each of them can do what their role says, and nobody gets into your pc, its files or its terminal. your own account doesn\'t work at that address, and files, mods, settings and backups aren\'t there. ' +
       'strangers can find the sign-in page. guesses are limited, and it closes itself if classypanel needs an urgent fix.', 'turn it on', () => loadDoor({ do: 'on' }));
     $('confirmNo').textContent = 'not now';
   } else ask('turn it off for everyone? the people you invited can\'t reach the panel from outside until you turn it on again. nobody\'s account is lost.', 'turn it off', () => loadDoor({ do: 'off' }));
@@ -1424,7 +1424,7 @@ function drawHelpers(data) {
     const more = dots('Options for ' + h.name, () => [
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
       h.role === 'moderator' && (h.console ? link('no console', 'Take the console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
-        : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? it lets them type any command, and make players operators.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
+        : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? they can then type any command in the game: give items, change or destroy the world, make anyone ' + (last.files ? 'an operator' : 'an admin') + ', and stop the server. it isn\'t your pc\'s terminal, but a mod or plugin can add commands of its own. only do this for someone you fully trust.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
       link('new invite', 'A new invite for ' + h.name, () => ask('a new invite for ' + h.name + '?' + (h.joined ? ' how they sign in now stops working and they\'re signed out, until they use the new invite.' : ''), 'new invite', () => helpers({ do: 'invite', id: h.id }, more))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
@@ -1447,7 +1447,8 @@ function showInvite(answer) {
   setText('inviteCodeShown', answer.link || answer.code);
 }
 // What the picked role may do, instead of an explanation of both.
-const ROLES = { moderator: 'moderators can chat, manage players, and start or restart the server.', viewer: 'viewers can look, and change nothing.' };
+const ROLES = { moderator: 'moderators can chat, kick and ban players, change the whitelist, and start or restart the server. they can\'t change settings, mods or backups, and can\'t get into your pc. only pick this for someone you trust.',
+  viewer: 'viewers can see who\'s on, the console, the chat and the logs. they can\'t change anything, and can\'t get into your pc.' };
 $('helperRole').onchange = () => setText('roleNote', ROLES[$('helperRole').value]);
 $('helperRole').onchange();
 $('inviteCancel').onclick = () => spin($('inviteCancel'), async () => {
@@ -1518,6 +1519,7 @@ async function drawNobody() {
     try { const data = await files({ op: 'players' }); if (id === current) roster = { ...data, id }; } catch { return; }  // the players page says what's wrong
     if (id !== current || !last) return;
   }
+  if (id === current) setTimeout(drawAskFar);
   $('nobody').hidden = !(roster && roster.id === id && roster.whitelist && !roster.players.some((p) => p.listed)) || last.status !== 'online' || view !== 'main' || document.body.dataset.role === 'viewer';
 }
 $('nobodyAdd').onclick = async () => { await showView('players'); $('allowName').focus(); };
@@ -2819,10 +2821,10 @@ function drawJoin(join) {
   $('joinBox').hidden = !join;
   if (!join) return;
   setText('joinAddress', join.address ? join.address + (last.files && join.port !== 25565 ? ':' + join.port : '') : 'this computer\'s address');
-  setText('joinWhere', 'address, for everyone on your home network');
+  setText('joinWhere', 'playing in the same house as the server? use this one.');
   $('joinCopy').hidden = !join.address;
   $('joinPortRow').hidden = Boolean(last.files);
-  if (farOf !== current) { far = null; for (const id of ['farRest', 'farForm', 'farRow', 'farSwitch']) $(id).hidden = true; $('farMore').setAttribute('aria-expanded', 'false'); setText('farWhat', 'looking at your router…'); setText('farSaid', ''); }
+  if (farOf !== current) { far = null; for (const id of ['farRest', 'farForm', 'farRow', 'farNone']) $(id).hidden = true; $('farMore').setAttribute('aria-expanded', 'false'); setText('farWhat', 'looking at your router…'); setText('farSaid', ''); }
   if (owner()) { if (farOf !== current || Date.now() - farTime > 300000) loadFar(); }
   else {
     farOf = current;
@@ -2831,7 +2833,7 @@ function drawJoin(join) {
   }
   setText('joinPort', String(join.port));
   setText('joinNote', last.files ? 'in minecraft, open multiplayer, choose add server and type the address.' :
-    'in zomboid, choose join and add a server with these two. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
+    'in zomboid, choose join and add a server with the address and the port. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
 }
 // Friends in their own homes have to get past the router. Some routers let the panel do that, so then it's a switch. For the others there
 // are three steps, with everything filled in.
@@ -2856,12 +2858,23 @@ const farPort = (d) => d.tries && d.ports.length && d.ports[0][0] !== 25565 ? ':
 function drawFar(found) {
   far = { ...far, ...found };
   const r = far.router || {}, address = far.address || far.outside, open = far.on || r.open, sure = far.works || far.given || open;
-  $('farSwitch').hidden = !(r.can && !r.shared && (far.on || !r.open));  // a line someone made by hand isn't ours to switch
-  $('farOn').checked = Boolean(far.on);
-  setText('farSum', far.trouble ? far.trouble : far.on ? 'on. your router lets players in to this server, and to nothing else.' : 'off. only people on your home network can join.');
-  $('farSum').className = far.trouble ? 'wait' : '';
-  setText('farWhat', r.shared ? 'not possible yet, because of your internet provider.' : far.works ? 'it works. checked ' + day(far.works) + ', ' + clock(far.works) + '.' : open ? 'your router lets them in.' : r.can ? 'or use a web address of your own.' : 'your router has to let them in. you set that up once.');
-  setText('farTitle', $('farSwitch').hidden ? 'friends in their own homes' : far.tries ? 'check it from outside' : 'your home\'s address');
+  const known = Boolean(address && (sure || far.address)), when = far.works && day(far.works) + ', ' + clock(far.works);
+  // At the top is the address for friends, or else what's in the way of one, with the button that helps.
+  $('farRow').hidden = !known;
+  $('farTrust').hidden = Boolean(far.address);
+  if (address) setText('farAddress', address + farPort(far));
+  $('farNone').hidden = known;
+  const [title, why, button] = far.home ? ['only people in your home can play', 'friends in other homes can\'t reach this server.', 'change that'] :
+    r.shared ? ['your friends can\'t reach your server yet', 'that\'s because of how your internet provider set up your connection.', 'what can i do?'] :
+      r.can ? ['one last step: your router is blocking your friends', 'that\'s the box your wifi comes from. it keeps everyone outside your home out. tell it to let people through to your game, and you get the address to send your friends.', 'unblock my game'] :
+        !far.tries || far.answers === false ? ['one last step: your router ' + (far.tries ? 'is' : 'may be') + ' blocking your friends', 'that\'s the box your wifi comes from. it keeps everyone outside your home out, until you tell it to let people through to your game. you do that once.', 'show me how'] :
+          ['can your friends reach your server?', 'most routers (the box your wifi comes from) block everyone outside your home, until you tell them to let people through to your game. see how it is with yours.', 'check now'];
+  setText('farTitle', title);
+  setText('farWhy', why);
+  if (!$('farGo').classList.contains('busy')) setText('farGo', button);
+  setText('farWhat', far.trouble || (r.shared && !known ? 'it isn\'t possible yet.' : far.works ? 'it works. checked ' + when + '.' : open ? 'your router lets people through to your game, and to nothing else.' : known ? 'at the address you gave.' : 'the steps, a web address of your own, and what\'s safe.'));
+  $('farWhat').className = far.trouble ? 'wait' : '';
+  $('farOff').hidden = !far.on;
   $('farSteps').hidden = Boolean(r.can || open || r.shared || far.works);
   $('farShared').hidden = !r.shared;
   $('farRouter').hidden = !r.router;
@@ -2869,44 +2882,55 @@ function drawFar(found) {
   if (r.router) { $('farRouter').href = 'http://' + r.router; setText('farRouter', r.router); }
   const kinds = [...new Set(far.ports.map((p) => p[1].toLowerCase()))].join(' and ');
   setText('farLine', 'port' + (far.ports.length > 1 ? 's ' : ' ') + far.ports.map((p) => p[0]).join(' and ') + ', ' + kinds + ', to ' + (r.me || 'this computer'));
-  setText('farCheck', far.tries ? 'check it' : 'show my address');
+  setText('farCheck', far.tries ? 'check now' : 'show my address');
   $('farCheck').hidden = Boolean(r.shared && !far.address) || !far.tries && Boolean(address);
   $('farOwn').hidden = !$('farForm').hidden;
   setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : address ? 'zomboid can\'t be tried from outside by the panel, so ask a friend to.' : 'the panel asks ipify.org for it. zomboid can\'t be tried from outside by the panel, so ask a friend to.');
+  setText('farCare', 'strangers can find the address too. ' + (roster && roster.whitelist ? 'only the players on your whitelist get in.' : 'your whitelist is off, so anyone who finds it can play. you can turn it on further down this page.'));
   $('farAsks').hidden = $('farCheck').hidden && far.tries;
-  $('farRow').hidden = !(address && (sure || far.address));
-  if (address) setText('farAddress', address + farPort(far));
 }
-$('farOn').onchange = () => {
-  const on = $('farOn').checked;
-  $('farOn').checked = !on;  // it moves once it's true
-  const go = async () => {
-    $('farOn').disabled = true;
-    setText('farSum', 'asking your router…');
-    try {
-      await loadFar({ do: on ? 'on' : 'off' });
-      toast(on ? 'friends can join from anywhere' : 'only your home network can join now');
-    } catch (error) { drawFar({}); failed(error); } finally { $('farOn').disabled = false; }
-  };
-  if (!on) return ask('turn it off? your router stops letting players in. whoever is playing from outside is disconnected, and only people on your home network can join.', 'turn it off', go);
-  ask('let friends join from anywhere? the panel asks your router to send players to this server. nothing else on this computer or in your home can be reached that way. ' +
-    (roster && roster.whitelist ? 'only the players on your whitelist get in.' : 'your whitelist is off, so anyone who finds the address can play. you can turn it on first, further down this page.'), 'turn it on', go);
+const farOpen = (open) => { $('farRest').hidden = !open; $('farMore').setAttribute('aria-expanded', String(open)); };
+const farSwitch = (on) => spin(on ? $('farGo') : $('farOff'), async () => {
+  try {
+    await loadFar({ do: on ? 'on' : 'off' });
+    toast(on ? 'done. send your friends the address' : 'only people in your home can reach it now');
+  } catch (error) { drawFar({}); failed(error); }
+}, 'asking your router…');
+$('farOff').onclick = () => ask('block everyone outside your home again? friends in other homes can\'t reach this server any more, and whoever is playing from there is disconnected. people in your home can still play.', 'block them', () => farSwitch(false));
+$('farGo').onclick = async () => {
+  const id = current, r = (far && far.router) || {};
+  if (far && far.home) { try { await loadFar({ do: 'home', on: false }); } catch (error) { return failed(error); } }
+  if (id !== current || !$('farRow').offsetParent && !$('farRow').hidden) return;
+  if (r.can && !r.shared) {
+    return ask('unblock your game? the panel asks your router to let people outside your home through to this game, and to nothing else. they can only play: nobody gets into your pc, its files or this panel. you get an address to send your friends. it\'s your home\'s address on the internet, so only give it to people you trust. ' +
+      (roster && roster.whitelist ? 'strangers can find it too, but only the players on your whitelist get in.' : 'your whitelist is off, so anyone who finds it can play. you can turn it on first, further down this page.'), 'unblock my game', () => farSwitch(true));
+  }
+  if (r.shared || !far.tries || far.answers === false) return farOpen(true);
+  await farTry($('farGo'));
+  if (far && far.answers === false) farOpen(true);
 };
-$('farMore').onclick = () => {
-  const open = $('farRest').hidden;
-  $('farRest').hidden = !open;
-  $('farMore').setAttribute('aria-expanded', String(open));
-};
-$('farCheck').onclick = () => spin($('farCheck'), async () => {
+$('farMore').onclick = () => farOpen($('farRest').hidden);
+const farTry = (button) => spin(button, async () => {
   setText('farSaid', '');
   try {
     const found = await loadFar({ do: 'check' });
     if (!found) return;
     const address = (found.address || found.outside) + farPort(found);
-    setText('farSaid', !found.tries ? '' : found.answers ? 'it works! friends in their own homes can join at ' + address + '.' :
-      'nobody gets through at ' + address + ' yet. ' + (far.on ? 'some routers need a minute.' : 'look at the line in your router again: the number, tcp, and this computer\'s address.') + ' then check it again in a minute.');
+    if (found.tries && found.answers) toast('it works. send your friends the address');
+    setText('farSaid', !found.tries || found.answers ? '' : 'your router still blocks people: nobody outside your home gets through to ' + address + '. ' + (far.on ? 'some routers need a minute, so check it again.' : 'did you do the three steps already? then look at the line in your router again, and check it once more in a minute.'));
   } catch (error) { failed(error); }
-}, far && far.tries ? 'trying it from outside…' : 'one moment…');
+}, far && far.tries ? 'trying it…' : 'one moment…');
+$('farCheck').onclick = () => farTry($('farCheck'));
+// A new owner is asked once, on the overview, because it's what most people make a server for.
+function drawAskFar() { $('askFar').hidden = last.friends !== 'ask' || last.status !== 'online' || view !== 'main' || !$('nobody').hidden; }
+$('askFarYes').onclick = async () => {
+  try { await api('/api/' + current + '/far', { do: 'home', on: false }); last.friends = 'no'; drawAskFar(); } catch (error) { return failed(error); }
+  await showView('players');
+  $('joinBox').scrollIntoView({ block: 'center' });
+};
+$('askFarNo').onclick = () => spin($('askFarNo'), async () => {
+  try { await api('/api/' + current + '/far', { do: 'home', on: true }); last.friends = 'home'; farOf = ''; drawAskFar(); toast('okay. it\'s on the players page if you change your mind'); } catch (error) { failed(error); }
+});
 $('farOwn').onclick = () => { $('farForm').hidden = false; $('farOwn').hidden = true; $('farOwn').setAttribute('aria-expanded', 'true'); $('farName').value = (far && far.address) || ''; $('farName').focus(); };
 $('farForm').onsubmit = (event) => {
   event.preventDefault();
@@ -2918,6 +2942,8 @@ $('farForm').onsubmit = (event) => {
     } catch (error) { failed(error); }
   });
 };
+$('toHelpers').onclick = () => { openPage('config'); showPart('helpers'); };
+$('toJoin').onclick = () => { openPage('players'); $('joinBox').scrollIntoView({ block: 'center' }); };
 $('farCopy').onclick = () => copyText('farAddress', $('farCopy'));
 $('joinCopy').onclick = () => copyText('joinAddress', $('joinCopy'));
 $('joinPortCopy').onclick = () => copyText('joinPort', $('joinPortCopy'));

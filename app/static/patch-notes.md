@@ -7,12 +7,15 @@
 - Added: how much memory the game gets is a setting now, for both games, with a word about what's enough. It goes in the next time the game starts.
 - Improved: what waits for the restart has its real name in the list, instead of its file name.
 - Improved: adding a file of your own is still there, under "use a file". Dropping it on the page works like before.
-- Added: "let friends join from anywhere", on the players page under "how to join". If your router lets programs do this, it's one switch, and the address to send your friends appears.
+- Improved: "how to join" starts with the address to send your friends. If your router still blocks everyone outside your home, it says so, and helps you fix it. With many routers that's one press.
+- Added: a new owner is asked on the overview if anyone will play from outside their home, so friends don't get stuck at the router.
 - Added: for other routers there are three steps, with your router's address, the port and this computer's address filled in.
 - Added: "check it" tries a minecraft server from outside and says if friends can get in.
 - Added: a web address of your own, like play.example.net, for your friends to use.
 - Added: the panel says so when your internet provider shares one address between homes, and what to ask them.
-- Improved: a new zomboid server leaves your router alone until you turn that switch on. The game used to open its ports there by itself.
+- Improved: a new zomboid server leaves your router alone until you press that. The game used to open its ports there by itself.
+- Improved: "who has access" says what each role can and can't do, and what someone can do with the full console before you allow it.
+- Improved: "invite links work from anywhere" is called "people you invite can open this panel from anywhere" now, so it can't be mixed up with playing.
 - Safe: only the game's own ports open, never the panel's or a console's. If this computer is gone, most routers close them again within two hours.
 
 ## 2.3.0: Easier to get in (2026-12-27)

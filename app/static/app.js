@@ -1419,12 +1419,12 @@ function drawHelpers(data) {
   $('helperList').replaceChildren(...list.map((h) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
-    text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console' : '') + ', ' + state));
+    text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console and stop the server' : '') + ', ' + state));
     const other = h.role === 'moderator' ? 'viewer' : 'moderator';
     const more = dots('Options for ' + h.name, () => [
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
       h.role === 'moderator' && (h.console ? link('no console', 'Take the console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
-        : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? they can then type any command in the game: give items, change or destroy the world, make anyone ' + (last.files ? 'an operator' : 'an admin') + ', and stop the server. it isn\'t your pc\'s terminal, but a mod or plugin can add commands of its own. only do this for someone you fully trust.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
+        : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? they can then type any command in the game: give items, change or destroy the world, make anyone ' + (last.files ? 'an operator' : 'an admin') + '. they get the stop button too. it isn\'t your pc\'s terminal, but a mod or plugin can add commands of its own. only do this for someone you fully trust.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
       link('new invite', 'A new invite for ' + h.name, () => ask('a new invite for ' + h.name + '?' + (h.joined ? ' how they sign in now stops working and they\'re signed out, until they use the new invite.' : ''), 'new invite', () => helpers({ do: 'invite', id: h.id }, more))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
@@ -1447,7 +1447,7 @@ function showInvite(answer) {
   setText('inviteCodeShown', answer.link || answer.code);
 }
 // What the picked role may do, instead of an explanation of both.
-const ROLES = { moderator: 'moderators can chat, kick and ban players, change the whitelist, and start or restart the server. they can\'t change settings, mods or backups, and can\'t get into your pc. only pick this for someone you trust.',
+const ROLES = { moderator: 'moderators can chat, kick and ban players, change the whitelist, and start or restart the server. they can only stop it if you also allow them the console. they can\'t change settings, mods or backups, and can\'t get into your pc. only pick this for someone you trust.',
   viewer: 'viewers can see who\'s on, the console, the chat and the logs. they can\'t change anything, and can\'t get into your pc.' };
 $('helperRole').onchange = () => setText('roleNote', ROLES[$('helperRole').value]);
 $('helperRole').onchange();

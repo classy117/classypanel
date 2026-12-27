@@ -130,7 +130,7 @@ All in settings:
 - **backups and restarts:** when backups are made, copies on another Windows, Mac or Linux computer, and restarts when nobody is online.
 - **who has access:** someone to help you run the server, with an account of their own. A viewer only looks. A moderator can chat, look after
   players, and start or restart the server. Neither gets into your computer. The console is a switch of its own: it lets a moderator type any command
-  in the game, so keep that for people you fully trust. Turn on "people you invite can open this panel from anywhere" first: then the
+  in the game and stop the server, so keep that for people you fully trust. Turn on "people you invite can open this panel from anywhere" first: then the
   invite is a link they only have to open. That part is new, so please report it if it gives trouble.
 - **notifications:** when the server is down or a backup fails.
 - **devices and sign-in:** two-step sign-in, with any authenticator app.

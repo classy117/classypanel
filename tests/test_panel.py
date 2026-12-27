@@ -5250,7 +5250,7 @@ class HelpersTest(unittest.TestCase):
         _, helper = self.join(self.invite()[0])
         for path in ("/api/minecraft/command", "/api/minecraft/player", "/api/minecraft/restart", "/api/minecraft/start"):
             self.assertNotEqual(self.as_(helper, path, {"command": "list", "do": "kick", "name": "x"})[0], 403, path)
-        for path in ("/api/minecraft/stop", "/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply",
+        for path in ("/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply",
                      "/api/minecraft/rule", "/api/minecraft/event", "/api/minecraft/lock", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
                      "/api/notifications", "/api/helpers", "/api/minecraft/far"):
             status, answer = self.as_(helper, path, {"do": "list", "op": "read"})
@@ -5263,7 +5263,7 @@ class HelpersTest(unittest.TestCase):
     def test_a_viewer_only_looks(self):
         self.sign_in()
         _, helper = self.join(self.invite("MossyMo", "viewer")[0])
-        for action in ("start", "restart", "command", "player", "cancel", "whenempty"):
+        for action in ("start", "restart", "stop", "command", "player", "cancel", "whenempty"):
             self.assertEqual(self.as_(helper, f"/api/minecraft/{action}", {})[0], 403, action)
         self.assertEqual(self.as_(helper, "/api/state?server=minecraft")[0], 200)
         self.assertEqual(self.calls(), [])
@@ -6141,11 +6141,12 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/state")[0], 200)
         for cookie in (self.cookie, "classypanel-friend=" + token):  # a session of the owner's is nobody here
             self.assertEqual(self.knock("/api/state", cookie=cookie)[0], 401)
-        for path in ("/api/pair", "/api/setup", "/api/helpers", "/api/door", "/api/notifications", "/api/panel-update", "/api/pairing", "/api/minecraft/stop",
+        for path in ("/api/pair", "/api/setup", "/api/helpers", "/api/door", "/api/notifications", "/api/panel-update", "/api/pairing", 
                      "/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply", "/api/minecraft/rule", "/api/minecraft/lock",
                      "/api/minecraft/times", "/api/minecraft/copies", "/api/minecraft/upload", "/api/minecraft/updates", "/api/minecraft/build", "/api//state", "/API/state",
                      "/api/minecraft/%73top", "/../api/helpers", "/api/minecraft/start/../stop"):
             self.assertEqual(self.knock(path, {}, cookie=self.cookie)[0], 404, path)
+        self.assertEqual(self.knock("/api/minecraft/stop", {}, cookie=self.cookie)[0], 401)  # there for helpers, but the owner isn't signed in here
         self.assertEqual(self.knock("/api/minecraft/copies/windows")[0], 404)
         self.assertEqual(self.knock("/api/setup"), (200, {"open": False, "door": True}))
         self.assertEqual(self.ask("/api/passkey", {"do": "start"})[0], 404)  # and none of this at home
@@ -6259,10 +6260,12 @@ class DoorTest(unittest.TestCase):
         for what in ("op", "deop", "forget"):
             self.assertEqual(do("player", {"do": what, "name": "sam", "id": "a" * 32}), 403, what)
         self.assertEqual(do("player", {"do": {}, "name": "sam"}), 404)
+        self.assertEqual(do("stop", {}), 403)
         self.assertNotEqual(do("command", {"command": "say hello"}), 403)
         self.assertEqual(do("files", {"op": "read", "path": "server.properties"}), 403)
         self.ask("/api/helpers", {"do": "console", "id": ident, "on": True})
         self.assertEqual(do("command", {"command": "op sam"}), 200)
+        self.assertNotEqual(do("stop", {}), 403)
         for typed in ("stop", "minecraft:stop", "execute run stop", "/execute as @a run minecraft:stop"):
             self.assertEqual(do("command", {"command": typed}), 409, typed)
         self.ask("/api/helpers", {"do": "role", "id": ident, "role": "viewer"})

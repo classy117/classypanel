@@ -916,12 +916,12 @@ p.small:empty{display:none}
 #doorSetup{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
 #doorSetup .btn{margin-top:0}
 #doorSetup code{font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
-[data-console=no] #commandForm{display:none!important}
+:is([data-console=no],[data-role=viewer]) #stop,[data-console=no] #commandForm{display:none!important}
 #whoami{color:var(--dim)}
 @media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
 /* what a helper may not press is not there. the panel refuses it too */
 [data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
-:is([data-role=moderator],[data-role=viewer]) :is(#stop,#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
+:is([data-role=moderator],[data-role=viewer]) :is(#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
 [data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
 #whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */

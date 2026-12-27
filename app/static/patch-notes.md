@@ -9,6 +9,7 @@
 - Improved: adding a file of your own is still there, under "use a file". Dropping it on the page works like before.
 - Improved: "how to join" starts with the address to send your friends. If your router still blocks everyone outside your home, it says so, and helps you fix it. With many routers that's one press.
 - Added: a new owner is asked on the overview if anyone will play from outside their home, so friends don't get stuck at the router.
+- Improved: a moderator you allow the console gets the stop button too. The console could already stop the server, and this way players get their countdown. Without the console, a moderator can only start and restart it.
 - Added: for other routers there are three steps, with your router's address, the port and this computer's address filled in.
 - Added: "check it" tries a minecraft server from outside and says if friends can get in.
 - Added: a web address of your own, like play.example.net, for your friends to use.

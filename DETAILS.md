@@ -135,9 +135,10 @@ it's a link. Otherwise it's a code: the helper presses "i have an invite code" o
 password. After that they sign in under "i'm not the owner", with their name.
 
 - **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
-  players. They read the console, but typing any command, and making operators, is a switch of its own for each of them.
+  players. They read the console, but typing any command, making operators and the stop button are a switch of their own for each of them: whoever has the
+  console can stop the server anyway, and the button warns players first.
 - **viewer:** sees the overview, console, players and logs, and can't press anything.
-- **only the owner:** stop, files, mods, datapacks, versions, backups and restores, settings, notifications and who
+- **only the owner:** files, mods, datapacks, versions, backups and restores, settings, notifications and who
   has access.
 
 Helpers don't see players' internet addresses, which Minecraft writes in its log.

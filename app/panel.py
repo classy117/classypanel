@@ -102,7 +102,7 @@ API = 2  # goes up when something in API.md stops working the way it's written t
 SESSION_SECONDS = 30 * 24 * 3600
 # Helpers: people the owner lets in with a role. A moderator runs the game with players, a viewer only looks.
 # Everything else, like files, backups, settings and helpers, stays the owner's.
-HELPER_ACTIONS = {"moderator": {"command", "rules", "player", "cancel", "start", "restart", "whenempty"}, "viewer": set()}
+HELPER_ACTIONS = {"moderator": {"command", "rules", "player", "cancel", "start", "restart", "stop", "whenempty"}, "viewer": set()}
 INVITE_SECONDS = 7 * 24 * 3600
 INVITE_SECONDS_MODERATOR = 24 * 3600  # they can do more, so their link has less time to go astray
 MAX_HELPERS = 20
@@ -116,7 +116,7 @@ PLACE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9
 DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
 DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
 DOOR_GETS = re.compile(r"/api/(setup|about|state|alerts)|/api/[a-z0-9]+/(events|history|skin|search|person)")
-DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|whenempty)")
+DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|stop|whenempty)")
 DOOR_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net:(443|8443|10000)")
 ALONE, WITH_CODE = 15, 8  # letters a password needs at the door: on its own, and with a code from an app after it
 CONSOLE_PLAYERS = {"op", "deop", "forget"}  # what a moderator only gets along with the full console
@@ -1212,7 +1212,8 @@ class Panel:
             return {"id": who, "name": helper["name"], "role": helper["role"], "console": helper["role"] == "moderator" and helper.get("console") is True}
 
     def allowed(self, me, ident, action, body):
-        """A moderator without the full console can still talk to players and look after them. The console could make anyone an operator."""
+        """A moderator without the full console can still talk to players and look after them. The console could make anyone an operator,
+        and an operator can stop the server from inside the game, so the stop button comes along with it."""
         if me["role"] != "moderator" or me["console"]:
             return
         typed = str(body.get("command")).strip().removeprefix("/")
@@ -1221,6 +1222,8 @@ class Panel:
             raise Problem("the owner hasn't given you the full console. you can still use the chat.", 403)
         if action == "player" and str(body.get("do")) in CONSOLE_PLAYERS:
             raise Problem("the owner hasn't given you the full console, and this is part of it.", 403)
+        if action == "stop":
+            raise Problem("the owner hasn't given you the full console, and stopping the server is part of it. you can restart it.", 403)
 
     def renew(self, token):
         """Using the panel keeps you signed in. True if the browser has to hear about it, which is once a day at most."""

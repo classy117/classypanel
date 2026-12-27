@@ -13,9 +13,9 @@ number, so ignore what you don't know. It goes up when something here stops work
   401 means: sign in again.
 - `ID` is a server's `id` from `/api/about`. Only offer what's in that server's `can`.
 - `me` in `/api/about` and the state says who is signed in: `role` is owner, moderator or viewer. A helper signs in
-  with `{"name", "password"}`. A moderator may only use command, rules, player, cancel, whenempty, start, restart and
+  with `{"name", "password"}`. A moderator may only use command, rules, player, cancel, whenempty, start, restart, stop and
   the files op `players`. Without `"console": true` in their `me`, command takes only `say` and `list`, and player no op,
-  deop or forget. A viewer may only read. Anything else answers 403.
+  deop or forget, and stop answers 403. A viewer may only read. Anything else answers 403.
 - At the friends' address (`"door": true` in `/api/setup` and in a helper's state) only helpers can sign in, and what
   isn't for them answers 404. While it's closed, everything there answers 503.
 

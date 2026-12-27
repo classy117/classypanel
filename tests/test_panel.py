@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import types
 import unittest
 import unittest.mock
 import urllib.parse
@@ -452,6 +453,16 @@ class PanelTest(unittest.TestCase):
         self.put("active", "inactive")
         time.sleep(0.8)
         self.assertEqual(self.ask("/api/minecraft/history")[1]["points"][-1][1:], [None, None])
+
+    def test_the_graph_keeps_the_most_memory(self):
+        used = iter([5, 9, 6, 4])
+        fake = types.SimpleNamespace(meters={}, paces={}, peaks={}, tops={}, history={}, config={"history_seconds": 300},
+                                     status=lambda server, info: {"uptime": 10, "players": {"online": 1}})
+        with unittest.mock.patch.multiple(panel, unit_info=lambda unit: {"MainPID": "0"}, process_memory=lambda pid: (next(used), None), save_state=lambda *_: None):
+            for now in (1000, 1100, 1200, 1300):  # a short jump between two points counts too
+                with unittest.mock.patch.object(panel.time, "time", return_value=now):
+                    panel.Panel.sample(fake, {"id": "minecraft", "unit": "x", "game": "minecraft"})
+        self.assertEqual([point[1] for point in fake.history["minecraft"]], [5, 9])
 
     def test_how_busy_the_game_is(self):
         spin = subprocess.Popen([sys.executable, "-c", "open('/proc/self/comm', 'w').write('Server thread')\nwhile True: pass"])

@@ -181,13 +181,13 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .graph .area{fill:rgb(255 255 255/.05)}
 /* a bar for each hour. the one of this hour is bright, like the number next to it */
-.graph .bars{display:flex;align-items:flex-end;gap:2px;margin-right:0;border:0}
-.graph .bars i{position:static;flex:1 1 0;width:auto;height:2px;max-width:10px;margin:0;border-radius:2px 2px 0 0;background:none;box-shadow:none}
+.graph .bars{display:flex;align-items:flex-end;justify-content:space-between;margin-right:0;border:0}
+.graph .bars i{position:static;flex:none;width:3px;height:3px;margin:0;border-radius:999px;background:none;box-shadow:none}
 .graph .bars .none{background:rgb(255 255 255/.18)}
 .graph .bars .some{background:#777671}
 .graph .bars i:is(.some:last-child,.at){background:var(--ink)}
 .graph .ends{grid-area:3/2;display:flex;justify-content:space-between;margin-top:3px;font-size:12px;line-height:1.4;color:var(--faint)}
-.room-of.open .graph .plot{height:22px;margin-right:4px}
+.room-of.open .graph .plot{grid-row:2/4;height:40px;margin-right:4px}
 .room-of:not(.open) #memoryGraph{display:none}
 #memoryBar button{grid-area:1/2;justify-self:end;align-self:center;margin:-12px -4px;font-size:14px;line-height:1.5}
 .room-of.open #memoryBar button{position:relative;z-index:1}
@@ -197,7 +197,7 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 /* the disk has a strip where the others have their line, with what's in it under both. what's free is at the top already */
 .room-of :is(#memoryBar,#diskBar):not([hidden]),.room-of .roombar{display:contents}
 .room-of .strip{grid-area:2/2;align-self:center;margin-top:4px}
-.disk ul{grid-area:3/1/auto/-1;margin-top:3px}
+.room-of ul{grid-area:3/1/auto/-1;margin-top:3px}
 .disk li:has(.free){display:none}
 .disk small.low{color:var(--brand)}
 dt{font-size:14px;color:var(--dim)}
@@ -362,23 +362,16 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .job li small{grid-column:2/4;overflow-wrap:anywhere}
 .job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 /* what everything needs, one line each: see roomLines */
-.needs{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:16px 20px;align-items:center;font-size:15px;--one:var(--ink);--two:#94938d;--three:#777671;--pc:#5d5c58}
+.needs{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:16px 20px;align-items:center;font-size:15px}
 .needs ul,.needs li{display:contents;list-style:none}
 .needs>p{grid-column:2;width:var(--end);margin:0;padding:0;border:0;color:var(--dim);font-size:14px;line-height:1.3;text-align:right}
 .needs .what{grid-area:var(--row)/1}
 .needs .what small{display:inline;white-space:nowrap;margin-left:8px;color:var(--dim);font-size:14px}
 .needs .much{grid-area:var(--row)/3;text-align:right;font-weight:550}
-.needs .bar{grid-area:var(--row)/2;position:relative;height:8px}
-.needs .bar::before{content:"";position:absolute;inset:0 calc(100% - var(--end)) 0 0;border-radius:4px;background:rgb(255 255 255/.12)}
+.needs .bar{grid-area:var(--row)/2;position:relative}
 .needs .bar::after{content:"";position:absolute;left:var(--end);top:-18px;bottom:-18px;width:2px;margin-left:-2px;background:var(--dim)}
-.needs b{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--pc)}
-.needs b.one{background:var(--one)}
-.needs b.two{background:var(--two)}
-.needs b.three{background:var(--three)}
-.needs .sum b{border-radius:0;box-shadow:2px 0 #141413}
-.needs .sum b:first-child{border-radius:4px 0 0 4px}
-.needs .bar b.past{border-radius:0 4px 4px 0;background:var(--brand);box-shadow:none}
-.needs .sum b:last-child,.needs .sum b:has(+.past){border-radius:0 4px 4px 0;box-shadow:none}
+.needs .strip{width:calc(var(--end) - 4px)}
+.needs .past{position:absolute;top:0;bottom:0;left:calc(var(--end) + 2px);min-width:4px;border-radius:999px;background:var(--brand)}
 .needs .sum .what{font-weight:600}
 .needs li:last-child span{grid-area:var(--row)/2;margin-top:-8px;text-align:right;color:var(--dim);font-size:14px}
 .needs li.over span{color:var(--brand)}
@@ -401,19 +394,22 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #memoryGuide .item>div{flex:1;min-width:0}
 #memoryGuide .amount{flex:none;white-space:nowrap}
 #memoryGuide .amount.off{color:var(--faint)}
-.roombar .strip{position:relative;display:flex;gap:2px;height:8px;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
-.roombar .strip i{flex:0 1 auto;min-width:3px;background:var(--part)}
-.roombar i.one{--part:var(--ink)}
-.roombar i.two{--part:#94938d}
-.roombar i.system{--part:#5d5c58}
+/* every part has round ends and a small gap to the next, and what's free is a part too. see stripOf */
+.strip{display:flex;gap:2px;height:6px}
+.strip i{flex:0 1 auto;min-width:4px;border-radius:999px;background:var(--part)}
+.strip .free{flex:1 1 0;min-width:0}
+:is(.strip,.roombar li) i{--part:rgb(255 255 255/.12)}
+:is(.strip,.roombar li) i.one{--part:var(--ink)}
+:is(.strip,.roombar li) i.two{--part:#94938d}
+:is(.strip,.roombar li) i:is(.three,.peak){--part:#777671}
+:is(.strip,.roombar li) i.system{--part:#5d5c58}
 .roombar ul{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:14px;line-height:1.45}
 .roombar li span{color:var(--ink);white-space:nowrap}
 .roombar li i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:3px;background:var(--part)}
-.roombar li i.free{background:rgb(255 255 255/.12)}
 .job progress,#buildingBar{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-bar,#buildingBar::-webkit-progress-bar{background:rgb(255 255 255/.12)}
-.job progress::-webkit-progress-value,#buildingBar::-webkit-progress-value{background:var(--ink);transition:width 1.1s linear}
-.job progress::-moz-progress-bar,#buildingBar::-moz-progress-bar{background:var(--ink)}
+.job progress::-webkit-progress-value,#buildingBar::-webkit-progress-value{border-radius:999px;background:var(--ink);transition:width 1.1s linear}
+.job progress::-moz-progress-bar,#buildingBar::-moz-progress-bar{border-radius:999px;background:var(--ink)}
 /* a button stays pressed in while its work goes on, and most say what they're doing. a wheel would often be the second one, next to
    the card that shows the progress. only what can take long without such a card has its own */
 .btn.busy{cursor:default;scale:.97;border-color:rgb(255 255 255/.1);background-color:rgb(255 255 255/.05);box-shadow:inset 0 2px 7px rgb(0 0 0/.55);color:var(--soft)}

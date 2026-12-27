@@ -867,7 +867,7 @@ class Panel:
         self.alerts = load_state("alerts.json")  # what they've been told about
         self.push_key = load_state("push-key.json").get("key")
         self.down_since, self.crashes, self.memory_since = {}, {}, None
-        self.meters, self.paces, self.peaks = {}, {}, {}  # how busy each game is, and the most players since the last point in its history
+        self.meters, self.paces, self.peaks, self.tops = {}, {}, {}, {}  # how busy each game is, and the most players and memory since the last point in its history
         self.history = load_state("history.json")  # for each server, a [time, memory, players] for every five minutes of the last day
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
@@ -1962,9 +1962,12 @@ class Panel:
         self.paces[ident] = {"word": word, "load": load} if word and (status["uptime"] or 0) > 60 else None
         if status["players"]:
             self.peaks[ident] = max(self.peaks.get(ident) or 0, status["players"]["online"])
+        used = process_memory(pid)[0]
+        if used:
+            self.tops[ident] = max(self.tops.get(ident) or 0, used)
         now, points = time.time(), self.history.get(ident, [])
         if not points or now - points[-1][0] >= self.config.get("history_seconds", 300) or now < points[-1][0]:
-            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), process_memory(pid)[0], self.peaks.pop(ident, None)]]
+            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), self.tops.pop(ident, None), self.peaks.pop(ident, None)]]
             self.history[ident] = points
             save_state("history.json", self.history)
 

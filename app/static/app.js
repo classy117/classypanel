@@ -762,7 +762,7 @@ function draw(data) {
   }
   const m = data.memory;
   setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
-  if ($('memoryBar').dataset.of !== data.id) { $('memoryBar').dataset.of = data.id; memoryDay = false; }
+  if ($('memoryBar').dataset.of !== data.id) { $('memoryBar').dataset.of = data.id; memoryDay = false; memoryPeak = 0; }
   drawMemoryBar(m);
   drawDisk(data.disk);
   $('backups').hidden = !data.backups;
@@ -963,25 +963,18 @@ const roomParts = (now, on = () => true) => [{ name: 'this pc itself', size: now
   .filter((one) => one.size && on(one.id))];
 const gbs = (n) => +(n / 2 ** 30).toFixed(1) + ' gb';
 const tooMuch = (parts, total) => { const over = parts.reduce((sum, part) => sum + part.size, 0) - total; return over > 0 ? Math.max(over, 2 ** 30 / 10) : 0; };
-// What everything needs, one line each and all on the same scale, and then together. The gray behind each line is this pc, so what sticks out of it doesn't fit.
+// What everything needs, one line each and all on the same scale, and then together. The gray in each line is what this pc has left, and what's past the mark doesn't fit.
 function roomLines(parts, total) {
   const sum = parts.reduce((all, part) => all + part.size, 0), whole = Math.max(total, sum), over = tooMuch(parts, total), box = make('div', 'needs'), list = make('ul');
   const line = (name, note, size, pieces, kind) => {
     const row = make('li', kind), what = make('span', 'what', name), bar = make('i', 'bar');
     if (note) what.append(make('small', '', note));
     bar.setAttribute('aria-hidden', 'true');
-    let from = 0;
-    for (const part of pieces) {
-      const piece = make('b', part.kind);
-      piece.style.left = from / whole * 100 + '%';
-      piece.style.width = part.size / whole * 100 + '%';
-      from += part.size;
-      bar.append(piece);
-    }
-    if (from > total) {
+    let left = total;
+    bar.append(stripOf(pieces.map((part) => { const fits = Math.min(part.size, left); left -= fits; return [part.kind, fits / total]; })));
+    if (size > total) {
       const past = make('b', 'past');
-      past.style.left = 'var(--end)';
-      past.style.width = (from - total) / whole * 100 + '%';
+      past.style.width = `calc(${(size - total) / whole * 100}% - 2px)`;
       bar.append(past);
     }
     row.append(what, make('span', 'much', gbs(size)), bar);
@@ -1884,22 +1877,29 @@ function make(tag, className, text) {
   return node;
 }
 
+// The strip itself: a rounded piece for each [kind, share of the whole], a small gap between them, and the rest is free. A piece too small
+// to see is left out, and one that's hardly there is a dot.
+function stripOf(pieces) {
+  const strip = make('div', 'strip'), rest = 1 - pieces.reduce((all, [, share]) => all + share, 0);
+  strip.setAttribute('aria-hidden', 'true');
+  for (const [kind, share] of [...pieces, ['free', rest]]) {
+    if (share < .002) continue;
+    const piece = make('i', kind);
+    if (kind !== 'free') piece.style.width = share * 100 + '%';
+    strip.append(piece);
+  }
+  return strip;
+}
 // One strip for something that has a fixed size, like disk space, with what's in it and what's free. "parts" are {name, size, kind}: the kind
 // ("system", "one" or "two") is its color. The names and sizes are always under it, so nobody has to go by the colors. For what may not fit,
 // see roomLines.
 function roomBar(parts, total, words, say = (n) => gb(n) + ' gb') {
-  const box = make('div', 'roombar'), strip = make('div', 'strip'), list = make('ul');
+  const box = make('div', 'roombar'), list = make('ul');
   const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', make('span', '', size)); list.append(row); };
-  for (const part of parts) {
-    const piece = make('i', part.kind);
-    piece.style.width = part.size / Math.max(total, 1) * 100 + '%';
-    if (part.size > 0) strip.append(piece);
-    line(part.kind, part.name, say(part.size));
-  }
+  for (const part of parts) line(part.kind, part.name, say(part.size));
   line('free', 'free', say(total - parts.reduce((all, part) => all + part.size, 0)));
-  strip.setAttribute('aria-hidden', 'true');
   list.setAttribute('aria-label', words + ', ' + say(total) + ' in all');
-  box.append(strip, list);
+  box.append(stripOf(parts.map((part) => [part.kind, part.size / Math.max(total, 1)])), list);
   return box;
 }
 
@@ -2443,28 +2443,33 @@ async function loadHistory() {
     hourly($('playersGraph'), points.map((p) => [p[0], p[2]]));
     graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? '' : gb(low) + ' to ') + size(most) });
     memoryDay = !$('memoryGraph').hidden;
+    memoryPeak = Math.max(0, ...points.map((p) => p[1] || 0));
     drawMemoryBar(last.memory);
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
 // Memory is a part of a fixed total, so it's a strip like the disk's. A press shows how it went the last day instead, in the same place.
-let memoryDay = false, memoryShown = '';
+// After what's in use, a faded part reaches to the most of that day.
+let memoryDay = false, memoryPeak = 0, memoryShown = '';
 function drawMemoryBar(m) {
-  const open = memoryDay && localStorage.getItem('memoryDay') === 'yes', full = m.used && m.limit ? Math.min(1, m.used / m.limit) : 0;
-  const key = [open, memoryDay, m.limit ? 'limit' : '', Math.round(full * 200)].join();
+  const open = memoryDay && localStorage.getItem('memoryDay') === 'yes', part = (size) => (size && m.limit ? Math.min(1, size / m.limit) : 0), full = part(m.used);
+  const most = memoryPeak && Math.max(memoryPeak, m.used || 0), key = [open, memoryDay, m.limit ? 'limit' : '', Math.round(full * 200), Math.round(part(most) * 200), gb(most)].join();
   if (key === memoryShown) return;
   memoryShown = key;
   $('memoryBar').hidden = false;
   $('memoryCell').classList.toggle('open', open);
-  const flip = make('button', 'plain words', open ? 'close' : 'last 24 hours'), box = make('div', 'roombar'), strip = make('div', 'strip'), piece = make('i', 'one');
+  const flip = make('button', 'plain words', open ? 'close' : 'last 24 hours'), box = make('div', 'roombar'), past = Math.max(0, part(most) - full);
   flip.type = 'button';
   flip.setAttribute('aria-expanded', String(open));
   flip.setAttribute('aria-label', open ? 'close the memory of the last 24 hours' : 'show the memory of the last 24 hours');
   flip.onclick = () => { if (open) localStorage.removeItem('memoryDay'); else localStorage.setItem('memoryDay', 'yes'); drawMemoryBar(last.memory); $('memoryBar').querySelector('button').focus({ preventScroll: true }); };
-  piece.style.width = full * 100 + '%';
-  strip.setAttribute('aria-hidden', 'true');
-  if (full) strip.append(piece);
-  box.append(strip);
+  box.append(stripOf([['one', full], ['peak', past > .01 ? past : 0]]));
+  if (most) {
+    const list = make('ul'), row = make('li');
+    row.append(make('i', 'peak'), '24 hour peak ', make('span', '', gb(most) + ' gb'));
+    list.append(row);
+    box.append(list);
+  }
   $('memoryBar').replaceChildren(...(memoryDay ? [flip] : []), ...(open || !m.limit ? [] : [box]));
 }
 

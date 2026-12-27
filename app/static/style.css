@@ -349,10 +349,10 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .roombar{display:grid;gap:10px}
 #confirmBar{margin:16px 0 14px}
 #memoryRoom{display:grid;gap:12px}
-#memoryBoth{color:var(--dim)}
-#memoryBoth.over{color:var(--brand)}
+#memoryRoom #memoryBoth{padding:12px 0 0;margin:0;color:var(--dim)}
+#memoryRoom #memoryBoth.over{color:var(--brand)}
 #memoryRough{margin:10px var(--pad) 0;color:var(--dim);font-size:14px}
-#memoryBoth:empty{display:none}
+#memoryRoom #memoryBoth:empty{display:none}
 #memoryGuide .item>div{flex:1;min-width:0}
 #memoryGuide .amount{flex:none;white-space:nowrap}
 #memoryGuide .amount.off{color:var(--faint)}

@@ -17,13 +17,15 @@
 
 ## get started
 
-| you want to | you need |
-| --- | --- |
-| **run your own server** | the panel, on a Linux computer that stays on. Start with step 1. |
-| **open your panel on a Windows PC** | [the Windows app](https://classy117.github.io/classypanel/), or any browser. That's step 2. |
-| **join a friend's panel** | only the invite they sent you. Open it in your browser, or paste it into the Windows app. |
+classypanel is a free control panel for your own Minecraft or Project Zomboid server. You start it, see who's online, back it up and add mods with
+buttons, instead of typing commands and editing files.
 
-New to Linux or to servers? The [guide](BETA.md) explains every step, from an empty computer to friends playing on it.
+| you want to | what to do |
+| --- | --- |
+| **run your own server** | put the panel on a Linux computer that stays on: start with step 1. New to this? The [guide](BETA.md) explains every step, from an empty computer to friends playing on it. |
+| **help run a friend's server** | ask them for an invite link and open it. There's nothing to set up: [your three steps](https://classy117.github.io/classypanel/#invited). |
+| **play on a friend's server** | you don't need classypanel. Ask them for the server's address, and type it in the game. |
+| **just look around** | [the demo](https://classy117.github.io/classypanel/demo/), with made-up servers. |
 
 ### 1. put the panel on your server
 
@@ -50,7 +52,7 @@ sudo bash ~/classypanel/install.sh
 - It ends with **the panel's address** and **a one-time code**. Put [Tailscale](https://tailscale.com/download) on your own computer
   too, with the same account, and go to that address. Type the code and choose your password.
 - The Minecraft tab then **builds your server**: pick the version, mods, plugins or neither, and the memory. Already have a server?
-  [Bring it in](BETA.md#4-build-your-server-or-bring-yours-in). The panel uses a copy, and yours stays as it was.
+  [Bring it in](BETA.md#4-build-your-server). The panel uses a copy, and yours stays as it was.
 - For Project Zomboid, **the zomboid tab does the same**: pick the memory, and it gets the server from Steam.
 
 ### 2. open it on your pc and your phone
@@ -64,9 +66,10 @@ sudo bash ~/classypanel/install.sh
 
 ### 3. let friends in
 
-- **To play:** give them your address. Players outside your home need your router to forward port `25565` (TCP) for Minecraft, or `16261` and `16262` (UDP) for Zomboid.
-- **To help you run it:** in settings, open "who has access", and invite them as a moderator or a viewer. Everyone gets an account of
-  their own. A switch there makes invite links work from anywhere. That part is new, so
+- **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. For players outside your home, your router has to forward port `25565` (TCP) for Minecraft, or `16261` and
+  `16262` (UDP) for Zomboid. [How to do that](BETA.md#5-let-your-friends-play).
+- **To help you run it:** in settings, open "who has access", and turn on "invite links work from anywhere", and invite them as a
+  moderator or a viewer. They open the link, and have an account of their own. That part is new, so
   [tell me](https://github.com/classy117/classypanel/issues/new/choose) if it gives trouble.
 
 ## what it does

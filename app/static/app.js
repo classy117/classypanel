@@ -576,6 +576,7 @@ function buttons() {
   }
   feelable([$('start'), $('restart'), $('stop')]);  // new words replace what was in a button
   drawWaits(now);
+  drawNobody();
   $('command').disabled = $('send').disabled = $('chatText').disabled = $('chatSend').disabled = !last.console || s !== 'online';
   if ($('command').disabled) hideHints();
   if (last.backups) {
@@ -1239,13 +1240,14 @@ async function openInvite() {
       $('haveInvite').click();
       $('inviteCode').value = joining;
       $('joinPassword').focus();
-    } else if ($('login').hidden) showProblem(error.message); else $('loginError').textContent = error.status ? error.message : 'can\'t reach the panel.';
+    } else if ($('login').hidden) return;  // they joined with this link before, and opened it again from the message
+    else $('loginError').textContent = error.status ? error.message : 'can\'t reach the panel.';
     return;
   }
   ready();
   const mod = friend.role === 'moderator';
   setText('friendHello', 'hi ' + friend.name + '.');
-  setText('friendText', 'you\'ve been let into ' + friend.host + ' as a ' + friend.role + '. ' + (mod ? 'you can chat, look after players, and start or restart the server.' : 'you can see how the server is doing, who\'s on and the chat.'));
+  setText('friendText', 'this is the control panel of the game server on ' + friend.host + '. you\'re invited as a ' + friend.role + ': ' + (mod ? 'you can chat, look after players, and start or restart the server.' : 'you can see how the server is doing, who\'s on and the chat.'));
   setText('friendWordLabel', 'choose a password, at least ' + friend.letters + ' letters');
   $('friendWord').minLength = friend.letters;
   $('friendName').value = friend.name;
@@ -1330,6 +1332,7 @@ function drawDoor(d) {
   if (d.link) $('doorAllow').href = d.link;
   $('doorSetup').hidden = d.ready;
   setText('doorCommand', d.setup || '');
+  if (open && invitedNow && invitedWith) showInvite({ ...invitedWith, link: 'https://' + d.host.replace(/:443$/, '') + '/#join=' + invitedWith.code });  // the same code, now as a link
   if (going) doorTimer = setTimeout(() => { if (!document.hidden && !$('configPage').hidden) loadDoor(); else doorTimer = setTimeout(loadDoor, 3000); }, 2000);
 }
 $('doorOn').onchange = () => {
@@ -1375,14 +1378,17 @@ function drawHelpers(data) {
   }));
   if (invitedNow && !list.some((h) => h.id === invitedNow && !h.joined)) { invitedNow = ''; $('inviteBox').hidden = true; }  // it was used, or cancelled
 }
-let invitedNow = '';
+let invitedNow = '', invitedWith = null;  // who it's for, and the answer while it's only a code
+$('inviteLink').onclick = () => $('doorOn').click();
 function showInvite(answer) {
   const helper = answer.helpers.find((h) => h.id === answer.id), until = (day(helper.invite_until) + ', ' + clock(helper.invite_until)).toLowerCase();
   invitedNow = helper.id;
   $('inviteBox').hidden = false;
   $('inviteBox').classList.toggle('long', !!answer.link);
   setText('inviteText', answer.link ? 'send this link to ' + helper.name + '. it works once, until ' + until + '.'
-    : 'send ' + helper.name + ' this code. it works once, until ' + until + '. they press "i have an invite code" on the sign-in page.');
+    : helper.name + ' has to be able to open this panel to use this code: at your home, or on your tailscale. there they press "i have an invite code". it works once, until ' + until + '.');
+  $('inviteLink').hidden = !!answer.link;
+  invitedWith = answer.link ? null : answer;
   setText('inviteCodeShown', answer.link || answer.code);
 }
 // What the picked role may do, instead of an explanation of both.
@@ -1448,6 +1454,18 @@ function drawWaits(now) {
   $('waitsRestart').disabled = $('restart').disabled;
   $('waitsCancel').hidden = !empty;
 }
+// A new server's whitelist is on and empty, so not even its owner gets in. The game only says so once someone tries.
+let askedWho = '';  // the server whose list was looked at for this, once per visit
+async function drawNobody() {
+  const id = current;
+  if (askedWho !== id && last.status === 'online' && hasPlayers(last) && document.body.dataset.role !== 'viewer') {
+    askedWho = id;
+    try { const data = await files({ op: 'players' }); if (id === current) roster = { ...data, id }; } catch { return; }  // the players page says what's wrong
+    if (id !== current || !last) return;
+  }
+  $('nobody').hidden = !(roster && roster.id === id && roster.whitelist && !roster.players.some((p) => p.listed)) || last.status !== 'online' || view !== 'main' || document.body.dataset.role === 'viewer';
+}
+$('nobodyAdd').onclick = async () => { await showView('players'); $('allowName').focus(); };
 $('backup').onclick = async () => {
   saving = newest();
   if (!(await act('backup'))) { saving = null; buttons(); }
@@ -2236,8 +2254,8 @@ async function loadHistory() {
     const { points, every } = await api('/api/' + id + '/history');
     if (id !== current) return;
     const size = (n) => gb(n) + ' gb', limit = last.memory.limit;
-    graph($('playersGraph'), points.map((p) => [p[0], p[2]]), every, { top: (most) => Math.max(most, 4), steps: true, say: String, sum: (low, most) => (most ? 'most at once: ' + most : 'nobody has been on') });
-    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? 'steady at ' + size(most) : 'from ' + size(low) + ' to ' + size(most)) });
+    graph($('playersGraph'), points.map((p) => [p[0], p[2]]), every, { top: (most) => Math.max(most, 4), steps: true, say: String, sum: (low, most) => (most ? 'last 24 hours: up to ' + most : 'nobody in the last 24 hours') });
+    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => 'last 24 hours: ' + (size(low) === size(most) ? '' : gb(low) + ' to ') + size(most) });
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
@@ -2802,7 +2820,7 @@ function drawPeople(data) {
   $('listed').replaceChildren(...listed.map((p) => draw(p, [p.banned ? 'banned, so they still can\'t join' : !p.here && !p.seen && 'hasn\'t joined yet'], () =>
     [link('remove', 'Remove ' + p.name + ' from the whitelist', (button) => ask('remove ' + p.name + ' from the whitelist?' + (data.whitelist ? ' they can\'t join until you add them again.' : ' it\'s off right now, so this only matters once you turn it on.'), 'remove player', () => go(p, 'disallow', button), true))])));
   const many = listed.length === 1 ? '1 player' : listed.length + ' players';
-  setText('listText', data.whitelist ? 'on. ' + many + ' can join.' : 'off. anyone with the address can join.');
+  setText('listText', data.whitelist ? listed.length ? 'on. ' + many + ' can join.' : 'on, so nobody can join yet. add yourself and your friends.' : 'off. anyone with the address can join.');
   $('listed').classList.toggle('off', !data.whitelist);
   $('listToggle').checked = data.whitelist;
   $('listToggle').disabled = $('allow').disabled = !on;
@@ -2899,6 +2917,7 @@ function drawJob(data) {
   if (Math.abs(clocks - ahead) > 1500) ahead = clocks;  // an answer that took a little longer isn't another time, or the progress would go back and forth
   const moving = ['starting', 'stopping'].includes(last.status) ? last.status : null;  // a plain start, stop or restart
   if (!moving) movingSince = 0; else if (!movingSince) movingSince = last.now;
+  if (moving && data && data.step === 'done') localStorage.setItem('closedJob', jobKey(data));  // it's old news once the server stops or starts again
   job = moving && !(data && !['ready', 'done', 'failed'].includes(data.step)) ? { step: 'moving', time: last.now, steps: [{ id: moving, label: 'the server is ' + moving, state: 'now', began: movingSince, expect: 20 }] } : data;
   const step = job ? job.step : null;
   const text = {

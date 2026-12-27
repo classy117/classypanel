@@ -4,83 +4,100 @@
 
 <br>
 
-This puts classypanel on your own computer, builds a Minecraft or Project Zomboid server or brings in the Minecraft server you have, and opens it on
-your PC and your phone. You don't need to know Linux: every line to type is here. The same guide as a page:
+Set up a Minecraft or Project Zomboid server on your own computer. You don't need to know Linux: every line to type is here. It takes about
+twenty minutes, plus an hour or so if that computer doesn't have Linux yet. The same guide as a page:
 [classy117.github.io/classypanel/guide](https://classy117.github.io/classypanel/guide/).
 
 **Want to look first?** [Try it in your browser](https://classy117.github.io/classypanel/demo/), with made-up servers.
 
-**Were you invited to a friend's panel?** Then you don't need any of this. Open the invite in your browser, or paste it into the
-[Windows app](https://classy117.github.io/classypanel/).
+**Invited to help with a friend's server?** Then you don't need any of this.
+[Your three steps are here](https://classy117.github.io/classypanel/#invited).
 
 ## what you need
 
-- **A computer that stays on:** an old PC or a mini PC is perfect. It doesn't need a screen once it's set up.
-- **Ubuntu or Debian on it:** 64-bit. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet. Starting
-  with an empty computer? Put [Ubuntu Server](https://ubuntu.com/download/server) on it, and tick "install OpenSSH server" on the way.
+Two computers: one that runs the game and stays on, and the PC or phone you already use, to open the panel from.
+
+- **A computer that stays on:** an old PC, a laptop or a mini PC is fine. We'll call it the server. It doesn't need a screen once it's set up.
 - **4 GB of memory:** 8 GB or more is better, for mods or more than a few players.
 - **10 GB free:** for the server, its world and twelve backups. Project Zomboid needs 15 GB, and an Intel or AMD computer.
+- **Ubuntu or Debian on it:** free kinds of Linux, instead of Windows. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet.
+
+**No Ubuntu on it yet?** Follow [Ubuntu's own guide](https://ubuntu.com/tutorials/install-ubuntu-server) first. You put it on a USB stick with your
+normal PC, and start the other computer from that. It **erases everything on that computer**, so save your files. On the way, tick "install
+OpenSSH server", and write down the name and password you choose.
 
 ## install it
 
-### 1. get to your server
+### 1. open a terminal on the server
 
-You can type at the server itself, or from your own computer over SSH, which is easier because you can paste.
+A terminal is a window where you type a line and press Enter. Ubuntu Server shows one by itself once you sign in with the name and
+password you chose. It's easier from the PC you normally use, because there you can paste.
 
-1. At the server, type `hostname -I`. The first number, like `192.168.1.20`, is its address at home.
-2. On your own computer, open Terminal (PowerShell on Windows 10) and type this, with your user name on the server and that
-   address. Type `yes` if it asks about a fingerprint, then your password. You don't see it while you type.
+1. On the server, type `hostname -I`. The first number, like `192.168.1.20`, is its address at home.
+2. On your own PC, open the start menu, type "terminal" and open it. On Windows 10 it's "PowerShell", and a Mac has Terminal too.
+3. Type this, with your name on the server and its address:
    ```
    ssh you@192.168.1.20
    ```
 
+The first time it asks if you trust it: type `yes`. Then type your password. Nothing shows while you type it, and that's normal.
+
 ### 2. install classypanel
 
-Paste this line. Nothing here stops anything already running on that computer. If it says curl isn't found, type `sudo apt install -y curl` first.
+Paste this line in that terminal and press Enter. Nothing that's already running on that computer stops.
 
 ```
 curl -fsSL https://classy117.github.io/classypanel/get.sh | bash
 ```
 
-It runs [this short script](site/get.sh). Rather do it by hand? These three lines do the same:
+It asks for your password, and then if you want **Tailscale**. Press Enter for yes. Tailscale is a free app that connects your own devices to each
+other, so you can open the panel from anywhere and strangers can't. Open the link it shows and make an account.
 
-```
-sudo apt update && sudo apt install -y git python3-cryptography
-git clone https://github.com/classy117/classypanel.git ~/classypanel
-sudo bash ~/classypanel/install.sh
-```
+At the end it prints two things you need next: **the panel's address** and **a one-time code**. Leave the window open.
 
-It adds a limited `classypanel` user, the panel and a few small services, and opens no ports. Then it offers to set up Tailscale. That lets your own
-devices open the panel from anywhere, without opening it to the internet, and is free for personal use. Press Enter for yes, and sign in with the link it
-shows.
+"curl not found"? Type `sudo apt install -y curl` first. Here's [what the line does](site/get.sh), and
+[how to do it by hand](README.md#1-put-the-panel-on-your-server).
 
-At the end it prints two things you need next: **the panel's address** and **a one-time setup code**.
+### 3. open the panel
 
-### 3. open it the first time
+Put [Tailscale](https://tailscale.com/download) on your own PC too, and sign in with **the same account**. Then open your browser and go to the
+address it printed, like `https://your-server.tail1234.ts.net`. Type the one-time code, and choose your password: ten letters or more.
 
-Put [Tailscale](https://tailscale.com/download) on your own computer and sign in with the same account. Then go to the address it printed, like
-`https://your-server.tail1234.ts.net`. Type the setup code, and choose your password: ten letters or more.
+The page doesn't open? Check that Tailscale is on, on your PC, with the same account. Said no to Tailscale? Type the `ssh -L` line it
+printed on your own PC, leave that window open, and go to http://localhost:8090.
 
-Without Tailscale: run the `ssh -L` line it printed on your own computer, leave it open, and go to http://localhost:8090.
+### 4. build your server
 
-### 4. build your server or bring yours in
+Pick **minecraft** or **zomboid** at the top. Not sure about a question? Leave it the way it is. Say yes to the game's terms, and press
+**build it**. It takes a few minutes and shows how far it is.
 
-- **A new Minecraft server:** the Minecraft tab asks for the version, Fabric for mods, Paper for plugins or plain vanilla, the memory, and your yes to
-  [Mojang's EULA](https://aka.ms/MinecraftEULA). It gets Java too if it's missing.
-- **A new Project Zomboid server:** the zomboid tab asks for the memory, the backup times and your yes to
-  [Steam's agreement](https://store.steampowered.com/subscriber_agreement/). It gets the game from Steam, about 7 GB, without an account. When it's done, press start. The first start makes the world, which takes a few minutes.
-  Both games can be on together if the computer has memory for both. If not, the panel says so when you press start.
-- **A Minecraft server you have already:** stop it, then run the line below on the server, with the folder it's in. The panel runs a copy, and your folder stays exactly as it was.
-  Forge, NeoForge and Quilt aren't supported yet, and it says so before it changes anything.
+- **Minecraft** starts by itself when it's done. Fabric is for mods, Paper is for plugins, and vanilla is the plain game.
+- **Project Zomboid** is about 7 GB to download, and you don't need a Steam account for it. When it's done, press start. The first start makes
+  the world, so give it a few minutes.
+- **Already have a Minecraft server?** Stop it, then type the line below on the server, with the folder it's in. The panel runs a copy, and your
+  folder stays exactly as it was. Forge, NeoForge and Quilt aren't supported yet, and it says so before it changes anything.
   ```
   sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server
   ```
 
 ### 5. let your friends play
 
-If ufw is on, the installer already opened the game's port. Players outside your home also need your router to send it to this
-computer: port `25565` (TCP) for Minecraft, or `16261` and `16262` (UDP) for Zomboid. That's called port forwarding, and it's in your router's settings.
-"How to join" on the players page says what your friends type.
+**First, say who may join.** A new server only lets in the players on its whitelist, and that list starts empty, so not even you get in. Open the
+**players** page and add your own name in the game, then your friends' names.
+
+**In your home** that's all. The players page shows the address to type in the game, under "how to join".
+
+**Friends in their own homes** have to get past your router first. That's called port forwarding, and you do it once:
+
+- **Open your router's page.** Its address and password are often on a sticker on it, and some have an app instead.
+- **Find "port forwarding"** and add a line to your server's address from step 1. For Minecraft: port `25565`, TCP. For Zomboid: ports `16261`
+  and `16262`, UDP.
+- **Let the server keep its address**, if your router offers it. It's often called "reserve" or "static".
+- **Send your friends your home's address.** Search for "what is my ip" on your home wifi. It's the four numbers with dots. Only give it
+  to people you trust.
+
+It still doesn't work? Some internet providers share one address between homes, and then forwarding can't work. If your router's page shows
+another internet address than "what is my ip", ask your provider for a public IPv4 address.
 
 ### 6. put the app on your windows pc
 
@@ -104,8 +121,8 @@ Skipped Tailscale before? `sudo bash ~/classypanel/deploy/tailscale.sh` on the s
 All in settings:
 
 - **backups and restarts:** when backups are made, copies on another Windows, Mac or Linux computer, and restarts when nobody is online.
-- **who has access:** a friend as a moderator or a viewer, with an account of their own. "Invite links work from anywhere" lets them in without Tailscale. That
-  part is new, so please report it if it gives trouble.
+- **who has access:** a friend as a moderator or a viewer, with an account of their own. Turn on "invite links work from anywhere" first: then the
+  invite is a link they only have to open. That part is new, so please report it if it gives trouble.
 - **notifications:** when the server is down or a backup fails.
 - **devices and sign-in:** two-step sign-in, with any authenticator app.
 - **updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and your games keep running.

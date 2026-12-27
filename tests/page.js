@@ -296,6 +296,12 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   drawDoor({ ...door, state: 'closed', ready: false, setup: 'sudo x' }); assert.deepEqual([$('doorRest').hidden, $('doorSetup').hidden, $('doorCommand').textContent], [false, false, 'sudo x']);
   drawDoor({ ...door, state: 'closed' }); assert.equal($('doorRest').hidden, true);
   $('doorOn').checked = true; $('doorOn').onchange(); assert.equal($('doorOn').checked, false, 'it asks first'); closeAsk();
+  // An invite is only a code while the door is shut. Opening it turns the same one into a link.
+  showInvite({ id: 'n1', code: 'ABCD-EFGH-JKMN', link: null, helpers: [{ id: 'n1', name: 'sam', invite_until: Date.now() + 1e8 }] });
+  assert.deepEqual([$('inviteLink').hidden, $('inviteCodeShown').textContent], [false, 'ABCD-EFGH-JKMN']);
+  $('inviteLink').onclick(); closeAsk();
+  drawDoor({ ...door, state: 'open', host: 'a.ts.net:443' }); assert.deepEqual([$('inviteLink').hidden, $('inviteCodeShown').textContent], [true, 'https://a.ts.net/#join=ABCD-EFGH-JKMN']);
+  drawDoor({ ...door, state: 'closed' }); $('inviteBox').hidden = true; invitedNow = '';
 
   drawAlerts({ devices: [] }); assert.deepEqual([$('devicesMore').hidden, $('devices').hidden], [true, true]);
   drawAlerts({ devices: [{ id: 'a', name: 'iphone', time: 1 }, { id: 'b', name: 'pc', time: 1 }] });

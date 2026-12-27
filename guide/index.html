@@ -75,20 +75,21 @@ footer .legal{text-transform:none}
 
   <div class="hero">
     <h1>your server,<br>from your <b>pc</b><br>and your <b>phone</b>.</h1>
-    <p>this puts classypanel on your own computer, builds a minecraft or project zomboid server or brings in the minecraft server you have, and opens it on your pc and your phone. you don't need to know linux: every line to type is here. it takes about twenty minutes.</p>
+    <p>set up a minecraft or project zomboid server on your own computer, step by step. you don't need to know linux: every line to type is here. it takes about twenty minutes, plus an hour or so if that computer doesn't have linux yet.</p>
   </div>
   <nav><a class="solid" href="#install">start installing</a><a href="../">get the windows app</a><a href="#new">what's new</a><a href="#help">if something goes wrong</a></nav>
-  <div class="note" style="margin:-28px 0 56px"><b>invited to a friend's panel?</b> then you don't need any of this. open the invite in your browser, or paste it into the <a href="../">windows app</a>.</div>
+  <div class="note" style="margin:-28px 0 56px"><b>invited to help with a friend's server?</b> then you don't need any of this. <a href="../#invited">your three steps are here</a>.</div>
 
   <section id="need">
     <h2>what you need</h2>
-    <p class="lead">a computer that stays on. an old pc or a mini pc is perfect, and it doesn't need a screen once it's set up.</p>
+    <p class="lead">two computers: one that runs the game and stays on, and the pc or phone you already use, to open the panel from.</p>
     <div class="need">
-      <div class="glass"><b>ubuntu or debian</b><span>64-bit. it's tested on ubuntu 24.04. debian should work, but nobody has tried it yet.</span></div>
+      <div class="glass"><b>a computer that stays on</b><span>an old pc, a laptop or a mini pc is fine. we'll call it the server. it doesn't need a screen once it's set up.</span></div>
       <div class="glass"><b>4 gb of memory</b><span>8 gb or more is better, for mods or more than a few players.</span></div>
       <div class="glass"><b>10 gb free</b><span>for the server, its world and twelve backups. project zomboid needs 15 gb, and an intel or amd computer.</span></div>
-      <div class="glass"><b>starting with an empty computer?</b><span>put <a href="https://ubuntu.com/download/server">ubuntu server</a> on it, and tick "install openssh server" on the way.</span></div>
+      <div class="glass"><b>ubuntu or debian on it</b><span>free kinds of linux, instead of windows. it's tested on ubuntu 24.04. debian should work, but nobody has tried it yet.</span></div>
     </div>
+    <div class="note" style="margin-top:20px"><b>no ubuntu on it yet?</b> follow <a href="https://ubuntu.com/tutorials/install-ubuntu-server">ubuntu's own guide</a> first. you put it on a usb stick with your normal pc, and start the other computer from that. it <b>erases everything on that computer</b>, so save your files. on the way, tick "install openssh server", and write down the name and password you choose.</div>
   </section>
 
   <section id="install">
@@ -96,43 +97,49 @@ footer .legal{text-transform:none}
     <p class="lead">one step at a time. you can stop after any of them and go on later.</p>
     <ol class="steps">
       <li class="glass">
-        <h3>get to your server</h3>
-        <p>you can type at the server itself, or from your own computer over ssh, which is easier because you can paste. first, at the server, look up its address at home. it's the first number, like 192.168.1.20:</p>
+        <h3>open a terminal on the server</h3>
+        <p>a terminal is a window where you type a line and press enter. ubuntu server shows one by itself once you sign in with the name and password you chose.</p>
+        <p>it's easier from the pc you normally use, because there you can paste. look up the server's address first, by typing this on the server. it's the first number, like 192.168.1.20:</p>
 <pre>hostname -I</pre>
-        <p>then on your own computer, open terminal (powershell on windows 10) and type this, with your user name on the server and that address:</p>
+        <p>then on your own pc, open the start menu, type "terminal" and open it (on windows 10 it's "powershell", and a mac has terminal too). type this, with your name on the server and its address:</p>
 <pre>ssh you@192.168.1.20</pre>
-        <p class="small">type yes if it asks about a fingerprint, then your password. you don't see it while you type.</p>
+        <p class="small">the first time it asks if you trust it: type yes. then type your password. nothing shows while you type it, and that's normal.</p>
       </li>
       <li class="glass">
         <h3>install classypanel</h3>
-        <p>paste this line. nothing here stops anything already running on that computer.</p>
+        <p>paste this line in that terminal and press enter. nothing that's already running on that computer stops.</p>
 <pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre>
-        <p class="small">it runs <a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">this short script</a>. if it says curl isn't found, type <code>sudo apt install -y curl</code> first. rather do it by hand? these three lines do the same:</p>
-<pre>sudo apt update &amp;&amp; sudo apt install -y git python3-cryptography
-git clone https://github.com/classy117/classypanel.git ~/classypanel
-sudo bash ~/classypanel/install.sh</pre>
-        <p>it adds a limited <code>classypanel</code> user, the panel and a few small services, and opens no ports. then it offers to set up tailscale. that lets your own devices open the panel from anywhere, without opening it to the internet, and is free for personal use. press enter for yes, and sign in with the link it shows.</p>
-        <p>at the end it prints two things you need next: <b>the panel's address</b> and <b>a one-time setup code</b>.</p>
+        <p>it asks for your password, and then if you want <b>tailscale</b>. press enter for yes. tailscale is a free app that connects your own devices to each other, so you can open the panel from anywhere and strangers can't. open the link it shows and make an account.</p>
+        <p>at the end it prints two things you need next: <b>the panel's address</b> and <b>a one-time code</b>. leave the window open.</p>
+        <p class="small">"curl not found"? type <code>sudo apt install -y curl</code> first. here's <a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">what the line does</a>, and <a href="https://github.com/classy117/classypanel#1-put-the-panel-on-your-server">how to do it by hand</a>.</p>
       </li>
       <li class="glass">
-        <h3>open it the first time</h3>
-        <p>put <a href="https://tailscale.com/download">tailscale</a> on your own computer and sign in with the same account. then go to the address it printed. it looks like this:</p>
+        <h3>open the panel</h3>
+        <p>put <a href="https://tailscale.com/download">tailscale</a> on your own pc too, and sign in with <b>the same account</b>. then open your browser and go to the address it printed. it looks like this:</p>
 <pre>https://your-server.tail1234.ts.net</pre>
-        <p>type the setup code, and choose your password: ten letters or more.</p>
-        <p class="small">without tailscale: run the <code>ssh -L</code> line it printed on your own computer, leave it open, and go to http://localhost:8090.</p>
+        <p>type the one-time code, and choose your password: ten letters or more.</p>
+        <p class="small">the page doesn't open? check that tailscale is on, on your pc, with the same account. said no to tailscale? type the <code>ssh -L</code> line it printed on your own pc, leave that window open, and go to http://localhost:8090.</p>
       </li>
       <li class="glass">
-        <h3>build your server or bring yours in</h3>
-        <p><b>a new minecraft server:</b> the minecraft tab asks for the version, fabric for mods, paper for plugins or plain vanilla, how much memory, and your yes to <a href="https://aka.ms/MinecraftEULA">mojang's eula</a>. it gets java too if it's missing, and shows its progress.</p>
-        <p><b>a new project zomboid server:</b> the zomboid tab asks for the memory, the backup times and your yes to <a href="https://store.steampowered.com/subscriber_agreement/">steam's agreement</a>. it gets the game from steam, about 7 gb, without an account. when it's done, press start. the first start makes the world, which takes a few minutes. both games can be on together if the computer has memory for both. if not, the panel says so when you press start.</p>
-        <p><b>a minecraft server you have already:</b> stop it, then run this on the server, with the folder it's in. the panel runs a copy, and your folder stays exactly as it was.</p>
+        <h3>build your server</h3>
+        <p>pick <b>minecraft</b> or <b>zomboid</b> at the top. not sure about a question? leave it the way it is. say yes to the game's terms, and press <b>build it</b>. it takes a few minutes and shows how far it is.</p>
+        <p><b>minecraft</b> starts by itself when it's done. fabric is for mods, paper is for plugins, and vanilla is the plain game.</p>
+        <p><b>project zomboid</b> is about 7 gb to download, and you don't need a steam account for it. when it's done, press start. the first start makes the world, so give it a few minutes.</p>
+        <p class="small"><b>already have a minecraft server?</b> stop it, then type this on the server, with the folder it's in. the panel runs a copy, and your folder stays exactly as it was. forge, neoforge and quilt servers aren't supported yet, and it says so before it changes anything.</p>
 <pre>sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server</pre>
-        <p class="small">forge, neoforge and quilt servers aren't supported yet. it says so before it changes anything.</p>
       </li>
-      <li class="glass">
+      <li class="glass" id="friends">
         <h3>let your friends play</h3>
-        <p>if ufw is on, the installer already opened the game's port. players outside your home also need your router to send it to this computer: port <code>25565</code> (tcp) for minecraft, or <code>16261</code> and <code>16262</code> (udp) for zomboid. that's called port forwarding, in your router's settings.</p>
-        <p class="small">"how to join" on the players page says what your friends type.</p>
+        <p><b>first, say who may join.</b> a new server only lets in the players on its whitelist, and that list starts empty, so not even you get in. open the <b>players</b> page and add your own name in the game, then your friends' names.</p>
+        <p><b>in your home</b> that's all. the players page shows the address to type in the game, under "how to join".</p>
+        <p><b>friends in their own homes</b> have to get past your router first. that's called port forwarding, and you do it once:</p>
+        <ul class="plain">
+          <li><b>open your router's page.</b> its address and password are often on a sticker on it, and some have an app instead.</li>
+          <li><b>find "port forwarding"</b> and add a line to your server's address from the first step. for minecraft: port <code>25565</code>, tcp. for zomboid: ports <code>16261</code> and <code>16262</code>, udp.</li>
+          <li><b>let the server keep its address</b>, if your router offers it. it's often called "reserve" or "static".</li>
+          <li><b>send your friends your home's address.</b> search for "what is my ip" on your home wifi. it's the four numbers with dots. only give it to people you trust.</li>
+        </ul>
+        <p class="small">it still doesn't work? some internet providers share one address between homes, and then forwarding can't work. if your router's page shows another internet address than "what is my ip", ask your provider for a public ipv4 address.</p>
       </li>
       <li class="glass">
         <h3>put the app on your windows pc</h3>
@@ -151,7 +158,7 @@ sudo bash ~/classypanel/install.sh</pre>
         <p>all in settings:</p>
         <ul class="plain">
           <li><b>backups and restarts:</b> when backups are made, copies on another windows, mac or linux computer, and restarts when nobody is online.</li>
-          <li><b>who has access:</b> a friend as a moderator or a viewer, with an account of their own. "invite links work from anywhere" lets them in without tailscale. that part is new, so please report it if it gives trouble.</li>
+          <li><b>who has access:</b> a friend as a moderator or a viewer, with an account of their own. turn on "invite links work from anywhere" first: then the invite is a link they only have to open. that part is new, so please report it if it gives trouble.</li>
           <li><b>notifications:</b> when the server is down or a backup fails.</li>
           <li><b>devices and sign-in:</b> two-step sign-in, with any authenticator app.</li>
           <li><b>updates:</b> says when a new classypanel is out. every release is signed and checked file by file before it goes in, and your games keep running.</li>

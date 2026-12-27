@@ -1,5 +1,14 @@
 # Patch notes
 
+## 2.3.0: Easier to get in (2026-12-27)
+- Improved: the overview is one piece again. The players and memory charts of the last 24 hours are at the top, next to their own numbers.
+- Added: a new server lets nobody in until there's a name on its whitelist. The overview says so now, with a button to add yourself.
+- Improved: an invite that's only a code says where it works, and one button turns it into a link that works from anywhere.
+- Improved: a friend who opens an invite link reads what it's for, and what a passkey is.
+- Fixed: opening your invite link again, after you joined with it, told you to ask for a new one. Now it opens the panel, or lets you sign in.
+- Fixed: after a restart of your own, the panel sometimes said again that earlier changes were in.
+- Improved: "how to join" has a way to the steps for friends who aren't at your home, and the first page says what to do when you lost its code.
+
 ## 2.2.0: Straight to the console (2026-12-27)
 - Improved: the top of every page is a lot smaller. On the overview you see how it's doing, who's on and the console without scrolling, and on a phone it all sits closer together too.
 - Improved: the overview only has what you need to run your server. What the console can do, you do there: type a few letters, and it suggests the rest.

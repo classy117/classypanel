@@ -7,6 +7,10 @@
 <meta name="color-scheme" content="dark">
 <style>html{background:#000}</style>
 <title>classypanel</title>
+<!-- what a chat shows under an invite link -->
+<meta name="description" content="the control panel of a game server. invited? open the link to join.">
+<meta property="og:title" content="classypanel">
+<meta property="og:description" content="the control panel of a game server. invited? open the link to join.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <!-- use-credentials: without it, the Cloudflare login blocks this file and the app can't be installed -->
@@ -72,6 +76,7 @@
     <p id="friendText" class="lead"></p>
     <div id="friendPasskey" class="ways">
       <button id="friendGo" class="btn solid" type="button">join with a passkey</button>
+      <p class="lead">that's your fingerprint, face or pin on this device. there's no password to remember.</p>
       <button id="friendOther" class="plain words" type="button">use a password instead</button>
     </div>
     <div id="friendPassword" class="ways" hidden>
@@ -95,9 +100,9 @@
   </form>
   <form id="setupForm" class="glass" hidden>
     <h1><img src="/mark.svg" alt="">@NAME@</h1>
-    <p class="lead">a new classypanel. type the code that install.sh showed, then choose the password you'll sign in with.</p>
+    <p class="lead">a new classypanel. type the one-time code the installer showed, then choose the password you'll sign in with.</p>
     <input type="text" name="username" value="@NAME@" autocomplete="username" hidden>
-    <label for="setupCode">setup code</label>
+    <label for="setupCode">one-time code</label>
     <input id="setupCode" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN" maxlength="40" required>
     <label for="newPassword">password, at least 10 letters</label>
     <input id="newPassword" type="password" autocomplete="new-password" minlength="10" required>
@@ -148,6 +153,11 @@
       <button id="waitsCancel" class="btn small" hidden>don't restart</button>
     </section>
 
+    <section id="nobody" class="notice glass quiet" aria-label="Nobody can join yet" hidden>
+      <i class="dot new"></i><span role="status">nobody can join yet, not even you.<small>only players on the whitelist get in, and it's empty.</small></span>
+      <button id="nobodyAdd" class="btn small">add yourself</button>
+    </section>
+
     <nav id="views" class="views glass" aria-label="Pages">
       <i class="slider" aria-hidden="true" hidden></i>
       <button data-view="main" class="plain" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="2.4"/><rect x="13" y="3" width="8" height="6" rx="2.4"/><rect x="3" y="15" width="8" height="6" rx="2.4"/><rect x="13" y="11" width="8" height="10" rx="2.4"/></svg>overview</button>
@@ -160,8 +170,8 @@
     <section class="activity glass" aria-label="How it's doing">
     <dl class="stats">
       <div><dt>performance</dt><dd><span id="pace" class="pace"></span></dd><dd id="paceMore" class="names"></dd></div>
-      <div><dt>players</dt><dd id="players"></dd></div>
-      <div><dt>server memory</dt><dd id="memory"></dd></div>
+      <div class="trend"><dt>players</dt><dd id="players"></dd><dd id="playersGraph" class="names graph" hidden></dd></div>
+      <div class="trend"><dt>server memory</dt><dd id="memory"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
       <div><dt>disk used</dt><dd id="disk"></dd></div>
     </dl>
     <div id="names" role="group" aria-label="Who's online"></div>
@@ -232,13 +242,6 @@
       </section></div>
       </div>
     </div>
-    <section id="lately">
-      <div class="row"><h2>last 24 hours</h2></div>
-      <dl class="stats glass">
-        <div><dt>players</dt><dd id="playersGraph" class="names graph" hidden></dd></div>
-        <div><dt>server memory</dt><dd id="memoryGraph" class="names graph" hidden></dd></div>
-      </dl>
-    </section>
     </div>
 
     <div id="playersPage" class="page" hidden>
@@ -287,6 +290,7 @@
             <div class="item"><div><div id="joinAddress" class="title name"></div><small id="joinWhere"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address">copy</button></div>
             <div id="joinPortRow" class="item"><div><div id="joinPort" class="title name"></div><small>port</small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
             <p id="joinNote"></p>
+            <p>friends who aren't at your home need one more thing: your router has to let them in. <a href="https://classy117.github.io/classypanel/guide/#friends" target="_blank" rel="noopener noreferrer">see how</a></p>
           </div>
         </section>
         <section>
@@ -499,6 +503,7 @@
             <div id="inviteBox" class="invite" hidden>
               <p id="inviteText"></p>
               <div class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
+              <button id="inviteLink" class="btn small" type="button">make it a link that works from anywhere</button>
               <button id="inviteCancel" class="plain words" type="button">cancel it</button>
             </div>
             </div>

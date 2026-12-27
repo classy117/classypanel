@@ -1022,7 +1022,7 @@ class Panel:
             helper = dict(self.helpers.get(self.invited(code)) or {})
         if not helper:
             self.murmur("someone tried an invite link that doesn't work")
-            raise Problem("this link has been used, cancelled or it's too old. ask for a new one.", 403)
+            raise Problem("this link doesn't work any more. joined with it before? then sign in here. if not, ask for a new one.", 403)
         return {"name": helper["name"], "role": helper["role"], "host": self.name, "letters": WITH_CODE if helper["role"] == "moderator" else ALONE}
 
     def join(self, code, password, app_code="", door=False):
@@ -1037,7 +1037,7 @@ class Panel:
             if not who:
                 if door:
                     self.murmur("someone tried an invite link that doesn't work")
-                    raise Problem("this link has been used, cancelled or it's too old. ask for a new one.", 403)
+                    raise Problem("this link doesn't work any more. joined with it before? then sign in here. if not, ask for a new one.", 403)
                 self.wrong("codes")
                 note(None, "someone typed a wrong invite code", True)
                 raise Problem("that invite code isn't right, or it's too old. ask the owner for a new one.", 403)
@@ -1147,7 +1147,7 @@ class Panel:
             if not plain(wanted) or not hmac.compare_digest(plain(code), plain(wanted)):
                 self.wrong("codes")
                 note(None, "someone typed a wrong setup code", True)
-                raise Problem("that isn't the code install.sh showed", 403)
+                raise Problem("that isn't the code the installer showed. lost it? type this on the server: sudo cat /etc/classypanel/setup-code", 403)
             if not 10 <= len(password) <= 200:
                 raise Problem("the password needs at least 10 letters", 400)
             salt = secrets.token_bytes(16)

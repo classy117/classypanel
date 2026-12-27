@@ -9,7 +9,7 @@ cp site/index.html "$out/"
 cp guide/index.html "$out/guide/"
 cp site/get.sh "$out/"
 cp app/static/{inter.woff2,inter-tight.woff2,jetbrains-mono.woff2,glow.png,favicon.svg,icon-app-256.png} "$out/app/static/"
-cp brand/screens/{overview.png,phone.png,clip.mp4,clip.png} "$out/brand/screens/"
+cp brand/screens/{overview.png,phone.png,clip.mp4,clip.png,link.png} "$out/brand/screens/"
 # the demo: the panel's own page, with a pretend server behind it. Its addresses are made relative, because the site is in a folder.
 mkdir -p "$out/demo/skins"
 cp app/static/*.{js,css,woff2,svg} app/static/{glow,icon-180}.png app/static/patch-notes.md desktop/demo.{js,json} "$out/demo/"

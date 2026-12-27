@@ -2869,8 +2869,8 @@ function drawFar(found) {
   $('farNone').hidden = known;
   const [title, why, button] = far.home ? ['only people in your home can play', 'friends in other homes can\'t reach this server.', 'change that'] :
     r.shared ? ['your friends can\'t reach your server yet', 'that\'s because of how your internet provider set up your connection.', 'what can i do?'] :
-      far.failed || !far.tries ? ['one last step: your router ' + (far.failed ? 'is' : 'may be') + ' blocking your friends', 'that\'s the box your wifi comes from. it keeps everyone outside your home out, until you tell it to let people through to your game.', left ? 'go on where i was' : 'help me fix it'] :
-        ['can your friends reach your server?', 'most routers (the box your wifi comes from) block everyone outside your home. see how it is with yours. it takes a few seconds.', left ? 'go on where i was' : 'check now'];
+      far.failed || !far.tries ? ['one last step: your router ' + (far.failed ? 'is' : 'may be') + ' blocking your friends', 'it keeps everyone outside your home out, until you tell it to let people through to your game.', left ? 'go on where i was' : 'help me fix it'] :
+        ['can your friends reach your server?', 'most routers block everyone outside your home. see how it is with yours.', left ? 'go on where i was' : 'check now'];
   setText('farTitle', title);
   setText('farWhy', why);
   setText('farGo', button);
@@ -2949,14 +2949,14 @@ function routerForm() {
   return box;
 }
 const STEPS = {
-  trying: () => ({ title: 'trying your server from outside…', body: [para('the panel asks a website, mcstatus.io, to knock on your server the way a friend would. this takes a few seconds.')] }),
+  trying: () => ({ title: 'trying your server from outside…', body: [para('the panel asks a website, mcstatus.io, to knock on your server the way a friend would.')] }),
   start: () => ({ title: far.tries ? 'your router is blocking your friends' : 'let your friends past your router', next: 'let\'s start', to: 'open',
-    body: [para('your router is the box your wifi comes from. it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '.'),
+    body: [para('it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '.'),
       para('you\'re going to tell it to let people through to your game. ', strong('you do this once, and it takes about five minutes.')),
       listed('ol', ['open your router\'s page', 'find "port forwarding"', 'add your game there', far.tries ? 'the panel checks if it works' : 'a friend tries if it works']),
       para('they can only play. nothing else on your pc opens: not your files, and not this panel. ' + farCare())] }),
   unblock: () => ({ title: far.tries ? 'your router is blocking your friends' : 'let your friends past your router',
-    body: [para('your router is the box your wifi comes from. it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '. yours lets the panel change that, so it\'s one press.'),
+    body: [para('it keeps out everyone who isn\'t in your home, ', strong('your friends too'), '. yours lets the panel change that, so it\'s one press.'),
       para('people outside your home can then reach this game, and nothing else. ', strong('they can only play'), ': nobody gets into your pc, its files or this panel. you can block them again any time.'), para(farCare())],
     buttons: [press('unblock my game', unblock, true), press('i\'ll do it by hand', () => { byHand = true; guide('start'); })] }),
   open: () => {
@@ -2965,7 +2965,7 @@ const STEPS = {
     Object.assign(away, { href: 'http://' + place, target: '_blank', rel: 'noopener noreferrer' });
     away.onclick = () => { away.classList.remove('solid'); next.classList.add('solid'); };
     return { title: 'open your router\'s page', buttons: place ? [away, next] : [next],
-      body: [place ? para('every router has a settings page. yours is at ', strong(place), '. it opens in a new tab, and this page waits here.') : para('every router has a settings page. its address is often on a sticker on the router, and starts with 192.168 or 10. type it where you normally type a website.'),
+      body: [place ? para('every router has a settings page. yours is at ', strong(place), '. it opens in a new tab.') : para('every router has a settings page. its address is often on a sticker on the router, and starts with 192.168 or 10.'),
         listed('ul', [[strong('it asks for a password? '), 'it\'s usually not your wifi password. look on the sticker for "admin" or "router password".'],
           [strong('your browser says it isn\'t secure? '), 'that\'s normal for a router. the page is in your own home.'],
           [strong('no page? '), 'some routers only have an app on your phone. use that. the next steps are the same.']])] };
@@ -3040,7 +3040,7 @@ async function tryIt(which) {
   if (which === 'first') $('guideAt').hidden = true;
   while (here() && againAt > Date.now()) {
     setText('guideTitle', 'checking in ' + Math.ceil((againAt - Date.now()) / 1000) + ' seconds…');
-    $('guideBody').replaceChildren(para('the website that tries it, mcstatus.io, only looks once a minute. it goes by itself, so you can leave this open.'));
+    $('guideBody').replaceChildren(para('the website that tries it, mcstatus.io, only looks once a minute.'));
     await new Promise((done) => setTimeout(done, 1000));
   }
   if (!here()) return;

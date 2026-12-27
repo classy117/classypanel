@@ -1,5 +1,14 @@
 # Patch notes
 
+## 2.4.0: Friends from anywhere (2026-12-27)
+- Added: "let friends join from anywhere", on the players page under "how to join". If your router lets programs do this, it's one switch, and the address to send your friends appears.
+- Added: for other routers there are three steps, with your router's address, the port and this computer's address filled in.
+- Added: "check it" tries a minecraft server from outside and says if friends can get in.
+- Added: a web address of your own, like play.example.net, for your friends to use.
+- Added: the panel says so when your internet provider shares one address between homes, and what to ask them.
+- Improved: a new zomboid server leaves your router alone until you turn that switch on. The game used to open its ports there by itself.
+- Safe: only the game's own ports open, never the panel's or a console's. If this computer is gone, most routers close them again within two hours.
+
 ## 2.3.0: Easier to get in (2026-12-27)
 - Improved: the overview is one piece again. The players and memory charts of the last 24 hours are at the top, next to their own numbers.
 - Added: a new server lets nobody in until there's a name on its whitelist. The overview says so now, with a button to add yourself.

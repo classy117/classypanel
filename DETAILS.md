@@ -296,6 +296,21 @@ tested and turned off like mods. Their settings, in the folders next to them, st
 Paper starts without a plugin that doesn't load, so the test start reads its log and names the plugin. Plugins that were
 already in don't count, unless the version changes. "Use them anyway" lets it through.
 
+### letting players in from anywhere
+
+A home's router only lets people in at a port when it's told to. `app/router.py` asks it, with UPnP or NAT-PMP, after the owner turns on "let friends
+join from anywhere". It's a program of its own, which runs as a throwaway user and can reach the home network and nothing else. What it does:
+
+- It only talks to the router itself, and only asks for the game's own ports. The panel's port and the consoles' ports are refused.
+- Its lines in the router are called "classypanel" and the port. A line for another device is left alone, and so is one you made by hand.
+- A line lasts two hours, and the panel asks for it again every half hour. Some routers only know lines that stay. Turning it off, or `uninstall.sh`,
+  takes them away.
+- "Check it" asks ipify.org what this home's address is, and mcstatus.io to try the server there. That only happens when the owner presses it. Zomboid
+  can't be tried that way.
+- If the provider shares one address between homes, no router can let players in, and the page says so.
+
+What's kept is in `/var/lib/classypanel-sessions/far.json`.
+
 ## mod updates
 
 Only two parts go online: `updates.py`, and `workshop.py` for [zomboid](#zomboid)'s mods. Once a day, or when asked, `updates.py` sends Modrinth the
@@ -396,7 +411,7 @@ tab does this for you, as root through `classypanel-build-zomboid.service`: it a
   If you make it bigger, give the whole server 2 GB more than that: `sudo systemctl edit zomboid.service`, with `MemoryMax=10G` under `[Service]` for 8g.
 - Any number of servers can be on together, and each goes on and off by itself. Before one starts, `app/room.py` looks if the memory it may use is
   still there, counting what the running ones may still grow. If not, the panel says how much is missing, and the service doesn't start either.
-- Ports: 16261 and 16262 (UDP), opened in ufw by the installer. Friends outside need them forwarded on the router too.
+- Ports: 16261 and 16262 (UDP), opened in ufw by the installer. For friends outside, see [letting players in](#letting-players-in-from-anywhere). The game's own UPnP is off on a new server, so only that switch opens the router.
 - Settings: they come from two files in `/opt/zomboid/data/Server`: `NAME.ini` for the server and `NAME_SandboxVars.lua` for the
   world. The page mixes them, sorted by what they're about, and "edit as text" has both. `classypanel-zomboid.service` changes them: it runs as the `zomboid` user, without network,
   and only the panel can ask it anything. The page shows what this server's own files say about each setting, so a mod's

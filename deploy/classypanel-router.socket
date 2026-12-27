@@ -1,0 +1,11 @@
+[Unit]
+Description=Socket for the part of classypanel that talks to the router
+
+[Socket]
+ListenStream=/run/classypanel-router.sock
+# Only the panel can connect.
+SocketUser=classypanel
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

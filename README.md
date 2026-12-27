@@ -66,8 +66,8 @@ sudo bash ~/classypanel/install.sh
 
 ### 3. let friends in
 
-- **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. For players outside your home, your router has to forward port `25565` (TCP) for Minecraft, or `16261` and
-  `16262` (UDP) for Zomboid. [How to do that](BETA.md#5-let-your-friends-play).
+- **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. For players outside your home, turn on "let friends join from anywhere" there. Some routers need a few steps by hand, and the panel shows them.
+  [How to do that](BETA.md#5-let-your-friends-play).
 - **To help you run it:** in settings, open "who has access", and turn on "invite links work from anywhere", and invite them as a
   moderator or a viewer. They open the link, and have an account of their own. That part is new, so
   [tell me](https://github.com/classy117/classypanel/issues/new/choose) if it gives trouble.

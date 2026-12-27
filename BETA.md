@@ -87,17 +87,22 @@ Pick **minecraft** or **zomboid** at the top. Not sure about a question? Leave i
 
 **In your home** that's all. The players page shows the address to type in the game, under "how to join".
 
-**Friends in their own homes** have to get past your router first. That's called port forwarding, and you do it once:
+**Friends in their own homes** have to get past your router first. On the players page, look under "how to join":
+
+- **Is there a switch, "let friends join from anywhere"?** Turn it on, and send your friends the address that appears.
+- **No switch?** Your router wants you to do it by hand, once. Open "friends in their own homes" there: it has these steps with your own numbers
+  filled in.
+
+By hand, it's called port forwarding:
 
 - **Open your router's page.** Its address and password are often on a sticker on it, and some have an app instead.
 - **Find "port forwarding"** and add a line to your server's address from step 1. For Minecraft: port `25565`, TCP. For Zomboid: ports `16261`
   and `16262`, UDP.
 - **Let the server keep its address**, if your router offers it. It's often called "reserve" or "static".
-- **Send your friends your home's address.** Search for "what is my ip" on your home wifi. It's the four numbers with dots. Only give it
-  to people you trust.
+- **Press "check it"** on the players page. It says if friends can get in, and shows the address to send them. Only give it to people you trust.
 
 It still doesn't work? Some internet providers share one address between homes, and then forwarding can't work. If your router's page shows
-another internet address than "what is my ip", ask your provider for a public IPv4 address.
+another internet address than the panel does, ask your provider for a public IPv4 address.
 
 ### 6. put the app on your windows pc
 

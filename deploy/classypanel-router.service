@@ -1,0 +1,26 @@
+[Unit]
+Description=classypanel asking the router to let friends in, if the owner wants that
+Requires=classypanel-router.socket
+
+[Service]
+# A throwaway user that owns nothing and can't see the server's files.
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /opt/classypanel/router.py
+# So it knows which ports must never open: the panel's own, and the games' consoles.
+LoadCredential=servers.json:/etc/classypanel/servers.json
+InaccessiblePaths=-@BASE@
+MemoryMax=100M
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+# Only the home network, never the internet. The last one is how you ask "is there a router here?"
+IPAddressDeny=any
+IPAddressAllow=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 239.255.255.250

@@ -3060,6 +3060,7 @@ class ZomboidSettingsTest(unittest.TestCase):
     def settings(self, config):
         ZomboidTest.settings(self, config)
         config["servers"][0]["options_socket"] = os.path.join(self.dir, "zomboid.sock")
+        self.more_env = {"CLASSYPANEL_ROUTER": os.path.join(self.dir, "router.sock")}
 
     def setUp(self):
         PanelTest.setUp(self)
@@ -3103,6 +3104,19 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual((values["FoodLootNew"], values["Zombies"]), ("2.0", "4"))  # what it leaves out is as in the first one
         self.assertEqual(self.ask("/api/zomboid/options", {"op": "preset", "name": "../../../../../name"})[0], 404)
         self.assertEqual(self.ask("/api/state")[1]["players"]["max"], 16)
+
+    def test_friends_from_anywhere_need_both_ports(self):
+        router = FakeRouter(self)
+        helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/router.py"], stdout=subprocess.PIPE, text=True, env={**router.env, "ROUTER_SOCKET": self.more_env["CLASSYPANEL_ROUTER"]})
+        self.addCleanup(lambda: (helper.kill(), helper.communicate()))
+        self.assertEqual(helper.stdout.readline(), "ready\n")
+        self.sign_in()
+        status, found = self.ask("/api/zomboid/far", {"do": "on"})
+        self.assertEqual((status, found["on"], found["tries"], found["ports"]), (200, True, False, [[16261, "UDP"], [16262, "UDP"]]), found)
+        self.assertEqual(sorted(router.lines), [("16261", "UDP"), ("16262", "UDP")])
+        self.assertEqual(self.ask("/api/zomboid/files", {"op": "players"})[1]["join"]["outside"], "1.2.3.4")
+        self.ask("/api/zomboid/far", {"do": "off"})
+        self.assertEqual(router.lines, {})
 
     def test_how_the_game_comes(self):
         self.sign_in()
@@ -3412,7 +3426,6 @@ class ZomboidSettingsTest(unittest.TestCase):
 
 for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
     setattr(ZomboidSettingsTest, _name, getattr(PanelTest, _name))
-ZomboidSettingsTest.more_env = {}
 
 
 # Puts what's in "library" where Steam would, and writes Steam's list of it. Says no once if there's a file called "busy".
@@ -3919,7 +3932,7 @@ class NewPanelUnitsTest(unittest.TestCase):
     """What install.sh starts on a computer without a server can't need the server's folder: systemd refuses a hidden path that isn't there."""
 
     def test_no_server_folder_needed(self):
-        for name in ("classypanel-updates.service", "classypanel-lists@.service", "minecraft-doorman.service"):
+        for name in ("classypanel-updates.service", "classypanel-router.service", "classypanel-lists@.service", "minecraft-doorman.service"):
             with open(f"{ROOT}/deploy/{name}") as f:
                 self.assertEqual(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), ["-@BASE@"], name)
 
@@ -5075,7 +5088,7 @@ class HelpersTest(unittest.TestCase):
             self.assertNotEqual(self.as_(helper, path, {"command": "list", "do": "kick", "name": "x"})[0], 403, path)
         for path in ("/api/minecraft/stop", "/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply",
                      "/api/minecraft/rule", "/api/minecraft/event", "/api/minecraft/lock", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
-                     "/api/notifications", "/api/helpers"):
+                     "/api/notifications", "/api/helpers", "/api/minecraft/far"):
             status, answer = self.as_(helper, path, {"do": "list", "op": "read"})
             self.assertEqual(status, 403, path)
             self.assertIn("only the owner", answer["error"])
@@ -6276,6 +6289,279 @@ for _test in (BuildTest, TimesTest, CopiesTest, HelpersTest, TwoStepTest, PanelU
 for _test in (DoorTest,):  # with a set-up of its own
     for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
         setattr(_test, _name, getattr(PanelTest, _name))
+
+
+class FakeRouter:
+    """A router that lets programs open ports (UPnP), or NAT-PMP, or neither. It keeps its lines in self.lines."""
+
+    def __init__(self, test, upnp=True, pmp=False):
+        self.lines, self.asked, self.outside, self.lease_ok, self.elsewhere = {}, [], "1.2.3.4", True, None
+        router = self
+
+        class Web(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def say(self, status, text):
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(text)))
+                self.end_headers()
+                self.wfile.write(text.encode())
+
+            def do_GET(self):
+                self.say(200, '<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><friendlyName>Home Router</friendlyName><serviceList><service>'
+                              '<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>'
+                              f'<controlURL>{router.elsewhere or "/control"}</controlURL></service></serviceList></device></root>')
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+                what = self.headers["SOAPAction"].strip('"').split("#")[1]
+                said = dict(re.findall(r"<(New\w+)>([^<]*)</", body))
+                router.asked.append(what)
+                key, answer, wrong = (said.get("NewExternalPort"), said.get("NewProtocol")), {}, None
+                if what == "GetExternalIPAddress":
+                    answer = {"NewExternalIPAddress": router.outside}
+                elif what == "GetSpecificPortMappingEntry":
+                    if key in router.lines:
+                        answer = {"NewInternalClient": router.lines[key][0], "NewPortMappingDescription": router.lines[key][1]}
+                    else:
+                        wrong = 714
+                elif what == "AddPortMapping":
+                    if said["NewLeaseDuration"] != "0" and not router.lease_ok:
+                        wrong = 725
+                    else:
+                        router.lines[key] = said["NewInternalClient"], said["NewPortMappingDescription"], int(said["NewLeaseDuration"])
+                elif what == "DeletePortMapping":
+                    del router.lines[key]
+                if wrong:
+                    return self.say(500, f"<e><errorCode>{wrong}</errorCode><errorDescription>No</errorDescription></e>")
+                self.say(200, "<e>" + "".join(f"<{k}>{v}</{k}>" for k, v in answer.items()) + "</e>")
+
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Web)
+        threading.Thread(target=web.serve_forever, args=(0.05,), daemon=True).start()
+        test.addCleanup(web.server_close)
+        test.addCleanup(web.shutdown)
+
+        def udp(answer):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind(("127.0.0.1", 0))
+
+            def listen():
+                with contextlib.suppress(OSError):
+                    while True:
+                        data, sender = sock.recvfrom(2048)
+                        if not data:
+                            return
+                        if said := answer(data):
+                            sock.sendto(said, sender)
+
+            def close():  # a word to itself, because closing it doesn't wake the thread
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as last:
+                    last.sendto(b"", sock.getsockname())
+                thread.join()
+                sock.close()
+            thread = threading.Thread(target=listen, daemon=True)
+            thread.start()
+            test.addCleanup(close)
+            return str(sock.getsockname()[1])
+
+        def natpmp(data):
+            if not pmp:
+                return None
+            if data == b"\0\0":
+                return struct.pack("!BBHI4s", 0, 128, 0, 1, socket.inet_aton(self.outside))
+            _, kind, _, inside, port, hold = struct.unpack("!BBHHHI", data)
+            key = str(inside), "TCP" if kind == 2 else "UDP"
+            if hold:
+                self.lines[key] = "127.0.0.1", "", hold
+            else:
+                self.lines.pop(key, None)
+            return struct.pack("!BBHIHHI", 0, 128 + kind, 0, 1, inside, port, hold)
+        self.env = {"SSDP_PORT": udp(lambda data: f"HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:{web.server_port}/root.xml\r\n\r\n".encode() if upnp else None),
+                    "PMP_PORT": udp(natpmp), "ROUTES_FILE": os.path.join(test.dir, "routes")}
+        with open(self.env["ROUTES_FILE"], "w") as f:
+            f.write("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\neth0 00000000 0100007F 0003 0 0 100 00000000 0 0 0\n")
+
+
+class FromAnywhereTest(unittest.TestCase):
+    """Friends outside this home: the real router.py and updates.py, with a made-up router and a made-up internet."""
+    kinds, more_env = {}, {}
+
+    def setUp(self):
+        self.answers = True
+        test = self
+
+        class Internet(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                test.seen.append(self.path)
+                text = json.dumps({"ip": "1.2.3.9"} if self.path.startswith("/?") else {"online": test.answers}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(text)))
+                self.end_headers()
+                self.wfile.write(text)
+        self.seen = []
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Internet)
+        threading.Thread(target=web.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        PanelTest.setUp(self)
+        self.put("active", "active")
+        self.net = f"http://127.0.0.1:{web.server_port}"
+        self.helper_on("updates", UPDATES_SOCKET=os.path.join(self.dir, "updates.sock"), MY_ADDRESS=self.net, KNOCK_API=self.net)
+        self.router = FakeRouter(self, **self.kinds)
+        self.router_on()
+        self.door = str(self.game.status)
+        self.sign_in()
+
+    def helper_on(self, name, **env):
+        helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/{name}.py"], text=True, stdout=subprocess.PIPE, env=env)
+        self.addCleanup(helper.communicate)
+        self.addCleanup(helper.terminate)
+        self.assertEqual(helper.stdout.readline(), "ready\n")
+        return helper
+
+    def router_on(self, **env):
+        return self.helper_on("router", ROUTER_SOCKET=self.more_env["CLASSYPANEL_ROUTER"], CREDENTIALS_DIRECTORY=self.dir, **self.router.env, **env)
+
+    def settings(self, config):
+        self.more_env = {"CLASSYPANEL_ROUTER": os.path.join(self.dir, "router.sock")}
+        config.update(watch_seconds=0.05, router_seconds=0.2)
+        config["servers"][0]["updates_socket"] = os.path.join(self.dir, "updates.sock")
+        self.put("servers.json", json.dumps(config))
+
+    def far(self, do, **more):
+        return self.ask("/api/minecraft/far", {"do": do, **more})
+
+    def join_says(self):
+        with open(os.path.join(self.dir, "far.json")) as f:
+            return panel.Panel.far_address(type("P", (), {"far": json.load(f)}), {"id": "minecraft"})
+
+
+for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
+    setattr(FromAnywhereTest, _name, vars(PanelTest)[_name])
+
+
+class RouterSwitchTest(FromAnywhereTest):
+    def test_on_and_off(self):
+        status, found = self.far("look")
+        self.assertEqual((status, found["router"]["can"], found["router"]["open"], found["on"], found["router"]["name"]), (200, True, False, False, "Home Router"), found)
+        self.assertEqual(self.router.lines, {})
+        status, found = self.far("on")
+        self.assertEqual((status, found["on"], found["outside"]), (200, True, "1.2.3.4"), found)
+        self.assertEqual(self.router.lines, {(self.door, "TCP"): ("127.0.0.1", f"classypanel {self.door}", 7200)})
+        self.assertEqual(self.join_says(), {"outside": "1.2.3.4"})
+        status, found = self.far("off")
+        self.assertEqual((status, found["on"], self.router.lines, self.join_says()), (200, False, {}, {}))
+
+    def test_the_line_is_asked_for_again(self):
+        self.far("on")
+        self.router.lines.clear()  # it ran out, or the router was restarted
+        self.wait_for(lambda: self.router.lines)
+        self.router.lines[(self.door, "TCP")] = "127.0.0.2", "someone's console", 0
+        self.wait_for(lambda: "already sends port" in (self.far("look")[1].get("trouble") or ""))
+        self.assertEqual(self.router.lines[(self.door, "TCP")][0], "127.0.0.2")
+
+    def wait_for(self, true):
+        end = time.monotonic() + 15
+        while not true():
+            self.assertLess(time.monotonic(), end, "it didn't happen")
+            time.sleep(0.05)
+
+    def test_someone_elses_line_stays(self):
+        self.router.lines[(self.door, "TCP")] = "127.0.0.2", "someone's console", 0
+        status, found = self.far("on")
+        self.assertEqual(status, 409, found)
+        self.assertIn("127.0.0.2", found["error"])
+        self.far("off")
+        self.assertEqual(self.router.lines[(self.door, "TCP")][1], "someone's console")
+
+    def test_a_line_made_by_hand_stays(self):
+        self.router.lines[(self.door, "TCP")] = "127.0.0.1", "my server", 0
+        self.assertTrue(self.far("look")[1]["router"]["open"])
+        self.far("on")
+        self.far("off")
+        self.assertEqual(self.router.lines[(self.door, "TCP")][1], "my server")
+
+    def test_a_router_that_only_knows_lines_that_stay(self):
+        self.router.lease_ok = False
+        self.assertEqual(self.far("on")[0], 200)
+        self.assertEqual(self.router.lines[(self.door, "TCP")][2], 0)
+
+    def test_a_provider_that_shares_addresses(self):
+        for address in ("100.70.1.2", "192.168.1.20"):
+            self.router.outside = address
+            found = self.far("look")[1]
+            self.assertEqual((found["router"]["shared"], found["outside"]), (True, None))
+
+    def test_a_router_that_points_somewhere_else(self):
+        self.router.elsewhere = "http://203.0.113.50/control"
+        self.assertEqual(self.far("on")[0], 502)
+        self.assertEqual(self.router.asked, [])
+
+    def test_check_from_outside(self):
+        status, found = self.far("check")
+        self.assertEqual((status, found["answers"], found["outside"]), (200, True, "1.2.3.9"), found)
+        self.assertEqual(self.seen[-1], f"/status/java/1.2.3.9:{self.door}")
+        self.assertEqual(self.join_says(), {"outside": "1.2.3.9"})
+        self.answers = False
+        found = self.far("check")[1]
+        self.assertEqual((found["answers"], found["works"], self.join_says()), (False, None, {}))
+        self.put("active", "inactive")
+        self.assertEqual(self.far("check")[0], 409)
+
+    def test_an_address_of_your_own(self):
+        for bad in ("a b.net", "x", "play.example.net/../x", "<b>.net", "-a.net"):
+            self.assertEqual(self.far("address", address=bad)[0], 400, bad)
+        self.assertEqual(self.far("address", address=f" https://Play.Example.net:{self.door}/ ")[1]["address"], "play.example.net")
+        self.assertEqual(self.join_says(), {"outside": "play.example.net"})
+        self.far("check")
+        self.assertEqual(self.seen, [f"/status/java/play.example.net:{self.door}"])  # nobody has to be asked for this home's address
+        self.assertIsNone(self.far("address", address="")[1]["address"])
+
+    def test_some_ports_never_open(self):
+        for port in (self.game.rcon, self.port, 22):
+            with self.assertRaises(panel.Problem):
+                panel.ask_helper(self.more_env["CLASSYPANEL_ROUTER"], {"op": "open", "ports": [[port, "TCP"]]})
+        self.assertEqual(self.router.lines, {})
+
+    def test_uninstalling_takes_the_line_away(self):
+        self.far("on")
+        self.process.terminate()  # uninstall.sh does this first, or the panel would ask for it again
+        self.process.wait()
+        subprocess.run([sys.executable, "-I", f"{ROOT}/app/router.py", "--forget", os.path.join(self.dir, "far.json")], env=self.router.env, check=True)
+        self.assertEqual(self.router.lines, {})
+
+    def test_it_stops_when_there_is_nothing_to_do(self):
+        os.remove(self.more_env["CLASSYPANEL_ROUTER"])
+        self.assertEqual(self.router_on(ROUTER_IDLE="0.1").wait(5), 0)
+
+    def test_only_the_owner(self):
+        self.assertEqual(self.ask("/api/minecraft/far", {"do": "nonsense"})[0], 400)
+        self.cookie = ""
+        self.assertEqual(self.far("look")[0], 401)
+
+
+class PlainRouterTest(FromAnywhereTest):
+    kinds = {"upnp": False}
+
+    def test_the_steps_are_what_is_left(self):
+        found = self.far("look")[1]
+        self.assertEqual((found["router"]["can"], found["router"]["router"], found["router"]["me"]), (False, "127.0.0.1", "127.0.0.1"))
+        self.assertEqual(self.far("on")[0], 409)
+
+
+class PmpRouterTest(FromAnywhereTest):
+    kinds = {"upnp": False, "pmp": True}
+
+    def test_on_and_off(self):
+        found = self.far("on")[1]
+        self.assertEqual((found["on"], found["outside"]), (True, "1.2.3.4"), found)
+        self.assertEqual(self.router.lines, {(self.door, "TCP"): ("127.0.0.1", "", 7200)})
+        self.far("off")
+        self.assertEqual(self.router.lines, {})
 
 
 if __name__ == "__main__":

@@ -59,6 +59,7 @@ number, so ignore what you don't know. It goes up when something here stops work
 | `POST /api/ID/player` | players | `{"do", "name"}`: kick, ban, unban, op, deop, allow, disallow, whitelist-on, whitelist-off |
 | `GET /api/ID/person?player=UUID&name=NAME` | players | `{"played" (seconds), "first", "deaths", "travelled" (blocks), "visits"}`. `visits` are `[from, to]`, newest first, with null for who is still on. A viewer doesn't get those. For Zomboid it's `"character"`, `"dead"`, `"killed"` (zombies) and `"survived"` (hours of the game's own time) instead of `travelled`, and UUID is the `id` from the players list |
 | `GET /api/ID/skin?player=UUID` | players | a picture: Minecraft's whole skin, or for Zomboid a drawn face, or all of them with `&whole=1`. 404 if there's none |
+| `POST /api/ID/far` | players | `{"do": "look", "on", "off", "check" or "address"}`, the last with `"address"`: how friends outside this home get in. Answers `{"router": {"router", "me", "can", "name", "shared", "open"}, "ports", "on", "address", "outside", "works", "given", "trouble", "tries"}`; `check` and `address` leave `router` out, and `check` has `answers` where `tries` is true. Owner only |
 | `POST /api/ID/backup` | backups | |
 | `GET /api/ID/download?backup=ID` | download | the backup itself, a `.tar.gz` of a few GB. Owner only, and not at the friends' address |
 | `POST /api/ID/restore` | restore | `{"backup"}` |

@@ -381,6 +381,17 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual([$('listToggle').checked, $('listed').classList.contains('off'), $('listText').textContent], [false, true, 'off. anyone with the address can join.']);
   $('listToggle').checked = true; $('listToggle').onchange(); assert.deepEqual([$('listToggle').checked, $('confirm').open], [false, true]); closeAsk();
   drawPeople({ whitelist: true, players: [person('CaveDave', { listed: true })] }); assert.deepEqual([$('listToggle').checked, $('listText').textContent], [true, 'on. 1 player can join.']);
+  // Friends in their own homes: a switch if the router can do it, or else the steps, with everything filled in.
+  const near = { router: '192.0.2.1', me: '192.0.2.7', name: '', shared: false, open: false, can: false }, way = { ports: [[25565, 'TCP']], on: false, address: null, outside: null, works: null, trouble: null, tries: true };
+  const farNow = () => [$('farSwitch').hidden, $('farSteps').hidden, $('farShared').hidden, $('farRow').hidden];
+  far = null; drawFar({ ...way, router: near }); assert.deepEqual([farNow(), $('farLine').textContent, $('farRouter').textContent], [[true, false, true, true], 'port 25565, tcp, to 192.0.2.7', '192.0.2.1']);
+  far = null; drawFar({ ...way, router: { ...near, can: true } }); assert.deepEqual(farNow(), [false, true, true, true]);
+  $('farOn').checked = true; $('farOn').onchange(); assert.deepEqual([$('farOn').checked, $('confirm').open], [false, true]); closeAsk();
+  drawFar({ on: true, outside: '1.2.3.4', router: { ...near, can: true, open: true } }); assert.deepEqual([farNow(), $('farOn').checked, $('farAddress').textContent], [[false, true, true, false], true, '1.2.3.4']);
+  drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farSum').textContent, 'your router doesn\'t answer any more.');
+  far = null; drawFar({ ...way, router: { ...near, can: true, shared: true } }); assert.deepEqual([farNow(), $('farCheck').hidden], [[true, true, false, true], true]);
+  far = null; drawFar({ ...way, address: 'play.example.net', ports: [[25570, 'TCP']], router: near }); assert.equal($('farAddress').textContent, 'play.example.net:25570');
+  far = null; drawFar({ ...way, tries: false, ports: [[16261, 'UDP'], [16262, 'UDP']], router: near }); assert.equal($('farLine').textContent, 'ports 16261 and 16262, udp, to 192.0.2.7');
   // Mods are in view, and a long list shows ten of them. What's off is said, not warned about.
   const jar = (n) => ({ file: 'mod' + n + '.jar', on: n > 1, info: {} }), extras = { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null };
   const list = (n) => { drawExtras({ ...extras, mods: Array.from({ length: n }, (_, i) => jar(i)) }); return [$('mods').children.length, $('modsRest').children.length, $('modsMore').hidden]; };

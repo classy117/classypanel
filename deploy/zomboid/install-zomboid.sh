@@ -90,6 +90,7 @@ Open=false
 MaxPlayers=8
 DefaultPort=16261
 UDPPort=16262
+UPnP=false
 RCONPort=$RCON_PORT
 RCONPassword=$(cat "$HOME_DIR/rcon.pass")
 INI

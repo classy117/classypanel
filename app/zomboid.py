@@ -393,7 +393,7 @@ def players():
     if own and not own.get("played"):
         own["own"] = True
     game = {item["key"]: item["value"] for item in read_game(load(files()["game"]) or "")}
-    return {"port": game.get("DefaultPort", "16261"), "password": bool(game.get("Password")),  # what somebody needs to join
+    return {"port": game.get("DefaultPort", "16261"), "port2": game.get("UDPPort", "16262"), "password": bool(game.get("Password")),  # what somebody needs to join
             "players": [{"id": ident(one["name"]), "seen": None, "reason": "", "played": False, **one} for one in people.values()], "whitelist": game.get("Open") != "true",
             "pictures": {"faces": all(os.path.exists(os.path.join(PICTURES, name + ".png")) for name in faces.NEEDED), "clothes": os.path.exists(CLOTHES)}}
 

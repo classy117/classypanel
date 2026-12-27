@@ -57,7 +57,7 @@ function patienceFor(path, body) {
   const what = path.split(/[/?]/).pop(), op = body && body.op;
   if (body instanceof File) return 0;  // an upload takes as long as it takes
   if (!body || ['read', 'extras', 'players'].includes(op) || what === 'rules' || body.do === 'list') return 15;
-  return { updates: 240, delete: 150, files: 60, notifications: 60 }[what] || 45;
+  return { updates: 240, delete: 150, far: 60, files: 60, notifications: 60 }[what] || 45;
 }
 const UNSURE = 'no answer came back. your connection may have dropped, so check if it worked before you try again.';
 const UNREACHED = 'can\'t reach the panel. check your connection, then try again.';
@@ -2790,10 +2790,103 @@ function drawJoin(join) {
   setText('joinWhere', 'address, for everyone on your home network');
   $('joinCopy').hidden = !join.address;
   $('joinPortRow').hidden = Boolean(last.files);
+  if (farOf !== current) { far = null; for (const id of ['farRest', 'farForm', 'farRow', 'farSwitch']) $(id).hidden = true; $('farMore').setAttribute('aria-expanded', 'false'); setText('farWhat', 'looking at your router…'); setText('farSaid', ''); }
+  if (owner()) { if (farOf !== current || Date.now() - farTime > 300000) loadFar(); }
+  else {
+    farOf = current;
+    $('farRow').hidden = !join.outside;
+    if (join.outside) setText('farAddress', join.outside + (last.files && join.port !== 25565 ? ':' + join.port : ''));
+  }
   setText('joinPort', String(join.port));
-  setText('joinNote', last.files ? 'in minecraft, open multiplayer, choose add server and type this address.' :
+  setText('joinNote', last.files ? 'in minecraft, open multiplayer, choose add server and type the address.' :
     'in zomboid, choose join and add a server with these two. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
 }
+// Friends in their own homes have to get past the router. Some routers let the panel do that, so then it's a switch. For the others there
+// are three steps, with everything filled in.
+let far = null, farOf = '', farTime = 0;
+async function loadFar(body) {
+  const id = current;
+  farOf = id;
+  farTime = Date.now();
+  try {
+    const found = await api('/api/' + id + '/far', body || { do: 'look' });
+    if (id !== current) return null;
+    drawFar(found);
+    return found;
+  } catch (error) {
+    if (id !== current) return null;
+    if (!far) drawFar({ ports: [], router: {}, tries: Boolean(last.files), broken: true });
+    if (body) throw error;
+    return null;
+  }
+}
+const farPort = (d) => d.tries && d.ports.length && d.ports[0][0] !== 25565 ? ':' + d.ports[0][0] : '';
+function drawFar(found) {
+  far = { ...far, ...found };
+  const r = far.router || {}, address = far.address || far.outside, open = far.on || r.open, sure = far.works || far.given || open;
+  $('farSwitch').hidden = !(r.can && !r.shared && (far.on || !r.open));  // a line someone made by hand isn't ours to switch
+  $('farOn').checked = Boolean(far.on);
+  setText('farSum', far.trouble ? far.trouble : far.on ? 'on. your router lets players in to this server, and to nothing else.' : 'off. only people on your home network can join.');
+  $('farSum').className = far.trouble ? 'wait' : '';
+  setText('farWhat', r.shared ? 'not possible yet, because of your internet provider.' : far.works ? 'it works. checked ' + day(far.works) + ', ' + clock(far.works) + '.' : open ? 'your router lets them in.' : r.can ? 'or use a web address of your own.' : 'your router has to let them in. you set that up once.');
+  setText('farTitle', $('farSwitch').hidden ? 'friends in their own homes' : far.tries ? 'check it from outside' : 'your home\'s address');
+  $('farSteps').hidden = Boolean(r.can || open || r.shared || far.works);
+  $('farShared').hidden = !r.shared;
+  $('farRouter').hidden = !r.router;
+  $('farNoRouter').hidden = Boolean(r.router);
+  if (r.router) { $('farRouter').href = 'http://' + r.router; setText('farRouter', r.router); }
+  const kinds = [...new Set(far.ports.map((p) => p[1].toLowerCase()))].join(' and ');
+  setText('farLine', 'port' + (far.ports.length > 1 ? 's ' : ' ') + far.ports.map((p) => p[0]).join(' and ') + ', ' + kinds + ', to ' + (r.me || 'this computer'));
+  setText('farCheck', far.tries ? 'check it' : 'show my address');
+  $('farCheck').hidden = Boolean(r.shared && !far.address) || !far.tries && Boolean(address);
+  $('farOwn').hidden = !$('farForm').hidden;
+  setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : address ? 'zomboid can\'t be tried from outside by the panel, so ask a friend to.' : 'the panel asks ipify.org for it. zomboid can\'t be tried from outside by the panel, so ask a friend to.');
+  $('farAsks').hidden = $('farCheck').hidden && far.tries;
+  $('farRow').hidden = !(address && (sure || far.address));
+  if (address) setText('farAddress', address + farPort(far));
+}
+$('farOn').onchange = () => {
+  const on = $('farOn').checked;
+  $('farOn').checked = !on;  // it moves once it's true
+  const go = async () => {
+    $('farOn').disabled = true;
+    setText('farSum', 'asking your router…');
+    try {
+      await loadFar({ do: on ? 'on' : 'off' });
+      toast(on ? 'friends can join from anywhere' : 'only your home network can join now');
+    } catch (error) { drawFar({}); failed(error); } finally { $('farOn').disabled = false; }
+  };
+  if (!on) return ask('turn it off? your router stops letting players in. whoever is playing from outside is disconnected, and only people on your home network can join.', 'turn it off', go);
+  ask('let friends join from anywhere? the panel asks your router to send players to this server. nothing else on this computer or in your home can be reached that way. ' +
+    (roster && roster.whitelist ? 'only the players on your whitelist get in.' : 'your whitelist is off, so anyone who finds the address can play. you can turn it on first, further down this page.'), 'turn it on', go);
+};
+$('farMore').onclick = () => {
+  const open = $('farRest').hidden;
+  $('farRest').hidden = !open;
+  $('farMore').setAttribute('aria-expanded', String(open));
+};
+$('farCheck').onclick = () => spin($('farCheck'), async () => {
+  setText('farSaid', '');
+  try {
+    const found = await loadFar({ do: 'check' });
+    if (!found) return;
+    const address = (found.address || found.outside) + farPort(found);
+    setText('farSaid', !found.tries ? '' : found.answers ? 'it works! friends in their own homes can join at ' + address + '.' :
+      'nobody gets through at ' + address + ' yet. ' + (far.on ? 'some routers need a minute.' : 'look at the line in your router again: the number, tcp, and this computer\'s address.') + ' then check it again in a minute.');
+  } catch (error) { failed(error); }
+}, far && far.tries ? 'trying it from outside…' : 'one moment…');
+$('farOwn').onclick = () => { $('farForm').hidden = false; $('farOwn').hidden = true; $('farOwn').setAttribute('aria-expanded', 'true'); $('farName').value = (far && far.address) || ''; $('farName').focus(); };
+$('farForm').onsubmit = (event) => {
+  event.preventDefault();
+  spin($('farSave'), async () => {
+    try {
+      const found = await loadFar({ do: 'address', address: $('farName').value });
+      $('farForm').hidden = true;
+      if (found) { setText('farSaid', ''); drawFar({ router: far.router }); toast(found.address ? 'saved' : 'back to your home\'s own address'); }
+    } catch (error) { failed(error); }
+  });
+};
+$('farCopy').onclick = () => copyText('farAddress', $('farCopy'));
 $('joinCopy').onclick = () => copyText('joinAddress', $('joinCopy'));
 $('joinPortCopy').onclick = () => copyText('joinPort', $('joinPortCopy'));
 

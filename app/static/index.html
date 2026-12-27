@@ -289,8 +289,28 @@
           <div class="glass box">
             <div class="item"><div><div id="joinAddress" class="title name"></div><small id="joinWhere"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address">copy</button></div>
             <div id="joinPortRow" class="item"><div><div id="joinPort" class="title name"></div><small>port</small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
+            <div id="farRow" class="item" hidden><div><div id="farAddress" class="title name"></div><small>address, for friends in their own homes</small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for friends in their own homes">copy</button></div>
             <p id="joinNote"></p>
-            <p>friends who aren't at your home need one more thing: your router has to let them in. <a href="https://classy117.github.io/classypanel/guide/#friends" target="_blank" rel="noopener noreferrer">see how</a></p>
+            <div id="far" class="owner-only">
+              <label id="farSwitch" class="setting" hidden><span><span>let friends join from anywhere</span><small id="farSum"></small></span><input id="farOn" type="checkbox" role="switch" class="switch-box" aria-label="let friends join from anywhere" aria-describedby="farSum"></label>
+              <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span><span id="farTitle">friends in their own homes</span><small id="farWhat">looking at your router…</small></span></button>
+              <div id="farRest" class="pad" hidden>
+                <div id="farSteps" class="steps">
+                  <p><b>1</b><span>open your router's page: <a id="farRouter" target="_blank" rel="noopener noreferrer"></a><span id="farNoRouter">its address is often on a sticker on it, too</span>. its password is often on a sticker on it. some routers have an app instead.</span></p>
+                  <p><b>2</b><span>find "port forwarding". it can also be called "port mapping" or "virtual server". add this there:<br><code id="farLine"></code></span></p>
+                  <p><b>3</b><span>save it there, and come back here to check it.</span></p>
+                </div>
+                <p id="farShared" hidden>your internet provider lets several homes share one address, so nobody can find yours from outside. ask them for "a public ipv4 address". it's often free. until then, friends can only join on your home network.</p>
+                <button id="farCheck" class="btn small" type="button"></button>
+                <p id="farSaid" role="status"></p>
+                <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
+                <form id="farForm" class="add" hidden>
+                  <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
+                  <button id="farSave" class="btn small" type="submit">save</button>
+                </form>
+                <p id="farAsks" class="small"></p>
+              </div>
+            </div>
           </div>
         </section>
         <section>

@@ -132,14 +132,19 @@ footer .legal{text-transform:none}
         <h3>let your friends play</h3>
         <p><b>first, say who may join.</b> a new server only lets in the players on its whitelist, and that list starts empty, so not even you get in. open the <b>players</b> page and add your own name in the game, then your friends' names.</p>
         <p><b>in your home</b> that's all. the players page shows the address to type in the game, under "how to join".</p>
-        <p><b>friends in their own homes</b> have to get past your router first. that's called port forwarding, and you do it once:</p>
+        <p><b>friends in their own homes</b> have to get past your router first. on the players page, look under "how to join":</p>
+        <ul class="plain">
+          <li><b>is there a switch, "let friends join from anywhere"?</b> turn it on, and send your friends the address that appears.</li>
+          <li><b>no switch?</b> your router wants you to do it by hand, once. open "friends in their own homes" there: it has these steps with your own numbers filled in.</li>
+        </ul>
+        <p>by hand, it's called port forwarding:</p>
         <ul class="plain">
           <li><b>open your router's page.</b> its address and password are often on a sticker on it, and some have an app instead.</li>
           <li><b>find "port forwarding"</b> and add a line to your server's address from the first step. for minecraft: port <code>25565</code>, tcp. for zomboid: ports <code>16261</code> and <code>16262</code>, udp.</li>
           <li><b>let the server keep its address</b>, if your router offers it. it's often called "reserve" or "static".</li>
-          <li><b>send your friends your home's address.</b> search for "what is my ip" on your home wifi. it's the four numbers with dots. only give it to people you trust.</li>
+          <li><b>press "check it"</b> on the players page. it says if friends can get in, and shows the address to send them. only give it to people you trust.</li>
         </ul>
-        <p class="small">it still doesn't work? some internet providers share one address between homes, and then forwarding can't work. if your router's page shows another internet address than "what is my ip", ask your provider for a public ipv4 address.</p>
+        <p class="small">it still doesn't work? some internet providers share one address between homes, and then forwarding can't work. if your router's page shows another internet address than the panel does, ask your provider for a public ipv4 address.</p>
       </li>
       <li class="glass">
         <h3>put the app on your windows pc</h3>

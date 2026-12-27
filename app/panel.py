@@ -109,6 +109,9 @@ MAX_HELPERS = 20
 # small program (door.py) stands in front and talks to the panel through DOOR_SOCKET. door.sh, as root, opens and closes
 # it, and leaves what's what in DOOR_FILE. What comes in that way can only ask for what's on these two lists.
 DOOR_SOCKET = os.path.join(os.environ.get("RUNTIME_DIRECTORY", ""), "door.sock")
+ROUTER_SOCKET = os.environ.get("CLASSYPANEL_ROUTER", "/run/classypanel-router.sock")
+ROUTER_AGAIN = 1800  # seconds. a line in the router runs out after two hours, so nothing stays open if this computer is gone
+PLACE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
 DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
 DOOR_GETS = re.compile(r"/api/(setup|about|state|alerts)|/api/[a-z0-9]+/(events|history|skin|search|person)")
@@ -859,6 +862,8 @@ class Panel:
         self.murmured, self.joining, self.door_seen = {}, {}, (None, {})  # the last is what DOOR_FILE said
         for helper in self.helpers.values():  # before 1.34.0 every moderator had the full console, so those keep it
             helper.setdefault("console", helper["role"] == "moderator")
+        self.far = load_state("far.json")  # for each server, how friends outside this home get in, see from_anywhere()
+        self.far_lock, self.far_renewed = threading.Lock(), {}
         self.known = load_state("known.json")  # devices someone signed in on before: [whose, last used], by fingerprint
         self.release = load_state("release.json")  # the newest signed classypanel on GitHub, when it was last asked
         threading.Thread(target=self.watch, daemon=True).start()
@@ -1743,7 +1748,7 @@ class Panel:
         if request.get("op") == "players":  # who was removed from the list stays off it, until they play again or get a role
             gone = self.forgotten.get(server["id"], {})
             reply["players"] = [p for p in reply["players"] if not (p["id"] in gone and not (p["op"] or p["listed"] or p["banned"]) and (p["seen"] or 0) <= gone[p["id"]])]
-            reply["join"] = {"address": home_address(), "port": server.get("game_port") or 25565}
+            reply["join"] = {"address": home_address(), "port": server.get("game_port") or 25565, **self.far_address(server)}
         if before is not None:
             self.hold_change(server, before, reply["text"])
         if request.get("op") == "write":
@@ -1859,6 +1864,7 @@ class Panel:
                         self.read_visits(server)
                     except Exception as error:
                         print(f"visits: {error!r}", file=sys.stderr, flush=True)
+                self.keep_far(server)
                 for work in [w for w, need in ((self.revive, "revive"), (self.sample, "pace")) if need in can]:
                     try:
                         work(server)
@@ -2322,6 +2328,97 @@ class Panel:
         if now - self.murmured.get(text, -FORGET_TRIES) >= FORGET_TRIES:
             self.murmured[text] = now
             say(text)
+
+    # friends outside this home, who have to get past the router
+
+    def far_ports(self, server):
+        if server.get("options_socket"):
+            found = ask_helper(server["options_socket"], {"op": "players"})
+            return [[int(found["port"]), "UDP"], [int(found["port2"]), "UDP"]]
+        return [[server.get("game_port") or 25565, "TCP"]]
+
+    def far_address(self, server):
+        """What friends outside this home type, once it's known that it's the way in."""
+        far = self.far.get(server["id"], {})
+        address = far.get("address") or far.get("outside")
+        return {"outside": address} if address and (far.get("on") or far.get("works") or far.get("given") or far.get("address")) else {}
+
+    def far_change(self, server, **new):
+        with self.far_lock:
+            far = {**self.far.get(server["id"], {}), **new}
+            self.far = {**self.far, server["id"]: {key: value for key, value in far.items() if value is not None}}
+            save_state("far.json", self.far)
+        return self.far[server["id"]]
+
+    def ask_router(self, server, op, ports):
+        said = ask_helper(ROUTER_SOCKET, {"op": op, "ports": ports}, patience=45)
+        if said.get("outside"):
+            self.far_change(server, outside=said["outside"])
+        return said
+
+    def keep_far(self, server):
+        """The line in the router runs out by itself, so ask for it again now and then. In a thread, because a router can be slow."""
+        far, ident = self.far.get(server["id"], {}), server["id"]
+        if not far.get("on") or time.monotonic() - self.far_renewed.get(ident, -ROUTER_AGAIN) < self.config.get("router_seconds", ROUTER_AGAIN):
+            return
+        self.far_renewed[ident] = time.monotonic()
+
+        def renew():
+            try:
+                said = self.ask_router(server, "open", far["ports"])
+                trouble = None if said.get("open") else "your router doesn't answer any more."
+            except Problem as problem:
+                trouble = str(problem)
+            if self.far.get(ident, {}).get("on") and trouble != self.far[ident].get("trouble"):
+                self.far_change(server, trouble=trouble)
+        threading.Thread(target=renew, daemon=True).start()
+
+    def from_anywhere(self, ident, body):
+        """The owner's way to let friends outside this home in: look, on, off, check, or an address of their own."""
+        server, what = self.server(ident), body.get("do")
+        if what not in ("look", "on", "off", "check", "address"):
+            raise Problem("bad request", 400)
+        if not server.get("unit") or "players" not in games.of(server).can:
+            raise Problem("this server isn't installed yet")
+        far, ports, reply = self.far.get(ident, {}), self.far_ports(server), {}
+        if what == "address":
+            typed = str(body.get("address") or "").strip().lower().removeprefix("http://").removeprefix("https://").rstrip("/.")
+            typed = typed.removesuffix(f":{ports[0][0]}")
+            if typed and not PLACE.fullmatch(typed):
+                raise Problem("that doesn't look like an address. it's like play.example.net, or four numbers with dots.", 400)
+            far = self.far_change(server, address=typed or None, works=None)
+            note(server, f"friends join at {typed} now" if typed else "took away the address for friends")
+        elif what == "check":
+            if not far.get("address"):
+                far = self.far_change(server, outside=self.far_online({"op": "outside"})["address"], given=True if server.get("options_socket") else None)
+            if not server.get("options_socket"):  # only minecraft can be tried from outside
+                if self.status(server, unit_info(server["unit"]))["status"] != "online":
+                    raise Problem("start the server first. it can only be tried while it's on.", 409)
+                answers = self.far_online({"op": "knock", "address": far.get("address") or far["outside"], "port": ports[0][0]})["answers"]
+                far, reply["answers"] = self.far_change(server, works=int(time.time() * 1000) if answers else None), answers
+        else:
+            if what == "off":
+                far = self.far_change(server, on=None, trouble=None, works=None, given=None)
+            if what == "off" and far.get("ports") and far["ports"] != ports:  # the ones it opened, even if the game has others now
+                self.ask_router(server, "close", far["ports"])
+            said = self.ask_router(server, {"look": "look", "on": "open", "off": "close"}[what], ports)
+            if what == "on":
+                if not said.get("open"):
+                    raise Problem("your router doesn't let programs do this. the steps below do the same.", 409)
+                self.far_renewed[ident] = time.monotonic()
+                self.far_change(server, on=True, ports=ports, trouble=None)
+            if what != "look":
+                note(server, "let friends join from anywhere" if what == "on" else "closed the way in from outside")
+            reply["router"] = {key: said.get(key) for key in ("router", "me", "can", "name", "shared", "open")}
+            far = self.far.get(ident, {})
+        return {**reply, "ports": ports, "on": bool(far.get("on")), "address": far.get("address"), "outside": far.get("outside"),
+                "works": far.get("works"), "given": bool(far.get("given")), "trouble": far.get("trouble"), "tries": not server.get("options_socket")}
+
+    def far_online(self, request):
+        server = next((s for s in self.servers.values() if s.get("updates_socket")), None)
+        if not server:
+            raise Problem("this panel has nothing to go online with", 409)
+        return self.online(server, request)
 
     # updates of classypanel itself
 
@@ -3258,7 +3355,7 @@ class Panel:
                 continue
             people.append(one)
         return {"players": people, "whitelist": found["whitelist"], "pictures": found["pictures"], "colors": {},
-                "join": {"address": home_address(), "port": found["port"], "password": found["password"]}}
+                "join": {"address": home_address(), "port": found["port"], "password": found["password"], **self.far_address(server)}}
 
     def read_talk(self, server, cursor):
         """The console, with Zomboid's chat in it, which it writes in a file of its own. How far that was read goes along in the cursor."""
@@ -3965,6 +4062,8 @@ class Handler(BaseHTTPRequestHandler):
             if me["role"] != "owner" and isinstance(answer.get("own"), dict):
                 answer["own"].pop("ip", None)  # the banned addresses, for the owner's console to suggest
             return self.reply(200, answer)
+        if match and match[2] == "far":
+            return self.reply(200, self.panel.from_anywhere(match[1], body))
         updates = re.fullmatch(r"/api/([a-z0-9]+)/updates", path)
         if updates:
             return self.reply(200, self.panel.update(updates[1], body))

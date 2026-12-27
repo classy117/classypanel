@@ -134,7 +134,7 @@ install -m 644 "$out/minecraft.env" /opt/classypanel/minecraft.env
 if [ "$fresh" = yes ]; then
   # Only the panel itself, without Minecraft's console password, which doesn't exist yet.
   sed -i '/^LoadCredential=minecraft-rcon:/d' "$out/classypanel.service"
-  install -m 644 "$out/classypanel.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" \
+  install -m 644 "$out/classypanel.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" "$out/classypanel-router.service" "$out/classypanel-router.socket" \
     "$out/classypanel-build.service" "$out/classypanel-build-zomboid.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" \
     "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" /etc/systemd/system/
 else
@@ -177,11 +177,11 @@ fi
 
 systemctl daemon-reload
 if [ "$fresh" = yes ]; then
-  systemctl enable -q classypanel-updates.socket classypanel.service
-  systemctl stop classypanel-updates.service
-  systemctl restart classypanel-updates.socket classypanel.service
+  systemctl enable -q classypanel-updates.socket classypanel-router.socket classypanel.service
+  systemctl stop classypanel-updates.service classypanel-router.service
+  systemctl restart classypanel-updates.socket classypanel-router.socket classypanel.service
 else
-systemctl enable -q classypanel-download.socket classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path minecraft-backup-list.service classypanel.service
+systemctl enable -q classypanel-download.socket classypanel-files.socket classypanel-updates.socket classypanel-router.socket minecraft-backup-list.path minecraft-backup-list.service classypanel.service
 systemctl start minecraft-backup-list.service
 systemctl enable -q --now minecraft-check.timer
 
@@ -203,8 +203,8 @@ else
     fi
   fi
 fi
-systemctl stop classypanel-files.service classypanel-updates.service
-systemctl restart classypanel-download.socket classypanel-files.socket classypanel-updates.socket minecraft-backup-list.path classypanel.service
+systemctl stop classypanel-files.service classypanel-updates.service classypanel-router.service
+systemctl restart classypanel-download.socket classypanel-files.socket classypanel-updates.socket classypanel-router.socket minecraft-backup-list.path classypanel.service
 fi
 
 systemctl try-restart classypanel-door.service  # only if the friends' door is open

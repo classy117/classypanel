@@ -264,7 +264,7 @@
   const lines = (text) => Object.fromEntries(text.split('\n').filter((line) => line.includes('=')).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
   function files(server, body) {
     const { op, kind, file } = body;
-    if (op === 'players') return server.list;
+    if (op === 'players') return { ...server.list, join: { address: '192.168.1.20', port: server.id === 'zomboid' ? '16261' : 25565, password: false } };
     if (server.id === 'zomboid') refuse(NOT_HERE, 403);
     if (op === 'read' || op === 'write') {
       fillSettings();
@@ -358,6 +358,18 @@
     return { helpers, roles: ['moderator', 'viewer'] };
   }
 
+  // ---------- friends outside this home ----------
+
+  function anywhere(server, body) {
+    const far = server.far ||= { on: false, address: null, outside: '203.0.113.7', works: null, trouble: null }, tries = server.id === 'minecraft';
+    if (body.do === 'on' || body.do === 'off') Object.assign(far, { on: body.do === 'on', works: null });
+    if (body.do === 'address') Object.assign(far, { address: String(body.address || '').trim().toLowerCase() || null, works: null });
+    if (body.do === 'check' && tries && server.status !== 'online') refuse('start the server first. it can only be tried while it\'s on.');
+    if (body.do === 'check' && tries) far.works = far.on ? Date.now() : null;
+    return { ...far, tries, ports: tries ? [[25565, 'TCP']] : [[16261, 'UDP'], [16262, 'UDP']], router: { router: '192.0.2.1', me: '192.168.1.20', can: true, name: '', shared: false, open: far.on },
+      ...(body.do === 'check' && tries && { answers: far.on }) };
+  }
+
   // ---------- the page asks ----------
 
   const QUIET = { 'two-step': { on: false }, notifications: { key: '', you: '', devices: [] }, door: { state: 'off', ready: true }, pairing: { host: null, setup: '', until: null },
@@ -380,6 +392,7 @@
       refuse('not found', 404);
     }
     if (what === 'files') return files(server, body);
+    if (what === 'far') return anywhere(server, body);
     if (what === 'options') return zomboidOptions(server, body);
     if (what === 'rules') { fillSettings(); return { rules }; }
     if (what === 'rule') { fillSettings(); rules[body.rule] = body.value; return {}; }

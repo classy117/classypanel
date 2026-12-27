@@ -5,6 +5,7 @@ to files.py, which checks the fingerprint again before queueing anything.
 """
 import base64
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -28,6 +29,8 @@ PROFILES = os.environ.get("MOJANG_PROFILES", "https://sessionserver.mojang.com")
 TEXTURES = os.environ.get("MOJANG_TEXTURES", "https://textures.minecraft.net")
 FABRIC = os.environ.get("FABRIC_META", "https://meta.fabricmc.net")
 PAPER = os.environ.get("PAPER_API", "https://fill.papermc.io")
+MY_ADDRESS = os.environ.get("MY_ADDRESS", "https://api.ipify.org")
+KNOCK = os.environ.get("KNOCK_API", "https://api.mcstatus.io/v2")
 PAPER_FILES = os.environ.get("PAPER_FILES", "https://fill-data.papermc.io")
 # Paper and Modrinth both ask for a name that says what's asking, and where to find out more.
 HEADERS = {"User-Agent": "classypanel (+https://github.com/classy117/classypanel)", "Content-Type": "application/json"}
@@ -240,6 +243,22 @@ def skin(player):
     return base64.b64encode(data).decode()
 
 
+def outside():
+    """This home's address on the internet, the way others see it."""
+    try:
+        return str(ipaddress.IPv4Address((fetch(MY_ADDRESS + "/?format=json", "ipify") or {}).get("ip")))
+    except (ValueError, AttributeError):
+        raise Problem("ipify didn't give an address")
+
+
+def knock(address, port):
+    """Whether a Minecraft server answers at an address, tried from outside by mcstatus.io."""
+    if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", str(address)) or not 1024 <= int(port) <= 65535:
+        raise Problem("bad request")
+    said = fetch(f"{KNOCK}/status/java/{address}:{int(port)}", "mcstatus.io")
+    return isinstance(said, dict) and said.get("online") is True
+
+
 def send_push(request):
     """Pass a locked message on to the maker of a browser. Says what it answered."""
     wanted = {"Authorization", "TTL", "Urgency", "Topic", "Content-Encoding", "Content-Type"}
@@ -309,6 +328,10 @@ def serve_one(conn):
                     reply = release.check(str(request.get("current", "")))
                 except release.Problem as problem:
                     raise Problem(str(problem))
+            elif request["op"] == "outside":
+                reply = {"address": outside()}
+            elif request["op"] == "knock":
+                reply = {"answers": knock(request["address"], request["port"])}
             elif request["op"] == "find":
                 reply = find(request["project"], request["game"])
             else:

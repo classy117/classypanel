@@ -76,7 +76,7 @@ sudo bash ~/classypanel/install.sh
 
 - **Overview:** start, stop and restart with a countdown for players, who's online, memory, and the console with search and chat.
 - **Backups:** made at the times you pick and checked before they count. Restore or download one, and keep copies on up to ten other computers.
-- **Mods, plugins and datapacks:** changes are tried on a copy of your world first, after a backup. If the server doesn't come back, the old ones do.
+- **Mods, plugins and datapacks:** search Modrinth and add them from the page, along with what they need, and edit their settings files. Mod changes are tried on a copy of your world first, after a backup. If the server doesn't come back, the old ones do.
 - **Players:** kick, ban and the whitelist, and a page for each player with time played and visits.
 - **Your say in it:** every setting and rule without editing files, several worlds or saves on one server, restarts on a schedule when nobody is online, and two-step sign-in.
 - **Updates:** new versions show up in settings and go in with one press. They're signed and checked, and your games keep running.

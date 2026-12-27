@@ -354,7 +354,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .needs ul,.needs li{display:contents;list-style:none}
 .needs>p{grid-column:2;width:var(--end);margin:0;padding:0;border:0;color:var(--dim);font-size:14px;line-height:1.3;text-align:right}
 .needs .what{grid-area:var(--row)/1}
-.needs .what small{display:inline;margin-left:8px;color:var(--dim);font-size:14px}
+.needs .what small{display:inline;white-space:nowrap;margin-left:8px;color:var(--dim);font-size:14px}
 .needs .much{grid-area:var(--row)/3;text-align:right;font-weight:550}
 .needs .bar{grid-area:var(--row)/2;position:relative;height:8px}
 .needs .bar::before{content:"";position:absolute;inset:0 calc(100% - var(--end)) 0 0;border-radius:4px;background:rgb(255 255 255/.12)}
@@ -366,6 +366,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .needs .sum b{border-radius:0;box-shadow:2px 0 #141413}
 .needs .sum b:first-child{border-radius:4px 0 0 4px}
 .needs .bar b.past{border-radius:0 4px 4px 0;background:var(--brand);box-shadow:none}
+.needs .sum b:last-child,.needs .sum b:has(+.past){border-radius:0 4px 4px 0;box-shadow:none}
 .needs .sum .what{font-weight:600}
 .needs li:last-child span{grid-area:var(--row)/2;margin-top:-8px;text-align:right;color:var(--dim);font-size:14px}
 .needs li.over span{color:var(--brand)}

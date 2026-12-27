@@ -215,7 +215,7 @@ hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/cla
 
 ## memory
 
-How much memory a game may use is under "server memory" in the settings. The bar there counts the most each server can use, not what it uses
+How much memory a game may use is under "server memory" in the settings. The picture there counts the most each server can use, not what it uses
 now: for Minecraft its `-Xmx` and a tenth, plus 300 MB, and for Zomboid the limit in its service. "This pc itself" is everything that isn't a
 game, and half a gigabyte that stays free. The guide's numbers are rough, from what hosting companies measured and advise in 2026.
 

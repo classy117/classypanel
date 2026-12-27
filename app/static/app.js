@@ -956,9 +956,46 @@ const MEMORY_GUIDE = {
   zomboid: [['a few friends, no mods', 3, 5], ['up to 10 players, or some mods', 6, 8], ['up to 20 players, or many mods', 8, 12], ['heavily modded, lots of active players', 12, 16]],
 };
 let space = null;  // this computer's memory, with every server in it: see memory_room() in panel.py
-const KINDS_OF_ROOM = ['one', 'two', 'other'];
-const roomParts = (now, on = () => true) => [{ name: 'this pc itself', size: now.system, kind: 'system' }, ...now.servers.map((one, i) => ({ name: one.name, size: one.most, kind: KINDS_OF_ROOM[Math.min(i, 2)], maybe: !one.on, id: one.id }))
+const KINDS_OF_ROOM = ['one', 'two', 'three'];
+const roomParts = (now, on = () => true) => [{ name: 'this pc itself', size: now.system, kind: 'system' }, ...now.servers.map((one, i) => ({ name: one.name, note: one.on ? 'on now' : 'off now', size: one.most, kind: KINDS_OF_ROOM[Math.min(i, 2)], id: one.id }))
   .filter((one) => one.size && on(one.id))];
+const gbs = (n) => +(n / 2 ** 30).toFixed(1) + ' gb';
+const tooMuch = (parts, total) => { const over = parts.reduce((sum, part) => sum + part.size, 0) - total; return over > 0 ? Math.max(over, 2 ** 30 / 10) : 0; };
+// What everything needs, one line each and all on the same scale, and then together. The gray behind each line is this pc, so what sticks out of it doesn't fit.
+function roomLines(parts, total) {
+  const sum = parts.reduce((all, part) => all + part.size, 0), whole = Math.max(total, sum), over = tooMuch(parts, total), box = make('div', 'needs'), list = make('ul');
+  const line = (name, note, size, pieces, kind) => {
+    const row = make('li', kind), what = make('span', 'what', name), bar = make('i', 'bar');
+    if (note) what.append(make('small', '', note));
+    bar.setAttribute('aria-hidden', 'true');
+    let from = 0;
+    for (const part of pieces) {
+      const piece = make('b', part.kind);
+      piece.style.left = from / whole * 100 + '%';
+      piece.style.width = part.size / whole * 100 + '%';
+      from += part.size;
+      bar.append(piece);
+    }
+    if (from > total) {
+      const past = make('b', 'past');
+      past.style.left = 'var(--end)';
+      past.style.width = (from - total) / whole * 100 + '%';
+      bar.append(past);
+    }
+    row.append(what, make('span', 'much', gbs(size)), bar);
+    list.append(row);
+    row.style.setProperty('--row', list.children.length + 1);
+  };
+  box.style.setProperty('--end', total / whole * 100 + '%');
+  for (const part of parts) line(part.name, part.note, part.size, [part]);
+  line('together', '', sum, parts, 'sum');
+  const last = make('li', over ? 'over' : 'spare');
+  last.append(make('span', '', over ? gbs(over) + ' too much' : gbs(total - sum) + ' to spare'));
+  last.style.setProperty('--row', parts.length + 3);
+  list.append(last);
+  box.append(make('p', '', 'this pc has ' + gbs(total)), list);
+  return box;
+}
 const both = (list) => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function lookSpace() {
   const id = current;
@@ -970,13 +1007,12 @@ async function lookSpace() {
 function drawSpace() {
   $('memoryRoom').hidden = $('memoryHave').hidden = !space;
   if (!space) return;
-  const parts = roomParts(space), games = parts.slice(1), over = parts.reduce((sum, part) => sum + part.size, 0) - space.total, all = both(games.map((one) => one.name));
-  setText('memoryHave', 'this pc has ' + gb(space.total) + ' gb, and ' + gb(space.free) + ' gb is free now');
-  $('memoryBar').replaceChildren(roomBar(parts, space.total, 'memory'));
-  $('memoryBoth').className = over > 0 ? 'over' : '';
-  setText('memoryBoth', !games.length ? '' : over <= 0 ? (games.length > 1 ? all + ' can run at the same time.' : 'it fits.') :
-    games.length === 1 ? all + ' can use more than this pc has. give it less, or it may stop by itself.' :
-      all + ' don\'t fit at the same time. together they\'re ' + gb(over) + ' gb over.' + (space.enough ? ' for ' + (games.length === 2 ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') + ' if you start one while another is on, the panel asks before it turns anything off.');
+  const parts = roomParts(space), games = parts.slice(1), over = tooMuch(parts, space.total), two = games.length === 2, many = games.length > 1;
+  setText('memoryHave', !games.length ? 'this pc has ' + gbs(space.total) : over ? (many ? (two ? 'both servers' : 'all servers') + ' together don\'t fit on this pc' : games[0].name + ' can use more than this pc has') :
+    (two ? 'both servers fit' : many ? 'all servers fit' : games[0].name + ' fits') + ' on this pc');
+  $('memoryBar').replaceChildren(roomLines(parts, space.total));
+  setText('memoryBoth', gbs(space.free) + ' is free right now.' + (!over ? '' : many ? (space.enough ? ' to run ' + (two ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') + ' if you start one while it doesn\'t fit, the panel asks what to turn off.' :
+    ' give the game less, or it may stop by itself.'));
 }
 const onTop = (gb) => (last.id === 'zomboid' ? 2 : gb * .1 + .3);  // what running the game takes besides, as room.py counts it
 function drawGuide(m) {
@@ -1006,16 +1042,16 @@ function drawMemory(m) {
 }
 // Another game is on, and this one doesn't fit next to it.
 function askRoom({ room: now, instead }) {
-  const off = both(instead.map((one) => one.name)), stays = now.servers.filter((one) => one.on || one.id === current).map((one) => one.id), parts = roomParts(now, (id) => stays.includes(id)).map((one) => ({ ...one, maybe: false }));
-  const over = parts.reduce((sum, part) => sum + part.size, 0) - now.total, playing = instead.filter((one) => one.online), unsure = instead.filter((one) => one.online === null);
+  const off = both(instead.map((one) => one.name)), stays = now.servers.filter((one) => one.on || one.id === current).map((one) => one.id), parts = roomParts(now, (id) => stays.includes(id)).map((one) => ({ ...one, note: '' }));
+  const over = gbs(tooMuch(parts, now.total)), playing = instead.filter((one) => one.online), unsure = instead.filter((one) => one.online === null);
   const who = playing.map((one) => (one.names.length ? both(one.names) + (one.names.length === 1 ? ' is' : ' are') : one.online + (one.online === 1 ? ' player is' : ' players are')) + ' playing on ' + one.name + ' and will get a countdown first.').join(' ');
-  ask('turn off ' + off.replaceAll('?', '') + ' and start ' + last.name.replaceAll('?', '') + '? they don\'t fit together: this pc is ' + gb(Math.max(over, 2 ** 30 / 10)) + ' gb short. ' + (who || (unsure.length ? off + ' doesn\'t say if anyone is playing.' : 'nobody is playing on ' + off + '.')) + ' its world is saved.',
+  ask('turn off ' + off.replaceAll('?', '') + ' and start ' + last.name.replaceAll('?', '') + '? they don\'t fit together. ' + (who || (unsure.length ? off + ' doesn\'t say if anyone is playing.' : 'nobody is playing on ' + off + '.')) + ' its world is saved.',
     'turn off and start', () => run('start', { instead: instead.map((one) => one.id) }));
-  $('confirmBar').replaceChildren(roomBar(parts, now.total, 'memory'));
+  $('confirmBar').replaceChildren(roomLines(parts, now.total));
   $('confirmBar').hidden = false;
   if (last.me.role === 'owner' || last.me.console) return;
   $('confirmTitle').textContent = 'not enough memory for ' + last.name;  // they can't turn a server off, so there's nothing to say yes to
-  $('confirmText').textContent = 'this pc is ' + gb(Math.max(over, 2 ** 30 / 10)) + ' gb short while ' + off + (instead.length === 1 ? ' is' : ' are') + ' on. ask the owner to turn ' + (instead.length === 1 ? 'it' : 'them') + ' off first.';
+  $('confirmText').textContent = 'this pc is ' + over + ' short while ' + off + (instead.length === 1 ? ' is' : ' are') + ' on. ask the owner to turn ' + (instead.length === 1 ? 'it' : 'them') + ' off first.';
   $('confirmYes').hidden = true;
   $('confirmNo').textContent = 'ok';
 }
@@ -1845,24 +1881,19 @@ function make(tag, className, text) {
   return node;
 }
 
-// One strip for something that has a fixed size, like memory or disk space, with what's in it and what's free. "parts" are {name, size, kind,
-// maybe}: the kind ("system", "one", "two" or "other") is its color, and "maybe" is for what isn't in use now. The names and sizes are always
-// under it, so nobody has to go by the colors. If it's more than there is, the strip gets longer than the total, and that end is striped.
+// One strip for something that has a fixed size, like disk space, with what's in it and what's free. "parts" are {name, size, kind}: the kind
+// ("system", "one" or "two") is its color. The names and sizes are always under it, so nobody has to go by the colors. For what may not fit,
+// see roomLines.
 function roomBar(parts, total, words, say = (n) => gb(n) + ' gb') {
-  const box = make('div', 'roombar'), strip = make('div', 'strip'), list = make('ul'), sum = parts.reduce((all, part) => all + part.size, 0), whole = Math.max(total, sum, 1), over = sum - total;
+  const box = make('div', 'roombar'), strip = make('div', 'strip'), list = make('ul');
   const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', make('span', '', size)); list.append(row); };
   for (const part of parts) {
-    const kind = part.kind + (part.maybe ? ' maybe' : ''), piece = make('i', kind);
-    piece.style.width = part.size / whole * 100 + '%';
+    const piece = make('i', part.kind);
+    piece.style.width = part.size / Math.max(total, 1) * 100 + '%';
     if (part.size > 0) strip.append(piece);
-    line(kind, part.name, say(part.size));
+    line(part.kind, part.name, say(part.size));
   }
-  if (over > 0) {
-    const past = make('i', 'past');
-    past.style.width = over / whole * 100 + '%';
-    strip.append(past);
-    line('past', 'too much', say(over));
-  } else line('free', 'free', say(-over));
+  line('free', 'free', say(total - parts.reduce((all, part) => all + part.size, 0)));
   strip.setAttribute('aria-hidden', 'true');
   list.setAttribute('aria-label', words + ', ' + say(total) + ' in all');
   box.append(strip, list);

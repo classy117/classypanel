@@ -46,6 +46,8 @@ import panel  # noqa: E402
 import passkey  # noqa: E402
 import push  # noqa: E402
 import qr  # noqa: E402
+import start  # noqa: E402
+import updates  # noqa: E402
 import zomboid  # noqa: E402
 
 FAKE_SYSTEMCTL = """#!/bin/bash
@@ -1754,6 +1756,7 @@ class UpdatesTest(FilesTest):
         self.java, self.fabric, self.vanilla = 25, True, zipped(version__json="{}")
         self.paper_jars, self.paper_served, self.paper_unstable = {}, None, {"26.5"}
         self.maps_needs, self.maps_served = [("needed", "required"), ("lithium", "optional")], None
+        self.quiet = None  # a mod that needs Fabric API and only says so in its own file
 
         def version(ident, project, number, date, kind="release", data=b"", games=("26.4",), **more):
             return {"id": ident, "project_id": project, "version_number": number, "date_published": date, "version_type": kind,
@@ -1805,7 +1808,7 @@ class UpdatesTest(FilesTest):
                     return self.answer({"properties": [{"name": "textures", "value": packed}]})
                 if self.path.startswith("/texture/"):
                     return self.answer(b"\x89PNG\r\n\x1a\nface")
-                if self.path.startswith("/cdn/") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/lithium.png", "/cdn/maps.png"):
+                if self.path.startswith("/cdn/") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/fabric-api.jar", "/cdn/lithium.png", "/cdn/maps.png"):
                     return self.answer(test.served)
                 if self.path == "/mc/game/version_manifest_v2.json":
                     return self.answer({"latest": {"release": "26.4.1"}, "versions": [
@@ -1833,8 +1836,19 @@ class UpdatesTest(FilesTest):
                     self.send_response(404)
                     return self.end_headers()
                 if self.path.startswith("/project/maps/"):
-                    needs = [{"project_id": p, "dependency_type": kind} for p, kind in test.maps_needs]
+                    needs = [{"project_id": p, "dependency_type": kind, "version_id": getattr(test, "exact", {}).get(p)} for p, kind in test.maps_needs]
                     return self.answer([version("M1", "maps", "1", "2026-01-01", data=test.mod("maps", "1"), dependencies=needs)])
+                if self.path in ("/project/late", "/project/looks"):
+                    return self.answer({"id": self.path[9:], "project_type": "mod" if self.path.endswith("late") else "resourcepack"})
+                if self.path.startswith("/project/looks/"):
+                    return self.answer([])
+                if self.path == "/version/exact":
+                    return self.answer(version("X1", "late", "7", "2026-01-01", data=test.new, games=("26.3",), loaders=["fabric"]))
+                if self.path.startswith("/project/fabric-api/"):
+                    data = test.mod("fabric-api", "1", provides=["fabric"])
+                    return self.answer([version("F1", "fabric-api", "1", "2026-01-01", data=data)])
+                if self.path == "/cdn/fabric-api.jar":
+                    return self.answer(test.mod("fabric-api", "1", provides=["fabric"]))
                 if self.path.startswith("/project/late/"):
                     return self.answer([])
                 if self.path == "/cdn/maps.jar":
@@ -2297,6 +2311,68 @@ esac""")
         opened = self.do("read", path="config/a.json")[1]
         self.assertEqual(self.do("write", path="config/a.json", text="{ // no\n}", mark=opened["mark"])[0], 422)
 
+    def test_a_mod_that_does_not_say_what_it_needs(self):
+        self.maps_needs = []
+        self.maps_served = self.mod("maps", "1", depends={"fabric": "*", "nowhere": "*"})
+        real = self.mod
+        self.mod = lambda ident, *a, **more: self.maps_served if ident == "maps" else real(ident, *a, **more)
+        status, reply = self.updates("take", kind="mods", id="maps")
+        self.assertEqual((status, reply["took"]), (200, ["Maps", "Fabric-Api"]), reply)
+        self.assertEqual(sorted(c["file"] for c in reply["pending"]), ["fabric-api-1.jar", "maps-1.jar"])
+        self.assertEqual([p["id"] for p in reply["problems"]], ["nowhere"])
+
+    def test_what_a_mod_needs_from_elsewhere(self):
+        self.maps_needs = [("looks", "required"), ("late", "required")]  # a texture pack, and one that isn't marked for this version
+        status, reply = self.updates("take", kind="mods", id="maps")
+        self.assertEqual((status, "needs Late, and there's none for minecraft 26.4" in reply["error"]), (502, True), reply)
+        self.exact = {"late": "exact"}
+        self.assertEqual(self.updates("take", kind="mods", id="maps")[1]["took"], ["Maps", "Late"])
+
+    def test_versions_from_before_mods_and_datapacks(self):
+        with open(f"{self.base}/server/.classypanel.json", "w") as f:
+            json.dump({"version": "1.12.2", "loader": None, "launcher": None, "mode": "datapacks"}, f)
+        self.fabric = False
+        for op in ("find", "take"):
+            self.assertIn("datapacks came with minecraft 1.13", self.updates(op, kind="datapacks", id="maps", text="")[1]["error"])
+        self.assertIn("no minecraft 1.12.2", self.updates("find", kind="mods", text="")[1]["error"])  # this made-up mojang only has new ones
+        with open(f"{self.base}/server/.classypanel.json", "w") as f:
+            json.dump({"version": "26.3", "loader": None, "launcher": None, "mode": "datapacks"}, f)
+        self.assertIn("there's no fabric for minecraft 26.3", self.updates("find", kind="mods", text="")[1]["error"])
+        self.fabric = True
+        self.assertEqual(self.updates("find", kind="mods", text="")[0], 200)
+
+    def test_how_old_versions_start(self):
+        def flags(version, mode="datapacks"):
+            return start.old_logging({"version": version, "mode": mode})
+        self.assertEqual([len(flags(v)) for v in ("1.7.10", "1.12.2", "1.16.5", "1.17", "1.18", "1.18.1", "1.20.1", "26.4")], [2, 2, 2, 1, 1, 0, 0, 0])
+        self.assertEqual(flags("1.16.5", "paper"), [])
+        self.assertTrue(os.path.isfile(flags("1.16.5")[1].partition("=")[2]))
+        self.assertEqual([start.safe_mode(v) for v in ("1.9.4", "1.15.2", "1.16", "1.21.1", "26.4")], [False, False, True, True, True])
+        self.assertEqual([updates.runs_on(v) for v in (None, 0, 8, 16, 17, 21, 25, 29)], [8, 8, 8, 17, 17, 21, 25, 29])
+        self.assertIn("1.7.2 and newer", subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "java", "1.6.4"], capture_output=True, text=True).stderr)
+
+    def test_a_mod_for_a_newer_java(self):
+        def made(*javas):
+            data = io.BytesIO(self.mod("late", "1"))
+            with zipfile.ZipFile(data, "a") as z:
+                for i, java in enumerate(javas):
+                    z.writestr(f"a/B{i}.class", b"\xca\xfe\xba\xbe\0\0" + (java + 44).to_bytes(2, "big") + b"rest")
+            return data
+        for javas, runs, bad in (((21, 21), 17, True), ((8, 21), 17, False), ((21,), 21, False), ((21,), None, False), ((), 8, False)):
+            found = compat.problems([("late.jar", compat.scan(made(*javas)))], "26.4", "0.20", runs)
+            self.assertEqual([p["text"] for p in found], ["Late needs java 21, and this server runs on java 17"] if bad else [], (javas, runs))
+
+    def test_parts_inside_a_mod(self):
+        """Fabric leaves out what doesn't fit inside a mod, unless something asks for it."""
+        def inner(ident, **more):
+            return compat.scan(io.BytesIO(self.mod(ident, "1", **more)))
+        def said(inside, **more):
+            return [p["id"] for p in compat.problems([("big.jar", {**inner("big", **more), "inside": inside})], "26.4", "0.20", None)]
+        self.assertEqual(said([inner("old", depends={"minecraft": "26.1"}), inner("new", depends={"minecraft": "26.4", "java": ">=17"})]), [])
+        self.assertEqual(said([inner("extra", depends={"other": "*"})]), [])
+        self.assertEqual(said([inner("extra", depends={"other": "*"})], depends={"extra": "*"}), ["other"])
+        self.assertEqual(said([inner("screens", environment="client")], depends={"screens": "*"}), [])  # Fabric API has some of those
+
     def test_finding_something_new(self):
         status, found = self.updates("find", kind="mods", text="")
         self.assertEqual((status, found["more"], found["game"]), (200, True, "26.4"), found)
@@ -2333,10 +2409,10 @@ esac""")
         self.assertNotEqual(self.updates("take", kind="mods", id="maps")[0], 200)
         self.assertEqual(self.extras()["pending"], [])
         self.maps_served, self.maps_needs = None, [("late", "required")]
-        self.assertIn("Maps needs Late, and that isn't out for minecraft 26.4", self.updates("take", kind="mods", id="maps")[1]["error"])
+        self.assertIn("Maps needs Late, and there's none for minecraft 26.4", self.updates("take", kind="mods", id="maps")[1]["error"])
         self.maps_needs = [("lithium", "incompatible")]
         self.assertIn("Maps doesn't work together with Lithium", self.updates("take", kind="mods", id="maps")[1]["error"])
-        self.assertIn("Late isn't out", self.updates("take", kind="mods", id="late")[1]["error"])
+        self.assertIn("there's no Late for minecraft", self.updates("take", kind="mods", id="late")[1]["error"])
         self.assertEqual(self.extras()["pending"], [])
 
     def test_clashes_and_wrong_versions(self):

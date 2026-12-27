@@ -2409,10 +2409,10 @@ esac""")
         self.assertNotEqual(self.updates("take", kind="mods", id="maps")[0], 200)
         self.assertEqual(self.extras()["pending"], [])
         self.maps_served, self.maps_needs = None, [("late", "required")]
-        self.assertIn("Maps needs Late, and that isn't out for minecraft 26.4", self.updates("take", kind="mods", id="maps")[1]["error"])
+        self.assertIn("Maps needs Late, and there's none for minecraft 26.4", self.updates("take", kind="mods", id="maps")[1]["error"])
         self.maps_needs = [("lithium", "incompatible")]
         self.assertIn("Maps doesn't work together with Lithium", self.updates("take", kind="mods", id="maps")[1]["error"])
-        self.assertIn("Late isn't out", self.updates("take", kind="mods", id="late")[1]["error"])
+        self.assertIn("there's no Late for minecraft", self.updates("take", kind="mods", id="late")[1]["error"])
         self.assertEqual(self.extras()["pending"], [])
 
     def test_clashes_and_wrong_versions(self):

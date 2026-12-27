@@ -2,6 +2,8 @@
 
 ## 2.4.0: Mods and friends (2026-12-27)
 - Added: "add mods" finds mods for you. Search all of modrinth from the game page, or paste a link. You only see what's made for your version, and what a mod needs comes along by itself. It works for plugins and datapacks too.
+- Added: this works for older versions of minecraft too, from 1.14 for mods and 1.13 for datapacks. What a mod needs comes along even if its page doesn't say so, and you're told when one needs a newer java.
+- Fixed: a new server of minecraft 1.17 gets a java that exists.
 - Added: with every mod you see if your friends have to install it as well, and "show server-side mods only" leaves those out.
 - Added: the settings files of your mods and plugins. A mod that has them says "settings" in its menu, and you edit them right there. You can always bring back the version before.
 - Added: how much memory the game gets is a setting now, for both games, with a word about what's enough. It goes in the next time the game starts.

@@ -1012,7 +1012,7 @@ function drawSpace() {
   const parts = roomParts(space), games = parts.slice(1), over = tooMuch(parts, space.total), two = games.length === 2, many = games.length > 1;
   setText('memoryHave', !games.length ? 'this pc has ' + gbs(space.total) : over ? (many ? (two ? 'both servers' : 'all servers') + ' together don\'t fit on this pc' : games[0].name + ' can use more than this pc has') :
     (two ? 'both servers fit' : many ? 'all servers fit' : games[0].name + ' fits') + ' on this pc');
-  $('memoryBar').replaceChildren(roomLines(parts, space.total));
+  $('memoryNeeds').replaceChildren(roomLines(parts, space.total));
   setText('memoryBoth', gbs(space.free) + ' is free right now.' + (!over ? '' : many ? (space.enough ? ' to run ' + (two ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') + ' if you start one while it doesn\'t fit, the panel asks what to turn off.' :
     ' give the game less, or it may stop by itself.'));
 }

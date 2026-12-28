@@ -616,7 +616,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual([said(), localStorage.getItem('lastDay'), $('activity').classList.contains('day')], ['still collecting, 2 hours to go', null, false], 'nothing moves');
   drawHistory(past(60), 300); assert.equal(said(), 'still collecting, an hour to go');
   drawHistory(past(90), 300); assert.equal(said(), 'still collecting, 40 minutes to go');
-  last.status = 'offline'; assert.equal(said(), 'it has to be on for 2 hours'); last.status = 'online';
+  last.status = 'offline'; assert.equal(said(), 'server has to be online for at least 2 hours'); last.status = 'online';
   drawHistory(past(120), 300); assert.deepEqual(dayShown(), ['last 2 hours', true, true, true]);
   assert.equal($('playersGraph').querySelectorAll('.some').length, 24, 'no holes between the points');
   assert.match($('memoryGraph').querySelector('.line').getAttribute('d'), /^M0.00 .*L100.00 /, 'the line is as wide as the graph');

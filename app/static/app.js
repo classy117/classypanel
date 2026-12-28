@@ -1028,7 +1028,7 @@ function drawMemory(m) {
   const pick = $('memoryPick');
   setText('memorySum', m.chosen + ' gb.');
   setText('memoryFor', last.name);
-  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - m.chosen) < 0.06;
+  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - (last.id === 'zomboid' ? onTop(0) : 0) - m.chosen) < 0.06;
   if (partShown === 'memory') { drawSpace(); drawGuide(m); }
   if (pick === document.activeElement || pick.disabled) return;  // not while it's being picked or saved
   const choices = [...new Set([...Array.from({ length: Math.max(0, m.most - m.least + 1) }, (_, i) => m.least + i), m.chosen])].sort((a, b) => a - b);
@@ -2477,7 +2477,7 @@ function drawHistory(points, every) {
   if (covers > DAY - 1800) covers = DAY;
   // A number the panel only just started to keep, like performance since 2.4.1, waits until it covers the same time as the others.
   const all = (i) => (covers >= 7200 && end - from((p) => p.length > i) >= covers * .9 ? points.filter((p) => p[0] >= end - covers).map((p) => [p[0], p[i] ?? null]) : []);
-  hourly($('playersGraph'), all(2), last.players ? last.players.max : seats, every);
+  hourly($('playersGraph'), all(2), last.players ? last.players.max : seats[last.id] || 20, every);
   graph($('memoryGraph'), all(1), every, (most) => Math.max(Math.ceil(most / 2 ** 30) * 2 ** 30, limit || 0), (n) => gb(n) + ' gb');
   graph($('paceGraph'), all(3), every, () => 1, share, true);
   $('dayFlip').firstElementChild.textContent = 'last ' + (covers >= 7200 ? Math.round(covers / 3600) : 24) + ' hours';
@@ -2487,7 +2487,7 @@ function drawHistory(points, every) {
 // Until then: how long it takes. A new point can take a few minutes to get here, so it's never too early.
 function notYet() {
   const left = Math.ceil((7200 - Math.max(0, covers)) / 600 + .5) * 10;
-  return last.status === 'offline' ? 'it has to be on for 2 hours' : 'still collecting, ' + (left > 100 ? '2 hours' : left > 50 ? 'an hour' : Math.max(10, left) + ' minutes') + ' to go';
+  return last.status === 'offline' ? 'server has to be online for at least 2 hours' : 'still collecting, ' + (left > 100 ? '2 hours' : left > 50 ? 'an hour' : Math.max(10, left) + ' minutes') + ' to go';
 }
 
 // Players, memory and performance are a part of a fixed limit, so each is a strip like the disk's: how it is now. One press switches them to
@@ -2614,11 +2614,11 @@ $('dayFlip').onclick = () => {
   drawDay();
 };
 const drawMemoryBar = (m) => drawNow('memory', m.used, m.limit, m.used && m.limit ? gb(Math.max(0, m.limit - m.used)) + ' gb free' : '');
-let seats = 20;  // while it's off, as many as there were
+const seats = {};  // while it's off, as many as there were
 function drawPlayersBar(p) {
-  if (p && p.max) seats = p.max;
+  if (p && p.max) seats[last.id] = p.max;
   const left = p ? p.max - p.online : 0;
-  drawNow('players', p ? p.online : 0, p ? p.max : seats, !p || !p.max ? '' : left > 0 ? 'room for ' + left + (p.online ? ' more' : '') : 'full');
+  drawNow('players', p ? p.online : 0, p ? p.max : seats[last.id] || 20, !p || !p.max ? '' : left > 0 ? 'room for ' + left + (p.online ? ' more' : '') : 'full');
 }
 
 // A thin line at the left of a graph, from the highest number it goes to down to 0, with a brighter notch at the peak. All the graphs are
@@ -4164,7 +4164,7 @@ folded.push(() => showWorldForm(false));
 // ---------- zomboid's mods and maps ----------
 
 function workshopPicture(item) {
-  const tile = make('span', 'face', item.name.slice(0, 1));
+  const tile = make('span', 'face', (/[\p{L}\p{N}]/u.exec(item.name) || [item.name.slice(0, 1)])[0]);
   tile.setAttribute('aria-hidden', 'true');
   if (!item.picture) return tile;
   const picture = make('img', 'whole');

@@ -267,7 +267,7 @@ def run(*args, timeout=15):
 def units(*names):
     """What systemd knows about these units, all in one question. A name with a * gives the ones it has loaded."""
     out = run("systemctl", "show", *names, "-p",
-              "Id,ActiveState,MainPID,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,NRestarts,InvocationID").stdout
+              "Id,ActiveState,MainPID,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,NRestarts,InvocationID,MemoryMax").stdout
     found = [dict(line.split("=", 1) for line in block.splitlines() if "=" in line) for block in out.split("\n\n")]
     return {info["Id"]: info for info in found if "Id" in info}
 
@@ -678,6 +678,14 @@ def chosen_memory(server):
         return None
     gb = int(found[0]) / (1 if found[1] in "Gg" else 1024) - (2 if zomboid else 0)  # Zomboid's limit has 2 GB on top of what the game gets
     return round(gb, 1) if gb > 0 else None
+
+
+def memory_limit(server, info, limit, chosen):
+    """The most memory the server may use, in bytes, also while it's off. Zomboid doesn't say what it was started with, and takes more than
+    the game gets, so for that one it's what systemd allows the whole server. "limit" is what a running Java says."""
+    whole = int(info["MemoryMax"]) if info.get("MemoryMax", "").isdigit() else None
+    chosen = int(chosen * 1024 ** 3) if chosen else None
+    return whole or limit or chosen if server.get("players") == "zomboid" else limit or chosen or whole
 
 
 def most_memory(server):
@@ -1422,8 +1430,9 @@ class Panel:
         result["game_version"] = self.versions.get(server["id"])
         result["restarts"] = int(info.get("NRestarts") or 0)  # after crashes, since someone last started it
         used, limit = process_memory(info.get("MainPID", "0"))
-        result["memory"] = {"used": used, "limit": limit}
-        if chosen := chosen_memory(server):
+        chosen = chosen_memory(server)
+        result["memory"] = {"used": used, "limit": memory_limit(server, info, limit, chosen)}
+        if chosen:
             result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=most_memory(server), total=memory_total())
         result["disk"] = self.disk(server)
         minecraft, talks = "log" in games.of(server).can, "chat" in abilities(server)

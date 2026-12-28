@@ -5002,12 +5002,26 @@ class MemoryTest(unittest.TestCase):
         state = self.ask("/api/state?server=minecraft")[1]
         return "memory" in state["can"], state["memory"].get("chosen")
 
+    def test_the_most_it_may_use(self):
+        gb, zomboid, minecraft = 2 ** 30, {"players": "zomboid"}, {"players": "minecraft"}
+        most = lambda *args: (panel.memory_limit(*args) or 0) / gb
+        self.assertEqual(most(zomboid, {"MemoryMax": str(6 * gb)}, None, 4.0), 6)  # the whole server, on or off
+        self.assertEqual(most(zomboid, {"MemoryMax": "infinity"}, None, 4.0), 4)
+        self.assertEqual(most(minecraft, {"MemoryMax": "infinity"}, 5 * gb, 6.0), 5)  # what it was started with, until the restart
+        self.assertEqual(most(minecraft, {"MemoryMax": "infinity"}, None, 6.0), 6)
+        self.assertEqual(most(minecraft, {"MemoryMax": str(8 * gb)}, None, None), 8)
+        self.assertEqual(most(minecraft, {}, None, None), 0)
+
     def test_the_page_picks_it(self):
         self.sign_in()
         self.assertEqual(self.memory(), (False, None))  # no unit that says it
         self.assertEqual(self.ask("/api/minecraft/memory", {"gb": 1})[0], 409)
         self.put("units/minecraft.service", self.UNIT)
         self.assertEqual(self.memory(), (True, 5))
+        self.put("active", "inactive")
+        off = self.ask("/api/state?server=minecraft")[1]["memory"]
+        self.assertEqual((off["used"], off["limit"]), (None, 5 * 2 ** 30), "the page draws it while the server is off too")
+        self.put("active", "active")
         for bad in (None, 0, -1, "2", True, 1.5, 9999):
             self.assertEqual(self.ask("/api/minecraft/memory", {"gb": bad})[0], 400, bad)
         self.assertFalse(os.path.exists(f"{self.dir}/memory.json"))

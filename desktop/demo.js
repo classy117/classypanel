@@ -48,10 +48,10 @@
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
     const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
-    return { ...s, game_version: server.id === 'zomboid' ? '42.19' : '26.4.1', servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', ...(server.id === 'minecraft' ? ['updates'] : [])],
+    return { ...s, game_version: server.id === 'zomboid' ? '42.19' : '26.4.1', servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', server.id === 'minecraft' ? 'updates' : 'workshop'],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
-      memory: { ...s.memory, limit: (server.has || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(PC) - 1, total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
+      memory: { ...s.memory, limit: (((up && server.has) || server.gb || s.memory.limit / 2 ** 30) + (server.id === 'zomboid' ? 2 : 0)) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(PC) - 1, total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
       log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, locked: server.locked, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       disk: { ...s.disk, worlds: 9.4e9, backups: Object.values(servers).reduce((all, one) => all + one.state.backups.items.reduce((sum, b) => sum + b.size, 0), 0) },
       job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
@@ -155,7 +155,7 @@
       const items = server.state.backups.items, size = Math.round(items[0] ? items[0].size * 1.004 : server.memory / 2);
       items.unshift({ id: 'demo-' + Date.now(), time: Date.now(), size, kept: false });
       server.saving = 0;
-      note(server, 'backup made, ' + (size > 1e9 ? (size / 2 ** 30).toFixed(1) + ' gb' : Math.round(size / 2 ** 20) + ' mb'));
+      note(server, 'backup made, ' + (size > 1e9 ? (size / 2 ** 30).toFixed(1) + ' gb' : Math.round(size / 1e6) + ' mb'));
       later(4, () => { server.state.backups.copies.forEach((copy) => { copy.time = Date.now(); note(server, 'backup copied to ' + copy.name); }); });
       then();
     });
@@ -281,6 +281,115 @@
     return extras();
   }
 
+  // ---------- zomboid's mods and saves ----------
+
+  // Real mods from the Workshop, so their pages open. "now" is what the server runs with, "on" is after the restart.
+  const mod = (id, name, size, now = true, made = {}) => ({ id, name, size, now, on: now, here: true, mods: [{ id: 'mod-' + id, name, old: false, java: false, least: '', version: '' }], ...made });
+  const LIBRARY = '3171167894', shop = { trash: [], world: null, checked: Date.now() - 7 * 3600000, ways: ['modded', 'plain'], mode: 'modded', to: 'modded',
+    items: [mod('2875848298', 'Common Sense', 3046026), mod('2503622437', 'Skill Recovery Journal', 4473275, true, { newer: true }), mod('3073430075', '\'93 Ford F-Series', 56053596, true, { needs: LIBRARY }),
+      mod(LIBRARY, 'that DAMN Library', 44271495), mod('2313387159', 'Better Sorting', 1823379, false)],
+    worlds: [{ id: '', name: 'knoxtown', now: true, size: 402000000, played: Date.now(), without: [] }, { id: 'first', name: 'first winter', now: false, size: 188000000, played: Date.now() - 33 * 86400000, without: [] }] };
+  const MORE = [mod('2847184718', 'Proximity Inventory', 702341), mod('2366717227', 'Swap It', 209856)];
+  const waitsFor = (one) => (one.gone ? 'remove' : one.on && !one.now ? (one.here ? 'on' : 'add') : one.now && !one.on ? 'off' : one.on && one.got ? 'update' : null);
+  function workshop() {
+    const plain = shop.to === 'plain', items = shop.items.map(({ newer, got, needs, gone, now, here, ...one }) => {
+      const wait = shop.mode === shop.to ? waitsFor({ ...one, got, gone, now, here }) : null, on = one.on && !gone && !plain;
+      return { ...one, on, picture: false, made: 1, unread: false, gone: false, maps: [], mods: one.mods.map((part) => ({ ...part, on })), wait, update: Boolean(on && newer && !got) };
+    });
+    const pending = items.filter((one) => one.wait).map((one) => ({ do: one.wait, id: one.id, name: one.name }));
+    if (shop.mode !== shop.to) pending.push({ do: 'order', id: '', name: 'the mod list' });
+    if (shop.world) pending.push({ do: 'world', id: 'world', name: shop.world.name });
+    const missing = shop.items.filter((one) => one.needs && items.find((other) => other.id === one.id).on && !items.some((other) => other.id === one.needs && other.on));
+    return { game: { version: '42.19', build: '1' }, mode: shop.mode, next_mode: shop.to, modes: shop.ways, trash: shop.trash, worlds: shop.worlds, items, pending, next: null, undo: false, upgrade: null, updates: { time: shop.checked }, maps: [],
+      problems: missing.map((one) => ({ kind: 'missing', item: one.id, mod: one.mods[0].id, need: 'that DAMN Library', from: one.needs, text: one.name + ' needs that DAMN Library, which is off' })) };
+  }
+  function changeShop({ op, to, id, name = '', do: what }) {
+    const one = shop.items.find((other) => other.id === id), forget = (other) => Object.assign(other, { on: other.now, gone: false, got: false });
+    if (op === 'mode' && shop.ways.includes(to)) shop.to = to;
+    else if (op === 'clear') { shop.items = shop.items.filter((other) => other.here); shop.items.forEach(forget); Object.assign(shop, { world: null, to: shop.mode }); }
+    else if (op === 'empty') shop.trash = [];
+    else if (op === 'cancel' || what === 'cancel') {
+      if (id === 'world') shop.world = null;
+      else if (one && one.here) forget(one);
+      else shop.items = shop.items.filter((other) => other !== one);
+    } else if (op === 'restore') {
+      const old = shop.trash.find((other) => other.id === id);
+      shop.trash = shop.trash.filter((other) => other !== old);
+      if (old && old.world) shop.worlds.push(old.world);
+      else if (old) shop.items.push({ ...old.item, now: false, on: true, gone: false, got: false });
+    } else if (op === 'change' && what === 'world-new') {
+      if (!/^[^\x00-\x1f]{1,40}$/.test(name.trim())) refuse('give it a name of at most 40 letters.', 400);
+      if (shop.worlds.some((world) => world.name.toLowerCase() === name.trim().toLowerCase())) refuse('there\'s a save with that name already. pick another one.');
+      shop.world = { id: null, name: name.trim() };
+    } else if (op === 'change' && (what === 'world-use' || what === 'world-remove')) {
+      const world = shop.worlds.find((other) => other.id === id && !other.now) || refuse('that save isn\'t there any more.', 404);
+      if (what === 'world-use') shop.world = world;
+      else { shop.worlds = shop.worlds.filter((other) => other !== world); if (shop.world === world) shop.world = null; shop.trash.unshift({ id: 'world-' + world.id, kind: 'worlds', name: world.name, size: world.size, time: Date.now(), world }); }
+    } else if (op === 'change' && one && (what === 'on' || what === 'off' || what === 'mod' || what === 'remove')) {
+      if (what === 'remove') Object.assign(one, { on: false, gone: true });
+      else Object.assign(one, { on: what === 'mod' ? Boolean(arguments[0].on) : what === 'on', gone: false });
+      if (!one.on && !one.here) shop.items = shop.items.filter((other) => other !== one);
+    } else if (op !== 'extras') refuse(NOT_HERE, 403);
+    return workshop();
+  }
+  function steam(server, { op, text = '', ids = [] }) {
+    if (op === 'check') shop.checked = Date.now();
+    else if (op === 'look') {
+      const id = (/(?:[?&]id=|^\s*)(\d{6,20})/.exec(text) || [])[1], one = [...MORE, ...shop.items].find((other) => other.id === id);
+      if (!one) refuse('this demo can\'t look on steam, so it only knows the link it came with. on your own server any link works.');
+      return { found: [{ id: one.id, name: one.name, size: one.size, map: false, updated: null, extra: false, banned: false, old: false, picture: false }], have: shop.items.map((other) => other.id) };
+    } else if (op === 'add' || op === 'get') {
+      begin(server, [['download', 'download what it needs', 4]]);
+      later(4, () => {
+        for (const one of MORE) if (op === 'add' && ids.includes(one.id) && !shop.items.some((other) => other.id === one.id)) shop.items.push({ ...one, now: false, on: true, here: false });
+        for (const one of shop.items) if (op === 'get' && one.newer && ids.includes(one.id)) one.got = true;
+        finish(server, '', 'ready');
+      });
+    } else refuse(NOT_HERE, 403);
+    return workshop();
+  }
+  function swapMods() {
+    const { problems } = workshop();
+    if (problems.length) refuse('not yet: ' + problems.map((one) => one.text).join('. ') + '.', 422);
+    const server = servers.zomboid, names = server.here.length ? [...server.here] : server.told, was = server.status === 'online';
+    begin(server, [['backup', 'back up the world', 8], ...(server.here.length ? [['warning', 'warn the players', 8]] : []), ['stop', 'save and stop the server', 3], ['swap', 'put the changes in', 2], ['starting', 'wait until it\'s online', 5]]);
+    const swap = () => {
+      server.told = names;
+      step(server, 'stop');
+      if (was) server.status = 'stopping';
+      later(3, () => {
+        if (was) goOff(server);
+        step(server, 'swap');
+        later(2, () => {
+          for (const one of shop.items) {
+            if (one.gone) shop.trash.unshift({ id: 'gone-' + one.id, name: one.name, size: one.size, time: Date.now(), item: one });
+            if (one.on || one.got) one.newer = false;
+            Object.assign(one, { now: one.on, here: true, got: false });
+          }
+          shop.items = shop.items.filter((one) => !one.gone);
+          shop.mode = shop.to;
+          if (shop.world) {
+            const { world } = shop;
+            for (const one of shop.worlds) if (one.now) Object.assign(one, { now: false, id: one.id || 'was-' + Date.now(), played: Date.now() });
+            if (world.id === null) shop.worlds.push({ id: '', name: world.name, now: true, size: 9000000, played: Date.now(), without: [] });
+            else Object.assign(world, { now: true, played: Date.now() });
+            shop.worlds.sort((a, b) => b.now - a.now);
+            shop.world = null;
+          }
+          Object.assign(server, { status: 'starting', since: Date.now() });
+          step(server, 'starting');
+          later(5, () => { goOn(server, names); finish(server, 'the changes are in and the server is back online.'); });
+        });
+      });
+    };
+    save(server, () => {
+      if (!server.here.length) return swap();
+      step(server, 'warning');
+      tell(server, 'New things are coming! ' + server.state.name + ' restarts in 30 seconds. (time goes faster in this demo.)');
+      server.count = later(8, () => { server.count = 0; swap(); });
+    });
+  }
+
   // ---------- settings ----------
 
   let properties = '', started = {}, rules = {}, mark = 1;
@@ -296,7 +405,7 @@
   function files(server, body) {
     const { op, kind, file } = body;
     if (op === 'players') return { ...server.list, join: { address: '192.168.1.20', port: server.id === 'zomboid' ? '16261' : 25565, password: false } };
-    if (server.id === 'zomboid') refuse(NOT_HERE, 403);
+    if (server.id === 'zomboid') return changeShop(body);
     if (body.path && configs[body.path] !== undefined) {
       if (op === 'write') configs[body.path] = body.text;
       return { path: body.path, mark: 'demo', text: configs[body.path], versions: [], locked: false };
@@ -456,7 +565,7 @@
     }
     if (working(server) || ['starting', 'stopping', 'restoring'].includes(server.status)) refuse('the server is busy with something else. try again when that\'s done.');
     if (server.saving) refuse('a backup is running. try again when it\'s done.');
-    if (what === 'updates') return updates(server, body);
+    if (what === 'updates') return server.id === 'zomboid' ? steam(server, body) : updates(server, body);
     if (what === 'start') {
       const now = space(), others = now.servers.filter((one) => one.on && one.id !== server.id), short = now.system + may(server) + others.reduce((sum, one) => sum + one.most, 0) - now.total;
       if (body.instead) {
@@ -476,7 +585,7 @@
       for (const name of names) leave(server, name);
       server.status = 'restoring';
       later(6, () => { Object.assign(server, { status: 'starting', since: Date.now() }); note(server, 'a backup was restored'); later(5, () => goOn(server, names)); });
-    } else if (what === 'apply') apply(server);
+    } else if (what === 'apply') { if (server.id === 'zomboid') swapMods(); else apply(server); }
     else refuse(NOT_HERE, 403);
     return {};
   }
@@ -503,9 +612,15 @@
     src.set.call(this, !asked ? value : drawn ? new URL('skins/' + asked[2] + '.png', base).href : 'data:,');  // without one, the page shows a letter
   } });
 
+  // Looking on Steam starts with a link, so there's one to try.
+  document.addEventListener('click', (event) => {
+    const box = document.getElementById('linkText');
+    if (event.target.closest?.('#addWorkshop,#addMaps') && !box.value) box.value = 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + MORE[0].id;
+  });
+
   // What only makes sense on a panel of your own isn't on the page. On the website, a line on top says what this is.
   const style = document.createElement('style');
-  style.textContent = '#logout,#alertsLine,#pairBox,#releaseBox,#doorBox,#inviteLink,section:has(>.list>#doorBox),#copyStart{display:none!important}' +
+  style.textContent = '#logout,#alertsLine,#lookBox,#pairBox,#releaseBox,#doorBox,#inviteLink,section:has(>.list>#doorBox),#copyStart{display:none!important}' +
     '#demoLine{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 18px;padding:max(8px,env(safe-area-inset-top)) 18px 8px;border-bottom:1px solid rgb(255 138 42/.4);background:rgb(28 18 10);color:var(--soft);font-size:14px;text-align:center}' +
     '#demoLine a{color:var(--ink);line-height:32px;text-underline-offset:3px}';
   document.head.append(style);

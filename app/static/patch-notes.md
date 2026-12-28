@@ -1,5 +1,11 @@
 # Patch notes
 
+## 2.4.3: Also while it's off (2026-12-28)
+- Fixed: server memory on the overview was an empty space while a server is off, and always for zomboid. Now you see its blocks, like the other rows.
+- Improved: server memory for zomboid also says how much it may use and how much is free, counted with what running the game takes besides.
+- Improved: "last 24 hours" says it more clearly when the server is off: it has to be online for at least 2 hours.
+- Added: the demo's zomboid server has a game page too, with mods, saves and an update to try.
+
 ## 2.4.2: From the first hour (2026-12-27)
 - Changed: server memory on the overview is a row of blocks, one for each gb, so you see how much is in use without reading. It's right under performance now.
 - Improved: "last 24 hours" switches quicker and smoother, and only what has a graph moves. The disk stays as it is.

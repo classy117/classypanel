@@ -222,7 +222,8 @@ game, and half a gigabyte that stays free. The guide's numbers are rough, from w
 The panel can only start `classypanel-memory.service`, which runs
 `/opt/classypanel/memory.sh` as root: it checks the number again, writes it to `-Xmx` in `minecraft.service`, or to `/opt/zomboid/heap`
 and Zomboid's memory limit, and restarts nothing. The game gets it at its next start. By hand: `sudo /opt/classypanel/memory.sh minecraft.service 6`.
-Zomboid can only get less while it's off, because systemd would hold it to the lower limit right away.
+The overview's row shows the most a server may use, also while it's off: `-Xmx` for Minecraft, and for Zomboid the limit in its service, because it
+takes more than the game gets. Zomboid can only get less while it's off, because systemd would hold it to the lower limit right away.
 
 ## backup downloads
 

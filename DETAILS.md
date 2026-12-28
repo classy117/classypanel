@@ -130,9 +130,8 @@ it off for the owner, and a new invite code clears a helper's. The keys are in `
 ## who has access
 
 The owner can let other people in, under "who has access" on the settings page. The code and the files call them helpers. Add a name and a role, and the panel shows a
-one-time invite: for a day if it's a moderator, a week if it's a viewer. If friends can come in from anywhere (below),
-it's a link. Otherwise it's a code: the helper presses "i have an invite code" on the sign-in page, types it, and picks a
-password. After that they sign in under "i'm not the owner", with their name.
+one-time invite: for a day if it's a moderator, a week if it's a viewer. It's a link that works [from anywhere](#friends-from-anywhere). For someone at your home or on your tailscale, it
+can be a code instead: they press "i have an invite code" on the sign-in page, type it, and pick a password. After that they sign in under "i'm not the owner", with their name.
 
 - **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
   players. They read the console, but typing any command, making operators and the stop button are a switch of their own for each of them: whoever has the
@@ -149,9 +148,9 @@ and codes. Behind Cloudflare Access, add each helper's email to the Access rule 
 
 ### friends from anywhere
 
-Off until you turn it on, with "people you invite can open this panel from anywhere" under "who has access". Then an invite is a link, and a
-friend needs nothing but a browser. It needs [Tailscale](#reaching-it-from-anywhere) on the server, which carries the connection with its
-Funnel. The first time, Tailscale asks you to allow that on its own page. By hand: `sudo /opt/classypanel/door.sh on`, or `off`.
+Closed until you invite someone. The first invite asks if the panel may have an address on the internet, and nothing is open before
+your yes. After that an invite is a link right away, and a friend needs nothing but a browser. It needs [Tailscale](#reaching-it-from-anywhere) on the server, which carries the connection with its
+Funnel. The first time, Tailscale asks you to allow that on its own page. "close this address" is on the same page. By hand: `sudo /opt/classypanel/door.sh off`.
 
 - **The address** is `https://<this computer>.<your tailnet>.ts.net:8443`, on the internet. Strangers can find the sign-in
   page. Tailscale passes the traffic along without being able to read it.
@@ -160,7 +159,9 @@ Funnel. The first time, Tailscale asks you to allow that on its own page. By han
   an authenticator app for a moderator. Helpers from before whose sign-in is weaker need a new invite.
 - **What stands in front:** `app/door.py`, a small program with no network, files or rights of its own. It passes on only
   a short list of requests, over a socket the panel knows is the door, and the panel checks them all again.
-- **It closes itself** when a newer release fixes a security problem, until you've updated and turned it on again.
+- **It closes itself** when nobody has access any more and no invite is waiting. Also when a newer release fixes a security problem,
+  until you've updated and opened it again.
+- **People from before 2.5.0:** an update never opens the address. If it was closed, "let them in from anywhere" is under the list.
 
 ## suggestions in the console
 

@@ -124,8 +124,8 @@ All in settings:
 - **backups and restarts:** when backups are made, copies on another Windows, Mac or Linux computer, and restarts when nobody is online.
 - **who has access:** someone to help you run the server, with an account of their own. A viewer only looks. A moderator can chat, look after
   players, and start or restart the server. Neither gets into your computer. The console is a switch of its own: it lets a moderator type any command
-  in the game and stop the server, so keep that for people you fully trust. Turn on "people you invite can open this panel from anywhere" first: then the
-  invite is a link they only have to open. That part is new, so please report it if it gives trouble.
+  in the game and stop the server, so keep that for people you fully trust. The first time, it asks if it may open an address on the internet for them.
+  Say yes, and you get a link they only have to open. That part is new, so please report it if it gives trouble.
 - **notifications:** when the server is down or a backup fails.
 - **devices and sign-in:** two-step sign-in, with any authenticator app.
 - **updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and your games keep running.
@@ -138,7 +138,7 @@ All in settings:
 - **Project Zomboid:** the same pages as Minecraft, with mods and maps from the Steam Workshop, every setting, saves, and players the way they look in the game.
 - **The Windows app:** your panels in a window of their own, with notifications. It can start with Windows and keep watch by the clock, and a pressed notification opens the server it's about.
 - **1.37, regulars:** a page for each player, console search, restarts on a schedule, and backups to download.
-- **1.34, friends from anywhere:** one link lets a friend in with an account of their own, if you turn that on.
+- **1.34, friends from anywhere:** one link lets a friend in with an account of their own.
 - **1.32, the panel from anywhere:** Tailscale in one script, and a code to scan that signs your phone in.
 
 All of it is in the [patch notes](app/static/patch-notes.md).

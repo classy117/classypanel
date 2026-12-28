@@ -1475,54 +1475,68 @@ $('friendForm').onsubmit = async (event) => {
   }, 'joining…');
 };
 
-// The owner's switch for that address.
-let doorTimer = 0, doorHost = null;
-async function loadDoor(body) {
+// The address on the internet that invited people use. The first invite opens it, after a yes, and the panel closes it when nobody has access any more.
+let doorTimer = 0, doorNow = null, doorWanted = false;  // wanted: the owner said yes, and it isn't open yet
+const doorGoing = () => Boolean(doorNow && (doorNow.state === 'busy' || doorNow.state === 'waiting'));
+async function loadDoor() {
   clearTimeout(doorTimer);
-  try { drawDoor(await api('/api/door', body || { do: 'status' })); } catch (error) { failed(error); if (body) loadDoor(); }
+  try {
+    let d = await api('/api/door', { do: 'status' });
+    if (doorWanted && d.ready && d.state !== 'busy') {  // it's asked once, and never while it's still closing
+      doorWanted = false;
+      if (d.state !== 'open' && d.state !== 'waiting') d = await api('/api/door', { do: 'on' });
+    }
+    drawDoor(d);
+  } catch (error) {
+    if (!inviting) return failed(error);
+    if (error.status && doorNow && doorNow.ready) { doorWanted = false; drawDoor({ ...doorNow, state: 'failed', error: error.message, link: null }); } else watchDoor();  // no answer: the panel restarts once tailscale is set up
+  }
+}
+function watchDoor() {
+  clearTimeout(doorTimer);
+  doorTimer = setTimeout(() => document.hidden || $('configPage').hidden ? watchDoor() : loadDoor(), 2000);
 }
 function drawDoor(d) {
-  const going = d.state === 'busy' || d.state === 'waiting', open = d.state === 'open';
-  doorHost = d.host;
-  $('doorOn').checked = open || going;
-  $('doorOn').disabled = d.state === 'busy';
-  setText('doorSum', open ? 'on. they open their link and sign in, and can do what their role says. strangers can find the sign-in page, but only people you invite can sign in.' : d.state === 'busy' ? 'just a moment…' : d.state === 'waiting' ? 'waiting for your yes on tailscale\'s page.' : 'off. invites only work on your home network, or on your tailscale.');
-  const text = d.state === 'shut' ? 'it closed itself, because classypanel ' + d.unsafe + ' fixes something urgent. update the panel, then switch it on again.'
-    : d.state === 'waiting' ? 'tailscale wants to hear from you that this computer may be reached from outside. press allow on its page, and come back. this page notices by itself when it\'s done.'
-      : d.state === 'failed' ? d.error : !d.ready ? 'set up tailscale first. it\'s free, and it carries the connection. paste this on the server:' : open ? 'the address is ' + d.host + '.' : '';
-  setText('doorText', text);
-  $('doorText').className = d.state === 'failed' || d.state === 'shut' ? 'bad' : '';
-  $('doorRest').hidden = !text;
-  $('doorAllow').hidden = !d.link;
-  if (d.link) $('doorAllow').href = d.link;
-  $('doorSetup').hidden = d.ready;
-  setText('doorCommand', d.setup || '');
-  if (open && invitedNow && invitedWith) showInvite({ ...invitedWith, link: 'https://' + d.host.replace(/:443$/, '') + '/#join=' + invitedWith.code });  // the same code, now as a link
-  if (going) doorTimer = setTimeout(() => { if (!document.hidden && !$('configPage').hidden) loadDoor(); else doorTimer = setTimeout(loadDoor, 3000); }, 2000);
+  doorNow = d;
+  if (d.state === 'open' && inviting) {
+    if (inviting.all) { inviting = null; toast('they can sign in from anywhere now'); }
+    else if (!inviting.home) inviting.link = 'https://' + d.host.replace(/:443$/, '') + '/#join=' + inviting.code;
+  }
+  if (d.state === 'waiting' && !inviting) inviting = { all: true };  // the page was closed while tailscale waited for an answer
+  drawInvite();
+  if (doorGoing() || doorWanted) watchDoor();
 }
-$('doorOn').onchange = () => {
-  const on = $('doorOn').checked;
-  $('doorOn').checked = !on;  // it moves once it's true
-  if (on) {
-    ask('let people you invite open this panel from anywhere? this is for helping you run the server, not for playing. each of them can do what their role says, and nobody gets into your pc, its files or its terminal. your own account doesn\'t work at that address, and files, mods, settings and backups aren\'t there. ' +
-      'strangers can find the sign-in page. guesses are limited, and it closes itself if classypanel needs an urgent fix.', 'turn it on', () => loadDoor({ do: 'on' }));
-    $('confirmNo').textContent = 'not now';
-  } else ask('turn it off for everyone? the people you invited can\'t reach the panel from outside until you turn it on again. nobody\'s account is lost.', 'turn it off', () => loadDoor({ do: 'off' }));
-};
+// What opening it means, once. After that an invite is only a press.
+function askDoor(title, yes, action, home) {
+  ask(title + '? this gives your panel an address on the internet. strangers can find its sign-in page, but only people you invite can sign in, and they can only do what you allow. it closes by itself when nobody has access any more.', yes, action, false, false, home && { label: 'they\'re at my home', action: home });
+}
+function openDoor(what) {
+  inviting = what;
+  doorWanted = true;
+  if (doorNow) doorNow = { ...doorNow, state: doorNow.ready ? 'busy' : 'closed', error: null };
+  drawInvite();
+  return loadDoor();
+}
+$('doorAgain').onclick = () => spin($('doorAgain'), () => openDoor(inviting));
 $('doorCommandCopy').onclick = () => copyText('doorCommand', $('doorCommandCopy'));
+$('reachPress').onclick = () => {
+  if (doorNow.state === 'open') return ask('close the address? people you invited can\'t open this panel from outside until you open it again. nobody\'s account is lost.', 'close it', async () => {
+    try { drawDoor(await api('/api/door', { do: 'off' })); } catch (error) { failed(error); }
+  });
+  askDoor('let them in from anywhere', 'open it', () => openDoor({ all: true }));
+};
 
 // The owner's helpers: who they are, what they may do, and the code that lets a new one in.
 async function loadHelpers() {
   try { drawHelpers(await api('/api/helpers', { do: 'list' })); } catch (error) { failed(error); }
 }
 function drawHelpers(data) {
-  const list = data.helpers;
+  const list = people = data.helpers;
   setText('helpersSum', list.length ? 'you, ' + list.map((h) => h.name).join(', ') + '.' : 'only you.');
   const helpers = (request, button) => spin(button, async () => {
     try {
       const answer = await api('/api/helpers', request);
       drawHelpers(answer);
-      if (answer.code) showInvite(answer);
       return answer;
     } catch (error) { failed(error); }
   });
@@ -1535,26 +1549,67 @@ function drawHelpers(data) {
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
       h.role === 'moderator' && (h.console ? link('no console', 'Take the console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
         : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? they can then type any command in the game: give items, change or destroy the world, make anyone ' + (last.files ? 'an operator' : 'an admin') + '. they get the stop button too. it isn\'t your pc\'s terminal, but a mod or plugin can add commands of its own. only do this for someone you fully trust.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
-      link('new invite', 'A new invite for ' + h.name, () => ask('a new invite for ' + h.name + '?' + (h.joined ? ' how they sign in now stops working and they\'re signed out, until they use the new invite.' : ''), 'new invite', () => helpers({ do: 'invite', id: h.id }, more))),
+      link(h.joined ? 'new invite' : 'new link', 'A new invite for ' + h.name, () => spin(more, () => invite(h.name, { do: 'invite', id: h.id }, h.joined))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
     row.append(text, buttons);
     return row;
   }));
-  if (invitedNow && !list.some((h) => h.id === invitedNow && !h.joined)) { invitedNow = ''; $('inviteBox').hidden = true; }  // it was used, or cancelled
+  if (inviting && !inviting.all && !list.some((h) => h.id === inviting.id && !h.joined)) { inviting = null; doorWanted = false; }  // it was used, or cancelled
+  drawInvite();
 }
-let invitedNow = '', invitedWith = null;  // who it's for, and the answer while it's only a code
-$('inviteLink').onclick = () => $('doorOn').click();
-function showInvite(answer) {
-  const helper = answer.helpers.find((h) => h.id === answer.id), until = (day(helper.invite_until) + ', ' + clock(helper.invite_until)).toLowerCase();
-  invitedNow = helper.id;
-  $('inviteBox').hidden = false;
-  $('inviteBox').classList.toggle('long', !!answer.link);
-  setText('inviteText', answer.link ? 'send this link to ' + helper.name + '. it works once, until ' + until + '.'
-    : helper.name + ' has to be able to open this panel to use this code: at your home, or on your tailscale. there they press "i have an invite code". it works once, until ' + until + '.');
-  $('inviteLink').hidden = !!answer.link;
-  invitedWith = answer.link ? null : answer;
-  setText('inviteCodeShown', answer.link || answer.code);
+let inviting = null, people = [];  // the invite that's shown: its code, its link once there is one, or "all" when the address opens for everyone in the list
+// An invite is a link that works from anywhere. If the address isn't open yet, that's asked first.
+async function invite(name, request, joined) {
+  const send = async (home) => {
+    try {
+      const answer = await api('/api/helpers', request);
+      inviting = { id: answer.id, name, code: answer.code, link: answer.link, home, until: answer.helpers.find((h) => h.id === answer.id).invite_until };
+      if (request.do === 'add') $('helperNew').value = '';
+      drawHelpers(answer);
+      if (!answer.link && !home) openDoor(inviting);
+    } catch (error) { failed(error); }
+  };
+  let d;
+  try { d = await api('/api/door', { do: 'status' }); } catch (error) { return failed(error); }
+  drawDoor(d);
+  const out = joined ? ' how they sign in now stops working and they\'re signed out, until they use the new link.' : '';
+  if (d.unsafe) return showProblem('update classypanel to ' + d.unsafe + ' first. it fixes something that matters for people who come in from outside.');
+  if (d.state !== 'open' && d.state !== 'waiting') return askDoor('invite ' + name + ' over the internet', 'invite', () => send(false), () => send(true));
+  if (out) return ask('a new link for ' + name + '?' + out, 'make it', () => send(false));
+  return send(false);
+}
+function drawInvite() {
+  const now = inviting, d = doorNow || { ready: true, state: 'busy' }, going = doorWanted || doorGoing(), ready = Boolean(now && (now.link || now.home));
+  $('inviteBox').hidden = !now;
+  for (const id of ['helperForm', 'roleNote']) $(id).hidden = Boolean(now);  // one thing at a time
+  $('inviteDone').hidden = !ready;
+  if (now) {
+    const who = now.all ? 'the people you invited' : now.name, comes = now.all ? 'it goes on by itself.' : 'the link shows up here by itself.', stuck = !ready && d.ready && !going;
+    const until = now.until ? ' it works once, until ' + (day(now.until) + ', ' + clock(now.until)).toLowerCase() + '.' : '';
+    $('inviteBox').classList.toggle('long', Boolean(now.link));
+    $('inviteText').classList.toggle('bad', stuck);
+    setText('inviteText', now.link ? 'send this link to ' + who + '.' + until
+      : now.home ? who + ' opens this panel at your home, or on your tailscale, and presses "i have an invite code".' + until
+        : !d.ready ? 'one thing first: tailscale. it\'s free, and it carries the connection. paste this on the server, and ' + comes
+          : d.link ? 'tailscale asks you once if people may reach this pc from outside. press allow on its page and come back. ' + comes
+            : going ? (now.all ? 'opening the address…' : 'making the link for ' + who + '…') : d.error || 'the address didn\'t open.');
+    $('inviteCodeLine').hidden = !ready;
+    setText('inviteCodeShown', now.link || (now.home ? now.code : ''));
+    $('doorAllow').hidden = ready || !d.link;
+    if (d.link) $('doorAllow').href = d.link;
+    $('doorSetup').hidden = ready || d.ready;
+    setText('doorCommand', d.setup || '');
+    $('doorAgain').hidden = !stuck;
+    $('inviteCancel').hidden = Boolean(now.all && going && d.ready);
+    setText('inviteCancel', now.all ? 'not now' : 'cancel it');
+  }
+  // Where the people in the list sign in, and the way to close it.
+  const joined = people.some((h) => h.joined), open = d.state === 'open';
+  $('reach').hidden = !(open ? people.length : joined && doorNow && !going && !now);
+  setText('reachText', open ? 'they sign in at ' + d.host + '.' : d.unsafe ? 'the address closed itself, because classypanel ' + d.unsafe + ' fixes something urgent. update the panel, then open it again.' : 'they can only sign in at your home, or on your tailscale.');
+  setText('reachPress', open ? 'close this address' : 'let them in from anywhere');
+  $('reachPress').hidden = Boolean(d.unsafe);
 }
 // What the picked role may do, instead of an explanation of both.
 const ROLES = { moderator: 'moderators can chat, kick and ban players, change the whitelist, and start or restart the server. they can only stop it if you also allow them the console. they can\'t change settings, mods or backups, and can\'t get into your pc. only pick this for someone you trust.',
@@ -1562,19 +1617,15 @@ const ROLES = { moderator: 'moderators can chat, kick and ban players, change th
 $('helperRole').onchange = () => setText('roleNote', ROLES[$('helperRole').value]);
 $('helperRole').onchange();
 $('inviteCancel').onclick = () => spin($('inviteCancel'), async () => {
-  try { drawHelpers(await api('/api/helpers', { do: 'remove', id: invitedNow })); toast('cancelled'); } catch (error) { failed(error); }
+  if (inviting.all) { inviting = null; doorWanted = false; return drawInvite(); }
+  try { drawHelpers(await api('/api/helpers', { do: 'remove', id: inviting.id })); toast('cancelled'); } catch (error) { failed(error); }
 });
 $('helperForm').onsubmit = async (event) => {
   event.preventDefault();
-  await spin($('helperAdd'), async () => {
-    try {
-      const answer = await api('/api/helpers', { do: 'add', name: $('helperNew').value.trim(), role: $('helperRole').value });
-      drawHelpers(answer);
-      showInvite(answer);
-      $('helperNew').value = '';
-    } catch (error) { failed(error); }
-  }, 'inviting…');
+  const name = $('helperNew').value.trim().replace(/\s+/g, ' ');
+  await spin($('helperAdd'), () => invite(name, { do: 'add', name, role: $('helperRole').value }), 'inviting…');
 };
+$('inviteDone').onclick = () => { inviting = null; drawInvite(); };
 $('inviteCopy').onclick = async () => {
   try { await navigator.clipboard.writeText($('inviteCodeShown').textContent); toast('copied'); ticked($('inviteCopy')); } catch { showProblem('copy didn\'t work here. select the code and copy it by hand.'); }
 };

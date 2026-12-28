@@ -68,8 +68,8 @@ sudo bash ~/classypanel/install.sh
 
 - **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. Most home routers block everyone outside, and "how to join" on that page helps you past yours.
   [How to do that](BETA.md#5-let-your-friends-play).
-- **To help you run it:** in settings, open "who has access", and turn on "people you invite can open this panel from anywhere", and invite them as a
-  moderator or a viewer. Neither gets into your computer: a viewer only looks, and a moderator can chat, look after players, and start or restart the server. They open the link, and have an account of their own. That part is new, so
+- **To help you run it:** in settings, open "who has access", and invite them as a moderator or a viewer. The first time, it asks if it may open an
+  address on the internet for them. Say yes, and you get a link to send. Neither gets into your computer: a viewer only looks, and a moderator can chat, look after players, and start or restart the server. They open the link, and have an account of their own. That part is new, so
   [tell me](https://github.com/classy117/classypanel/issues/new/choose) if it gives trouble.
 
 ## what it does

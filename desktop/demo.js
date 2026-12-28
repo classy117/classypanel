@@ -484,21 +484,30 @@
 
   // ---------- who has access ----------
 
+  const CLOSED = { state: 'closed', host: null, link: null, unsafe: null, ready: true, setup: '', error: null };
+  let entry = { ...CLOSED, state: 'open', host: 'your-pc.example.ts.net:8443' };  // where invited people sign in
+  function door(body) {
+    if (body.do === 'on') { entry = { ...CLOSED, state: 'busy' }; setTimeout(() => { entry = { ...CLOSED, state: 'open', host: 'your-pc.example.ts.net:8443' }; }, 2500); }
+    if (body.do === 'off') entry = { ...CLOSED };
+    return { ...entry };
+  }
   function access(body) {
-    const one = helpers.find((helper) => helper.id === body.id), invite = { joined: null, invited: true, expired: false, invite_until: Date.now() + 7 * 86400000 };
+    const one = helpers.find((helper) => helper.id === body.id), invite = { joined: null, invited: true, expired: false, invite_until: Date.now() + ((one || body).role === 'viewer' ? 7 : 1) * 86400000 };
     const code = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => pick([...'ABCDEFGHJKMNPQRSTUVWXYZ23456789'])).join('')).join('-');
+    const invited = (id) => { const made = code(); return { code: made, link: entry.host && 'https://' + entry.host + '/#join=' + made, id, helpers }; };
     if (body.do === 'add') {
       const name = String(body.name || '').trim();
       if (!/^[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}$/.test(name)) refuse('a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores', 400);
       if (helpers.some((helper) => helper.name.toLowerCase() === name.toLowerCase())) refuse('there\'s already a helper with that name');
       const id = 'h' + Date.now();
       helpers.push({ id, name, role: body.role, console: false, ...invite });
-      return { code: code(), id, helpers };
+      return invited(id);
     }
     if (one && body.do === 'role') one.role = body.role;
     if (one && body.do === 'console') one.console = body.on;
-    if (one && body.do === 'invite') { Object.assign(one, invite); return { code: code(), id: one.id, helpers }; }
+    if (one && body.do === 'invite') { Object.assign(one, invite); return invited(one.id); }
     if (one && body.do === 'remove') helpers = helpers.filter((helper) => helper !== one);
+    if (body.do === 'remove' && !helpers.length) entry = { ...CLOSED };
     return { helpers, roles: ['moderator', 'viewer'] };
   }
 
@@ -518,13 +527,14 @@
 
   // ---------- the page asks ----------
 
-  const QUIET = { 'two-step': { on: false }, notifications: { key: '', you: '', devices: [] }, door: { state: 'off', ready: true }, pairing: { host: null, setup: '', until: null },
+  const QUIET = { 'two-step': { on: false }, notifications: { key: '', you: '', devices: [] }, pairing: { host: null, setup: '', until: null },
     'panel-update': { current: 'demo', newest: null, checked: null, why: null, error: null, running: false, failed: false, lines: [] } };
   function answer(url, body) {
     const path = url.pathname.split('/api/')[1].split('/'), what = path.pop(), asked = (key) => url.searchParams.get(key) || '';
     if (!path.length && what !== 'state') {
       if (what === 'setup') return { open: false };
       if (what === 'helpers') return access(body || {});
+      if (what === 'door') return door(body || {});
       if (body && body.do && !['status', 'list'].includes(body.do)) refuse(NOT_HERE, 403);
       return QUIET[what] || refuse('not found', 404);
     }
@@ -620,7 +630,7 @@
 
   // What only makes sense on a panel of your own isn't on the page. On the website, a line on top says what this is.
   const style = document.createElement('style');
-  style.textContent = '#logout,#alertsLine,#lookBox,#pairBox,#releaseBox,#doorBox,#inviteLink,section:has(>.list>#doorBox),#copyStart{display:none!important}' +
+  style.textContent = '#logout,#alertsLine,#lookBox,#pairBox,#releaseBox,#copyStart{display:none!important}' +
     '#demoLine{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 18px;padding:max(8px,env(safe-area-inset-top)) 18px 8px;border-bottom:1px solid rgb(255 138 42/.4);background:rgb(28 18 10);color:var(--soft);font-size:14px;text-align:center}' +
     '#demoLine a{color:var(--ink);line-height:32px;text-underline-offset:3px}';
   document.head.append(style);

@@ -289,19 +289,42 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.ok(seen.has(10) && seen.has(4), 'classypanel, and panel');
   $('logo').click(); $('panel').hidden = true; for (let k = 0; k < 100 && film(); k++) await settle(); assert.equal(film(), 0, 'signing out ends it'); $('panel').hidden = false;
 
-  // The friends' door says what's going on, and its switch only moves once it's true.
-  const door = { ready: true, host: null, link: null, unsafe: null, error: null, setup: '' };
-  drawDoor({ ...door, state: 'open', host: 'a.ts.net:8443' }); assert.deepEqual([$('doorOn').checked, $('doorAllow').hidden, $('doorSetup').hidden], [true, true, true]);
-  drawDoor({ ...door, state: 'shut', unsafe: '9.0.0' }); assert.equal($('doorOn').checked, false); assert.ok($('doorText').textContent.includes('9.0.0'));
-  drawDoor({ ...door, state: 'closed', ready: false, setup: 'sudo x' }); assert.deepEqual([$('doorRest').hidden, $('doorSetup').hidden, $('doorCommand').textContent], [false, false, 'sudo x']);
-  drawDoor({ ...door, state: 'closed' }); assert.equal($('doorRest').hidden, true);
-  $('doorOn').checked = true; $('doorOn').onchange(); assert.equal($('doorOn').checked, false, 'it asks first'); closeAsk();
-  // An invite is only a code while the door is shut. Opening it turns the same one into a link.
-  showInvite({ id: 'n1', code: 'ABCD-EFGH-JKMN', link: null, helpers: [{ id: 'n1', name: 'sam', invite_until: Date.now() + 1e8 }] });
-  assert.deepEqual([$('inviteLink').hidden, $('inviteCodeShown').textContent], [false, 'ABCD-EFGH-JKMN']);
-  $('inviteLink').onclick(); closeAsk();
-  drawDoor({ ...door, state: 'open', host: 'a.ts.net:443' }); assert.deepEqual([$('inviteLink').hidden, $('inviteCodeShown').textContent], [true, 'https://a.ts.net/#join=ABCD-EFGH-JKMN']);
-  drawDoor({ ...door, state: 'closed' }); $('inviteBox').hidden = true; invitedNow = '';
+  // An invite opens the friends' address by itself, after a yes, and says what it's waiting for.
+  {
+  const door = { state: 'closed', ready: true, host: null, link: null, unsafe: null, error: null, setup: '' }, real = api, asked = [];
+  let doorSays = door, invited = [];
+  api = async (path, body) => {
+    if (path === '/api/door') { asked.push(body.do); if (body.do === 'on') doorSays = { ...door, state: 'waiting', link: 'https://login.tailscale.com/x' }; return doorSays; }
+    if (path !== '/api/helpers') return real(path, body);
+    asked.push(body.do);
+    invited = body.do === 'remove' ? [] : [{ id: 'n1', name: 'sam', role: 'viewer', invited: true, invite_until: Date.now() + 1e8 }];
+    return { code: 'ABCD-EFGH-JKMN', link: doorSays.host ? 'https://' + doorSays.host + '/#join=ABCD-EFGH-JKMN' : null, id: 'n1', helpers: invited };
+  };
+  const shows = () => ['inviteBox', 'inviteCodeLine', 'doorAllow', 'doorSetup', 'doorAgain', 'reach'].filter((id) => !$(id).hidden && (id === 'reach' || !$('inviteBox').hidden));
+  const wait = async () => { for (let k = 0; k < 6; k++) await new Promise((done) => setTimeout(done)); };
+  drawHelpers({ helpers: [] }); drawDoor(door); assert.deepEqual(shows(), [], 'nobody invited, nothing to say');
+  await invite('sam', { do: 'add' }); assert.deepEqual([asked.join(), $('confirm').open, $('confirmLater').hidden], ['status', true, false], 'it asks before anything happens');
+  closeAsk(); assert.deepEqual(shows(), []);
+  await invite('sam', { do: 'add' }); $('confirmYes').onclick(); await wait();
+  assert.deepEqual([asked.join(), shows().join()], ['status,status,add,status,on', 'inviteBox,doorAllow'], 'tailscale wants a yes too');
+  drawDoor({ ...door, state: 'open', host: 'a.ts.net:443' });
+  assert.deepEqual([$('inviteCodeShown').textContent, shows().join()], ['https://a.ts.net/#join=ABCD-EFGH-JKMN', 'inviteBox,inviteCodeLine,reach'], 'the same code, as a link');
+  drawDoor({ ...door, state: 'busy' }); inviting = null; doorSays = { ...door, ready: false, setup: 'sudo x' }; asked.length = 0;
+  await openDoor({ id: 'n1', name: 'sam', code: 'ABCD-EFGH-JKMN' }); assert.deepEqual([shows().join(), $('doorCommand').textContent, asked.join()], ['inviteBox,doorSetup', 'sudo x', 'status'], 'without tailscale it says what to do');
+  doorSays = door; await loadDoor(); assert.equal(asked.join(), 'status,status,on', 'and goes on by itself once that is done');
+  drawDoor({ ...door, state: 'failed', error: 'no luck' }); assert.deepEqual([shows().join(), $('inviteText').textContent], ['inviteBox,doorAgain', 'no luck']);
+  drawHelpers({ helpers: [] }); assert.deepEqual(shows(), [], 'cancelled');
+  // People from before, with the address closed: it stays closed until the owner says yes.
+  asked.length = 0; doorSays = door; drawDoor(door); drawHelpers({ helpers: [{ id: 'o1', name: 'old', role: 'viewer', joined: 1 }] }); await loadDoor();
+  assert.deepEqual([shows().join(), asked.join(), $('reachPress').textContent], ['reach', 'status', 'let them in from anywhere']);
+  $('reachPress').onclick(); assert.equal($('confirm').open, true); closeAsk(); assert.equal(asked.join(), 'status');
+  drawDoor({ ...door, unsafe: '9.0.0' }); assert.deepEqual([$('reachPress').hidden, $('reachText').textContent.includes('9.0.0')], [true, true]);
+  // At home a code is enough, and nothing opens.
+  asked.length = 0; doorSays = { ...door, unsafe: '9.0.0' }; await invite('sam', { do: 'add' }); assert.equal($('confirm').open, false, 'an urgent update goes first'); $('problem').hidden = true;
+  drawDoor(door); doorSays = door; await invite('sam', { do: 'add' }); $('confirmLater').onclick(); await wait();
+  assert.deepEqual([$('inviteCodeShown').textContent, asked.includes('on')], ['ABCD-EFGH-JKMN', false]);
+  clearTimeout(doorTimer); api = real; drawHelpers({ helpers: [] });
+  }
 
   drawAlerts({ devices: [] }); assert.deepEqual([$('devicesMore').hidden, $('devices').hidden], [true, true]);
   drawAlerts({ devices: [{ id: 'a', name: 'iphone', time: 1 }, { id: 'b', name: 'pc', time: 1 }] });
@@ -413,7 +436,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.equal($('someOffMore').textContent, '2 mods are off');
   $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
   $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
-  assert.equal($('doorBox').closest('.inside').id, 'helpersRest', 'the switch for the links is where the people are');
+  assert.equal($('reach').closest('.inside').id, 'helpersRest', 'the address for people is where the people are');
   $('helperRole').value = 'viewer'; $('helperRole').onchange(); assert.match($('roleNote').textContent, /^viewers/);
 
   // In the Windows app, the app says how its notifications are set, and catches the links that change that.

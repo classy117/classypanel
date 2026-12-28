@@ -580,25 +580,15 @@
             </form>
             <p id="roleNote" class="small"></p>
             <div id="inviteBox" class="invite" hidden>
-              <p id="inviteText"></p>
-              <div class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
-              <button id="inviteLink" class="btn small" type="button">make it a link instead</button>
-              <button id="inviteCancel" class="plain words" type="button">cancel it</button>
+              <p id="inviteText" role="status"></p>
+              <div id="inviteCodeLine" class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
+              <a id="doorAllow" class="btn solid small" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>
+              <div id="doorSetup" hidden><code id="doorCommand"></code><button id="doorCommandCopy" class="btn small" type="button">copy</button></div>
+              <button id="doorAgain" class="btn small" type="button" hidden>try again</button>
+              <div class="ends"><button id="inviteDone" class="plain words" type="button">done</button><button id="inviteCancel" class="plain words" type="button">cancel it</button></div>
             </div>
+            <p id="reach" class="small" hidden><span id="reachText"></span> <button id="reachPress" class="plain words" type="button"></button></p>
             </div>
-        </div>
-        </section>
-        <section>
-        <h3>invite links</h3>
-        <div class="glass list">
-        <section id="doorBox" class="part owner-only">
-        <h3><label class="folder plainly"><span>people you invite can open this panel from anywhere<small id="doorSum">off. invites only work on your home network, or on your tailscale.</small></span><input id="doorOn" type="checkbox" role="switch" class="switch-box" aria-label="people you invite can open this panel from anywhere" aria-describedby="doorSum"></label></h3>
-        <div id="doorRest" class="pad" hidden>
-          <p id="doorText"></p>
-          <a id="doorAllow" class="btn solid small" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>
-          <div id="doorSetup" class="code" hidden><code id="doorCommand"></code><button id="doorCommandCopy" class="btn small" type="button">copy</button></div>
-        </div>
-      </section>
         </div>
         </section>
         </div>

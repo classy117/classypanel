@@ -1,5 +1,11 @@
 # Patch notes
 
+## 2.5.0: Just invite them (2026-12-28)
+- Changed: inviting someone to help you run the server is one step. You press "invite" and get a link that works from anywhere. The first time, the panel asks if it may open an address on the internet for that. The switch for it is gone.
+- Improved: if tailscale isn't set up yet, or still wants your yes, the invite says what to do, and the link shows up by itself after that.
+- Improved: the address closes by itself when nobody has access any more and no invite is waiting. You can also close it yourself, under the list of people.
+- Kept: if the address was closed, this update doesn't open it. "let them in from anywhere" under the list does, after a yes. For someone at your home there's still a code.
+
 ## 2.4.5: Tidier (2026-12-28)
 - Changed: removing a mod or a plugin removes its settings too, at the same restart. A plugin's own data goes with it. All of it waits in the trash, so putting the mod back brings its settings back. Updating a mod or turning it off keeps them, and so does anything the panel can't match to that mod for sure. What a mod did in your world stays.
 - Removed: "other settings files" on the game page. You only see settings of what you have installed, in the menu next to each. On paper, its own settings have a button under the plugins.

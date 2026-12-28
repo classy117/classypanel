@@ -6633,6 +6633,41 @@ class DoorTest(unittest.TestCase):
         self.assertEqual((answer["state"], answer["unsafe"], answer["host"]), ("shut", "99.0.0", None))
         self.assertIn("update classypanel to 99.0.0", self.ask("/api/door", {"do": "on"})[1]["error"])
 
+    def answered(self):
+        """What the panel asked door.sh to do, or None."""
+        try:
+            with open(os.path.join(self.dir, "door-answer.json")) as f:
+                return json.load(f)["do"]
+        except FileNotFoundError:
+            return None
+
+    def test_it_closes_once_nobody_has_access(self):
+        ids = [self.link(name, "viewer")[1] for name in ("riley", "sam")]
+        self.ask("/api/helpers", {"do": "remove", "id": ids[0]})
+        self.assertIsNone(self.answered())  # sam's invite still waits
+        self.ask("/api/helpers", {"do": "remove", "id": ids[1]})
+        self.assertEqual(self.answered(), "off")
+
+    def test_it_only_opens_for_someone(self):
+        os.remove(os.path.join(self.dir, "door.json"))
+        self.assertIn("invite someone first", self.ask("/api/door", {"do": "on"})[1]["error"])
+        self.ask("/api/helpers", {"do": "add", "name": "riley", "role": "viewer"})
+        self.assertIsNone(self.answered())  # an invite alone opens nothing
+        self.assertEqual(self.ask("/api/door", {"do": "on"})[0], 200)
+        self.assertEqual(self.answered(), "on")
+
+    def test_an_invite_that_ran_out_keeps_nothing_open(self):
+        self.stop()
+        self.put("helpers.json", json.dumps({"aa": {"name": "late", "role": "viewer", "invite": "x", "invite_until": time.time() - 5}}))
+        with open(os.path.join(self.dir, "config")) as f:
+            self.put("config", json.dumps({**json.load(f), "watch_seconds": 0.05}))
+        self.launch()
+        for _ in range(100):
+            if self.answered():
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.answered(), "off")
+
     def test_the_switch(self):
         self.assertEqual(self.ask("/api/door", {"do": "status"})[1]["state"], "open")
         self.assertEqual(self.ask("/api/door", {"do": "off"})[0], 200)

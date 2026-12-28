@@ -1043,7 +1043,8 @@ dialog[open]::backdrop{opacity:0}
 #helperForm{display:flex;gap:10px}
 #helperNew{flex:1;min-width:0;min-height:44px;padding:0 16px}
 #helperForm .pop{flex:none}
-.invite{margin-top:16px;padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
+#helperForm[hidden]{display:none}
+.invite{padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
 .invite p{margin:0 0 10px;font-size:14px;color:var(--soft)}
 .invite .code{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .invite code{font:600 20px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink);text-transform:none}
@@ -1053,8 +1054,9 @@ p.small:empty{display:none}
 .login .others .words{color:var(--dim);font-size:14px}
 .invite.long .code{flex-direction:column;align-items:flex-start}
 .invite.long code{font:400 14px/1.5 var(--mono);letter-spacing:0;overflow-wrap:anywhere}
-.invite #inviteLink{display:block;margin:14px 0 0}
-.invite>.words{margin:12px 0 0;font-size:14px;color:var(--dim)}
+.invite .ends{display:flex;gap:18px;margin-top:12px}
+.invite .ends:not(:has(button:not([hidden]))){display:none}
+.invite .ends .words{margin:0;font-size:14px;color:var(--dim)}
 /* a friend's first visit, and the owner's switch for it */
 .login .ways{display:grid;gap:12px}
 .login .ways .words{justify-self:center;margin:4px 0 0;font-size:14px;color:var(--dim)}
@@ -1066,11 +1068,8 @@ p.small:empty{display:none}
 #friendHello,#friendText{text-transform:none}
 #friendAppLink,#doorAllow{display:inline-flex;align-items:center;justify-content:center;width:fit-content;text-decoration:none}
 #friendAppLink{justify-self:center;color:var(--ink)}
-#doorRest{padding-top:0;font-size:14px;color:var(--soft)}
-#doorRest .btn{margin-top:12px}
-#doorSetup{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
-#doorSetup .btn{margin-top:0}
-#doorSetup code{font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
+#doorSetup{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.invite #doorSetup code{letter-spacing:0;color:var(--soft);font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
 :is([data-console=no],[data-role=viewer]) #stop,[data-console=no] #commandForm{display:none!important}
 #whoami{color:var(--dim)}
 @media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}

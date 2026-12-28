@@ -27,8 +27,8 @@ The newest release. Fixes come as a new one, offered in settings under "updates"
 
 - The panel answers on this computer only. Reaching it from elsewhere goes through Tailscale, an SSH tunnel or
   Cloudflare Access, which you set up yourself.
-- If the owner lets friends in from anywhere, one address is on the internet, where only helpers can sign in. A separate
-  program without network, files or rights stands in front of it.
+- If the owner invites someone and says yes to the internet, one address is open there, where only helpers can sign in. A
+  separate program without network, files or rights stands in front of it. It closes when nobody has access any more.
 - If the owner lets players in from anywhere, `router.py` asks the router to send the game's own ports here. It only reaches the home
   network, and refuses the panel's port and the consoles' ports, whoever asks.
 - It runs as its own limited user, and can start only the few jobs listed in `deploy/50-classypanel.rules`.

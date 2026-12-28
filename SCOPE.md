@@ -13,7 +13,7 @@ they can run from their PC and their phone, with backups they can trust.
 - **Project Zomboid:** build 42, on the same pages as Minecraft: players, mods and maps from the Steam Workshop, settings, saves and
   backups. A new panel builds the server from its zomboid tab (since 1.52.0). Complete, played on and tested since 2.0.0.
 - **People:** one owner, plus helpers with a role: moderator (chat, players, start and restart) or viewer
-  (since 1.26.0). They join from anywhere with one link and a passkey, if the owner turns that on (since 1.34.0).
+  (since 1.26.0). They join from anywhere with one link and a passkey, once the owner says yes to that with an invite (since 1.34.0).
 - **First visit:** install.sh offers Tailscale and ends with an address and a one-time code, no SSH tunnel (since 1.33.0).
 - **Install:** one command that installs classypanel and either builds a new server or adopts an existing one.
   Then a first-run page: owner account, server type and version, memory, backup times. Building a new Fabric or

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Opens or closes the friends' door: an address on the internet where the helpers you invited can sign in to the panel,
-# and nobody else. classypanel-door-switch.service runs this as root when the owner presses the switch on the settings
-# page; the panel itself can only start that unit. By hand:
-#   sudo /opt/classypanel/door.sh on      open it. Tailscale has to be set up already: deploy/tailscale.sh
+# and nobody else. classypanel-door-switch.service runs this as root when the owner says yes to that with an invite, and
+# when nobody has access any more; the panel itself can only start that unit. By hand:
+#   sudo /opt/classypanel/door.sh on      open it. Tailscale has to be set up already: deploy/tailscale.sh. The panel
+#                                         closes it again if nobody is invited
 #   sudo /opt/classypanel/door.sh off     close it. Your helpers keep their accounts
 # What it changes: starts or stops classypanel-door.socket, turns Tailscale's Funnel on or off for port 8443 of this
 # computer, and writes what's what to /var/lib/classypanel/door.json, which the panel reads. The first time, Tailscale

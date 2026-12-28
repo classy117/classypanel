@@ -1345,12 +1345,13 @@ class Panel:
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
             note(None, f"removed {helper['name']}")
+            self.shut_if_empty()
             return {"helpers": self.helper_list()}
         raise Problem("bad request", 400)
 
     def invite_link(self, code):
         """The link that lets someone in, when the friends' door is open. What's after the # stays in their browser."""
-        host = self.door_host()
+        host = None if self.door_busy() else self.door_host()  # it may be closing right now
         return f"https://{host.removesuffix(':443')}/#join={code}" if host else None
 
     def forget_two_step(self, who):
@@ -1974,6 +1975,10 @@ class Panel:
                     except Exception as error:
                         print(f"{work.__name__}: {error!r}", file=sys.stderr, flush=True)
             try:
+                self.shut_if_empty()
+            except Exception as error:
+                print(f"friends' door: {error!r}", file=sys.stderr, flush=True)
+            try:
                 listening = time.monotonic() - self.asked_alerts < ASKED_LATELY  # an app asks for them itself
                 if self.devices or listening:
                     found = self.troubles()
@@ -2408,6 +2413,9 @@ class Panel:
         host = str(found.get("host"))
         return host if found.get("state") == "open" and DOOR_HOST.fullmatch(host) and not self.door_unsafe() else None
 
+    def door_busy(self):
+        return unit_info(DOOR_UNIT).get("ActiveState") in ("activating", "active")
+
     def switch_door(self, on):
         path = os.path.join(os.path.dirname(SESSION_FILE), "door-answer.json")
         with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
@@ -2416,14 +2424,16 @@ class Panel:
         unit_action("start", DOOR_UNIT)
 
     def door(self, body):
-        """The owner's switch for the friends' door: status, on or off."""
+        """The friends' door, for the owner: status, on (the page asks that with the first invite) or off."""
         what = body.get("do")
         if what not in ("status", "on", "off"):
             raise Problem("bad request", 400)
         if what != "status":
-            if unit_info(DOOR_UNIT).get("ActiveState") in ("activating", "active"):
+            if self.door_busy():
                 raise Problem("it's still busy with the last change. try again in a moment.", 409)
             if what == "on":
+                if not self.anyone_invited():
+                    raise Problem("invite someone first. the address is only there for people you invited.", 409)
                 if self.door_unsafe():
                     raise Problem(f"update classypanel to {self.door_unsafe()} first. it fixes something that matters for this.", 409)
                 if not self.tailnet_hosts:
@@ -2431,7 +2441,7 @@ class Panel:
             self.switch_door(what == "on")
             note(None, "opened the friends' door" if what == "on" else "closed the friends' door")
             time.sleep(0.3)
-        found, busy = self.door_file(), unit_info(DOOR_UNIT).get("ActiveState") in ("activating", "active")
+        found, busy = self.door_file(), self.door_busy()
         state = found.get("state") if found.get("state") in ("open", "waiting", "failed") else "closed"
         if busy and state != "waiting":
             state = "busy"
@@ -2446,10 +2456,21 @@ class Panel:
 
     def shut_if_unsafe(self):
         """A newer classypanel fixes something urgent, so the door closes by itself. The panel refuses everyone there meanwhile."""
-        if self.door_unsafe() and self.door_file().get("state") == "open" and unit_info(DOOR_UNIT).get("ActiveState") not in ("activating", "active"):
+        if self.door_unsafe() and self.door_file().get("state") == "open" and not self.door_busy():
             self.switch_door(False)
             note(None, f"closed the friends' door until classypanel is updated to {self.door_unsafe()}", True)
             self.push("door", "The friends' door closed itself", f"classypanel {self.door_unsafe()} fixes something urgent. Update the panel, then let friends in again.")
+
+    def anyone_invited(self):
+        """Does anyone but the owner have access, or an invite that still works?"""
+        with self.lock:
+            return any(h["joined"] or not h["expired"] for h in self.helper_list())
+
+    def shut_if_empty(self):
+        """Nobody has access any more, so nobody needs the friends' door. The next invite opens it again, after a yes."""
+        if self.door_file().get("state") == "open" and not self.anyone_invited() and not self.door_busy():
+            self.switch_door(False)
+            note(None, "closed the friends' door, because nobody has access any more", True)
 
     def murmur(self, text, say=lambda text: note(None, text, True)):
         """Something strangers can cause as often as they like, so the logs only get it now and then."""

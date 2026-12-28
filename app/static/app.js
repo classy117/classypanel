@@ -170,9 +170,9 @@ function toast(text, color) {
 }
 // Small signs of life: a tick on a button that just did its work, a shake for a wrong password, a pulse when the server is up, and faces
 // that come and go. Each one answers something, plays once, and is left out for who asks their device for less motion.
-function moves(what, frames, time, then, easing) {
+function moves(what, frames, time, then, easing, id = '') {
   if (calm.matches || !what.animate) return then && then();
-  const one = what.animate(frames, { duration: time, easing: easing || 'cubic-bezier(.2,.7,.2,1)' });
+  const one = what.animate(frames, { id, duration: time, easing: easing || 'cubic-bezier(.2,.7,.2,1)' });
   if (then) one.onfinish = one.oncancel = then;
 }
 function ticked(button) {
@@ -578,6 +578,7 @@ function buttons() {
   }
   feelable([$('start'), $('restart'), $('stop')]);  // new words replace what was in a button
   drawWaits(now);
+  drawCrash(now);
   drawNobody();
   $('command').disabled = $('send').disabled = $('chatText').disabled = $('chatSend').disabled = !last.console || s !== 'online';
   if ($('command').disabled) hideHints();
@@ -681,7 +682,7 @@ function idle() {
   return !busy && !dirty() && !$('command').value && !$('chatText').value && !$('confirm').open && !$('notes').open && $('problem').hidden && !document.querySelector('.busy');
 }
 
-let tabs = null, tabShown = '';
+let tabs = null, tabShown = '', tabRow = '';
 function showTab(id) {
   if (!tabs || id === tabShown) return;
   tabShown = id;
@@ -703,6 +704,7 @@ function drawMe(me) {
 function draw(data) {
   if (outdated(data) && renew()) return;
   drawMe(data.me);
+  if (!data.servers.some((s) => s.id === data.id)) return switchTo(data.servers[0].id);  // the one this device was on is hidden now
   if ($('version').textContent !== 'version ' + data.version) {
     $('version').textContent = 'version ' + data.version;
     const before = localStorage.getItem('version');
@@ -724,7 +726,12 @@ function draw(data) {
   $('login').hidden = true;
   $('panel').hidden = false;
   $('offline').hidden = true;
-  if (!tabs || tabs.names.length !== data.servers.length) {
+  const row = data.servers.map((s) => s.id + ' ' + s.tab).join();
+  if (row !== tabRow) {
+    if (tabRow) moves($('tabs'), [{ opacity: 0 }, { opacity: 1 }], 220);
+    tabRow = row;
+    $('tabs').hidden = data.servers.length < 2;  // with one game there's nothing to choose
+
     const slider = make('i', 'slider');
     slider.hidden = true;
     slider.setAttribute('aria-hidden', 'true');
@@ -743,6 +750,7 @@ function draw(data) {
   setText('name', data.name);
   setText('groupServer', data.name);
   setText('missingName', data.name);
+  drawChoose(data);
   if (!data.installed) return drawBuilding(data.building);
 
   const online = data.status === 'online';
@@ -857,6 +865,7 @@ function switchTo(id) {
   closeModSet();
   hideOld(true);
   historyAt = 0;
+  showJoin(false);
   wasOffline = extras = power = saving = null;
   current = id;
   showTab(id);  // right away, not once the server answers
@@ -955,45 +964,77 @@ $('times').onchange = async () => {
   }
 };
 
-// How much memory the game gets. It's Java's, so it only changes when the game starts. The guide's numbers are from hosting companies'
-// measurements and advice in 2026, so they're only a start: for whom, from, and to, in gb.
-const MEMORY_GUIDE = {
-  minecraft: [['a few friends, no mods', 2, 4], ['up to 20 players, or some mods', 4, 6], ['a modpack with a few friends', 6, 8], ['heavily modded, lots of active players', 10, 16]],
-  zomboid: [['a few friends, no mods', 3, 5], ['up to 10 players, or some mods', 6, 8], ['up to 20 players, or many mods', 8, 12], ['heavily modded, lots of active players', 12, 16]],
+// How much memory the game gets. It's Java's, so it only changes when the game starts. What an amount is good for is from hosting companies'
+// measurements and advice in 2026, so it's only a start: from how many gb on, and for whom.
+const MEMORY_GOOD = {
+  minecraft: [[0, 'too little for most servers.'], [2, 'good for a few friends without mods.'], [4, 'good for up to 20 players, or some mods.'], [6, 'good for a modpack with a few friends.'], [10, 'good for a big modpack, or lots of players.'], [17, 'more than almost any server needs.']],
+  zomboid: [[0, 'too little for most servers.'], [3, 'good for a few friends without mods.'], [6, 'good for up to 10 players, or some mods.'], [8, 'good for up to 20 players, or many mods.'], [12, 'good for lots of mods and players.'], [17, 'more than almost any server needs.']],
 };
+const goodFor = (id, gb) => (MEMORY_GOOD[id] || MEMORY_GOOD.minecraft).findLast(([from]) => gb >= from)[1];
 let space = null;  // this computer's memory, with every server in it: see memory_room() in panel.py
-const KINDS_OF_ROOM = ['one', 'two', 'three'];
-const roomParts = (now, on = () => true) => [{ name: 'this pc itself', size: now.system, kind: 'system' }, ...now.servers.map((one, i) => ({ name: one.name, note: one.on ? 'on now' : 'off now', size: one.most, kind: KINDS_OF_ROOM[Math.min(i, 2)], id: one.id }))
-  .filter((one) => one.size && on(one.id))];
-const gbs = (n) => +(n / 2 ** 30).toFixed(1) + ' gb';
-const tooMuch = (parts, total) => { const over = parts.reduce((sum, part) => sum + part.size, 0) - total; return over > 0 ? Math.max(over, 2 ** 30 / 10) : 0; };
-// What everything needs, one line each and all on the same scale, and then together. The gray in each line is what this pc has left, and what's past the mark doesn't fit.
-function roomLines(parts, total) {
-  const sum = parts.reduce((all, part) => all + part.size, 0), whole = Math.max(total, sum), over = tooMuch(parts, total), box = make('div', 'needs'), list = make('ul');
-  const line = (name, note, size, pieces, kind) => {
-    const row = make('li', kind), what = make('span', 'what', name), bar = make('i', 'bar');
-    if (note) what.append(make('small', '', note));
-    bar.setAttribute('aria-hidden', 'true');
-    let left = total;
-    bar.append(stripOf(pieces.map((part) => { const fits = Math.min(part.size, left); left -= fits; return [part.kind, fits / total]; })));
-    if (size > total) {
-      const past = make('b', 'past');
-      past.style.width = `calc(${(size - total) / whole * 100}% - 2px)`;
-      bar.append(past);
-    }
-    row.append(what, make('span', 'much', gbs(size)), bar);
-    list.append(row);
-    row.style.setProperty('--row', list.children.length + 1);
-  };
-  box.style.setProperty('--end', total / whole * 100 + '%');
-  for (const part of parts) line(part.name, part.note, part.size, [part]);
-  line('together', '', sum, parts, 'sum');
-  const last = make('li', over ? 'over' : 'spare');
-  last.append(make('span', '', over ? gbs(over) + ' too much' : gbs(total - sum) + ' to spare'));
-  last.style.setProperty('--row', parts.length + 3);
-  list.append(last);
-  box.append(make('p', '', 'this pc has ' + gbs(total)), list);
-  return box;
+const GB = 2 ** 30;
+const extra = (id, gb) => (id === 'zomboid' ? 2 : gb * .1 + 300 / 1024);  // what running the game takes besides, in gb, as room.py counts it
+// This computer's memory in blocks of 1 gb, like on the overview: each server has its own line, and so do this computer and what's free.
+// "set" is what someone chose for a server. The bit that Java takes on top is counted with the computer, so 8 gb is always 8 blocks.
+function roomOf(now, about, set, here = () => true) {
+  const servers = now.servers.filter((one) => one.most && here(one)).map((one) => {
+    const mine = one.id === about && set, gb = mine || one.set || one.most / GB;
+    return { id: one.id, name: one.name, gb, more: mine ? extra(one.id, set) : Math.max(0, one.most / GB - gb) };
+  });
+  servers.sort((a, b) => (b.id === about) - (a.id === about));
+  const total = now.total / GB, sold = [2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128, 192, 256, 384, 512].find((gb) => gb >= total);
+  const size = sold && total >= sold * .9 ? sold : Math.ceil(total);  // what's sold as 16 gb says a bit less, because the hardware keeps some
+  const wants = (list) => now.system / GB + list.reduce((sum, one) => sum + one.gb + one.more, 0), left = total - wants(servers);
+  return { servers, size, left, own: size - servers.reduce((sum, one) => sum + one.gb, 0) - left, alone: total - wants(servers.filter((one) => one.id === about)) };
+}
+// What to do if it doesn't fit. If it does, the blocks that are free say it.
+function roomSays(room) {
+  const much = (n) => +Math.max(.1, n).toFixed(1) + ' gb';
+  if (room.left >= 0) return [];
+  if (room.alone < 0) return [much(-room.alone) + ' more than this pc has.', 'give it less, or the game may stop by itself.'];
+  return room.servers.length > 2 ? ['they can\'t all be on at once.', 'together they\'re ' + much(-room.left) + ' too much.'] : ['only one can be on at a time.', 'both together are ' + much(-room.left) + ' too much.'];
+}
+const roomLines = (room) => [...room.servers.map((one, i) => ({ kind: i ? 'two' : 'one', name: one.name, gb: one.gb, over: i ? 0 : Math.max(0, -room.left) })),
+  { kind: 'two', name: 'the pc itself', gb: room.own }, { kind: 'free', name: 'free to allocate', gb: Math.max(0, room.left) }];
+// The lines stay on the page, so a change can be seen: a block leaves what's free, and comes in at the server.
+function drawBlocks(box, room, words = roomSays(room)) {
+  const lines = roomLines(room), across = room.size > 8 ? 16 : 8, key = [room.size, ...lines.map((line) => line.name)].join();
+  let per = 1;
+  while (room.size / per > 32) per *= 2;
+  const first = box.dataset.key !== key;
+  if (first) {
+    box.dataset.key = key;
+    const head = make('p', 'blocks-head', 'this pc has ' + room.size + ' gb' + (per > 1 ? '. one block is ' + per + ' gb' : '')), list = make('ul', 'blocks');
+    list.style.setProperty('--across', across);
+    list.append(...lines.map((line) => {
+      const row = make('li', line.kind), cells = make('span', 'cells');
+      cells.setAttribute('aria-hidden', 'true');
+      row.append(make('span', 'whose', line.name), make('span', 'much'), cells);
+      return row;
+    }));
+    const said = make('p', 'fits');
+    said.setAttribute('role', 'status');
+    box.replaceChildren(head, list, said);
+  }
+  lines.forEach((line, i) => {
+    const [, much, cells] = box.children[1].children[i].children, count = line.gb < .05 ? 0 : Math.ceil(line.gb / per - .01), turn = [];
+    cells.hidden = !count;
+    box.children[1].children[i].hidden = line.kind === 'free' && !line.gb;  // then the words under it say how much is missing
+    much.textContent = +line.gb.toFixed(1) + ' gb';
+    while (cells.children.length < Math.max(across, Math.ceil(count / across) * across)) { const cell = make('b'); cell.append(make('i')); cells.append(cell); }
+    [...cells.children].forEach((cell, n) => {
+      const there = n < count, was = cell.classList.contains('there');
+      cell.hidden = n >= across && Math.floor(n / across) > Math.floor((Math.max(count, 1) - 1) / across);
+      if (there !== was) turn[there ? 'push' : 'unshift'](cell);
+      cell.classList.toggle('there', there);
+      cell.classList.toggle('near', there && line.over > .01 && (n + 1) * per > line.gb - line.over + .01);
+      if (there) cell.children[0].style.width = Math.min(1, line.gb / per - n) * 100 + '%';
+    });
+    turn.forEach((cell, n) => { cell.style.transitionDelay = first ? '' : Math.round(Math.min(60, 300 / turn.length) * n) + 'ms'; });
+  });
+  const said = box.children[2], [loud = '', ...rest] = words, text = [loud, ...rest].join(' ');
+  said.hidden = !text;
+  if (said.textContent !== text) said.replaceChildren(make('strong', '', loud), rest.length ? ' ' + rest.join(' ') : '');
 }
 const both = (list) => list.join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function lookSpace() {
@@ -1003,51 +1044,65 @@ async function lookSpace() {
     if (id === current) { space = now; drawMemory(last.memory); }
   } catch (error) { if (error.status === 401) failed(error); }
 }
-function drawSpace() {
-  $('memoryRoom').hidden = $('memoryHave').hidden = !space;
-  if (!space) return;
-  const parts = roomParts(space), games = parts.slice(1), over = tooMuch(parts, space.total), two = games.length === 2, many = games.length > 1;
-  setText('memoryHave', !games.length ? 'this pc has ' + gbs(space.total) : over ? (many ? (two ? 'both servers' : 'all servers') + ' together don\'t fit on this pc' : games[0].name + ' can use more than this pc has') :
-    (two ? 'both servers fit' : many ? 'all servers fit' : games[0].name + ' fits') + ' on this pc');
-  $('memoryNeeds').replaceChildren(roomLines(parts, space.total));
-  setText('memoryBoth', gbs(space.free) + ' is free right now.' + (!over ? '' : many ? (space.enough ? ' to run ' + (two ? 'both' : 'all of them') + ', this pc would need ' + space.enough + ' gb.' : '') +
-    (space.servers.every((one) => one.on) ? ' they\'re ' + (two ? 'both' : 'all') + ' on now, and that works until they need it all at once.' : ' if you start one while it doesn\'t fit, the panel asks what to turn off.') :
-    ' give the game less, or it may stop by itself.'));
-}
-const onTop = (gb) => (last.id === 'zomboid' ? 2 : gb * .1 + .3);  // what running the game takes besides, as room.py counts it
-function drawGuide(m) {
-  const rows = MEMORY_GUIDE[last.id] || MEMORY_GUIDE.minecraft, least = (gb) => (gb + onTop(gb)) * 2 ** 30;
-  const near = rows.reduce((best, row, i) => (m.chosen >= row[1] ? i : best), 0);
-  $('memoryGuide').replaceChildren(...rows.map(([who, from, to], i) => {
-    const row = make('div', 'item'), text = make('div'), fits = !space || space.system + least(from) <= space.total;
-    text.append(make('div', 'title', who));
-    if (i === near) text.append(make('small', '', m.chosen < from ? 'closest to yours. you have ' + m.chosen + ' gb.' : 'closest to yours.'));
-    else if (!fits) text.append(make('small', '', 'more than this pc has.'));
-    row.append(text, make('span', fits ? 'amount' : 'amount off', from + ' to ' + to + ' gb'));
-    return row;
-  }));
-}
+// The most this server can get while the others are off: they can take turns. What was set before may be more than that.
+const mostNow = (m) => { let most = m.most; while (space && most > m.least && space.system / GB + most + extra(last.id, most) > space.total / GB) most--; return most; };
+let wish = null;  // what's being chosen, until it's saved: the server, and how many gb
+const chosenNow = (m) => (wish && wish.id === current ? wish.gb : m.chosen);
 function drawMemory(m) {
-  const pick = $('memoryPick');
+  const gb = chosenNow(m), most = mostNow(m), full = gb >= most;
   setText('memorySum', m.chosen + ' gb.');
-  setText('memoryFor', last.name);
-  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - m.chosen) < 0.06;
-  if (partShown === 'memory') { drawSpace(); drawGuide(m); }
-  if (pick === document.activeElement || pick.disabled) return;  // not while it's being picked or saved
-  const choices = [...new Set([...Array.from({ length: Math.max(0, m.most - m.least + 1) }, (_, i) => m.least + i), m.chosen])].sort((a, b) => a - b);
-  if ([...pick.options].map((o) => o.value).join() !== choices.join()) pick.replaceChildren(...choices.map((n) => new Option(n + ' gb', String(n))));
-  pick.value = String(m.chosen);
-  const more = 'running ' + (last.id === 'zomboid' ? 'zomboid' : 'minecraft') + ' takes about ' + +onTop(m.chosen).toFixed(1) + ' gb on top of that', left = Math.max(0, m.total - m.chosen - onTop(m.chosen));
-  setText('memoryNote', 'the most the game can use. ' + more + (m.chosen > m.total * .75 ? ', and that leaves ' + +left.toFixed(1) + ' gb for the rest of this pc. it can get slow if that\'s not enough.' : '.'));
+  setText('memoryFor', last.name + ' gets');
+  setText('memoryGb', gb + ' gb');
+  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / GB - gb) < 0.06;
+  $('memoryLess').disabled = gb <= m.least;
+  $('memoryPlus').disabled = full;
+  setText('memoryGood', m.short && gb === m.chosen ? 'it\'s running out of memory. ' + (full ? 'this pc has no more to give, but fewer mods help.' : 'give it a bit more.')
+    : gb > most ? 'this pc can give it ' + most + ' gb at most.' : full ? 'that\'s the most this pc can give.' : goodFor(last.id, gb));
+  if (partShown !== 'memory') return;
+  $('memoryRoom').hidden = !space;
+  if (space) drawBlocks($('memoryRoom'), roomOf(space, current, gb));
+}
+// It moves right away, and it's saved a moment after the last press.
+function pickMemory(gb) {
+  const m = last.memory, id = current, to = Math.max(m.least, Math.min(mostNow(m), gb));
+  if (to === chosenNow(m)) return;
+  if (wish) clearTimeout(wish.timer);
+  wish = { id, gb: to, timer: setTimeout(() => keepMemory(id, to), 900) };
+  drawMemory(m);
+}
+async function keepMemory(id, gb) {
+  const mine = wish;
+  try {
+    if (id !== current || gb !== last.memory.chosen) {
+      const room = (await api('/api/' + id + '/memory', { gb })).room;
+      if (id === current) {
+        space = room || space;
+        last.memory.chosen = gb;
+        toast(last.memory.used ? gb + ' gb from the next restart on' : gb + ' gb from the next start on');
+      }
+    }
+  } catch (error) { failed(error); lookSpace(); }
+  if (wish === mine) wish = null;
+  if (last && last.memory && last.can?.includes('memory')) drawMemory(last.memory);
+}
+// One press is one gb. Holding it goes on.
+for (const [id, by] of [['memoryLess', -1], ['memoryPlus', 1]]) {
+  const button = $(id), step = () => { const now = chosenNow(last.memory); pickMemory(by < 0 ? Math.ceil(now) - 1 : Math.floor(now) + 1); };
+  let timer = 0, held = false;
+  const stop = () => { clearTimeout(timer); timer = 0; };
+  const again = () => { held = true; step(); timer = button.disabled ? 0 : setTimeout(again, 110); };
+  button.addEventListener('pointerdown', () => { held = false; stop(); timer = setTimeout(again, 450); });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, stop);
+  button.onclick = () => { if (!held) step(); held = false; };
 }
 // Another game is on, and this one doesn't fit next to it.
 function askRoom({ room: now, instead }) {
-  const off = both(instead.map((one) => one.name)), stays = now.servers.filter((one) => one.on || one.id === current).map((one) => one.id), parts = roomParts(now, (id) => stays.includes(id)).map((one) => ({ ...one, note: '' }));
-  const over = gbs(tooMuch(parts, now.total)), playing = instead.filter((one) => one.online), unsure = instead.filter((one) => one.online === null);
+  const off = both(instead.map((one) => one.name)), room = roomOf(now, current, 0, (one) => one.on || one.id === current);
+  const over = +Math.max(.1, -room.left).toFixed(1) + ' gb', playing = instead.filter((one) => one.online), unsure = instead.filter((one) => one.online === null);
   const who = playing.map((one) => (one.names.length ? both(one.names) + (one.names.length === 1 ? ' is' : ' are') : one.online + (one.online === 1 ? ' player is' : ' players are')) + ' playing on ' + one.name + ' and will get a countdown first.').join(' ');
   ask('turn off ' + off.replaceAll('?', '') + ' and start ' + last.name.replaceAll('?', '') + '? they don\'t fit together. ' + (who || (unsure.length ? off + ' doesn\'t say if anyone is playing.' : 'nobody is playing on ' + off + '.')) + ' its world is saved.',
     'turn off and start', () => run('start', { instead: instead.map((one) => one.id) }));
-  $('confirmBar').replaceChildren(roomLines(parts, now.total));
+  drawBlocks($('confirmBar'), room, []);
   $('confirmBar').hidden = false;
   if (last.me.role === 'owner' || last.me.console) return;
   $('confirmTitle').textContent = 'not enough memory for ' + last.name;  // they can't turn a server off, so there's nothing to say yes to
@@ -1055,19 +1110,6 @@ function askRoom({ room: now, instead }) {
   $('confirmYes').hidden = true;
   $('confirmNo').textContent = 'ok';
 }
-$('memoryPick').onchange = async () => {
-  const pick = $('memoryPick'), gb = Number(pick.value), on = last.memory.used;
-  pick.disabled = true;
-  try {
-    space = (await api('/api/' + current + '/memory', { gb })).room || space;
-    last.memory.chosen = gb;
-    toast(on ? gb + ' gb from the next restart on' : gb + ' gb from the next start on');
-  } catch (error) { failed(error); }
-  pick.disabled = false;
-  pick.blur();
-  drawMemory(last.memory);
-};
-
 // A restart every day or week. It waits until nobody is online, like "restart when empty".
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const planName = (plan) => 'every ' + (plan.day === null ? 'day' : DAYS[plan.day]) + ' at ' + hourName(plan.hour);
@@ -1092,6 +1134,261 @@ $('planDay').onchange = $('planHour').onchange = async () => {
   $('planDay').disabled = $('planHour').disabled = false;
   $('planDay').blur(); $('planHour').blur();
   drawPlan(last.restarts_at);
+};
+
+// ---------- the servers in the row at the top ----------
+// The icon at the end of the row opens a box where the owner hides, renames and orders them. Every line stays the same one while it changes, so its eye opens and it glides to its new place.
+let shelf = null, renaming = '', held = null;
+const shelfRows = new Map();
+async function arrange(body) {
+  try {
+    shelf = await api('/api/servers', body || {});
+    drawServers();
+    if (body) refresh();
+    return true;
+  } catch (error) { failed(error); drawServers(); return false; }
+}
+function serverRow(id) {
+  const line = make('div', 'item'), text = make('div'), name = make('button', 'plain title name'), small = make('small'), grip = make('button', 'plain grip'), look = anEye(), away = make('button', 'away');
+  const form = make('form'), input = make('input', 'called'), save = make('button', 'btn small', 'save');
+  name.type = grip.type = look.type = away.type = 'button';
+  const pencil = make('i');
+  pencil.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l1-4.2L16 4.8a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.7 18.5z"/></svg>';
+  name.append(make('span'), pencil);
+  grip.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h.01M15 6.5h.01M9 12h.01M15 12h.01M9 17.5h.01M15 17.5h.01"/></svg>';
+  grip.title = 'drag to move';
+  away.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+  Object.assign(input, { maxLength: 24, autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
+  save.type = 'submit';
+  form.append(input, save);
+  text.append(name, small);
+  line.append(grip, text, look, away, form);
+  const one = () => shelf.servers.find((s) => s.id === id), close = (back) => { renaming = ''; drawServers(); if (back) name.focus({ preventScroll: true }); };
+  name.onclick = () => { renaming = id; input.value = one().tab; drawServers(); input.focus(); input.select(); };
+  input.onkeydown = (event) => { if (event.key === 'Escape') { event.stopPropagation(); close(true); } };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (input.value.trim() === one().tab) return close(true);
+    spin(save, async () => { if (await arrange({ id, name: input.value })) { close(true); toast(input.value.trim() ? 'renamed' : 'it has its first name again'); } });
+  };
+  grip.onkeydown = (event) => {
+    const ids = shelfIds(), at = ids.indexOf(id), to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: ids.length - 1 }[event.key];
+    if (to === undefined || held) return;
+    event.preventDefault();
+    if (to !== at && to >= 0 && to < ids.length) putAt(id, to);
+  };
+  line.addEventListener('pointerdown', (event) => {  // a finger takes the handle, so that it can scroll everywhere else. a mouse can take any empty place on the line
+    if (event.button || held || renaming || shelfRows.size < 2 || !(grip.contains(event.target) || (event.pointerType === 'mouse' && !event.target.closest('button, input')))) return;
+    take(id, event);
+  });
+  look.onclick = () => showServer(one(), one().hidden);  // an eye and not a switch, or it would look like it turns the server off
+  away.onclick = () => removeServer(one());
+  return { line, name, small, grip, look, away, form, input };
+}
+// Dragging one: it follows the pointer, and the others make room. Nothing is moved in the page until it's let go.
+const shelfIds = () => [...$('serverList').children].map((line) => [...shelfRows].find(([, row]) => row.line === line)[0]);
+function take(id, event) {
+  const list = $('serverList'), box = $('rowBox'), { line } = shelfRows.get(id), lines = [...list.children], from = lines.indexOf(line), high = line.offsetHeight, places = lines.map((one) => [one.offsetTop, one.offsetHeight]);
+  const least = places[0][0] - places[from][0], last = places[lines.length - 1], most = last[0] + last[1] - places[from][0] - high, startY = event.clientY, startScroll = box.scrollTop;
+  let y = startY, to = from, frame = 0, before = performance.now();
+  const follow = () => {
+    const by = Math.max(least, Math.min(most, y - startY + box.scrollTop - startScroll)), top = places[from][0] + by;
+    line.style.transform = 'translateY(' + by + 'px)';
+    to = from;
+    lines.forEach((one, i) => {
+      if (i === from) return;
+      const middle = places[i][0] + places[i][1] / 2, away = i < from ? (top < middle ? high : 0) : (top + high > middle ? -high : 0);
+      if (away) to += i < from ? -1 : 1;
+      one.style.transform = away ? 'translateY(' + away + 'px)' : '';
+    });
+  };
+  const near = (now) => {  // a long list scrolls along at its ends
+    const area = box.getBoundingClientRect(), over = Math.max(0, y - area.bottom + 48) - Math.max(0, area.top + 48 - y), was = box.scrollTop;
+    if (over && held.moved) { box.scrollTop += Math.round(Math.sign(over) * Math.max(1, Math.min(48, Math.abs(over)) * Math.min(50, now - before) / 80)); if (box.scrollTop !== was) follow(); }
+    before = now;
+    frame = requestAnimationFrame(near);
+  };
+  const move = (next) => {
+    if (next.pointerId !== event.pointerId) return;
+    y = next.clientY;
+    if (!held.moved && Math.abs(y - startY) < 4) return;
+    if (!held.moved) { held.moved = true; list.classList.add('sorting'); line.classList.add('lifted'); }
+    follow();
+  };
+  const end = (keep) => {
+    cancelAnimationFrame(frame);
+    for (const [name, what] of Object.entries(on)) line.removeEventListener(name, what);
+    const { moved } = held;
+    held = null;
+    if (moved) { if (keep && to !== from) putAt(id, to); else drawServers(); }
+    list.classList.remove('sorting');
+    line.classList.remove('lifted');
+  };
+  const on = { pointermove: move, pointerup: (up) => up.pointerId === event.pointerId && end(true), pointercancel: (up) => up.pointerId === event.pointerId && end(false), lostpointercapture: () => end(false) };
+  held = { moved: false, drop: () => end(false) };
+  for (const [name, what] of Object.entries(on)) line.addEventListener(name, what);
+  line.setPointerCapture(event.pointerId);
+  frame = requestAnimationFrame(near);
+}
+let ordering = Promise.resolve(), orders = 0, lastRow = null;
+function putAt(id, to) {
+  const ids = shelfIds(), one = shelf.servers.find((s) => s.id === id), turn = ++orders;
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(to, 0, id);
+  lastRow ||= shelf;
+  shelf = { ...shelf, servers: [...ids.map((other) => shelf.servers.find((s) => s.id === other)), ...shelf.servers.filter((s) => !ids.includes(s.id))] };
+  const order = shelf.servers.map((s) => s.id);
+  drawServers();
+  setText('rowSays', one.tab + ', ' + (to + 1) + ' of ' + ids.length);
+  ordering = ordering.then(async () => {  // one after the other, and only the newest
+    if (turn !== orders) return;
+    try {
+      const answer = await api('/api/servers', { order });
+      lastRow = turn === orders ? null : answer;
+      if (lastRow) return;
+      shelf = answer;
+      refresh();
+    } catch (error) { if (turn !== orders) return; shelf = lastRow; lastRow = null; failed(error); }
+    if (!held) drawServers();
+  });
+}
+function drawServers() {
+  if (!shelf) return;
+  const all = shelf.servers.filter((one) => !one.removed && (one.installed || !one.hidden)), others = shelf.servers.filter((one) => !all.includes(one)), seen = all.filter((one) => !one.hidden), here = seen.filter((one) => one.installed), list = $('serverList');
+  $('serversSort').hidden = shelf.sorted || all.length < 2;
+  $('serverAdd').hidden = !others.length;
+  $('serverAdd').replaceChildren(...others.map((one) => {
+    const add = make('button', 'plain choice', one.installed ? 'add ' + one.tab + ' back' : 'add a ' + one.game + ' server');
+    add.type = 'button';
+    add.onclick = () => addServer(one);
+    return add;
+  }));
+  const focus = document.activeElement, topOf = (row) => row.line.getBoundingClientRect().top, was = new Map([...shelfRows].map(([id, row]) => [id, row.line.isConnected ? topOf(row) : null]));
+  for (const [id, row] of shelfRows) if (!all.some((one) => one.id === id)) { row.line.remove(); shelfRows.delete(id); }
+  all.forEach((one, i) => {
+    if (!shelfRows.has(one.id)) shelfRows.set(one.id, serverRow(one.id));
+    const row = shelfRows.get(one.id), only = !one.hidden && (here.length ? here.length === 1 && here[0] === one : seen.length === 1), called = one.name !== one.tab ? one.name : one.game !== one.tab ? one.game : '';
+    if (!list.children[i]) list.append(row.line); else if (list.children[i] !== row.line) list.children[i].before(row.line);
+    row.line.classList.toggle('renaming', renaming === one.id);
+    row.form.hidden = renaming !== one.id;
+    row.name.children[0].textContent = one.tab;
+    row.name.setAttribute('aria-label', 'Rename ' + one.tab);
+    row.small.className = stopFirst === one.id && one.on ? 'wait' : '';
+    row.small.textContent = row.small.className ? 'stop it first, then remove it' : !one.installed ? 'not set up yet' : one.hidden ? (one.on ? 'hidden, still on' : 'hidden, off') : only ? 'the only one, so it stays' : [called, one.on ? 'on' : 'off'].filter(Boolean).join(', ');
+    row.input.placeholder = one.given;
+    row.input.setAttribute('aria-label', 'A name for ' + one.tab);
+    row.grip.hidden = all.length < 2;
+    row.grip.setAttribute('aria-label', 'Move ' + one.tab + ', ' + (i + 1) + ' of ' + all.length + '. use the arrow keys');
+    row.line.classList.toggle('unseen', one.hidden);
+    row.look.hidden = !one.installed;  // there's nothing to see of it yet, so it's on the list or it isn't
+    row.look.disabled = row.away.disabled = only;
+    row.away.classList.toggle('not-yet', one.on);
+    row.away.setAttribute('aria-label', 'Remove ' + one.tab + ' from the list');
+    row.away.title = only ? '' : one.on ? 'stop it first to remove it' : 'remove it from the list';
+    row.look.setAttribute('aria-pressed', String(!one.hidden));
+    row.look.setAttribute('aria-label', 'show ' + one.tab + ' at the top');
+    row.look.title = only ? '' : one.hidden ? 'show it at the top' : 'hide it from the top';
+  });
+  for (const { line } of shelfRows.values()) { line.style.transform = ''; line.style.transition = 'none'; for (const one of line.getAnimations ? line.getAnimations() : []) if (one.id === 'glide') one.cancel(); }
+  const glides = [...shelfRows].map(([id, row]) => [row.line, was.get(id) == null ? 0 : was.get(id) - topOf(row)]);
+  for (const [line, by] of glides) { line.style.transition = ''; if (Math.abs(by) > .5) moves(line, [{ transform: 'translateY(' + by + 'px)' }, { transform: 'none' }], 240, null, null, 'glide'); }
+  if (focus && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
+}
+// One press, and it can be pressed again. It only changes the row: a server that's on stays on, with its backups and alerts.
+async function showServer(one, on) {
+  const before = shelf;
+  shelf = { ...shelf, servers: shelf.servers.map((other) => (other.id === one.id ? { ...other, hidden: !on } : other)) };
+  drawServers();
+  if (!(await arrange({ hidden: shelf.servers.filter((other) => other.hidden).map((other) => other.id) }))) { shelf = before; drawServers(); }
+}
+$('serversSort').onclick = () => arrange({ order: null });
+// Off the list. Nothing of the server itself is deleted, and "add" brings it back.
+const idsOf = (kind, but) => shelf.servers.filter((one) => one[kind] && one.id !== but.id).map((one) => one.id);
+let stopFirst = '', stopFirstFor = 0;
+async function removeServer(one) {
+  if (one.on) {  // unless it was turned off since the menu opened
+    if (!(await arrange())) return;
+    one = shelf.servers.find((other) => other.id === one.id);
+  }
+  if (one.on) {
+    stopFirst = one.id;
+    drawServers();
+    setText('rowSays', 'stop ' + one.tab + ' first, then remove it');
+    clearTimeout(stopFirstFor);
+    stopFirstFor = setTimeout(() => { stopFirst = ''; drawServers(); }, 4000);
+    return;
+  }
+  const go = async () => { if (await arrange({ removed: [...idsOf('removed', one), one.id] })) $('rowBox').focus({ preventScroll: true }); };
+  if (!one.installed) return go();
+  ask('remove ' + one.tab + ' from the list? its files, worlds and backups all stay, and you can add it back any time.', 'remove', go);
+}
+async function addServer(one) {
+  if (!(await arrange({ hidden: idsOf('hidden', one), removed: idsOf('removed', one) }))) return;
+  if (one.installed) return $('rowBox').focus({ preventScroll: true });
+  closeRow();
+  switchTo(one.id);  // it isn't set up yet, and its page has the steps
+}
+async function openRow() {
+  if (!$('rowBox').hidden) return closeRow();
+  closeMenu();
+  renaming = '';
+  if (!(await arrange())) return;
+  const from = $('rowOpen').getBoundingClientRect(), { clientWidth } = document.documentElement;
+  $('rowBox').hidden = false;
+  $('rowOpen').setAttribute('aria-expanded', 'true');
+  const wide = $('rowBox').offsetWidth, left = Math.max(12, Math.min(clientWidth - wide - 12, from.right - wide));
+  $('rowBox').style.left = left + 'px';
+  $('rowBox').style.top = from.bottom + 10 + 'px';
+  $('rowBox').style.transformOrigin = from.left + from.width / 2 - left + 'px 0';
+  $('rowBox').focus({ preventScroll: true });
+}
+function closeRow(back) {
+  if ($('rowBox').hidden) return;
+  if (held) held.drop();
+  $('rowBox').hidden = true;
+  $('rowOpen').setAttribute('aria-expanded', 'false');
+  if (back) $('rowOpen').focus({ preventScroll: true });
+}
+$('rowOpen').onclick = openRow;
+const inRow = (at) => $('rowBox').contains(at) || $('rowOpen').contains(at) || Boolean(at && at.closest && at.closest('dialog'));
+document.addEventListener('pointerdown', (event) => { if (!inRow(event.target)) closeRow(); });
+$('rowBox').addEventListener('focusout', (event) => { if (event.relatedTarget && !inRow(event.relatedTarget)) closeRow(); });
+$('rowBox').addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); if (held) held.drop(); else closeRow(true); } });
+window.addEventListener('resize', () => { if (!renaming) closeRow(); });  // a phone's keyboard resizes too
+folded.push(() => closeRow());
+
+// A new panel has no servers yet, so it first asks which game it's for. Later the page of a game that isn't set up can put it away.
+let choosing = false;
+function drawChoose(data) {
+  const busyHere = Boolean(data.building && (data.building.running || data.building.lines.length)), ask1 = Boolean(data.choose) && !busyHere && (data.choose === 'first' || choosing);
+  $('choose').hidden = !ask1;
+  $('missingRest').hidden = ask1;
+  document.body.classList.toggle('no-tabs', ask1);  // the last server that's shown keeps its tab, or hiding one looks like hiding both
+  $('rowOpen').hidden = ask1;
+  if ($('tabs').hidden !== ask1) { $('tabs').hidden = ask1; if (!ask1) tabs.place(); }
+  if (ask1 && !$('chooseFrom').children.length) pickGames();
+  $('notThis').hidden = !owner() || busyHere || !(data.choose || data.servers.length > 1);
+  setText('notThisGo', data.choose ? 'choose another game' : 'don\'t need this? hide ' + (data.servers.find((s) => s.id === data.id) || {}).tab);
+}
+async function pickGames() {
+  try { shelf = await api('/api/servers', {}); } catch (error) { return failed(error); }
+  const all = [...shelf.servers].sort((a, b) => a.tab.localeCompare(b.tab)), choice = (text, ids) => {
+    const one = make('button', 'btn', text);
+    one.type = 'button';
+    one.onclick = () => spin(one, async () => {
+      choosing = false;
+      if (await arrange({ hidden: all.filter((s) => !ids.includes(s.id)).map((s) => s.id), removed: [] })) switchTo(ids[0]);
+    });
+    return one;
+  };
+  $('chooseFrom').replaceChildren(...all.map((one) => choice(one.tab, [one.id])), choice(all.length === 2 ? 'both' : 'all of them', all.map((one) => one.id)));
+}
+$('notThisGo').onclick = async () => {
+  if (last.choose) { choosing = true; drawChoose(last); return $('chooseTitle').focus(); }
+  const id = current;
+  try { shelf = await api('/api/servers', {}); } catch (error) { return failed(error); }
+  await showServer(shelf.servers.find((one) => one.id === id), false);
+  toast('hidden. the icon at the top right brings it back');
 };
 
 let buildFilled = '';
@@ -1146,7 +1443,7 @@ $('buildingMore').onclick = () => openBuilding($('buildingLines').hidden);
 // What the build is doing, in words, from the newest line that says so. Steam and Linux write for people who know them.
 const BUILD_STEPS = [[/state \(0x\w+\) downloading, progress: ([\d.]+)/, 'downloading the game'], [/state \(0x\w+\) verifying\b.*progress: ([\d.]+)/, 'checking the download'],
   [/state \(0x\w+\) committing, progress: ([\d.]+)/, 'putting the game in place'], [/^The server is ready|fully installed/, 'almost done'], [/^Downloading Zomboid|Steam's downloader|steamcmd/, 'talking to steam'],
-  [/^(Downloading|Getting|Installing) .*(minecraft|fabric|paper|server)/i, 'getting minecraft'], [/needs Java|^(Get|Hit|Ign):\d|^(Unpacking|Setting up|Preparing to unpack|Selecting) /, 'getting java, which minecraft needs']];
+  [/^(Downloading|Getting|Installing) .*(minecraft|fabric|neoforge|paper|server)/i, 'getting minecraft'], [/needs Java|^(Get|Hit|Ign):\d|^(Unpacking|Setting up|Preparing to unpack|Selecting) /, 'getting java, which minecraft needs']];
 function buildStep(lines) {
   for (let i = lines.length - 1; i >= 0; i--) for (const [pattern, words] of BUILD_STEPS) {
     const found = pattern.exec(lines[i]);
@@ -1168,14 +1465,31 @@ function drawDisk(d) {
     let at = 0;
     box.firstElementChild.replaceWith(stripOf(parts.flatMap((part) => { const from = at, to = at += part.size / d.total, cut = Math.max(from, Math.min(to, NEAR)); return [[part.kind, cut - from], ['near', to - cut]]; })));
   }
-  $('diskBar').replaceChildren(make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), box, ...(low ? [make('p', 'long', 'delete old backups to make room.')] : []));
-  for (const row of $('diskBar').querySelectorAll('.strip')) fitted(row);
+  const old = $('diskBar').querySelector('.strip'), now = box.firstElementChild, kinds = (strip) => [...strip.children].map((one) => one.className).join();
+  const words = make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), more = low ? [make('p', 'long', 'delete old backups to make room.')] : [];
+  if (old && kinds(old) === kinds(now)) {  // the same pieces, so they only change size
+    [...now.children].forEach((one, i) => { if (one.style.getPropertyValue('--long')) old.children[i].style.setProperty('--long', one.style.getPropertyValue('--long')); });
+    for (const one of [...$('diskBar').children]) if (one !== old.parentNode) one.remove();
+    old.parentNode.children[1].replaceWith(box.children[1]);
+    old.parentNode.before(words);
+    old.parentNode.after(...more);
+  } else { $('diskBar').replaceChildren(words, box, ...more); fitted(now); }
+  $('split').replaceChildren(...(parts.length ? [roomBar(parts, d.total, 'what fills the disk', big).lastElementChild] : []));  // on a phone it's under the cards, and folded
+  drawSplit();
 }
+function drawSplit() {
+  const some = small.matches && $('split').childElementCount > 0, open = some && localStorage.getItem('splitOpen') === 'yes';
+  $('splitMore').disabled = !some;
+  $('splitMore').setAttribute('aria-expanded', String(open));
+  $('activity').classList.toggle('split-open', open);
+}
+$('splitMore').onclick = () => { if (localStorage.getItem('splitOpen') === 'yes') localStorage.removeItem('splitOpen'); else localStorage.setItem('splitOpen', 'yes'); drawSplit(); };
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {
   modded: ['fabric, so mods from the game page work. you can switch to vanilla and back later.', 'leave it empty for the newest release.'],
+  neoforge: ['for mods and modpacks made for neoforge. fabric has the most mods, so pick this if yours need it.', 'leave it empty for the newest one neoforge has finished.'],
   paper: ['runs plugins, and runs faster. it stays a paper server: it can\'t switch to fabric later.', 'leave it empty for the newest one paper has a stable build for.'],
-  datapacks: ['minecraft as it comes, with datapacks. you can turn on fabric for mods later.', 'leave it empty for the newest release.'],
+  datapacks: ['minecraft as it comes, with datapacks. you can add fabric, neoforge or forge for mods later, on the game page.', 'leave it empty for the newest release.'],
 };
 $('buildKind').onchange = () => { [$('buildKindNote').textContent, $('buildVersionNote').textContent] = KIND_NOTES[$('buildKind').value] || KIND_NOTES.modded; };
 $('buildKind').onchange();
@@ -1193,22 +1507,26 @@ $('buildForm').onsubmit = async (event) => {
     } catch (error) { if (error.status === 401) return showLogin(); $('buildError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
   }, 'starting…');
 };
-// The eye in a password field. Pressing it shows what you typed, and the lid opens or closes with it. The upper lid and its lashes only
-// get turned over, because iPhones can't bend a line into another one. Sending the form always hides the password again.
-const secrets = [...document.querySelectorAll('.login input[type=password]')].map((input) => {
-  const box = make('span', 'secret'), button = make('button', 'eye'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+// An eye in the same lines as the other icons. A line goes through it while aria-pressed is false.
+function anEye() {
+  const button = make('button', 'eye'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
-  for (const [name, d] of [['lid', 'M2.8 12Q12 2.4 21.2 12M6.2 8.6l-1.6-2.3M12 7.2v-2.9M17.8 8.6l1.6-2.3'], ['under', 'M2.8 12Q12 21.6 21.2 12'], ['pupil', 'M12 9.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z']]) {
+  for (const [name, d] of [['shape', 'M2.8 12C5 7.9 8.2 5.8 12 5.8s7 2.1 9.2 6.2c-2.2 4.1-5.4 6.2-9.2 6.2S5 16.1 2.8 12z'], ['pupil', 'M12 9.2a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6z'], ['slash', 'M4.5 4.5l15 15']]) {
     const path = document.createElementNS(svg.namespaceURI, 'path');
     path.setAttribute('d', d);
     path.setAttribute('class', name);
     svg.append(path);
   }
+  button.append(svg);
+  return button;
+}
+// The eye in a password field. Pressing it shows what you typed. Sending the form always hides the password again.
+function withEye(input) {
+  const box = make('span', 'secret'), button = anEye();
   button.type = 'button';
   button.setAttribute('aria-label', 'show password');
-  button.append(svg);
-  input.before(box);
+  if (input.parentNode) input.before(box);
   box.append(input, button);
   const show = (on) => {
     if ((input.type === 'text') === on) return;
@@ -1223,9 +1541,10 @@ const secrets = [...document.querySelectorAll('.login input[type=password]')].ma
   input.autocapitalize = 'off';
   input.setAttribute('autocorrect', 'off');
   input.spellcheck = false;
-  return show;
-});
-document.addEventListener('submit', () => { for (const show of secrets) show(false); }, true);
+  return box;
+}
+document.querySelectorAll('.login input[type=password],.passes input[type=password]').forEach(withEye);
+document.addEventListener('submit', () => { for (const button of document.querySelectorAll('.secret .eye')) if (button.getAttribute('aria-pressed') === 'true') button.onclick(); }, true);
 
 // A helper signs in with their name too. The first time, they bring the invite code instead.
 $('asHelper').onclick = () => {
@@ -1669,6 +1988,7 @@ $('setupForm').onsubmit = async (event) => {
     } catch (error) { $('setupError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
   }, 'setting up…');
 };
+$('outGo').onclick = () => $('logout').click();
 $('logout').onclick = async () => { try { await api('/api/logout', {}); } catch (error) { /* already signed out */ } showLogin(); };
 $('start').onclick = () => run('start');
 // Minecraft writes the world when it stops, which would spoil a backup that's still being made.
@@ -1707,6 +2027,40 @@ async function drawNobody() {
   if (id === current) setTimeout(drawAskFar);
   $('nobody').hidden = !(roster && roster.id === id && roster.whitelist && !roster.players.some((p) => p.listed)) || last.status !== 'online' || view !== 'main' || document.body.dataset.role === 'viewer';
 }
+// Why the server crashed, until it's closed here or something is done about it. The button does what most likely helps.
+const crashKey = () => 'crash-closed-' + current;
+function drawCrash(now) {
+  const why = last.why;
+  $('crash').hidden = !why || now !== null || localStorage.getItem(crashKey()) === String(why.time) || view !== 'main';
+  if ($('crash').hidden) return;
+  const mod = why.mod;
+  setText('crashTitle', last.name + ' crashed' + (why.kind === 'unknown' ? '.' : ': ' + why.title + '.'));
+  setText('crashText', (why.kind === 'unknown' ? why.title + '.' : why.text) + ' that was ' + day(why.time) + ' at ' + clock(why.time) + (last.status === 'online' ? ', and it\'s back on.' : '.'));
+  $('crash').classList.toggle('quiet', last.status === 'online');
+  const undo = why.changed && !(extras && !extras.undo), chosen = extras && (mod || why.changed) && extras.pending.some((one) => !mod || one.file === mod.file);  // it waits on the game page
+  const gone = extras && mod && !(extras[mod.kind] || []).some((one) => one.file === mod.file && one.on);
+  const fix = !owner() ? '' : chosen ? 'finish it on the game page' : gone ? '' : !owner() ? '' : mod ? 'disable ' + mod.name : why.kind === 'memory' && last.can?.includes('memory') ? 'change the memory' : undo ? 'undo the last changes' : '';
+  $('crashFix').hidden = !fix;
+  setText('crashFix', fix);
+  $('crashMore').hidden = !(why.details && why.details.length);
+  if (!$('crashLines').hidden) setText('crashLines', (why.details || []).join('\n'));
+}
+$('crashFix').onclick = async () => {
+  const { mod, kind } = last.why;
+  if ($('crashFix').textContent.startsWith('finish')) return toPending();
+  if (!mod && kind === 'memory') { await showView('config'); showPart('memory'); return; }
+  // The game page then shows what waits, with the button that tests it and starts the server.
+  if (await change(mod ? { op: 'off', kind: mod.kind, file: mod.file } : { op: 'undo' }, $('crashFix'))) return toPending();
+};
+async function toPending() { await showView('mods'); $('pending').scrollIntoView({ block: 'center' }); }
+$('crashMore').onclick = () => {
+  const open = $('crashLines').hidden;
+  $('crashLines').hidden = !open;
+  $('crashMore').setAttribute('aria-expanded', String(open));
+  setText('crashMore', open ? 'hide the error' : 'show the error');
+  drawCrash(null);
+};
+$('crashClose').onclick = () => { localStorage.setItem(crashKey(), last.why.time); $('crash').hidden = true; };
 $('nobodyAdd').onclick = async () => { await showView('players'); $('allowName').focus(); };
 $('backup').onclick = async () => {
   saving = newest();
@@ -1994,17 +2348,12 @@ function stripOf(pieces) {
   }
   return strip;
 }
-function sizeOf(size) {  // the cards on a computer leave the unit out: it's in the number above it
-  const text = make('span', '', size.replace(/ gb$/, ''));
-  if (size.endsWith(' gb')) text.append(make('span', 'unit', ' gb'));
-  return text;
-}
 // One strip for something that has a fixed size, like disk space, with what's in it and what's free. "parts" are {name, size, kind}: the kind
 // ("system", "one" or "two") is its color. The names and sizes are always under it, so nobody has to go by the colors. For what may not fit,
-// see roomLines.
+// see drawBlocks.
 function roomBar(parts, total, words, say = (n) => gb(n) + ' gb') {
   const box = make('div', 'roombar'), list = make('ul');
-  const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', sizeOf(size)); list.append(row); };
+  const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', make('span', '', size)); list.append(row); };
   for (const part of parts) line(part.kind, part.name, say(part.size));
   line('free', 'free', say(total - parts.reduce((all, part) => all + part.size, 0)));
   list.setAttribute('aria-label', words + ', ' + say(total) + ' in all');
@@ -2039,7 +2388,7 @@ function glassBar(bar, choose) {
   let on = null, held = null, letGo = 0, later = 0;
   const place = (to) => {
     const button = to || names.find((b) => b.getAttribute('aria-pressed') === 'true');
-    if (!button.offsetWidth) return;
+    if (!button?.offsetWidth) return;
     slider.style.translate = button.offsetLeft + 'px';
     slider.style.width = button.offsetWidth + 'px';
     if (slider.hidden) {  // the first time it's just there, with nothing to slide from
@@ -2361,6 +2710,7 @@ function showView(name) {
   if (partShown || name === 'config') showPart('');
   if (person) showPerson('');
   toTop(name);
+  if (last && last.installed) drawCrash(going());
   if (name === 'main') { for (const box of [$('log'), $('chat')]) box.scrollTop = box.scrollHeight; loadLogs(true); }
   else if (name === 'players') return loadPeople();
   else if (name !== 'config') { if (owner()) return loadExtras(); }
@@ -2548,7 +2898,7 @@ async function loadHistory() {
   try {
     const { points, every } = await api('/api/' + id + '/history');
     if (id !== current) return;
-    if ($('activity').querySelector('.level:not([hidden])')) return void (historyAt = Date.now() - 290000);  // someone is pointing at one. again in a moment
+    if ($('activity').querySelector('.level:not([hidden])') || $('activity').classList.contains('turning')) return void (historyAt = Date.now() - 290000);  // someone is pointing at one. again in a moment
     drawHistory(points, every);
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
@@ -2582,12 +2932,21 @@ function notYet() {
 // how the last day went, in the same place. What has nothing to show there stays exactly as it is, and so does the disk.
 const lately = { players: '', memory: '', pace: '' };  // what's drawn
 let dayOf = '';
+const strips = {};  // for each of them, the strip that's on the page, and what it's of
 function drawNow(what, used, limit, note = '', instead = '', near = false) {  // "near" its limit: the end of it is orange, and "instead" says what to do
-  const full = used && limit ? Math.min(1, used / limit) : 0, key = [limit, what === 'players' ? used : Math.round(full * 200), note, instead, near].join();
+  const full = used && limit ? Math.min(1, used / limit) : 0, key = [last.id, limit, what === 'players' ? used : Math.round(full * 200), note, instead, near].join();
   $(what + 'Cell').classList.toggle('near', near);
-  if (key === lately[what]) return;
+  if (key === lately[what] || $('activity').classList.contains('turning')) return;  // while it turns nothing is replaced, or it would jump. the next look does it
   lately[what] = key;
-  $(what + 'Bar').replaceChildren(...(note ? [make('small', near ? 'low' : '', note)] : []), ...(!limit ? [] : [fitted(marksOf(what, used || 0, limit, near))]), ...(instead ? [make('p', 'long', instead)] : []));
+  const bar = $(what + 'Bar'), of = last.id + ' ' + limit, old = strips[what], same = limit && old && old.of === of && old.row.parentNode === bar, row = same ? old.row : limit ? fitted(marksOf(what, used || 0, limit, near)) : null;
+  // The same strip stays, so its marks can move to the new value.
+  for (const one of [...bar.children]) if (one !== row) one.remove();
+  if (!row) bar.replaceChildren(); else if (!same) bar.append(row);
+  strips[what] = row && { row, of };
+  if (same) shifts.get(row)(used || 0, near);
+  const words = note ? make('small', near ? 'low' : '', note) : null;
+  if (words) { if (row) row.before(words); else bar.append(words); }
+  if (instead) bar.append(make('p', 'long', instead));
 }
 // The names of who's on are folded away under how many there are. It stays how you left it on this device.
 let someHere = false;
@@ -2598,7 +2957,7 @@ function drawFold() {
   $('activity').classList.toggle('who-open', some && open);
 }
 $('whoMore').onclick = () => { if (localStorage.getItem('whoOpen') === 'yes') localStorage.removeItem('whoOpen'); else localStorage.setItem('whoOpen', 'yes'); drawFold(); };
-// On a phone the four pictures start and end on the same lines, and on a computer they're as wide as their card. Every bar and gap is a whole number of the screen's own pixels, or some would look
+// The pictures are as wide as their card. Every bar and gap is a whole number of the screen's own pixels, or some would look
 // wider than others. The 24 bars of the last day are the pickiest, so they decide: the widest size up to "room" (in those pixels) where they fit.
 function evenBars(room, by = 1) {
   for (let wide = Math.floor(room / by) * by; wide > 60; wide -= by) for (let each = Math.floor(wide / 23); each > 2; each--) {
@@ -2610,7 +2969,7 @@ function evenBars(room, by = 1) {
 }
 // What each strip draws once it's known how wide it is. A strip gets shorter at the left (--short), and its cell remembers by how much.
 // That changes the size it's watched for, so it looks away until the next frame, or the browser calls it a loop.
-const marks = new WeakMap(), fits = new ResizeObserver((all) => {
+const marks = new WeakMap(), shifts = new WeakMap(), MOVE = 450, fits = new ResizeObserver((all) => {
   const again = new Set();
   for (const { target } of all) if (!target.isConnected) fits.unobserve(target); else if (sizeUp(target)) for (const row of target.closest('.trend').querySelectorAll('.strip,.plot')) { fits.unobserve(row); again.add(row); }
   if (again.size) requestAnimationFrame(() => { for (const row of again) if (row.isConnected) fits.observe(row); });
@@ -2619,7 +2978,7 @@ function sizeUp(row) {
   const cell = row.closest('.trend'), dot = 1 / (window.devicePixelRatio || 1), area = row.getBoundingClientRect();
   if (!cell || !area.width) return false;
   const all = area.width + (parseFloat(getComputedStyle(row).marginLeft) || 0), room = Math.round(all / dot), by = Number.isInteger(1 / dot) ? 1 / dot : 1, wide = (room) => evenBars(room, by)?.wide || Math.floor(room / by) * by;
-  const now = small.matches ? wide(room) : Math.floor(room / by) * by, then = wide(room - Math.round(((small.matches ? 35 : 33) - (parseFloat(getComputedStyle(cell).columnGap) || 0)) / dot));  // 35 or 33 is for the numbers at the left
+  const now = Math.floor(room / by) * by, then = wide(room - Math.round(33 / dot));  // 33 is for the numbers at the left
   const right = cell.getBoundingClientRect().right;  // and it starts and ends on a whole pixel, in every column. a whole one of the page's (by) where that can be, because some browsers round to those
   let moved = false;
   for (const [name, value] of [['--short', all - now * dot], ['--short-day', all - then * dot], ['--nudge', Math.round(right / dot / by) * dot * by - right]]) {
@@ -2630,7 +2989,7 @@ function sizeUp(row) {
   marks.get(row)?.(row.matches('.plot') ? then : now, dot);
   return moved;
 }
-window.addEventListener('resize', () => { for (const row of $('activity').querySelectorAll('.strip,.plot')) sizeUp(row); });
+window.addEventListener('resize', () => { drawSplit(); for (const row of $('activity').querySelectorAll('.strip,.plot')) sizeUp(row); });
 const fitted = (row) => { fits.observe(row); return row; };
 // Marks in a row, so a value has a shape of its own: a block for each gb of memory, a pill for each place on the server, and the lines of a
 // meter for how hard it works.
@@ -2643,22 +3002,41 @@ function marksOf(what, used, limit, near) {
     for (const [name, value] of Object.entries({ class: className, x, y: (12 - height) / 2, width, height, rx: Math.min(round, width / 2) })) one.setAttribute(name, value);
     return one;
   };
+  let shape = '', show = () => {};
   marks.set(row, (wide, dot) => {
+    if (shape === wide + ' ' + dot) return;  // the same size, so what's moving goes on
+    shape = wide + ' ' + dot;
     const full = wide * dot;
     svg.style.width = full + 'px';
     if (what === 'memory') {  // when there are more than 8, a block is for 2 gb, or 4 and so on. the last one that's in use is filled as far as it goes
       const size = Number(gb(limit)) || limit / 2 ** 30;
       let per = 1, gap = Math.round(3 / dot);
       while (size / per > 8) per *= 2;
-      const all = size / per, count = Math.ceil(all), filled = Math.min(1, used / limit) * all;
+      const all = size / per, count = Math.ceil(all);
       if (all === count) gap += [0, 1, -1, 2, 3, -2, 4].find((more) => gap + more > 0 && (wide + gap + more) % count === 0) || 0;
-      const each = (full + gap * dot) / all;
-      return svg.replaceChildren(...Array.from({ length: count }, (_, i) => {
-        const whole = Math.min(1, all - i), long = Math.max(2, each * whole - gap * dot), part = Math.max(0, Math.min(1, (filled - i) / whole));
-        return [mark('free', i * each, long, 9, 2.5), ...(part ? [mark(near && (i / all >= .74 || filled <= i + whole) ? 'one near' : 'one', i * each, Math.max(2, long * part), 9, 2.5)] : [])];
-      }).flat());
+      const each = (full + gap * dot) / all, blocks = Array.from({ length: count }, (_, i) => {
+        const whole = Math.min(1, all - i), long = Math.max(2, each * whole - gap * dot);
+        return { whole, long, is: 0, fill: mark('', i * each, long, 9, 2.5), under: mark('free', i * each, long, 9, 2.5) };
+      });
+      for (const { fill } of blocks) { fill.setAttribute('width', 0); fill.style.width = '0px'; }
+      svg.replaceChildren(...blocks.flatMap(({ under, fill }) => [under, fill]));
+      show = (first) => {
+        const filled = Math.min(1, used / limit) * all, turn = [];
+        blocks.forEach((block, i) => {
+          const part = Math.max(0, Math.min(1, (filled - i) / block.whole)), is = part ? Math.max(2, block.long * part) : 0;
+          block.fill.setAttribute('class', !part ? '' : near && (i / all >= .74 || filled <= i + block.whole) ? 'one near' : 'one');
+          if (is === block.is) return;
+          if (is > block.is) turn.push([block, is]); else turn.unshift([block, is]);  // it fills from the left, and empties from the right
+        });
+        turn.forEach(([block, is], i) => {  // one after the other, together as long as one alone
+          block.fill.style.transition = first || calm.matches ? '' : `width ${MOVE / turn.length}ms ${MOVE / turn.length * i}ms ${turn.length > 1 ? 'linear' : 'cubic-bezier(.3,.7,.2,1)'},fill .3s`;
+          block.fill.setAttribute('width', block.is = is);
+          block.fill.style.width = is + 'px';
+        });
+      };
+      return show(true);
     }
-    let many, lit, long, step, tall;
+    let many, long, step, tall, count;
     if (what === 'pace') {  // about 3 wide with 3 between them, and just so that the last one ends at the end
       let best = null;
       for (let each = Math.ceil(4.5 / dot); each <= 8 / dot; each++) for (let gap = 1; gap < each; gap++) {
@@ -2668,16 +3046,29 @@ function marksOf(what, used, limit, near) {
       }
       const { each, gap } = best || { each: wide + 1, gap: 1 };
       many = (wide + gap) / each; long = (each - gap) * dot; step = each * dot; tall = 11;
-      lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, Math.round(used / limit * many))) : 0;
+      count = () => Math.round(used / limit * many);
     } else {  // a pill for each, or for every 2, 3 and so on if they don't all fit. all bright only means full, and all dark only means nobody
       const every = Math.ceil(limit / Math.max(1, Math.floor((full + 2) / 4.7)));
       many = Math.ceil(limit / every);
       const gap = Math.max(1.8, Math.min(4, full / many * .3));
       long = (full - gap * (many - 1)) / many; step = long + gap; tall = Math.min(6, Math.max(long, 3));
-      lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, Math.ceil(used / every))) : 0;
+      count = () => Math.ceil(used / every);
     }
-    svg.replaceChildren(...Array.from({ length: many }, (_, i) => mark(i >= lit ? 'free' : near && i >= Math.min(many * NEAR, lit * .85) ? 'one near' : 'one', i * step, long, tall, tall / 2)));
+    const all = Array.from({ length: many }, (_, i) => mark('free', i * step, long, tall, tall / 2));
+    svg.replaceChildren(...all);
+    let was = 0;
+    show = (first) => {
+      const lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, count())) : 0, after = MOVE * .6 / Math.max(1, Math.abs(lit - was));
+      all.forEach((one, i) => {
+        const turn = lit > was ? i - was : was - 1 - i;  // they light up from the left, and go out from the right
+        one.style.transitionDelay = first || turn < 0 || turn >= Math.abs(lit - was) ? '' : Math.round(turn * after) + 'ms';
+        one.setAttribute('class', i >= lit ? 'free' : near && i >= Math.min(many * NEAR, lit * .85) ? 'one near' : 'one');
+      });
+      was = lit;
+    };
+    show(true);
   });
+  shifts.set(row, (value, close) => { used = value; near = close; show(false); });
   return row;
 }
 let dayOpen = false;  // opening the app always starts with now, also when it only waited in the background
@@ -2688,6 +3079,8 @@ function drawDay() {
   for (const what of Object.keys(lately)) $(what + 'Cell').classList.toggle('open', open && some.includes(what));
   $('dayRow').classList.toggle('soon', !some.length);
   if (some.length) $('dayRow').classList.remove('says');
+  const back = $('dayFlip').children[1].offsetWidth;
+  if (back) $('dayRow').style.setProperty('--by', back + 10 + 'px');  // "last 24 hours" is in its place until then. 10 is the gap between them
   $('activity').classList.toggle('day', open && some.length > 0);
 }
 let dayTimer = 0;
@@ -2904,7 +3297,7 @@ function graph(box, points, every, top, say, calmer = false) {
 const share = (n) => Math.min(100, Math.round(n * 100)) + '%';
 const PACE = { smooth: ['on', 'running smoothly'], busy: ['wait', 'working hard'], slow: ['bad', 'struggling'] };
 function drawPace(data) {
-  const pace = data.status === 'online' && data.pace, [color, text] = pace ? PACE[pace.word] : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
+  const pace = data.status === 'online' && data.pace, [color, text] = pace ? (small.matches && pace.word === 'smooth' ? ['on', 'smooth'] : PACE[pace.word]) : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
   if ($('pace').textContent !== text) $('pace').replaceChildren(make('i', 'dot ' + color), text);
   const load = pace ? pace.load : null;
   const slow = pace && pace.word === 'slow', near = Boolean(pace && (slow || pace.close));
@@ -3121,13 +3514,13 @@ function choicesFor(p, whitelist, more) {
   if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];
   return [
     p.banned && link('unban', 'Unban ' + p.name, () => go('unban')),
-    !p.banned && all && (p.op ? (last.files ? link('take operator away', 'Take operator away from ' + p.name, () => go('deop')) : link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop'))) :
-      (last.files ? link('make operator', 'Make ' + p.name + ' an operator', () => ask('make ' + p.name + ' an operator? operators can use every command in the game.', 'make operator', () => go('op'))) :
+    !p.banned && all && (p.op ? (last.files ? link('deop', 'Deop ' + p.name, () => go('deop')) : link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop'))) :
+      (last.files ? link('op', 'Op ' + p.name, () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op'))) :
         link('make admin', 'Make ' + p.name + ' an admin', () => ask('make ' + p.name + ' an admin? admins can use every command in the game.', 'make admin', () => go('op'))))),
     !p.banned && !p.listed && link('add to the whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
     here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go('kick'))),
     !p.banned && link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go('ban'))),
-    !p.banned && all && !here && p.id && link('remove from this list', 'Remove ' + p.name + ' from this list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'no operator any more' : 'made a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from this list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'deopped' : 'made a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
   ].filter(Boolean);
 }
 // Someone's name was pressed on the overview.
@@ -3364,12 +3757,14 @@ const poke = (home) => () => {
 $('personFace').onclick = poke($('personFace'));
 $('personWhole').onclick = poke($('personWhole'));
 
-// Where to go in the game. Minecraft takes the port behind the address, and Zomboid asks for it on its own.
+// What friends need to come and play, in a box under its button. It's closed until you want it, so it's never in the way of the players.
+// Minecraft takes the port behind the address, and Zomboid asks for it on its own.
+let joinAt = null, joinNeeds = [], sendShown = '';  // the message itself only shows when it can't be copied
 function drawJoin(join) {
-  $('joinBox').hidden = !join;
-  if (!join) return;
-  setText('joinAddress', join.address ? join.address + (last.files && join.port !== 25565 ? ':' + join.port : '') : 'this computer\'s address');
-  setText('joinWhere', 'playing in the same house as the server? use this one.');
+  $('joinOpen').hidden = !join;
+  joinAt = join;
+  if (!join) return showJoin(false);
+  setText('joinAddress', join.address ? homePlace() : 'this computer\'s address');
   $('joinCopy').hidden = !join.address;
   $('joinPortRow').hidden = Boolean(last.files);
   if (farOf !== current) { far = null; closeGuide(); againAt = 0; for (const id of ['farRest', 'farForm', 'farRow', 'farNone']) $(id).hidden = true; $('farMore').setAttribute('aria-expanded', 'false'); setText('farWhat', 'looking at your router…'); }
@@ -3377,13 +3772,31 @@ function drawJoin(join) {
   else {
     farOf = current;
     $('farRow').hidden = !join.outside;
-    if (join.outside) setText('farAddress', join.outside + (last.files && join.port !== 25565 ? ':' + join.port : ''));
+    if (join.outside) setText('farAddress', join.outside + joinPort());
   }
-  joinWord = Boolean(join.password);
   setText('joinPort', String(join.port));
-  setText('joinNote', last.files ? (last.game_version ? 'the server runs minecraft ' + last.game_version + '. ' : '') + 'in minecraft, open multiplayer, choose add server and type the address.' :
-    'in zomboid, choose join and add a server with the address and the port. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
+  joinNeeds = [last.files && last.game_version && 'minecraft ' + last.game_version, roster && roster.whitelist && 'a place on the whitelist', join.password && 'the server password'].filter(Boolean);
+  nameJoin();
 }
+const joinPort = () => (last.files && joinAt.port !== 25565 ? ':' + joinAt.port : ''), homePlace = () => joinAt.address + joinPort();
+// The button says how to close it, and has a light when something keeps friends out.
+function nameJoin() {
+  const open = !$('joinBox').hidden, stuck = Boolean(far && !far.home && (far.trouble || $('farRow').hidden && (far.failed || far.router && far.router.shared)));
+  if ($('joinOpen').dataset.now !== open + ' ' + stuck) $('joinOpen').replaceChildren(...(stuck && !open ? [make('span', 'dot new')] : []), open ? 'close' : 'invite friends');
+  $('joinOpen').dataset.now = open + ' ' + stuck;
+  $('joinOpen').setAttribute('aria-label', open ? 'Close the box about inviting friends' : 'Invite friends to play' + (stuck ? '. They can\'t reach your server yet' : ''));
+  setText('joinNote', [joinNeeds.length && 'they need ' + joinNeeds.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.', !$('farRow').hidden && !(far && far.address) && 'only send your address to people you trust.'].filter(Boolean).join(' '));
+  setText('sendWhat', sendShown || $('farRow').hidden ? 'for someone in your own home, ready to paste.' : 'for your friends, ready to paste.');
+  placeBoxes();
+}
+function showJoin(on) {
+  $('joinBox').hidden = !on;
+  sendShown = '';
+  $('joinOpen').setAttribute('aria-expanded', String(on));
+  if (joinAt) nameJoin();
+}
+$('joinOpen').onclick = () => showJoin($('joinBox').hidden);
+folded.push(() => { if (!guideNow) showJoin(false); });  // the steps stay, for when you're back from your router
 // Friends in their own homes have to get past the router. The box says if they can, and the guide below helps with what's left.
 let far = null, farOf = '', farTime = 0;
 async function loadFar(body) {
@@ -3410,10 +3823,8 @@ function drawFar(found) {
   const left = kept();
   // At the top is the address for friends, or else what's in the way of one, with the button that helps.
   $('farRow').hidden = !known;
-  $('farTrust').hidden = Boolean(far.address);
   if (known) setText('farAddress', farPlace());
-  $('farState').replaceChildren(...(far.works ? [far.by === 'friend' ? 'it works. you said a friend got in, ' + day(far.works) + '.' : 'it works. checked from outside ' + day(far.works) + ', ' + clock(far.works) + '.']
-    : ['not checked from outside yet. ', words(far.tries ? 'check it now' : 'how to check it', () => (far.tries ? tryIt('first') : askFriend()))]));
+  $('farState').replaceChildren(...(far.works ? [] : ['not checked from outside yet. ', words(far.tries ? 'check it now' : 'how to check it', () => (far.tries ? tryIt('first') : askFriend()))]));
   $('farNone').hidden = known;
   const [title, why, button] = far.home ? ['only people in your home can play', 'friends in other homes can\'t reach this server.', 'change that'] :
     r.shared ? ['your friends can\'t reach your server yet', 'that\'s because of how your internet provider set up your connection.', 'what can i do?'] :
@@ -3422,14 +3833,16 @@ function drawFar(found) {
   setText('farTitle', title);
   setText('farWhy', why);
   setText('farGo', button);
-  setText('farWhat', far.trouble || (r.shared && !known ? 'it isn\'t possible yet.' : open ? 'your router lets people through to your game, and to nothing else.' : 'the steps, a web address of your own, and what\'s safe.'));
+  setText('farWhat', far.trouble || (r.shared && !known ? 'it isn\'t possible yet.' : known && far.works ? (far.by === 'friend' ? 'it works. a friend got in ' + day(far.works) + '.' : 'it works. checked ' + day(far.works) + ', ' + clock(far.works) + '.') : open ? 'your router only lets people through to your game.' : known ? 'not checked yet.' : 'the steps, or a web address of your own.'));
   $('farWhat').className = far.trouble ? 'wait' : '';
   $('farOff').hidden = !far.on;
   $('farOwn').hidden = !$('farForm').hidden;
   setText('farAsks', far.tries ? 'to check it, the panel asks ipify.org for your home\'s address, and mcstatus.io to try it from outside.' : 'the panel asks ipify.org for your home\'s address.');
+  setText('farAgain', far.tries && known ? 'check it now' : 'go through the steps');
   setText('farCare', farCare());
+  nameJoin();
 }
-const farCare = () => (roster && roster.whitelist ? 'strangers can find the address too, but only the players on your whitelist get in.' : 'strangers can find the address too, and your whitelist is off, so anyone who finds it can play. you can turn it on further down this page.');
+const farCare = () => (roster && roster.whitelist ? 'strangers can find the address too, but only the players on your whitelist get in.' : 'strangers can find the address too, and your whitelist is off, so anyone who finds it can play. the switch for it is on this page.');
 const farOpen = (open) => { $('farRest').hidden = !open; $('farMore').setAttribute('aria-expanded', String(open)); };
 const farSwitch = () => spin($('farOff'), async () => {
   try { await loadFar({ do: 'off' }); toast('only people in your home can reach it now'); } catch (error) { drawFar({}); failed(error); }
@@ -3449,7 +3862,7 @@ $('farAgain').onclick = () => { forget(); startGuide(); };
 
 const words = (text, action) => { const one = make('button', 'plain words', text); one.type = 'button'; one.onclick = action; return one; };
 const HAND = ['open', 'find', 'add', 'check'], AUTO = ['unblock', 'check'];
-let guideNow = '', guideTurn = 0, byHand = false, joinWord = false;
+let guideNow = '', guideTurn = 0, byHand = false;
 // Where you were, for when the phone forgot this page while you were at the router's.
 function kept() { try { const one = JSON.parse(localStorage.getItem('guide')); return one && one.id === current && Date.now() - one.at < 86400000 ? one.step : ''; } catch { return ''; } }
 function forget() { localStorage.removeItem('guide'); }
@@ -3468,7 +3881,6 @@ function closeGuide() {
   guideNow = '';
   $('farGuide').hidden = true;
   $('joinBox').classList.remove('guided');
-  setText('joinTitle', 'how to join');
   if (far) drawFar({});
 }
 $('guideLater').onclick = () => { closeGuide(); $('farGo').focus({ preventScroll: true }); };
@@ -3484,8 +3896,9 @@ function copier(text, what, label = 'copy') {
   one.onclick = async () => { try { await navigator.clipboard.writeText(text); toast('copied'); ticked(one); } catch { showProblem('copy didn\'t work here. select it and copy it by hand.'); } };
   return one;
 }
-const invitation = () => (far.tries ? 'join my minecraft server! open minecraft (java edition), press multiplayer, then add server, and type this address: ' + farPlace()
-  : 'join my project zomboid server! in the game, press join and add a server with this address: ' + farPlace() + ' and this port: ' + (far.ports[0] || [16261])[0] + '. pick a username and a password: the first time, they become yours.' + (joinWord ? ' i\'ll send you the server password too.' : ''));
+const joinWords = (place, port) => (last.files ? 'join my minecraft server! open minecraft ' + (last.game_version ? last.game_version + ' ' : '') + '(java edition), press multiplayer, then add server, and type this address: ' + place
+  : 'join my project zomboid server! in the game, press join and add a server with this address: ' + place + ' and this port: ' + port + '. pick a username and a password: the first time, they become yours.' + (joinAt && joinAt.password ? ' i\'ll send you the server password too.' : ''));
+const invitation = () => joinWords(farPlace(), (far.ports[0] || [16261])[0]);
 const sending = () => { const box = make('div', 'send', invitation()); return box; };
 function routerForm() {
   const box = make('div', 'fill'), ports = far.ports.map((p) => p[0]), kinds = [...new Set(far.ports.map((p) => p[1].toLowerCase()))].join(' and ');
@@ -3533,7 +3946,7 @@ const STEPS = {
       body: [para(far.by === 'friend' ? 'a friend got in from outside your home, so it works. ' : 'the panel just tried it, and your server answered from outside your home. ', 'friends can only play: the panel and your files stay out of reach.'),
         para(strong('send this to your friends:')), sending(),
         on ? para(strong('one thing to know: '), 'your whitelist is on, with ' + (names ? count(names, 'name') : 'nobody') + ' on it. a friend who isn\'t on it can\'t get in. ', words('add a friend', () => { closeGuide(); $('allowName').scrollIntoView({ block: 'center' }); $('allowName').focus({ preventScroll: true }); }))
-          : para(strong('one thing to know: '), 'your whitelist is off, so anyone with the address can play. only give it to people you trust, or turn the whitelist on further down this page.'),
+          : para(strong('one thing to know: '), 'your whitelist is off, so anyone with the address can play. only give it to people you trust, or turn on the whitelist on this page.'),
         ...(far.address ? [] : [para(strong('stops working one day? '), 'your home\'s address can change. check again here, and send your friends the new one.')])],
       buttons: [copier(invitation(), 'Copy the message for your friends', 'copy the message'), press('done', () => { closeGuide(); $('farRow').scrollIntoView({ block: 'nearest' }); })] };
   },
@@ -3547,7 +3960,8 @@ const STEPS = {
     buttons: [far.tries ? press('check again', () => tryIt('last'), true) : press('ask a friend again', () => askFriend(), true), press('go through the steps again', () => { forget(); guide(autoWay() ? 'unblock' : 'start'); })] }),
   shared: () => ({ title: 'your internet provider is in the way', bad: true,
     body: [para('they let several homes share one address, so nobody can find yours from outside. ', strong('you did nothing wrong'), ', and your router can\'t fix this. until it\'s changed, only people in your home can play.'),
-      para('ask your provider for an address of your own. it\'s often free. ', strong('you can send them this:')), make('div', 'send', PROVIDER), para('when they\'ve changed it, come back here and check again.')],
+      para('ask your provider for an address of your own. it\'s often free. ', strong('you can send them this:')), make('div', 'send', PROVIDER), para('when they\'ve changed it, come back here and check again.'),
+      para(strong('they can\'t change it? '), 'there are ways around it that don\'t need your provider or your router. they\'re called tunnels: search the web for "game server tunnel", and look at who runs it and what it costs before you pick one.')],
     buttons: [copier(PROVIDER, 'Copy the message for your provider', 'copy the message'), press('check again', async () => { byHand = false; try { await loadFar(); } catch { /* the check says it */ } if (far.router && far.router.shared) toast('it\'s still shared'); else { forget(); startGuide(); } })] }),
   off: () => ({ title: 'your server has to be on for this', body: [para('it can only be tried while it\'s on. press start at the top of this page, wait until it says online, and check again.')], buttons: [press('check again', () => tryIt('last'), true)] }),
   unsure: () => ({ title: 'i couldn\'t check it', body: [para('so i don\'t know yet if your friends can get in. what went wrong: ' + guideWhy), para('try again in a minute, or send a friend the message and ask if they get in.'), ...(far.outside || far.address ? [sending()] : [])],
@@ -3565,7 +3979,6 @@ function guide(step) {
   if (step === 'works') forget();
   $('farGuide').hidden = false;
   $('joinBox').classList.add('guided');
-  setText('joinTitle', 'getting your friends in');
   // the bars show how far you are. the check is the last one, and it's only full when it works
   const now = end || step === 'trying' && was !== '' && was !== 'first' ? way.length - 1 : at;
   $('guideAt').hidden = step === 'start' || now < 0 || step === 'shared';
@@ -3630,7 +4043,7 @@ function drawAskFar() { $('askFar').hidden = last.friends !== 'ask' || last.stat
 $('askFarYes').onclick = async () => {
   try { await api('/api/' + current + '/far', { do: 'home', on: false }); last.friends = 'no'; drawAskFar(); } catch (error) { return failed(error); }
   await showView('players');
-  $('joinBox').scrollIntoView({ block: 'center' });
+  showJoin(true);
   if (!far || farOf !== current) await loadFar();
   if (far && $('farRow').hidden) startGuide();
 };
@@ -3648,10 +4061,13 @@ $('farForm').onsubmit = (event) => {
     } catch (error) { failed(error); }
   });
 };
-$('toHelpers').onclick = () => { openPage('config'); showPart('helpers'); };
-$('toJoin').onclick = () => { openPage('players'); $('joinBox').scrollIntoView({ block: 'center' }); };
+$('toJoin').onclick = () => { openPage('players'); showJoin(true); scrollTo(0, 0); };
 $('farCopy').onclick = () => copyText('farAddress', $('farCopy'));
 $('joinCopy').onclick = () => copyText('joinAddress', $('joinCopy'));
+$('sendCopy').onclick = async () => {
+  const outside = !$('farRow').hidden, text = joinWords($(outside ? 'farAddress' : 'joinAddress').textContent, joinAt.port);
+  try { await navigator.clipboard.writeText(text); toast('copied'); ticked($('sendCopy')); } catch { sendShown = text; nameJoin(); showProblem('copy didn\'t work here. select it and copy it by hand.'); }
+};
 $('joinPortCopy').onclick = () => copyText('joinPort', $('joinPortCopy'));
 
 function drawPeople(data) {
@@ -3835,7 +4251,9 @@ function drawJob(data) {
   if (key !== jobShown) { jobShown = key; jobLeft = readingTime(text || ''); jobOpen = false; }
   const old = !job || (finished(step) && (closedJob() === jobKey(job) || (!staysOpen(job) && last.now - job.ended > 600000))) ||
     (step === 'ready' && extras && !waiting(extras));
-  $('job').hidden = old || !text;
+  const forge = !old && step === 'failed' && Boolean(job.forge);
+  $('job').hidden = old || !text || (forge && view === 'mods');
+  drawForge(forge);
   if ($('jobText').textContent !== (text || '')) $('jobText').textContent = text || '';
   $('job').className = 'notice glass job ' + (job && job.cancelled ? 'quiet' : finished(step) ? step : step === 'undo' ? '' : 'quiet');
   $('jobClose').hidden = working;
@@ -3927,16 +4345,20 @@ function hold() {
   $('pending').hidden = working || !extras || !waiting(extras) || view !== 'mods';
   $('pendingRestart').disabled = working || Boolean(extras && extras.problems.length);
   for (const button of [$('pendingClear'), $('upgrade'), $('mode'), $('undo'), ...$('problems').querySelectorAll('button'), ...$('packProblems').querySelectorAll('button')]) button.disabled = working;
-  for (const button of [$('addMods'), $('addDatapacks'), $('addPlugins'), $('linkAdd'), $('findFile')]) button.disabled = (working && !job.alone && job.step !== 'moving') || button.classList.contains('busy');
+  for (const button of [$('addMods'), $('addDatapacks'), $('addPlugins'), $('linkAdd'), $('findFile'), $('addModpacks')]) button.disabled = (working && !job.alone && job.step !== 'moving') || button.classList.contains('busy');
   if (extras) updateButton();
 }
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
-const MODES = { modded: 'on', maps: 'only maps', datapacks: 'only datapacks', plain: 'off', paper: 'on' };  // which of what you added the game uses
-const MODE_SAID = { modded: 'with mods', maps: 'with only maps', datapacks: 'with only datapacks', plain: 'without mods', paper: 'on paper' };
-const MODE_NOTES = { modded: '', datapacks: 'the mods stay installed, but aren\'t used.', plain: 'plain minecraft. they stay installed, but aren\'t used.', paper: '' };
+const MODES = { modded: 'on', maps: 'only maps', neoforge: 'on', forge: 'on', datapacks: 'only datapacks', plain: 'off', paper: 'on' };  // which of what you added the game uses
+const MODE_SAID = { modded: 'with mods', neoforge: 'with neoforge mods', forge: 'with forge mods', maps: 'with only maps', datapacks: 'with only datapacks', plain: 'without mods', paper: 'on paper' };
+const MODE_NOTES = { modded: '', neoforge: 'with mods for neoforge.', forge: 'with mods for forge.', datapacks: 'the mods stay installed, but aren\'t used.', plain: 'plain minecraft. they stay installed, but aren\'t used.', paper: '' };
+// Whose mods there are for one Minecraft version. Forge goes back the furthest, Fabric began with 1.14, and NeoForge left Forge at 1.20.2.
+const LOADERS = { modded: 'fabric', neoforge: 'neoforge', forge: 'forge' };
+const since = (game, first) => { const [a, b] = [game, first].map((v) => v.split('.').map(Number)), at = [0, 1, 2].find((i) => (a[i] || 0) !== (b[i] || 0)); return at === undefined || (a[at] || 0) > (b[at] || 0); };
+const loadersFor = (game) => ['modded', 'neoforge', 'forge'].filter((mode) => since(game, { modded: '1.14', neoforge: '1.20.2', forge: '1.0' }[mode]));
 const ADDONS = ['mods', 'datapacks', 'plugins'];
-const ADD_BUTTONS = { mods: 'addMods', datapacks: 'addDatapacks', plugins: 'addPlugins' };
+const ADD_BUTTONS = { modpacks: 'addModpacks', mods: 'addMods', datapacks: 'addDatapacks', plugins: 'addPlugins' };
 const isPaper = (data) => Boolean(data && data.setup && data.setup.mode === 'paper');
 
 function prepare(request, button, label) {
@@ -3946,27 +4368,33 @@ function prepare(request, button, label) {
   }, label);
 }
 
+// Mods made for one of these don't run on another. With mods turned off, the launcher says whose they are.
+const whoseMods = (now) => (!now ? '' : LOADERS[now.mode] ? now.mode : (/^(neo)?forge(?=-)/.exec(now.launcher || '') || ['modded'])[0]);
 function chooseMode(mode) {
   if (extras.items) return ask({
     plain: 'run entirely vanilla, without mods or maps from the workshop? they stay installed, just not used. careful: things from those mods can disappear for good in the places people visit, also when you turn them back on later.' +
       (extras.maps.length ? ' the game also doesn\'t support taking maps out of a save, so it\'s safer to start a new one.' : ''),
     maps: 'run with only your maps? the mods that those maps need stay on. the others stay installed, just not used.' +
       (extras.next_mode === 'modded' ? ' careful: things from those can disappear for good in the places people visit, also when you turn them back on later.' : ''),
-    modded: 'run with your mods and maps on again? anything you turned off one by one stays off.' }[mode], 'get it ready', () => change({ op: 'mode', to: mode }, $('modePick')));
+    modded: 'run with your mods and maps on again? anything you disabled one by one stays disabled.' }[mode], 'get it ready', () => change({ op: 'mode', to: mode }, $('modePick')));
   const lost = (kind) => extras[kind].filter((i) => i.on && (i.info.adds || []).length).map((i) => (i.info.name || i.file) + ' (' + i.info.adds.join(', ') + ')');
-  const mods = mode === 'modded' ? [] : lost('mods'), packs = mode === 'plain' ? lost('datapacks') : [];
-  const text = {
-    modded: 'run with everything on again, mods and datapacks? anything you turned off one by one stays off.',
+  const whose = whoseMods(extras.next || extras.setup);
+  const other = Boolean(LOADERS[mode]) && mode !== whose, again = 'run with everything on again, mods and datapacks? anything you disabled one by one stays disabled.';
+  const swap = 'every mod gets its version for that, if there is one. mods without one are disabled. friends who play with mods have to switch too.';
+  const mods = mode === whose ? [] : lost('mods'), packs = mode === 'plain' ? lost('datapacks') : [];
+  const text = ({
     datapacks: 'run without mods? they stay installed, just not used.',
     plain: 'run entirely vanilla, without mods or datapacks? they stay installed, just not used. datapacks you had switched off with a command will be on again when you go back.',
-  }[mode] + (mods.length ? ' careful: ' + mods.join(', ') + ' may have put things in your world. without the mod, minecraft deletes those for good as it loads each area.' : '') +
+  }[mode] || (other ? 'run with ' + LOADERS[mode] + ' instead of ' + LOADERS[whose] + '? ' + swap : again)) + (mods.length ? ' careful: ' + mods.join(', ') + ' may have put things in your world. without the mod, minecraft deletes those for good as it loads each area.' : '') +
     (packs.length ? ' careful: ' + packs.join(', ') + ' shapes the land, so new areas would be made without it and may not line up.' : '') +
     ' nothing changes yet: this gets it ready, and then you choose when to restart.';
   ask(text, 'get it ready', () => prepare({ mode }, $('modePick')));
 }
 
-function modeMenu(modes, mode) {
-  if ([...$('mode').options].map((one) => one.value).join() !== modes.join()) $('mode').replaceChildren(...modes.map((id) => new Option(MODES[id], id)));
+let modesShown = '';
+function modeMenu(modes, mode, whose = 'modded') {
+  const names = modes.map((id) => (LOADERS[id] && id !== whose ? 'on, with ' + LOADERS[id] + ' mods' : MODES[id])), key = modes.join() + names.join();
+  if (key !== modesShown) { modesShown = key; $('mode').replaceChildren(...modes.map((id, i) => new Option(names[i], id))); }
   if (mode !== 'paper') $('mode').value = mode;
   $('mode').onchange = () => {
     const wanted = $('mode').value;
@@ -3974,13 +4402,27 @@ function modeMenu(modes, mode) {
     if (wanted !== mode) chooseMode(wanted);
   };
 }
+// A list in one of those boxes. The longer it is, the thinner its rows, and from a dozen on the rest unfolds.
+function fillList(list, rows, what) {
+  const first = rows.length > 13 ? 10 : rows.length, rest = rows.slice(first);
+  list.style.setProperty('--tight', Math.min(1, Math.max(0, (rows.length - 5) / 15)));
+  list.classList.add('thins');
+  list.replaceChildren(...rows);
+  if (!rest.length) return;
+  const more = make('button', 'plain fold rest');
+  const show = (on) => { list.dataset.open = on ? 'yes' : ''; for (const row of rest) row.hidden = !on; more.textContent = on ? 'show fewer' : 'show ' + rest.length + ' more ' + what; more.setAttribute('aria-expanded', String(on)); };
+  more.type = 'button';
+  more.onclick = () => { show(!list.dataset.open); if (!list.dataset.open) more.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); };
+  show(list.dataset.open === 'yes');
+  list.append(more);
+}
 // What's disabled, in a box like the one of the worlds, so it can be enabled right there.
 function drawOff(kinds, items) {
   $('someOff').hidden = !items.length;
   if (!items.length) showOff(false);
   setText('someOffMore', kinds.map((kind) => count(items.filter((item) => item.kind === kind).length, kind)).join(' and ') + (items.length === 1 ? ' is' : ' are') + ' disabled');
   setText('someOffTitle', 'disabled ' + kinds.map((kind) => kind + 's').join(' and '));
-  $('someOffList').replaceChildren(...items.map((item) => {
+  fillList($('someOffList'), items.map((item) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     text.append(make('div', 'title name', item.name));
     if (item.wait) text.append(make('small', 'wait', item.wait === 'on' ? 'will be enabled at the restart' : item.wait === 'remove' ? 'will be removed at the restart' : 'will be replaced at the restart'));
@@ -3995,7 +4437,7 @@ function drawOff(kinds, items) {
     }
     row.append(text, buttons);
     return row;
-  }));
+  }), kinds.map((kind) => kind + 's').join(' and '));
   placeBoxes();
 }
 function showOff(on) {
@@ -4013,18 +4455,25 @@ function drawVersion(data) {
   $('versionMode').textContent = now ? MODES[now.mode] : 'unknown';
   $('versionNext').hidden = !next;
   const newBuild = next && now && next.mode === 'paper' && next.version === now.version;  // the same minecraft, paper's newer build
-  $('versionNext').textContent = !next ? '' : newBuild ? 'after the restart: paper build ' + next.launcher.replace(/^.*-|\.jar$/g, '') : 'after the restart: minecraft ' + next.version + ', ' + MODE_SAID[next.mode];
+  $('versionNext').textContent = !next ? '' : next.pack && next.pack.name ? 'after the restart: ' + next.pack.name + ', on minecraft ' + next.version : newBuild ? 'after the restart: paper build ' + next.launcher.replace(/^.*-|\.jar$/g, '') : 'after the restart: minecraft ' + next.version + ', ' + MODE_SAID[next.mode] + (next.mode === 'neoforge' && /-beta-/.test(next.launcher || '') ? '. neoforge for this version is still a beta' : '');
   const mode = now && (next || now).mode;
-  $('modePick').hidden = !now || now.mode === 'paper';  // a paper server stays one
-  setText('modeWhat', isPaper(data) ? 'plugins and datapacks' : 'mods and datapacks');
-  modeMenu(['modded', 'datapacks', 'plain'], mode);
+  const pack = now && now.pack && now.pack.name ? now.pack : null;  // a world of its own without a modpack has no name there
+  $('modePick').hidden = !now || now.mode === 'paper' || Boolean(pack || (next && next.swap));  // a paper server stays one, and a modpack decides for its world
+  $('packNow').hidden = !pack;
+  if (pack) {
+    const page = make('a', '', pack.name + (pack.version ? ' ' + pack.version : ''));
+    Object.assign(page, { href: pack.page, target: '_blank', rel: 'noopener noreferrer' });
+    $('packNow').replaceChildren('this world is played with the modpack ', page, '. everyone who joins needs that same version of it.');
+  }
+  $('updateRow').hidden = Boolean(pack);
+  modeMenu([...(now ? loadersFor((next || now).version) : []), 'datapacks', 'plain'], mode, whoseMods(next || now));
   // How many are disabled. They're in a box of their own, one press away.
-  const used = { modded: ['mods', 'datapacks'], datapacks: ['datapacks'], paper: ['plugins', 'datapacks'] }[now && now.mode] || [];
+  const used = { modded: ['mods', 'datapacks'], neoforge: ['mods', 'datapacks'], forge: ['mods', 'datapacks'], datapacks: ['datapacks'], paper: ['plugins', 'datapacks'] }[now && now.mode] || [];
   const some = used.filter((kind) => data[kind].some((item) => !item.on)), off = some.flatMap((kind) => inOrder(data[kind].filter((item) => !item.on)).map((item) => ({
     kind: kind.slice(0, -1), name: (item.info.name || item.file) + (item.info.version ? ' ' + item.info.version : ''), wait: (data.pending.find((c) => c.kind === kind && c.file === item.file) || {}).do,
     change: (op, button) => change({ op, kind, file: item.file }, button) })));
   drawOff(some.map((kind) => kind.slice(0, -1)), off);
-  $('modeNote').textContent = !now ? '' : !off.length ? MODE_NOTES[now.mode] : now.mode === 'datapacks' ? MODE_NOTES.datapacks : '';
+  $('modeNote').textContent = !now ? '' : !off.length || now.mode !== 'modded' ? MODE_NOTES[now.mode] : '';
   $('upgradeRow').hidden = !data.upgrade && !data.build;
   if (data.upgrade) {
     $('upgradeText').replaceChildren(make('div', 'title', 'minecraft ' + data.upgrade + (isPaper(data) ? ' is out on paper.' : ' is out.')), make('small', '', 'players need the same version as the server.'));
@@ -4041,7 +4490,10 @@ function drawVersion(data) {
     const row = make('div', 'item'), buttons = make('div', 'buttons');
     row.append(make('div', '', p.text + '.'));
     if (p.id === 'fabricloader') buttons.append(link('get newer fabric', 'Get a newer Fabric', (button) => prepare({ fabric: true }, button)));
-    else if (p.kind === 'missing') buttons.append(link('add it', 'Add ' + p.id, (button) => addMissing(p.id, button)));
+    else if (p.java) {
+      const java = [8, 11, 17, 21, 25].find((n) => n >= p.java);
+      if (java) buttons.append(link('use java ' + java, 'Run the server on Java ' + java, (button) => prepare({ op: 'java', java }, button)));
+    } else if (p.kind === 'missing') buttons.append(link('add it', 'Add ' + p.id, (button) => addMissing(p.id, button)));
     buttons.append(link('leave this mod out', 'Leave out ' + p.file, (button) => change({ op: data.mods.some((m) => m.file === p.file) ? 'off' : 'cancel', kind: 'mods', file: p.file }, button)));
     row.append(buttons);
     return row;
@@ -4162,6 +4614,7 @@ function drawExtras(data) {
   const parts = [data.next && (newBuild ? 'paper build ' + data.next.launcher.replace(/^.*-|\.jar$/g, '') : 'minecraft ' + data.next.version + ', ' + MODE_SAID[data.next.mode]),
     files && count(files, 'changed file'), going && (going.do === 'new' ? 'a new world, ' : 'the switch to ') + going.file].filter(Boolean);
   const unlisted = (data.next && data.next.mode !== 'datapacks' && data.next.mode !== 'plain' && data.next.unlisted) || [];
+  if (data.next && data.next.swap) parts.splice(0, 9, data.next.swap === 'new' ? (data.next.pack.name ? 'the modpack ' + data.next.pack.name + ', with its own new world' : 'a new world, ' + going.file + ', on minecraft ' + data.next.version + ', ' + MODE_SAID[data.next.mode]) : 'the world ' + going.file + ', with ' + (data.next.pack && data.next.pack.name ? 'the modpack ' + data.next.pack.name : 'the mods and settings it had'));
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' +
     (data.problems.length ? ' solve the ' + (data.problems.length === 1 ? 'problem' : 'problems') + ' above first.' : unlisted.length ? ' not marked for minecraft ' + data.next.version + ' yet: ' + unlisted.join(', ') + '. the test start shows if it works anyway.' : '') +
     (data.test && data.test.ok && data.test.mark === data.mark ? ' the test start passed.' : '');
@@ -4183,15 +4636,16 @@ function drawExtras(data) {
   updateButton();
   $('updateNote').textContent = data.updates ? 'checked ' + day(data.updates.time) + ', ' + clock(data.updates.time) + ', for minecraft ' + data.updates.game + '.' + (ready.length ? ' downloads wait here until you choose when to restart.' : here ? (here === 1 ? ' it goes in with "apply update and restart" below.' : ' they go in with "apply updates and restart" below.') : '') : (paper ? 'plugins' : 'mods') + ' and datapacks are looked up on modrinth.';
   const found = [data.upgrade && 'minecraft ' + data.upgrade + ' is out', data.build && 'paper build ' + data.build + ' is out', ready.length && updates].filter(Boolean);
-  news = { found: found.length > 0, text: found.length ? found.join(', and ') : $('updateText').textContent };
+  news = data.setup && data.setup.pack && data.setup.pack.name ? { found: false, text: 'the modpack decides the versions in this world' } : { found: found.length > 0, text: found.length ? found.join(', and ') : $('updateText').textContent };
   $('undoRow').hidden = !data.undo;
-  const changes = waits + (data.next ? 1 : 0), gone = data.trash_all;
+  const changes = data.next && data.next.swap ? 1 : waits + (data.next ? 1 : 0), gone = data.trash_all;
   $('modsCount').hidden = !changes;
   $('modsCount').textContent = changes;
   $('modsCount').setAttribute('aria-label', changes + ' waiting');
   drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files and worlds stay here until you empty it. a ' + (paper ? 'plugin' : 'mod') + ' you put back gets its settings back too.');
   const words = { add: 'will be added', remove: 'will be removed', on: 'will be enabled', off: 'will be disabled' };
   $('modsBox').hidden = paper;
+  drawPacks(data, paper);
   $('pluginsBox').hidden = !paper;
   for (const kind of ADDONS) {
     const names = new Set(data[kind].map((item) => item.file));
@@ -4290,7 +4744,8 @@ function drawWorlds(data, steam) {
   $('worldName').setAttribute('aria-label', $('worldName').placeholder);
   $('worldPacksLine').hidden = steam || !data.datapacks.length;
   setText('worldAbout', steam ? 'everyone starts over with a new character. it uses your maps and world settings as they are now, and the whitelist stays.' :
-    'everyone starts over with nothing.');
+    'everyone starts over with nothing.' + (data.setup && data.setup.pack && data.setup.pack.name ? ' it uses the same modpack.' : ''));
+  drawWorldGame(data, steam);
   const going = data.pending.find((c) => (steam ? c.do === 'world' : c.kind === 'worlds')), to = going && (steam ? going.name : going.file);
   const fresh = to && !list.some((one) => !one.now && one.name === to) ? [{ name: to, fresh: true }] : [];
   const others = list.filter((one) => !one.now).length;
@@ -4305,7 +4760,7 @@ function drawWorlds(data, steam) {
     text.append(make('div', 'title name', one.name));
     if (one.hardcore) text.lastChild.append(make('i', 'made', 'hardcore'));
     if (waits) text.append(make('small', 'wait', one.fresh ? 'will be created at the restart, and then you play on it' : 'you switch to it at the restart'));
-    else text.append(make('small', '', [one.played && 'last played ' + day(one.played), one.size > 0 && big(one.size), one.version && 'minecraft ' + one.version].filter(Boolean).join(', ')));
+    else text.append(make('small', '', [one.played && 'last played ' + day(one.played), one.size > 0 && big(one.size), one.version && 'minecraft ' + one.version, one.pack && 'modpack: ' + one.pack].filter(Boolean).join(', ')));
     if (one.without && one.without.length) text.append(make('small', 'warn', 'it had mods that are disabled now: ' + one.without.slice(0, 5).join(', ') + (one.without.length > 5 ? ' and more' : '') + '. what came from those is gone if you switch to it without them.'));
     if (waits) buttons.append(link('cancel', 'Cancel going to ' + one.name, (button) => change(steam ? { op: 'cancel', id: 'world' } : { op: 'cancel', kind: 'worlds', file: one.name }, button), ' danger'));
     else {
@@ -4320,6 +4775,38 @@ function drawWorlds(data, steam) {
     return row;
   }));
 }
+// A new world can also be on another version, older ones too. It gets its own mods then, so nothing of the world you have changes.
+let releases = [], gamesShown = '';
+function drawWorldGame(data, steam) {
+  $('worldGameLine').hidden = steam || !data.setup || data.setup.mode === 'paper';  // paper keeps its worlds in its own way
+  if ($('worldGameLine').hidden) { $('worldKindLine').hidden = true; return; }
+  const same = data.setup.version + ', like now', games = ['', ...releases], key = [same, ...releases].join();
+  if (key !== gamesShown) {
+    gamesShown = key;
+    const had = $('worldGame').value;
+    $('worldGame').replaceChildren(...games.map((game) => new Option(game || same, game)));
+    $('worldGame').value = games.includes(had) ? had : '';
+  }
+  const game = $('worldGame').value;
+  $('worldKindLine').hidden = !game;
+  if (!game) return;
+  const kinds = [...loadersFor(game), 'datapacks'];
+  if ([...$('worldKind').options].map((one) => one.value).join() !== kinds.join()) {
+    const had = $('worldKind').value;
+    $('worldKind').replaceChildren(...kinds.map((mode) => new Option(LOADERS[mode] || 'no mods', mode)));
+    $('worldKind').value = kinds.includes(had) ? had : kinds[0];
+  }
+  $('worldPacksLine').hidden = true;
+  setText('worldFormHow', 'friends need minecraft ' + game + ' to join. it\'s created at the next restart, and the world you leave keeps its version and its mods.');
+  setText('worldKindNote', $('worldKind').value === 'datapacks' ? '' : 'it starts without any, and you add them after the restart.');
+}
+async function getReleases() {
+  const id = current;
+  if (releases.length || $('worldGameLine').hidden) return;
+  try { ({ releases } = await api('/api/' + id + '/updates', { op: 'releases' })); } catch { return; }  // without the list, it's the version you have
+  if (id === current && extras && !extras.items) drawWorlds(extras, false);
+}
+$('worldGame').onchange = $('worldKind').onchange = () => drawWorlds(extras, false);
 // The world that's played has the server's own light, so it only says "playing now" while the server is on.
 function lightWorld() {
   $('worldOnDot').className = $('dot').className;
@@ -4337,7 +4824,7 @@ function nameWorldButtons() {
 function placeBoxes() {
   $('someOffBox').style.order = 1;
   if ($('worldsBox').offsetTop > $('modeBox').offsetTop) $('someOffBox').style.order = '';  // the world is in a line of its own, under this
-  for (const [button, box] of [[$('worldsOpen'), $('worldsRest')], [$('worldNew'), $('worldForm')], [$('someOffMore'), $('someOffBox')]]) {
+  for (const [button, box] of [[$('worldsOpen'), $('worldsRest')], [$('worldNew'), $('worldForm')], [$('someOffMore'), $('someOffBox')], [$('joinOpen'), $('joinBox')]]) {
     const from = button.getBoundingClientRect();
     if (from.width && !box.hidden) box.style.setProperty('--from', Math.max(24, from.left + from.width / 2 - box.getBoundingClientRect().left) + 'px');
   }
@@ -4362,14 +4849,20 @@ function bringUp(box) {
 function showWorldForm(on) {
   $('worldForm').hidden = !on;
   $('worldNew').setAttribute('aria-expanded', String(on));
-  if (!on) { $('worldName').value = $('worldSeed').value = ''; $('worldType').value = 'minecraft:normal'; $('worldHard').checked = false; $('worldPlaces').checked = true; }
+  if (on) getReleases();
+  else { $('worldGame').value = ''; $('worldName').value = $('worldSeed').value = ''; $('worldType').value = 'minecraft:normal'; $('worldHard').checked = false; $('worldPlaces').checked = true; }
   $('worldKinds').hidden = Boolean(extras && extras.items);  // zomboid's own start is in its settings
   nameWorldButtons();
 }
 $('worldNew').onclick = () => { showWorldForm($('worldForm').hidden); if (!$('worldForm').hidden) { $('worldName').focus({ preventScroll: true }); bringUp($('worldForm')); } };
 $('worldForm').onsubmit = async (event) => {
   event.preventDefault();
-  const name = $('worldName').value.trim(), seed = $('worldSeed').value.trim();
+  const name = $('worldName').value.trim(), seed = $('worldSeed').value.trim(), game = $('worldGameLine').hidden ? '' : $('worldGame').value;
+  if (game) {
+    await prepare({ op: 'fresh', name, seed, version: game, mode: $('worldKind').value, ...($('worldType').value && { type: $('worldType').value }), hardcore: $('worldHard').checked, structures: $('worldPlaces').checked }, $('worldMake'), 'getting it ready…');
+    if (working || !$('forgeBox').hidden || (extras.next && extras.next.swap)) showWorldForm(false);
+    return;
+  }
   if (await change(extras.items ? { op: 'change', do: 'world-new', name, seed } : { op: 'world', do: 'new', name, seed, packs: $('worldPacks').checked, ...($('worldType').value && { type: $('worldType').value }), hardcore: $('worldHard').checked, structures: $('worldPlaces').checked }, $('worldMake'), 'getting it ready…')) showWorldForm(false);
 };
 folded.push(() => showWorlds(false));
@@ -4398,7 +4891,7 @@ const alter = (button, what, label) => change({ op: 'change', ...what }, button,
 function drawWorkshop(data) {
   extras = data;
   const updates = data.items.filter((item) => item.update && !item.wait), here = data.pending.filter((one) => one.do === 'update').length, changes = data.pending.length + (data.next ? 1 : 0), many = data.problems.length;
-  $('modsBox').hidden = $('pluginsBox').hidden = $('packProblems').hidden = $('behind').hidden = true;
+  $('packsBox').hidden = $('modsBox').hidden = $('pluginsBox').hidden = $('packProblems').hidden = $('behind').hidden = true;
   $('versionText').textContent = data.game.version ? 'zomboid ' + data.game.version : 'unknown until it starts';
   const off = data.mode === 'modded' ? data.items.filter((item) => item.wait === 'on' || !item.on && !item.wait) : [], turned = data.mode !== data.next_mode;
   $('versionMode').textContent = MODES[data.mode];
@@ -4558,6 +5051,7 @@ function openFind(kind) {
     finding = kind;
     $('findText').value = '';
     $('findEasyLine').hidden = kind !== 'mods';
+    $('findFile').hidden = kind === 'modpacks';
     setText('findTitle', 'add ' + kind);
     lookUp();
   }
@@ -4591,7 +5085,8 @@ async function lookUp(more) {
     const rows = reply.items.map(foundRow);
     if (more) $('findList').append(...rows); else $('findList').replaceChildren(...rows);
     $('findMore').hidden = !reply.more;
-    const off = kind === 'mods' && extras && extras.setup && (extras.next || extras.setup).mode !== 'modded' ? ' mods are turned off right now. "change mode" above turns them on.' : '';
+    if (kind === 'modpacks') return setText('findSay', !rows.length && !more ? 'nothing found. try fewer words.' : text ? '' : 'popular right now.');
+    const off = kind === 'mods' && extras && extras.setup && !LOADERS[(extras.next || extras.setup).mode] ? ' mods are turned off right now. "change mode" above turns them on.' : '';
     setText('findSay', (!rows.length && !more ? 'nothing found for minecraft ' + reply.game + '. try fewer words' + (easy ? ', or turn off the switch above' : '') + '. there may be nothing like it for this version.' :
       text ? 'everything here is made for minecraft ' + reply.game + '.' : 'popular for minecraft ' + reply.game + '.') + off);
   } catch (error) {
@@ -4610,7 +5105,11 @@ function foundRow(item) {
   text.lastChild.append(many(item.downloads) + '.');
   const added = () => buttons.replaceChildren(make('small', '', 'added'));
   if (item.have) added();
-  else buttons.append(link('add', 'Add ' + item.name, (button) => takeIt(item, button, added)));
+  else if (finding === 'modpacks') {
+    const mine = ((extras.packs || {}).list || []).some((pack) => pack.page === item.page);
+    if (mine) text.append(make('small', 'new', 'you have this one.'));
+    buttons.append(link('add', 'Add ' + item.name, (button) => choosePack(item, button)), insideArrow({ id: item.id, name: item.name }, row, true));
+  } else buttons.append(link('add', 'Add ' + item.name, (button) => takeIt(item, button, added)));
   const tile = make('span', 'face', item.name.slice(0, 1));
   tile.setAttribute('aria-hidden', 'true');
   if (item.picture) {
@@ -4621,6 +5120,176 @@ function foundRow(item) {
   }
   row.append(tile, text, buttons);
   return row;
+}
+// ---------- modpacks ----------
+
+// Each modpack has its own version, mods and world, so one is enabled at a time, and otherwise it's your own mods. That's also why two of
+// them can't get in each other's way.
+function drawPacks(data, paper) {
+  const { list = [], home = null } = data.packs || {}, next = data.next && data.next.swap ? data.next : null, to = next ? next.pack && next.pack.name ? next.pack.id : 'none' : '';
+  $('packsBox').hidden = paper || !data.setup;
+  const rows = to && to !== 'none' && !list.some((pack) => pack.id === to) ? [{ ...next.pack, game: next.version, loader: LOADERS[next.mode], fresh: true }, ...list] : list;
+  setText('packsNote', rows.length ? 'one is enabled at a time, in a world of its own. so they can\'t clash with each other, or with your own mods.' :
+    'none yet. a modpack is a set of mods that someone put together. it gets a world of its own, so your world and your mods stay as they are.');
+  const key = JSON.stringify([rows, to, home, data.pending.length]);
+  if (key === $('packs').dataset.key) return;  // so that what's open stays open
+  $('packs').dataset.key = key;
+  $('packs').replaceChildren(...rows.map((pack) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons'), state = make('small', pack.on ? 'state on' : 'state');
+    text.append(make('div', pack.on || pack.fresh ? 'title name' : 'title name off', pack.name + (pack.version ? ' ' + pack.version : '')), state);
+    text.firstChild.append(make('i', 'made', 'for ' + pack.game + ', with ' + pack.loader));
+    const goes = pack.on ? Boolean(to) : pack.id === to;
+    if (goes) { state.className = 'wait'; state.textContent = pack.fresh ? 'will be added and enabled at the restart' : pack.on ? 'will be disabled at the restart' : 'will be enabled at the restart'; }
+    else state.append(make('span', pack.on ? 'dot on' : 'dot off'), pack.on ? 'enabled. you\'re playing it in the world ' + pack.world : 'disabled. its world is saved');
+    if (goes) buttons.append(link('cancel', 'Cancel the change to ' + pack.name, (button) => change({ op: 'cancel', kind: 'worlds', file: (data.pending.find((c) => c.kind === 'worlds') || {}).file }, button), ' danger'));
+    else if (!pack.on || home) {
+      const go = make('button', 'btn small', pack.on ? 'disable' : 'enable');
+      go.type = 'button';
+      go.setAttribute('aria-label', (pack.on ? 'Disable ' : 'Enable ') + pack.name);
+      go.onclick = () => change({ op: 'world', do: 'use', name: pack.on ? home : pack.world }, go);
+      buttons.append(go);
+    }
+    if (!pack.on && !goes && pack.worlds === 1) {
+      const more = dots('More for ' + pack.name, () => [link('remove pack and its world', 'Remove ' + pack.name + ' and its world', () => change({ op: 'world', do: 'remove', name: pack.world }, more))]);
+      buttons.append(more);
+    }
+    if (/^https:\/\/modrinth\.com\/modpack\/[\w-]+$/.test(pack.page || '')) buttons.append(insideArrow({ id: pack.page.split('/').pop(), version: pack.version, name: pack.name }, row, false));
+    row.append(text, buttons);
+    return row;
+  }));
+}
+// What a modpack brings, in a box under its row. It says how your own mods go with it, and for a new one there's the button to get it.
+const insides = new Map();
+function insideArrow(pack, row, fresh) {
+  const button = make('button', 'round arrow');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'What\'s in ' + pack.name);
+  button.setAttribute('aria-expanded', 'false');
+  let box = null;
+  const point = () => { const from = button.getBoundingClientRect(); if (box && box.isConnected) box.style.setProperty('--from', Math.max(24, from.left + from.width / 2 - box.getBoundingClientRect().left) + 'px'); };
+  const close = () => { if (box) box.remove(); box = null; button.setAttribute('aria-expanded', 'false'); };
+  button.shut = close;
+  button.point = point;
+  // It opens right away, and fills in once Modrinth has answered. What was looked up stays, for the next time.
+  button.onclick = async () => {
+    if (box) return close();
+    for (const other of $('modsPage').querySelectorAll('.inside-it')) if (other !== button && other.shut) other.shut();  // one at a time
+    const id = current, key = JSON.stringify([id, pack.id, pack.version, (extras.mods || []).map((mod) => mod.file)]);
+    showProblem('');
+    const put = (next) => { if (box) box.replaceWith(next); else row.after(next); box = next; point(); };
+    button.setAttribute('aria-expanded', 'true');
+    if (insides.has(key)) put(insideBox(insides.get(key), fresh));
+    else {
+      const wait = make('div', 'flap pack'), about = make('div', 'about'), say = make('p', '', 'looking at its mods…');
+      say.setAttribute('role', 'status');
+      about.append(make('h3', '', 'what\'s in ' + pack.name), say);
+      wait.append(about);
+      put(wait);
+      try {
+        const found = await api('/api/' + id + '/updates', { op: 'modpack', id: pack.id, version: pack.version || '' });
+        insides.set(key, found);
+        if (box !== wait || !wait.isConnected) return;  // closed again meanwhile
+        put(insideBox(found, fresh));
+      } catch (error) {
+        if (box !== wait) return;
+        close();
+        return failed(error);
+      }
+    }
+    bringUp(box);
+  };
+  button.classList.add('inside-it');
+  row.classList.add('drops');
+  row.addEventListener('click', (event) => { if (!event.target.closest('a,button')) button.click(); });  // the whole row does it too
+  return button;
+}
+window.addEventListener('resize', () => { for (const button of $('modsPage').querySelectorAll('.inside-it')) button.point(); });
+
+const together = (names) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+// What adding it means, and if the server may have too little memory for it.
+function packNotes(pack) {
+  const has = last.memory && (last.memory.chosen || (last.memory.limit || 0) / 2 ** 30);
+  return ['it gets a new world of its own, on minecraft ' + pack.game + '. everyone who joins has to install this modpack, from modrinth.' + (pack.loader === 'forge' ? ' it runs on forge, and you get that from forge\'s own page first.' : ''),
+    ...(has && has < 6 && pack.mods.length > 40 ? ['a modpack this size often needs 6 gb of memory or more, and your server has ' + Math.round(has) + '. you can change that in the settings.'] : [])];
+}
+function insideBox(pack, fresh) {
+  const box = make('div', 'flap pack'), about = make('div', 'about'), sides = pack.mods.filter((mod) => mod.side === 'player').length;
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'What\'s in ' + pack.name);
+  about.append(make('h3', '', 'what\'s in ' + pack.name), make('p', '', 'version ' + pack.version + ', for minecraft ' + pack.game + ' with ' + pack.loader + '. ' + count(pack.mods.length, 'mod') +
+    (sides ? ', and ' + sides + ' of those only run in the players\' own game' : '') + '.'));
+  if (fresh) {
+    const [note, memory] = packNotes(pack), go = make('button', 'btn small solid', ((extras.packs || {}).list || []).some((one) => one.page === pack.page) ? 'add it once more' : 'add this modpack');
+    go.type = 'button';
+    go.onclick = () => addPack(pack, go);
+    about.append(make('p', '', note));
+    if (memory) about.append(make('p', 'warn', memory));
+    about.append(go);
+  }
+  box.append(about);
+  // Your own mods, in groups: what's wrong comes first.
+  if (pack.mine.length) {
+    const card = make('div', 'list'), group = (state) => pack.mine.filter((mod) => mod.state === state);
+    const head = make('div', 'head', 'your own mods next to this pack');
+    head.append(make('small', '', 'they stay in your own world, so nothing breaks. it only matters if you add one of them to the pack\'s world too.'));
+    card.append(head);
+    const line = (dot, title, items) => {
+      if (!items.length) return;
+      const row = make('div', 'item'), text = make('div'), name = make('div', 'title');
+      name.append(make('span', 'dot ' + dot), title + ' (' + items.length + ')');
+      text.append(name, ...(typeof items[0] === 'string' ? [make('small', '', together(items))] : items.map((mod) => make('small', '', mod.name + ' doesn\'t go with ' + together(mod.with)))));
+      row.append(text);
+      card.append(row);
+    };
+    const names = (state) => group(state).map((mod) => mod.name);
+    line('bad', 'not compatible', group('clash'));
+    line('on', 'already in the pack', names('in'));
+    line('new', 'should work, but not in the pack', names('fits'));
+    line('off', 'not made for ' + pack.loader + ' on minecraft ' + pack.game, names('none'));
+    line('off', 'not on modrinth, so the panel can\'t tell', names('unknown'));
+    box.append(card);
+  }
+  const card = make('div', 'list'), mods = make('div');
+  card.append(make('div', 'head', 'mod list'), mods);
+  fillList(mods, pack.mods.map((mod) => {
+    const row = make('div', 'item'), text = make('div'), title = make('div', 'title name'), words = mod.name + (mod.version ? ' ' + mod.version : ''), name = mod.page ? make('a', '', words) : words;
+    if (mod.page) Object.assign(name, { href: mod.page, target: '_blank', rel: 'noopener noreferrer' });
+    title.append(name);
+    if (mod.game) title.append(make('i', mod.game === pack.game ? 'made' : 'made other', 'for ' + mod.game));  // another one stands out
+    text.append(title);
+    row.append(text);
+    if (mod.clash.length) row.append(make('small', 'warn', 'not compatible with your ' + together(mod.clash)));
+    else if (mod.have) row.append(make('small', '', 'you have this too'));
+    else if (mod.side !== 'both') row.append(make('small', '', mod.side === 'server' ? 'server only' : 'players only'));
+    return row;
+  }), 'mods');
+  if (pack.other) card.append(make('p', '', 'it also comes with ' + count(pack.other, 'file') + ' for looks and shaders, for the players\' own game.'));
+  box.append(card);
+  return box;
+}
+// Straight from the list. It says in short what the box under it says too.
+function choosePack(item, button) {
+  const id = current;
+  showProblem('');
+  if (waiting(extras)) return showProblem('other changes are waiting. restart first, or cancel those.');
+  return spin(button, async () => {
+    try {
+      const pack = await api('/api/' + id + '/updates', { op: 'modpack', id: item.id });
+      if (id === current) ask('add ' + pack.name.replaceAll('?', '') + '? ' + packNotes(pack).join(' ') + ' nothing changes until you restart.', 'add it', () => addPack(pack, button));
+    } catch (error) { failed(error); }
+  }, 'looking…');
+}
+function addPack(pack, button) {
+  const id = current;
+  showProblem('');
+  if (waiting(extras)) return showProblem('other changes are waiting. restart first, or cancel those.');
+  return spin(button, async () => {
+    try {
+      drawExtras(await api('/api/' + id + '/updates', { op: 'play-modpack', id: pack.id }));
+      closeFind();
+      await refresh();
+    } catch (error) { failed(error); }
+  }, 'getting started…');
 }
 function takeIt(item, button, added) {
   const id = current, kind = finding;
@@ -4703,10 +5372,46 @@ $('modSetOld').onclick = () => spin($('modSetOld'), async () => {
   } catch (error) { failed(error); }
 });
 
+// ---------- forge ----------
+
+// Forge asks programs not to download it, because the ads on its page pay for it. So whoever runs the server gets it there, gives it
+// to the panel, and what was waiting for it goes on by itself.
+let forgeShown = '';
+function drawForge(on) {
+  if (on === !$('forgeBox').hidden && (!on || forgeShown === jobKey(job))) return;
+  $('forgeBox').hidden = !on;
+  if (!on) return;
+  const { game, loader } = job.forge;
+  forgeShown = jobKey(job);
+  hideToast();  // nothing is downloading while it waits for the file
+  setText('forgeTitle', 'get forge for ' + game);
+  setText('forgePick', loader ? 'find ' + loader + ' under "all versions", and pick "installer".' : 'pick "installer", under "download recommended" or "latest".');
+  $('forgePage').href = 'https://files.minecraftforge.net/net/minecraftforge/forge/index_' + game + '.html';
+  if (view === 'mods' && last.now - job.ended < 15000) $('forgeBox').scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' });
+}
+$('forgeClose').onclick = () => { closeJob(); drawForge(false); };
+$('forgeFile').onclick = () => choose('forge');
+async function giveForge(file) {
+  const id = current;
+  showProblem('');
+  await spin($('forgeFile'), async () => {
+    try {
+      if (file.size > 100000000) throw new Error('too big. forge\'s installer is smaller than that.');
+      const has = await api('/api/' + id + '/upload?' + new URLSearchParams({ kind: 'forge', file: file.name }), file), wanted = job && job.forge;
+      if (id !== current) return;
+      if (!wanted || $('forgeBox').hidden) return toast('forge ' + has.loader + ' for minecraft ' + has.game + ' is here');
+      if (has.game !== wanted.game || (wanted.loader && has.loader !== wanted.loader)) throw new Error('that\'s forge ' + has.loader + ' for minecraft ' + has.game + '. this needs ' + (wanted.loader ? wanted.loader + ' for ' : 'the one for minecraft ') + wanted.game + '.');
+      drawExtras(await api('/api/' + id + '/updates', { op: 'again' }));
+      await refresh();
+    } catch (error) { failed(error); }
+  }, 'checking…');
+}
+
 function choose(kind) {
   $('picker').accept = kind === 'datapacks' ? '.zip' : '.jar';
   $('picker').value = '';
-  $('picker').onchange = () => addFiles({ [kind]: [...$('picker').files] }, []);
+  $('picker').multiple = kind !== 'forge';
+  $('picker').onchange = () => (kind === 'forge' ? giveForge($('picker').files[0]) : addFiles({ [kind]: [...$('picker').files] }, []));
   $('picker').click();
 }
 
@@ -4764,10 +5469,11 @@ window.addEventListener('drop', (event) => {
   event.preventDefault();
   dropOver();
   if (!takes() || !canAdd()) return;
-  const all = [...event.dataTransfer.files], ends = (end) => all.filter((file) => file.name.toLowerCase().endsWith(end));
+  const everything = [...event.dataTransfer.files], forge = everything.find((file) => /^forge-.*installer.*\.jar$/i.test(file.name)), all = everything.filter((file) => file !== forge), ends = (end) => all.filter((file) => file.name.toLowerCase().endsWith(end));
   const jars = isPaper(extras) ? 'plugins' : 'mods';  // a paper server takes plugins, the rest mods
   const groups = { [jars]: ends('.jar'), datapacks: ends('.zip') }, other = all.filter((file) => !groups[jars].includes(file) && !groups.datapacks.includes(file));
   const problems = other.map((file) => file.name + ': only .jar ' + jars + ' and .zip datapacks can be added here.');
+  if (forge && !isPaper(extras)) { openPage('mods'); giveForge(forge); }
   if (other.length === all.length) return showProblem(problems.join(' '));
   if (view !== 'mods') openPage('mods');
   addFiles(groups, problems);
@@ -4813,7 +5519,9 @@ function drawApp() {
   $('alertsClosed').checked = app.closed;
   if (app.starts) setText('alertsClosedHow', 'it stays by the clock, and starts there with windows.');  // from app 2.0 on
 }
-window.addEventListener('classypanel-app', drawApp);
+const signsOut = () => document.documentElement.classList.toggle('app-signs-out', Boolean(inApp() && inApp().signs_out));  // from app 2.5 on, its own menu does
+signsOut();
+window.addEventListener('classypanel-app', () => { drawApp(); signsOut(); });
 $('alertsClosed').onchange = () => askApp($('alertsClosed').checked ? 'closed-on' : 'closed-off');
 $('alertsTest').onclick = () => { askApp('test'); toast('sent. if nothing pops up, "do not disturb" may be on in windows'); };
 // What it was last time, until the answer is in, so the toggle doesn't jump.
@@ -4876,7 +5584,7 @@ $('alertsOn').onchange = async () => {
   }
 };
 
-for (const kind of ADDONS) $(ADD_BUTTONS[kind]).onclick = () => openFind(kind);
+for (const kind of [...ADDONS, 'modpacks']) $(ADD_BUTTONS[kind]).onclick = () => openFind(kind);
 $('trashEmpty').onclick = () => {
   const n = extras.items ? extras.trash.length : extras.trash_all.count, list = extras.items ? extras.trash : [], what = extras.items && !list.some((item) => item.kind) ? 'mod' : extras.items ? 'thing' : 'file';
   ask('empty the trash? this deletes ' + (n === 1 ? 'the ' + what : 'all ' + n + ' ' + what + 's') + ' in it for good.' + (extras.undo ? ' after that, the last changes can\'t be undone any more.' : ''), 'empty trash', async () => { if (await change({ op: 'empty' }, $('trashEmpty'), 'emptying…')) toast('trash emptied'); }, true);

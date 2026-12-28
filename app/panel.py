@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crash  # noqa: E402
 import games  # noqa: E402
 from games import minecraft_players, read_varint, recv_exact, varint  # noqa: E402,F401  (the tests use these from here too)
 import packs  # noqa: E402
@@ -40,6 +41,7 @@ import passkey  # noqa: E402
 import push  # noqa: E402
 import qr  # noqa: E402
 import room  # noqa: E402
+import start  # noqa: E402
 
 CONFIG = os.environ.get("CLASSYPANEL_CONFIG", "/etc/classypanel/servers.json")
 PASSWORD_FILE = os.environ.get("CLASSYPANEL_PASSWORD", "/etc/classypanel/password")
@@ -54,6 +56,7 @@ BUILDS = {"minecraft": ("mc-build", "build.json", "https://aka.ms/MinecraftEULA"
 # When backups run: a drop-in next to each backup timer, which classypanel-backup-times.service writes as root.
 UNIT_DIR = os.environ.get("CLASSYPANEL_UNIT_DIR", "/etc/systemd/system")
 TIMES_UNIT = "classypanel-backup-times.service"
+JAVA_UNIT = "classypanel-java@{}.service"  # gets another Java, for a world or a mod that needs it
 MEMORY_UNIT = "classypanel-memory.service"  # and how much memory a server may use
 COPIES_UNIT = "classypanel-copies.service"
 PAIR_SECONDS = 600  # how long a pairing code works
@@ -102,6 +105,7 @@ API = 2  # goes up when something in API.md stops working the way it's written t
 SESSION_SECONDS = 30 * 24 * 3600
 # Helpers: people the owner lets in with a role. A moderator runs the game with players, a viewer only looks.
 # Everything else, like files, backups, settings and helpers, stays the owner's.
+SERVER_NAME = re.compile(r"\w[\w .&!()'-]{0,23}")  # what the owner may call a server. players read it too, in a countdown
 HELPER_ACTIONS = {"moderator": {"command", "rules", "player", "cancel", "start", "restart", "stop", "whenempty"}, "viewer": set()}
 INVITE_SECONDS = 7 * 24 * 3600
 INVITE_SECONDS_MODERATOR = 24 * 3600  # they can do more, so their link has less time to go astray
@@ -143,29 +147,29 @@ RULES = {**dict.fromkeys((
     "fire_spread_radius_around_player": (-1, 1000000), "max_snow_accumulation_height": (0, 8), "max_minecart_speed": (1, 1000),
     "max_block_modifications": (1, 2147483647), "max_command_sequence_length": (0, 2147483647), "max_command_forks": (0, 2147483647)}
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-INTERNAL = ("arm", "setup", "have", "progress", "person")  # only the panel itself asks files.py for these
+INTERNAL = ("set-pack", "pack", "own-mods", "java", "forge", "drop-forge", "set-fresh", "arm", "setup", "have", "progress", "person", "crash")  # only the panel itself asks files.py for these
 MAX_FOUND = 200  # lines that a search in the console or the chat shows
 MAX_VISITS = 100  # that are kept for each player
 VISITS_SECONDS = 3600  # how often the panel writes down who came and went, before the journal forgets
 ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plugins only on a Paper server
 # The steps the page shows for a long job, and how long each takes until we've seen it ourselves.
+JAVAS = (8, 11, 17, 21, 25)
 SPARE = 512 * 2 ** 20  # memory that stays free next to the games
-MEMORY_SOLD = (4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256)  # in GB, the way computers come
-STEPS = {"other": ("turn off the other server", 45), "download": ("download what it needs", 20), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
+STEPS = {"other": ("turn off the other server", 45), "download": ("download what it needs", 20), "java": ("get the java it needs", 40), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
          "boot": ("start the copy with the changes", 35), "warning": ("warn the players", 30), "stop": ("save and stop the server", 10), "restart": ("save and restart the server", 15),
          "swap": ("put the changes in", 10), "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
 BACKUP_ID = re.compile(r"\d{4}(?:-\d\d){4}")
 BACKUP_FILE = re.compile(r"server-(\d{4}(?:-\d\d){4})\.tar\.gz")
 CURSOR = re.compile(r"[A-Za-z0-9=;]{1,300}")
-# "[12:00:01] [Server thread/INFO]: text", or Paper's "[12:00:01 INFO]: text"
-MC_LINE = re.compile(r"^\[\d\d:\d\d:\d\d(?:\] \[[^\]]*/| )([A-Z]+)\]: (.*)$", re.S)
+# "[12:00:01] [Server thread/INFO]: text", Paper's "[12:00:01 INFO]: text", or NeoForge's "[12:00:01] [Server thread/INFO] [minecraft/MinecraftServer]: text"
+MC_LINE = re.compile(r"^\[\d\d:\d\d:\d\d(?:\] \[[^\]]*/| )([A-Z]+)\](?: \[[^\]]*\])?: (.*)$", re.S)
 # What follows an error without a time of its own: where in the program it went wrong.
 MORE = re.compile(r"\s+at |\s+\.\.\. \d+ more|\s*(Caused by|Suppressed): |[\w$]+(\.[\w$]+)+(Exception|Error)\b")
 # How Minecraft logs chat: "<name> hello", "* name waves" for /me, and "[name] hello" for /say. It puts "[Not Secure]" before
 # what wasn't signed, and everything from the console is like that. Mods log lines like "[Name] text" too, so /say needs it.
 CHAT_LINE = re.compile(r"(?:\[Not Secure\] )?(?:<(?P<who>[^<>]{1,64})> |\* (?P<does>\w{1,16}) )(?P<text>.+)"
                        r"|\[Not Secure\] \[(?P<says>[^\[\]]{1,64})\] (?P<said>.+)", re.S)
-CHAT_SEARCH = r"[/ ]INFO\]: (System chat: [^\[]|(\[Not Secure\] )?(<[^<>]+> |\* \w+ )|\[Not Secure\] \[)"
+CHAT_SEARCH = r"[/ ]INFO\](?: \[[^\]]*\])?: (System chat: [^\[]|(\[Not Secure\] )?(<[^<>]+> |\* \w+ )|\[Not Secure\] \[)"
 
 
 NAME = "classypanel"  # the computer this runs on, as the page calls it. Panel() sets it from servers.json
@@ -339,7 +343,7 @@ def restore_running(server, found=None):
 
 
 # The lines Minecraft writes when it crashes. Players can't fake them, because a name or a tag comes first in what they say.
-CRASHED = r"^\[[^\]]+\](?: \[[^\]]+\])?: (This crash report has been saved to|We were unable to save this crash report)"
+CRASHED = r"^\[[^\]]+\](?: \[[^\]]+\])?: (This crash report has been saved to|We were unable to save this crash report|Failed to start the minecraft server$)"
 
 
 def fell_over(unit, run_number):
@@ -348,6 +352,19 @@ def fell_over(unit, run_number):
         return bool(run("journalctl", "-o", "cat", "--no-pager", "-q", "-n", "1", "--grep", pattern, *where).stdout)
     return said(CRASHED, "--since=-15min", f"_SYSTEMD_UNIT={unit}", f"_SYSTEMD_INVOCATION_ID={run_number}") and \
         not said("^Stopping ", "_PID=1", f"UNIT={unit}", f"INVOCATION_ID={run_number}")
+
+
+CHANGED = {"backup", "copy", "boot", "swap", "download"}  # steps of a job that changes what the game runs with
+
+
+def last_failure(unit):
+    """The last run of this unit that systemd saw go wrong in the past hour: its number, and how, like "oom-kill"."""
+    out = run("journalctl", "-o", "json", "--no-pager", "-q", "-n", "1", "--since=-1h", "--grep", ": Failed with result", "_PID=1", f"UNIT={unit}").stdout
+    try:
+        said = json.loads(out.splitlines()[-1])
+        return said["INVOCATION_ID"], re.search(r"result '([a-z-]+)'", said["MESSAGE"])[1]
+    except (IndexError, ValueError, KeyError, TypeError):
+        return None, ""
 
 
 # Minecraft doesn't log what the panel tells players, so the panel logs that itself, like "said minecraft: hello".
@@ -384,7 +401,7 @@ def older_chat(server):
 def older_problems(server):
     """The last warnings and errors, also from before the log that's shown."""
     tags = [part for tag in server.get("log_tags", []) for part in ("+", f"SYSLOG_IDENTIFIER={tag}")]
-    out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", r"^\[[\d:]+(\] \[[^\]]+/| )(WARN|ERROR|FATAL)\]: |^ERROR",
+    out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", r"^\[[\d:]+(\] \[[^\]]+/| )(WARN|ERROR|FATAL)\](?: \[[^\]]*\])?: |^ERROR",
               f"_SYSTEMD_UNIT={server['unit']}", *tags).stdout
     return [line for line in (read_line(raw, server) for raw in reversed(out.splitlines())) if line and line["level"] in ("WARN", "ERROR", "FATAL")]
 
@@ -715,11 +732,6 @@ def memory_limit(info, limit, chosen):
     return limit or (int(chosen * 1024 ** 3) if chosen else None) or whole
 
 
-def most_memory(server):
-    """The most a server can get here. The computer needs some for itself."""
-    return memory_total() - (2 if server.get("players") == "zomboid" else 1)
-
-
 def backup_hours(server):
     """The hours of the day backups run at: what was chosen on the page, or else what servers.json says the timer does."""
     timer = backup_timer(server)
@@ -877,6 +889,7 @@ class Panel:
         self.login_lock = threading.Lock()
         self.action_lock = threading.Lock()
         self.jobs = {}  # the latest "back up and restart" for each server
+        self.again = {}  # each server's last job that stopped because Forge's installer wasn't here
         self.countdowns = {}  # for each server that's counting down, what stops it
         self.skins, self.skin_lock, self.skins_rest = load_state("skins.json"), threading.Lock(), 0
         self.logged = {}  # what the backup and copy logs said last time
@@ -904,10 +917,13 @@ class Panel:
         self.versions = {}  # what each game said it is
         self.meters, self.paces, self.peaks, self.tops, self.loads = {}, {}, {}, {}, {}  # how busy each game is, and the most players, memory and load since the last point in its history
         self.own, self.owns, self.recent, self.shortages = {}, {}, {}, {}  # the game's own part of the memory: now and the most of it. the last loads, and who has too little memory
+        self.most_known = {}  # by server, when it was worked out and the answer: see most_memory
         self.history = load_state("history.json")  # for each server, a [time, memory, players, load] for every five minutes of the last day. the load is new in 2.4.1
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
+        self.looked = {}  # how often each server had crashed when that was last looked into
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
+        self.why = load_state("why.json")  # for each server, why it last crashed: see look_into()
         self.timings = load_state("timings.json")  # how long each step took last time
         for server in self.servers.values():
             if not server.get("unit"):  # not built yet. install.sh restarts the panel once it is
@@ -921,6 +937,9 @@ class Panel:
         self.murmured, self.joining, self.door_seen = {}, {}, (None, {})  # the last is what DOOR_FILE said
         for helper in self.helpers.values():  # before 1.34.0 every moderator had the full console, so those keep it
             helper.setdefault("console", helper["role"] == "moderator")
+        self.row = load_state("row.json")  # which servers the panel shows, in what order and by what name, once the owner chose: {"hidden", "removed", "order", "names"}
+        self.given = {i: (s["tab"], s["name"]) for i, s in self.servers.items()}  # what servers.json calls them
+        self.name_servers()
         self.far = load_state("far.json")  # for each server, how friends outside this home get in, see from_anywhere()
         self.far_lock, self.far_renewed = threading.Lock(), {}
         self.rooms, self.measured = {}, {}
@@ -1462,16 +1481,82 @@ class Panel:
     def about(self, me=None):
         """What this panel is and what its servers can do. API.md says what an app can count on."""
         return {"api": API, "version": self.version, "name": self.name, "me": me, "servers": [
-            {"id": s["id"], "tab": s["tab"], "name": s["name"], "game": s.get("players") or s["id"], "installed": bool(s.get("unit")), "can": abilities(s)} for s in self.servers.values()]}
+            {"id": s["id"], "tab": s["tab"], "name": s["name"], "game": s.get("players") or s["id"], "installed": bool(s.get("unit")), "hidden": self.is_hidden(s), "can": abilities(s)} for s in self.in_order()]}
+
+    def is_hidden(self, server):
+        return any(server["id"] in self.row.get(why, []) for why in ("hidden", "removed"))
+
+    def in_order(self):
+        """The servers the way the row at the top has them: how the owner put them, or else by name."""
+        order = self.row.get("order") or []
+        return sorted(self.servers.values(), key=lambda s: (order.index(s["id"]) if s["id"] in order else len(order), s["tab"].lower()))
+
+    def name_servers(self):
+        """The owner's own names go over the ones in servers.json, everywhere a server is called something."""
+        for ident, server in self.servers.items():
+            mine = self.row.get("names", {}).get(ident)
+            server.update(zip(("tab", "name"), (mine, mine) if mine else self.given[ident]))
+
+    def arrange(self, body):
+        """The owner's: look, or change which servers the panel shows, their order and their names. Hiding one only takes it out of view.
+        Removing one takes it off the owner's list too, and it has to be off for that. Nothing is deleted: its files, its timers and
+        its warnings go on, so the answer says which are on."""
+        hidden, removed, order, names = *(body.get(key, self.row.get(key, [])) for key in ("hidden", "removed")), body.get("order", self.row.get("order")), dict(self.row.get("names", {}))
+        for listed in (hidden, removed, order or []):
+            if not isinstance(listed, list) or any(not isinstance(one, str) or one not in self.servers for one in listed) or len(set(listed)) != len(listed):
+                raise Problem("bad request", 400)
+        here = [s for s in self.servers.values() if s.get("unit")]
+        if "name" in body:
+            ident, name = body.get("id"), body["name"]
+            if not isinstance(ident, str) or ident not in self.servers or not isinstance(name, str):
+                raise Problem("bad request", 400)
+            name = " ".join(name.split())
+            names.pop(ident, None)
+            if name and name not in self.given[ident]:
+                if not SERVER_NAME.fullmatch(name):
+                    raise Problem("use letters, numbers and spaces, at most 24.", 400)
+                names[ident] = name
+            called = name or self.given[ident][0]
+            if any(called.lower() == s["tab"].lower() for s in self.servers.values() if s["id"] != ident):
+                raise Problem("another server is called that already.", 409)
+        info = units(*(s["unit"] for s in here)) if here else {}
+        on = {s["id"] for s in here if is_running(info.get(s["unit"], {}))}
+        if body:
+            if not any(s["id"] not in hidden + removed for s in here or self.servers.values()):
+                raise Problem("one server has to stay, or there's nothing left to look at.", 409)
+            running = next((s for s in here if s["id"] in on and s["id"] in removed and s["id"] not in self.row.get("removed", [])), None)
+            if running:
+                raise Problem(f"{running['tab']} is on. stop it first, then remove it.", 409)
+            if any(s["id"] in removed and s.get("build_unit") and not s.get("unit") and self.building(s)["running"] for s in self.servers.values()):
+                raise Problem("it's being set up right now. wait until that's done.", 409)
+            with self.lock:
+                before, gone, called = set(self.row.get("hidden", [])), set(self.row.get("removed", [])), {i: s["tab"] for i, s in self.servers.items()}
+                self.row = {"hidden": hidden, "removed": removed, "order": order or None, "names": names}
+                save_state("row.json", self.row)
+                self.name_servers()
+            for ident, server in self.servers.items():
+                if (ident in removed) != (ident in gone):
+                    note(server, "took this server off the panel's list" if ident in removed else "put this server back on the panel's list")
+                elif (ident in hidden) != (ident in before):
+                    note(server, "hid this server from the panel" if ident in hidden else "showed this server in the panel again")
+                if server["tab"] != called[ident]:
+                    note(server, f"renamed {called[ident]} to {server['tab']}")
+        return {"sorted": not self.row.get("order"), "servers": [{**self.in_row(s), "name": s["name"], "given": self.given[s["id"]][0], "installed": bool(s.get("unit")),
+                "hidden": s["id"] in hidden, "removed": s["id"] in removed, "on": s["id"] in on} for s in self.in_order()]}
+
+    def in_row(self, server):
+        return {"id": server["id"], "tab": server["tab"], "game": server.get("players") or server["id"]}
 
     def state(self, ident, cursor, me=None):
-        tabs = [{"id": s["id"], "tab": s["tab"]} for s in self.servers.values()]
-        server = self.server(ident or next(iter(self.servers)))
+        tabs = [self.in_row(s) for s in self.in_order() if not self.is_hidden(s)]
+        server = self.server(ident or tabs[0]["id"])
         result = {"servers": tabs, "id": server["id"], "name": server["name"], "me": me,
                   "installed": bool(server.get("unit")), "now": int(time.time() * 1000), "build": self.build(), "version": self.version, "host": self.name, "can": abilities(server)}
         if not result["installed"]:
             if server.get("build_unit"):
                 result["building"] = self.building(server)
+            if (me or {}).get("role") == "owner" and len(self.servers) > 1 and not any(s.get("unit") for s in self.servers.values()):
+                result["choose"] = "again" if self.row else "first"  # nothing here yet, so the page asks which game it should be
             return result
         # One question for everything. The page asks every two seconds, so this has to stay cheap.
         found = units(*filter(None, (server["unit"], server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."))))
@@ -1486,7 +1571,7 @@ class Panel:
         result["memory"] = {"used": own.get("used", whole), "limit": memory_limit(info, own.get("most") or limit, chosen), "own": bool(own), "whole": whole,
                             "short": self.shortages[server["id"]].word() if own and server["id"] in self.shortages else None}
         if chosen:
-            result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=most_memory(server), total=memory_total())
+            result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=self.most_memory(server), total=memory_total())
         result["disk"] = self.disk(server)
         minecraft, talks = "log" in games.of(server).can, "chat" in abilities(server)
         # The first time, the page also wants what's older. Those are three searches, so they run at the same time.
@@ -1508,6 +1593,8 @@ class Panel:
         result["unapplied"] = held["changed"] if held and now and held["run"] == now else []  # when it's off, they go in at the next start
         wait = result["empty_wait"] = server.get("empty_seconds", 180)
         result["when_empty"] = {"since": self.empty_since.get(server["id"]), "wait": wait} if wish and wish["run"] == now else None
+        why, mine = self.why.get(server["id"]) or {}, (me or {}).get("role") == "owner"
+        result["why"] = {key: why[key] for key in ("time", "kind", "title", "text", *(("mod", "details", "changed") if mine else ())) if key in why} if why.get("kind") else None
         plan = self.planned.get(server["id"])
         result["restarts_at"] = {"day": plan["day"], "hour": plan["hour"]} if plan else None
         if (me or {}).get("role") == "owner" and "players" in games.of(server).can:
@@ -1602,7 +1689,7 @@ class Panel:
             version, mode = "latest", "modded"  # there's one version, and mods are always possible
         if body.get("eula") is not True:
             raise Problem("minecraft only runs once you agree to mojang's eula", 400)
-        if version != "latest" and not re.fullmatch(r"[0-9][0-9A-Za-z.-]{0,39}", version) or mode not in ("modded", "datapacks", "paper") or \
+        if version != "latest" and not re.fullmatch(r"[0-9][0-9A-Za-z.-]{0,39}", version) or mode not in ("modded", "neoforge", "datapacks", "paper") or \
                 not isinstance(memory, int) or isinstance(memory, bool) or not (2 if zomboid else 1) <= memory <= 64 or not good_hours(hours):
             raise Problem("bad request", 400)
         if self.building(server)["running"]:
@@ -1617,7 +1704,7 @@ class Panel:
         if zomboid:
             note(server, f"pressed build, for project zomboid, {memory} gb")
             return {"ok": True}
-        kind = {"modded": "with mods", "paper": "paper, with plugins"}.get(mode, "plain")
+        kind = {"modded": "with mods", "neoforge": "neoforge, with mods", "paper": "paper, with plugins"}.get(mode, "plain")
         note(server, f"pressed build, for minecraft {'(newest)' if version == 'latest' else version}, {kind}, {memory} gb")
         return {"ok": True}
 
@@ -1691,14 +1778,24 @@ class Panel:
         note(server, "set the backups to " + ", ".join(f"{h:02}:00" for h in hours))
         return {"ok": True, "hours": hours}
 
+    def most_memory(self, server, wait=30):
+        """The most a server can get here, in whole GB: what's left while no other game is on, with what running it takes on top. Two that only
+        fit one at a time are fine, because they can take turns."""
+        at, most = self.most_known.get(server["id"], (0, 0))
+        if not most or time.monotonic() - at >= wait:
+            now, zomboid = room.look([one["unit"] for one in self.servers.values() if one.get("unit")], SPARE), server.get("players") == "zomboid"
+            left = (now["total"] - now["system"]) / 2 ** 30
+            most = max(2 if zomboid else 1, min(memory_total() - 1, int(left - 2 if zomboid else (left - 300 / 1024) / 1.1)))
+            self.most_known[server["id"]] = time.monotonic(), most
+        return most
+
     def memory_room(self):
-        """What the page needs to draw this computer's memory: the servers in the order of the tabs, and the size that all of them fit in."""
+        """What the page needs to draw this computer's memory: with the servers in the order of the tabs. "set" is what was chosen for one, in GB."""
         here = [one for one in self.servers.values() if one.get("unit")]
         now = room.look([one["unit"] for one in here], SPARE)
-        servers = [{"id": one["id"], "name": one["name"], **now["each"][one["unit"]]} for one in here]
-        need = now["system"] + sum(one["most"] for one in servers)
-        # What's sold as 8 GB is a bit less for programs: the computer's own hardware keeps some.
-        return {"total": now["total"], "free": now["free"], "system": now["system"], "servers": servers, "enough": next((gb for gb in MEMORY_SOLD if gb * 2 ** 30 * .92 >= need), None)}
+        servers = [{"id": one["id"], "name": one["name"], "set": chosen_memory(one), **now["each"][one["unit"]]} for one in here
+                   if now["each"][one["unit"]]["on"] or one["id"] not in self.row.get("removed", [])]  # one that was taken off the list can't be started here
+        return {"total": now["total"], "free": now["free"], "system": now["system"], "servers": servers}
 
     def set_memory(self, server, body):
         """How much memory the game may use from its next start on. classypanel-memory.service reads the answer as root, and checks it again."""
@@ -1707,8 +1804,10 @@ class Panel:
         gb = body.get("gb")
         if not chosen_memory(server):
             raise Problem("this server's memory isn't set in a way the panel knows, so it can't be changed here.", 409)
-        if type(gb) is not int or not (2 if server.get("players") == "zomboid" else 1) <= gb <= most_memory(server):
+        if type(gb) is not int or gb < (2 if server.get("players") == "zomboid" else 1):
             raise Problem("bad request", 400)
+        if gb > (most := self.most_memory(server, 0)):
+            raise Problem(f"that's more than this pc has. it can give this server up to {most} gb.", 400)
         path = os.path.join(os.path.dirname(SESSION_FILE), "memory.json")
         with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             json.dump({"unit": server["unit"], "gb": gb}, f)
@@ -1880,7 +1979,7 @@ class Panel:
             reply["updates"] = self.updates.get(server["id"])
             latest, setup = (reply["updates"] or {}).get("latest"), reply["setup"]
             after = reply["next"] or setup
-            reply["upgrade"] = latest if latest and setup and newer(latest, after["version"]) else None
+            reply["upgrade"] = latest if latest and setup and not after.get("pack") and newer(latest, after["version"]) else None
             # A newer build of Paper for the same Minecraft: its fixes, nothing else changes.
             build, built = (reply["updates"] or {}).get("build"), paper_build(after)
             reply["build"] = build["build"] if build and built and not reply["upgrade"] and build["game"] == after["version"] and \
@@ -2001,7 +2100,7 @@ class Panel:
                         print(f"visits: {error!r}", file=sys.stderr, flush=True)
                 self.keep_far(server)
                 self.measure(server)
-                for work in [w for w, need in ((self.revive, "revive"), (self.sample, "pace")) if need in can]:
+                for work in [w for w, need in ((self.revive, "revive"), (self.look_into, None), (self.sample, "pace")) if need in can or not need]:
                     try:
                         work(server)
                     except Exception as error:
@@ -2091,6 +2190,38 @@ class Panel:
         note(server, "the server crashed, so the panel started it again" if len(falls) < 3 else
              f"the server crashed {len(falls)} times in 15 minutes, so it stays off for now", True)
 
+    def look_into(self, server):
+        """After a crash, find out why, once. The page shows it until someone closes it, or does something about it."""
+        ident, info = server["id"], unit_info(server["unit"])
+        known, job, now = self.why.get(ident) or {}, self.jobs.get(ident) or {}, int(time.time() * 1000)
+        done = job.get("step") == "done" and (job.get("ended") or 0) > known.get("time", 0) and CHANGED & {step["id"] for step in job.get("steps", [])}
+        if known.get("kind") and (now - known["time"] > 3 * 86_400_000 or done):
+            known = self.why[ident] = {"run": known["run"], "time": known["time"]}  # only so that it isn't looked into again
+            save_state("why.json", self.why)
+        if self.busy(server) or restore_running(server):
+            return
+        ended, result = self.fell.get(ident), ""
+        if not ended or ended in (known.get("run"), known.get("before")):
+            # To systemd that wasn't a crash, so this is about the ones it did see.
+            tries = int(info.get("NRestarts") or 0), info.get("ActiveState") == "failed"
+            if not any(tries) or self.looked.get(ident) == tries:
+                return
+            self.looked[ident] = tries
+            ended, result = last_failure(server["unit"])
+            if not ended or ended == known.get("run"):
+                return
+        lines = [line[:2000] for line in run("journalctl", "-o", "cat", "--no-pager", "-q", "-n", "1500", "--since=-1h", f"_SYSTEMD_UNIT={server['unit']}",
+                                             f"_SYSTEMD_INVOCATION_ID={ended}").stdout.splitlines()]
+        found = {}  # nothing about it in the past hour, so it's old
+        if lines or result:
+            found = self.helper(server, {"op": "crash", "lines": lines, "result": result}) if server.get("files_socket") else crash.explain(lines, result=result)
+        again = found.get("title") == known.get("title") and now - known.get("time", 0) < 3_600_000
+        # "before" is the last one that looked like a normal stop, because fell keeps that until the next
+        self.why[ident] = {**found, "run": ended, "before": self.fell.get(ident), "time": now}
+        save_state("why.json", self.why)
+        if found and found["kind"] != "unknown" and not again:
+            note(server, f"why it crashed: {found['title']}", True)
+
     def raise_alerts(self, troubles, now):
         """Tell about each trouble once, and again every day while it lasts (copies every week). If nobody could be reached, try again in five minutes."""
         changed = False
@@ -2154,7 +2285,7 @@ class Panel:
         if self.busy(server) or status["status"] in ("offline", "restoring"):  # someone did that
             down, times = False, []
         elif len(times) + len(falls) >= 3:
-            down = f"{name} keeps crashing", f"It crashed {len(times) + len(falls)} times in the last 15 minutes. The console in the panel may say why."
+            down = f"{name} keeps crashing", f"It crashed {len(times) + len(falls)} times in the last 15 minutes. {self.why_line(ident)}"
         elif status["status"] == "online":
             down = False if status["uptime"] >= min(patience, 600) else None
         else:
@@ -2163,7 +2294,7 @@ class Panel:
             self.down_since.pop(ident, None)
         elif now - self.down_since.setdefault(ident, now) >= patience and not down:
             down = (f"{name} isn't answering", "It's running, but it hasn't answered for a few minutes. A restart may help.") if status["status"] == "not answering" else \
-                (f"{name} is down", "It hasn't come back by itself. The console in the panel may say why.")
+                (f"{name} is down", "It hasn't come back by itself. " + self.why_line(ident))
         self.crashes[ident] = count, times
         found = {"down": down}
         if server.get("backup_unit"):
@@ -2183,6 +2314,10 @@ class Panel:
                                                                            "None of its tries worked yet. ") + f"Is {there} off or asleep when it should copy?") if late else False
             found["test"] = ("A backup didn't pass its test", f"{name}: the newest backup may not be usable. Make a new one with \"back up now\".") if bad else False
         return found
+
+    def why_line(self, ident):
+        why = self.why.get(ident)
+        return why["title"][0].upper() + why["title"][1:] + "." if why and why.get("kind", "unknown") != "unknown" and time.time() * 1000 - why["time"] < 3_600_000 else "The console in the panel may say why."
 
     def spot(self, kind):
         """Where a pressed notification goes, like "console-zomboid"."""
@@ -2724,12 +2859,15 @@ class Panel:
             return self.check_mods(server)
         found = self.helper(server, {"op": "extras"})
         setup = known_setup(found)
-        game, paper = setup["version"], setup["mode"] == "paper"
+        game, paper, whose = setup["version"], setup["mode"] == "paper", start.loader(setup)
         with ThreadPoolExecutor(2) as pool:
-            # Meanwhile, because it asks someone else. A Paper server can only go as far as Paper has a stable build.
-            latest = pool.submit(self.online, server, {"op": "paper" if paper else "versions"})
+            # Meanwhile, because it asks someone else. A Paper server can only go as far as Paper has a stable build, and so for NeoForge.
+            # Forge only comes from its own page, so a newer one is up to whoever runs this.
+            latest = pool.submit(lambda: {"game": game}) if setup["mode"] == "forge" else \
+                pool.submit(self.online, server, {"op": "paper" if paper else "neoforge" if setup["mode"] == "neoforge" else "versions"})
             build = pool.submit(self.online, server, {"op": "paper", "game": game}) if paper else None
-            updates = {"time": int(time.time() * 1000), "game": game, "files": self.look_up(server, found, game)}
+            # A modpack's mods belong together, so they aren't updated one by one.
+            updates = {"time": int(time.time() * 1000), "game": game, "files": {} if (setup.get("pack") or {}).get("name") else self.look_up(server, found, game, whose=whose)}
         try:
             updates["latest"] = latest.result()["game"]
             if build:
@@ -2766,9 +2904,9 @@ class Panel:
         sock.close()
         return reply
 
-    def look_up(self, server, found, game, upgrade=False):
+    def look_up(self, server, found, game, upgrade=False, whose="fabric"):
         files = [{"hash": i["info"]["sha512"], "kind": kind} for kind in ADDONS for i in found[kind] if i["on"]]
-        return self.online(server, {"op": "check", "files": files, "game": game, "upgrade": upgrade})["files"]
+        return self.online(server, {"op": "check", "files": files, "game": game, "upgrade": upgrade, "loader": whose})["files"]
 
     def fetch(self, server, kind, name, request, job=None, **more):
         """Download one file and hand it to files.py, which checks its fingerprint."""
@@ -2806,7 +2944,7 @@ class Panel:
         tries, last = list(dict.fromkeys([ident, ident.replace("_", "-"), *listed]))[:8], None
         for project in tries:
             try:
-                new = self.online(server, {"op": "find", "project": project, "game": game})
+                new = self.online(server, {"op": "find", "project": project, "game": game, "loader": start.loader(found["next"] or known_setup(found))})
             except Problem as error:
                 last = last or error
                 continue
@@ -2833,7 +2971,8 @@ class Panel:
         """Before 1.14 there's no Fabric, and before 1.13 there are no datapacks. Say so, instead of offering what can never run."""
         game = self.game_after(found)
         if kind == "mods" and not (found["next"] or known_setup(found)).get("loader") and not self.online(server, {"op": "versions", "game": game})["loader"]:
-            raise Problem(f"mods need fabric, and there's no fabric for minecraft {game}.")
+            raise Problem(f"there's no fabric for minecraft {game}. mods from before 1.14 are made for forge: pick that under \"change mode\"." if newer("1.14", game) else
+                          f"mods need fabric, and there's no fabric for minecraft {game}.")
         if kind == "datapacks" and newer("1.13", game):
             raise Problem("datapacks came with minecraft 1.13, so this version doesn't have them.")
 
@@ -2842,7 +2981,7 @@ class Panel:
         found = self.helper(server, {"op": "extras"})
         self.can_have(server, found, body.get("kind"))
         reply = self.online(server, {"op": "search", "kind": body.get("kind"), "game": self.game_after(found), "text": body.get("text"), "from": body.get("from"),
-                                     "easy": body.get("easy"), "have": self.here(found)})
+                                     "easy": body.get("easy"), "have": self.here(found), "loader": start.loader(found["next"] or known_setup(found))})
         return {**reply, "game": self.game_after(found)}
 
     def take(self, server, body):
@@ -2850,7 +2989,8 @@ class Panel:
         kind = body.get("kind")
         found = self.helper(server, {"op": "extras"})
         self.can_have(server, found, kind)
-        files = self.online(server, {"op": "take", "kind": kind, "project": body.get("id"), "game": self.game_after(found), "have": self.here(found, True)})["files"]
+        files = self.online(server, {"op": "take", "kind": kind, "project": body.get("id"), "game": self.game_after(found), "have": self.here(found, True),
+                                     "loader": start.loader(found["next"] or known_setup(found))})["files"]
         added = []
         try:
             for new in files:
@@ -3092,8 +3232,38 @@ class Panel:
             with self.action_lock:
                 self.need_quiet(server)
                 self.begin(server, "download", self.run_prepare, body.get("version"), body.get("mode"), bool(body.get("fabric")))
+        elif op == "java":  # a mod that needs a newer one than its Minecraft does
+            java = body.get("java")
+            if java not in JAVAS:
+                raise Problem("bad request", 400)
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_prepare, None, None, False, java)
+        elif op == "fresh":
+            with self.action_lock:
+                self.need_quiet(server)
+                self.need_nothing(server)
+                self.begin(server, "download", self.run_fresh, body)
+        elif op == "again":  # what waited for Forge's installer
+            with self.action_lock:
+                self.need_quiet(server)
+                if not self.again.get(ident):
+                    raise Problem("forge is here now. start again with what you were doing.")
+                work, args = self.again.pop(ident)
+                self.begin(server, "download", work, *args)
+        elif op == "releases":
+            return self.online(server, {"op": "releases"})
         elif op == "find":
             return self.find(server, body)
+        elif op == "modpack":
+            mods = self.helper(server, {"op": "own-mods"})["mods"]
+            pack = self.online(server, {"op": "inside", "project": body.get("id"), "version": body.get("version"), "have": [mod["sha512"] for mod in mods]})
+            mine = pack.pop("mine")
+            return {**pack, "mine": [{"name": mod["name"], **mine[mod["sha512"]]} for mod in mods if mod["sha512"] in mine]}
+        elif op == "play-modpack":
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_modpack, body.get("id"))
         elif op == "take":
             self.need_quiet(server)
             took = self.take(server, body)
@@ -3252,7 +3422,11 @@ class Panel:
                 quiet = isinstance(problem, NotNow) or step == "download"  # getting something ready never touches the server
                 self.close(job, "failed")
                 job.update(step="failed", error=str(problem))
-                note(server, str(problem), True)
+                if "forge" in problem.more:  # the page asks for the installer, and then this goes on by itself
+                    job["forge"] = problem.more["forge"]
+                    self.again[server["id"]] = (work, args)
+                else:
+                    note(server, str(problem), True)
             except Exception as error:
                 print(f"job: {error!r}", file=sys.stderr, flush=True)
                 self.close(job, "failed")
@@ -3267,30 +3441,56 @@ class Panel:
 
     # getting another Minecraft version or mode ready. nothing here touches the running server.
 
-    def run_prepare(self, server, job, version, mode, newest_fabric):
-        self.plan(server, job, "download")
-        self.go(job, "download")
+    def need_java(self, server, job, java, exact=False):
+        """Minecraft's versions want different Javas, and they can be here next to each other. This gets the one that's missing."""
+        if not java or self.helper(server, {"op": "java", "java": java, "exact": exact})["have"]:
+            return
+        self.go(job, "java", "download")
+        if systemctl("start", JAVA_UNIT.format(int(java)), 900) or not self.helper(server, {"op": "java", "java": java, "exact": exact})["have"]:
+            raise Problem(f"java {java} didn't install, and that's needed for this. details are in: journalctl -t classypanel-java")
+
+    def need_nothing(self, server):
         found = self.helper(server, {"op": "extras"})
-        now = known_setup(found)
-        chosen = found["next"] or now
-        version, mode = version or chosen["version"], mode or chosen["mode"]
-        if (mode == "paper") != (now["mode"] == "paper"):
-            raise Problem("a paper server stays a paper server, and a fabric or plain one can't become one: "
-                          "paper keeps the nether and the end in folders of their own.", 422)
+        if found["pending"] or found["next"]:
+            raise Problem("other changes are waiting. restart first, or cancel those.")
+
+    def forge_file(self, server, version, loader=None):
+        """Forge's installer that someone gave to the panel, checked again. Without one, the page asks for it."""
+        found = self.helper(server, {"op": "forge", "game": version, "loader": loader})["files"]
+        if not found:
+            raise Problem(f"this needs forge{' ' + loader if loader else ''} for minecraft {version}. get its installer on forge's page first.", 409, forge={"game": version, "loader": loader})
+        self.check_forge(server, found[0]["file"])
+        return found[0]
+
+    def check_forge(self, server, file):
+        """What was uploaded runs as the server's own user, so it has to be exactly what Forge made."""
+        if not self.helper(server, {"op": "have", "file": file, "sha1": self.online(server, {"op": "forge", "file": file})["sha1"]})["have"]:
+            self.helper(server, {"op": "drop-forge", "file": file})
+            raise Problem("that file isn't the one forge made, so it was thrown away. download it again from forge's own page.", 422)
+
+    def get_version(self, server, job, version, mode, now, newest_fabric=False):
+        """Downloads what one Minecraft version needs to run in one mode. Returns its loader, the file that starts it, and its Java."""
         if mode == "paper":
             info = self.online(server, {"op": "paper", "game": version})  # always its newest stable build
-            loader, launcher = None, info["file"]
-            if not self.helper(server, {"op": "have", "file": launcher})["have"]:
-                self.fetch(server, "server", launcher, {"op": "download", "url": info["url"], "size": info["size"]}, job,
-                           sha256=info["sha256"])
-            return self.finish_prepare(server, job, found, now, version, mode, loader, launcher, info["java"])
+            if not self.helper(server, {"op": "have", "file": info["file"]})["have"]:
+                self.fetch(server, "server", info["file"], {"op": "download", "url": info["url"], "size": info["size"]}, job, sha256=info["sha256"])
+            return None, info["file"], info["java"]
+        if mode == "neoforge":
+            info = self.online(server, {"op": "neoforge", "game": version})
+            if not self.helper(server, {"op": "have", "file": info["file"]})["have"]:
+                self.fetch(server, "server", info["file"], {"op": "installer", "version": info["loader"]}, job)
+            return info["loader"], info["file"], info["java"]
         info = self.online(server, {"op": "versions", "game": version})
+        if mode == "forge":
+            file = self.forge_file(server, version)
+            return file["loader"], file["file"], info["java"]
         loader, launcher = now["loader"], now["launcher"]
         fabric = None
         if mode == "modded" and (newest_fabric or not (launcher or "").startswith(f"fabric-server-mc.{version}-") or
                                  not self.helper(server, {"op": "have", "file": launcher})["have"]):
             if not info["loader"]:
-                raise Problem(f"fabric doesn't support minecraft {version} yet, so mods can't run on it. wait a few days, or upgrade "
+                raise Problem(f"there's no fabric for minecraft {version}. mods from before 1.14 are made for forge." if newer("1.14", version) else
+                              f"fabric doesn't support minecraft {version} yet, so mods can't run on it. wait a few days, or upgrade "
                               "with datapacks only and turn the mods back on later.")
             loader, fabric = info["loader"], info["launcher"]
             launcher = f"fabric-server-mc.{version}-loader.{loader}-launcher.{fabric}.jar"
@@ -3301,15 +3501,88 @@ class Panel:
                        sha1=info["server"]["sha1"])
         if fabric and not self.helper(server, {"op": "have", "file": launcher})["have"]:
             self.fetch(server, "server", launcher, {"op": "launcher", "game": version, "loader": loader, "launcher": fabric}, job)
-        self.finish_prepare(server, job, found, now, version, mode, loader, launcher, info["java"])
+        return loader, launcher, info["java"]
+
+    def run_prepare(self, server, job, version, mode, newest_fabric, java=None):
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        found = self.helper(server, {"op": "extras"})
+        now = known_setup(found)
+        chosen = found["next"] or now
+        version, mode = version or chosen["version"], mode or chosen["mode"]
+        if (mode == "paper") != (now["mode"] == "paper"):
+            raise Problem("a paper server stays a paper server, and another one can't become one: "
+                          "paper keeps the nether and the end in folders of their own.", 422)
+        loader, launcher, needs = self.get_version(server, job, version, mode, now, newest_fabric)
+        needs = max(needs or 0, java or 0)
+        self.need_java(server, job, needs, bool(now.get("pack")))
+        self.finish_prepare(server, job, found, now, version, mode, loader, launcher, needs)
+
+    def run_fresh(self, server, job, body):
+        """A new world on another Minecraft version, with mods of its own. What's played now waits, and nothing of it changes."""
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        now = known_setup(self.helper(server, {"op": "extras"}))
+        version, mode = str(body.get("version")), body.get("mode")
+        try:
+            loader, launcher, java = self.get_version(server, job, version, mode, now)
+            java = java or 8
+            self.need_java(server, job, java, True)
+            self.helper(server, {**{k: body[k] for k in ("type", "hardcore", "structures") if k in body}, "op": "set-fresh", "name": body.get("name"), "seed": body.get("seed"), "version": version, "mode": mode, "loader": loader, "launcher": launcher, "java": java})
+        except Exception:
+            self.helper(server, {"op": "clear"})
+            raise
+        self.close(job, "done")
+        job["step"] = "ready"
+
+    def run_modpack(self, server, job, project):
+        """Everything a modpack needs, and then it waits for the restart. If a part doesn't come, none of it stays."""
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        found = self.helper(server, {"op": "extras"})
+        if found["pending"] or found["next"]:
+            raise Problem("other changes are waiting. restart first, or cancel those.")
+        if known_setup(found)["mode"] == "paper":
+            raise Problem("this server runs paper, and modpacks don't run on that.")
+        try:
+            offer = self.online(server, {"op": "modpack", "project": project})
+            job["steps"][0].update(detail="the pack itself")
+            self.fetch(server, "pack", "pack.mrpack", {"op": "download", "url": offer["url"], "size": offer["size"]}, sha512=offer["sha512"])
+            pack = self.helper(server, {"op": "pack"})
+            info = self.online(server, {"op": "versions", "game": pack["game"]})
+            if pack["mode"] == "forge":
+                launcher = self.forge_file(server, pack["game"], pack["loader"])["file"]
+            elif pack["mode"] == "neoforge":
+                launcher, request = f"neoforge-{pack['loader']}-installer.jar", {"op": "installer", "version": pack["loader"]}
+            else:
+                if not info["loader"]:
+                    raise Problem(f"fabric doesn't support minecraft {pack['game']}")
+                launcher = f"fabric-server-mc.{pack['game']}-loader.{pack['loader']}-launcher.{info['launcher']}.jar"
+                request = {"op": "launcher", "game": pack["game"], "loader": pack["loader"], "launcher": info["launcher"]}
+            row, whole, got = job["steps"][0], sum(f["size"] for f in pack["files"]) or 1, 0
+            for file in pack["files"]:
+                row.update(percent=got * 100 // whole, detail=file["path"].rpartition("/")[2])
+                self.fetch(server, "pack", file["path"], {"op": "download", "url": file["url"], "size": file["size"]}, sha512=file["sha512"])
+                got += file["size"]
+            if not self.helper(server, {"op": "have", "file": launcher})["have"]:
+                self.fetch(server, "server", launcher, request)
+            java = info["java"] or 8
+            self.need_java(server, job, java, True)
+            self.helper(server, {"op": "set-pack", "name": offer["name"], "page": offer["page"], "launcher": launcher, "java": java})
+        except Exception:
+            self.helper(server, {"op": "clear"})
+            raise
+        self.close(job, "done")
+        job["step"] = "ready"
 
     def finish_prepare(self, server, job, found, now, version, mode, loader, launcher, java):
         """Queue the version, and the newest mods, plugins and datapacks for it."""
         wanted = {"op": "setup", "version": version, "mode": mode, "loader": loader, "launcher": launcher, "java": java}
         missed = []
         self.helper(server, wanted)
-        if version != now["version"] or (mode == "modded" and now["mode"] != "modded"):
-            files = self.look_up(server, found, version, upgrade=True)
+        whose, other = start.loader(wanted), start.loader(wanted) != start.loader(now)
+        if version != now["version"] or (mode in start.MODDED and now["mode"] != mode):
+            files = self.look_up(server, found, version, upgrade=True, whose=whose)
             unlisted = []
             for kind in ADDONS:
                 for item in found[kind]:
@@ -3321,6 +3594,9 @@ class Panel:
                             self.fetch_mod(server, kind, new, item["file"], job)
                         except Problem as problem:
                             missed.append(f"{item['file']}: {problem}")
+                    elif new.get("state") in ("none", "unknown") and kind == "mods" and other:
+                        # Fabric's mods don't run on NeoForge, and the other way around. It stays installed, just off.
+                        self.helper(server, {"op": "off", "kind": kind, "file": item["file"]})
                     elif new.get("state") in ("none", "unknown") and kind != "datapacks":
                         unlisted.append(item["info"].get("name") or item["file"])
             self.helper(server, {**wanted, "unlisted": unlisted})
@@ -3512,7 +3788,10 @@ class Panel:
             if not tested:
                 self.need_players(server, 0)
                 self.go(job, "copy", "test")
-                if free_memory() < server.get("test_memory", 3_300_000_000) and \
+                room = server.get("test_memory", 3_300_000_000)
+                if (found["next"] or found["setup"] or {}).get("pack"):  # its test start gets as much as the server, see trial.py
+                    room = max(room, (min(6, chosen_memory(server) or 2) + 1.4) * 1e9)
+                if free_memory() < room and \
                         unit_info(server["unit"]).get("ActiveState") == "active":
                     job["paused"] = stopped = True  # not enough memory for both, and nobody is playing
                     self.notice(server, "test")
@@ -3816,7 +4095,7 @@ def changed(found):
     words = {"add": "added", "remove": "removed", "on": "enabled", "off": "disabled", "new": "started the new world", "use": "went to the world"}
     parts = [f"{words[c['do']]} {c['file']}" for c in found["pending"] if not c.get("replaced")]
     if found["next"]:
-        parts.insert(0, f"minecraft {found['next']['version']}, {found['next']['mode']}")
+        parts.insert(0, (found["next"].get("pack") or {}).get("name", "") or f"minecraft {found['next']['version']}, {found['next']['mode']}")
     return ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else "")
 
 
@@ -4392,7 +4671,10 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # in case it's refused before the end
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
             request = {"op": "upload", "kind": query.get("kind"), "file": query.get("file"), "size": size}
-            return self.reply(200, self.panel.files(files[1], request, self.rfile, size))
+            answer = self.panel.files(files[1], request, self.rfile, size)
+            if query.get("kind") == "forge":
+                self.panel.check_forge(self.panel.server(files[1]), answer["file"])
+            return self.reply(200, answer)
         raw = self.rfile.read(size)
         self.unread = False
         # Other sites can't send this header, so they can't press buttons here.
@@ -4444,6 +4726,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.panel.notifications(body))
         if path == "/api/panel-update":
             return self.reply(200, self.panel.panel_update(body))
+        if path == "/api/servers":
+            return self.reply(200, self.panel.arrange(body))
         if path == "/api/pairing":
             return self.reply(200, self.panel.pairing_code(body))
         if files:

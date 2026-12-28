@@ -117,8 +117,14 @@
   <header class="glass">
     <button id="logo" class="logo" type="button"><!-- mark.svg, with the "c" as one line, so it can grow. 218 of its 266 degrees are the "c" --><span class="turns" aria-hidden="true"><svg viewBox="10.7704 14.4715 42.4696 35.0585"><path class="arc" pathLength="266" d="M28.3 44.54A12.54 12.54 0 1 1 40.81 31.125"/></svg><svg class="stem" viewBox="2.0058 5.7069 59.9989 52.5878"><path d="M41.78 44.54h11.47"/></svg></span><span id="host">@NAME@</span></button>
     <nav id="tabs" aria-label="Servers"></nav>
+    <button id="rowOpen" class="plain round owner-only" type="button" aria-label="Manage servers" title="manage servers" aria-haspopup="dialog" aria-expanded="false" aria-controls="rowBox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 5.7h6.2"/><path d="M15.6 5.7h3.2"/><rect x="3.8" y="10" width="16.4" height="9.8" rx="2.8"/></svg></button>
     <button id="logout" class="plain">sign out</button>
   </header>
+  <div id="rowBox" class="menu glass" role="dialog" aria-label="Servers" tabindex="-1" hidden>
+    <div id="serverList"></div>
+    <span id="rowSays" role="status"></span>
+    <div id="rowMore"><div id="serverAdd" hidden></div><button id="serversSort" class="plain choice" type="button" hidden>sort by name</button></div>
+  </div>
   <p id="offline" class="notice glass" role="alert" hidden></p>
 
   <main id="server" hidden>
@@ -153,6 +159,14 @@
       <button id="waitsCancel" class="btn small" hidden>don't restart</button>
     </section>
 
+    <section id="crash" class="notice glass" aria-labelledby="crashTitle" hidden>
+      <i class="dot bad"></i><span role="status"><span id="crashTitle"></span><small id="crashText"></small></span>
+      <button id="crashFix" class="btn small" hidden></button>
+      <button id="crashMore" class="btn small" aria-expanded="false" aria-controls="crashLines" hidden>show the error</button>
+      <button id="crashClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      <pre id="crashLines" hidden></pre>
+    </section>
+
     <section id="nobody" class="notice glass quiet" aria-label="Nobody can join yet" hidden>
       <i class="dot new"></i><span role="status">nobody can join yet, not even you.<small>only players on the whitelist get in, and it's empty.</small></span>
       <button id="nobodyAdd" class="btn small">add yourself</button>
@@ -178,9 +192,10 @@
       <div id="paceCell" class="trend room-of"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 4.2A9.8 9.8 0 0 0 3.6 19c.4.7 1 1 1.8 1h13.2c.8 0 1.4-.3 1.8-1A9.8 9.8 0 0 0 12 4.2zM17.2 9l-3.1 6.3a2.3 2.3 0 1 1-3.3-2.6z"/></svg>performance</dt><dd id="pace" class="pace"></dd><dd id="paceBar" class="names"></dd><dd id="paceGraph" class="names graph" hidden></dd></div>
       <div id="memoryCell" class="trend room-of"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zm1.6 4.6v4.8h4.8V9.600z"/><path d="M9 2.200V5M15 2.200V5M9 19v2.800M15 19v2.800M2.200 9H5M2.200 15H5M19 9h2.800M19 15h2.800" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>server memory</dt><dd id="memory"></dd><dd id="memoryBar" class="names"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
       <div id="playersCell" class="trend room-of here"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.6" r="3.9"/><path d="M1.8 18.6c0-3.5 3.2-5.7 7.2-5.7s7.2 2.2 7.2 5.7c0 .9-.6 1.4-1.5 1.4H3.3c-.9 0-1.5-.5-1.5-1.4z"/><circle cx="17" cy="8.6" r="3"/><path d="M18 18.2h2.8c.9 0 1.5-.5 1.5-1.3 0-2.5-2.3-4.1-5.2-4.1-.6 0-1.1.1-1.6.2 1.6 1.2 2.5 3 2.5 5.2z"/></svg>players</dt><dd><button id="whoMore" class="plain" type="button" aria-controls="names"><span id="players"></span></button></dd><dd id="playersBar" class="names"></dd><dd id="playersGraph" class="names graph" hidden></dd></div>
-      <div class="trend room-of disk"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v2A2.500 2.500 0 0 1 18.500 11h-13A2.500 2.500 0 0 1 3 8.500v-2A2.500 2.500 0 0 1 5.500 4zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM5.500 13h13a2.500 2.500 0 0 1 2.500 2.500v2a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-2A2.500 2.500 0 0 1 5.500 13zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z"/></svg>disk used</dt><dd id="disk"></dd><dd id="diskBar" class="names" hidden></dd></div>
+      <div class="trend room-of disk"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v2A2.500 2.500 0 0 1 18.500 11h-13A2.500 2.500 0 0 1 3 8.500v-2A2.500 2.500 0 0 1 5.500 4zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM5.500 13h13a2.500 2.500 0 0 1 2.500 2.500v2a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-2A2.500 2.500 0 0 1 5.500 13zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z"/></svg>disk used</dt><dd><button id="splitMore" class="plain" type="button" aria-controls="split"><span id="disk"></span></button></dd><dd id="diskBar" class="names" hidden></dd></div>
     </dl>
     <div id="dayRow" class="day-row" hidden><button id="dayFlip" class="plain words" type="button"><span>last 24 hours</span><span>back to now</span></button><span id="daySays" role="status"></span></div>
+    <div id="splitFold" class="names-fold"><div id="split" class="roombar" role="group" aria-label="What fills the disk"></div></div>
     <div id="namesFold" class="names-fold"><div id="names" role="group" aria-label="Who's online"></div></div>
     </section>
     <div class="columns">
@@ -274,7 +289,38 @@
       </section>
       <div id="playersHome" class="columns">
         <section class="half">
-          <div class="row"><h2>players</h2></div>
+          <div class="row"><h2>players</h2><button id="joinOpen" class="btn small" type="button" aria-expanded="false" aria-controls="joinBox" hidden></button></div>
+          <div id="joinBox" class="flap" role="group" aria-labelledby="joinTitle" hidden>
+            <div class="about"><h3 id="joinTitle">invite friends to play</h3><p id="joinNote"></p></div>
+            <div class="list">
+              <div id="farNone" class="item owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn small" type="button"></button></div>
+              <div id="farRow" class="item" hidden><div><div class="title">address for your friends</div><small id="farAddress" class="given"></small><small id="farState" class="owner-only"></small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
+              <div id="joinPortRow" class="item"><div><div class="title">port</div><small id="joinPort" class="given"></small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
+              <div class="item"><div><div class="title">message with all the steps</div><small id="sendWhat"></small></div><button id="sendCopy" class="plain pill" type="button" aria-label="Copy the message with all the steps">copy</button></div>
+              <div class="item"><div><div class="title">address in your own home</div><small id="joinAddress" class="given"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your own home">copy</button></div>
+              <div id="far" class="owner-only">
+                <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>connection from outside<small id="farWhat">looking at your router…</small></span></button>
+                <div id="farRest" class="pad" hidden>
+                  <button id="farAgain" class="btn small" type="button"></button>
+                  <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
+                  <form id="farForm" class="add" hidden>
+                    <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
+                    <button id="farSave" class="btn small" type="submit">save</button>
+                  </form>
+                  <button id="farOff" class="plain words" type="button" hidden>block everyone outside my home again</button>
+                  <p id="farCare" class="small"></p>
+                  <p id="farAsks" class="small"></p>
+                </div>
+              </div>
+            </div>
+            <div id="farGuide" hidden>
+              <div id="guideAt"><span id="guideStep"></span><span id="guideBars" aria-hidden="true"></span></div>
+              <h3 id="guideTitle" tabindex="-1"></h3>
+              <div id="guideBody"></div>
+              <div id="guideDo"></div>
+              <button id="guideLater" class="plain words" type="button">finish this later</button>
+            </div>
+          </div>
           <div class="glass box"><p id="peopleNote" hidden></p><div id="people"></div>
             <button id="bannedMore" class="plain fold" aria-expanded="false" aria-controls="banned" hidden></button>
             <div id="banned" hidden></div>
@@ -291,38 +337,6 @@
           </section>
         </section>
         <div class="half">
-        <section id="joinBox" hidden>
-          <div class="row"><h2 id="joinTitle">how to join</h2></div>
-          <div class="glass box">
-            <div id="farGuide" hidden>
-              <div id="guideAt"><span id="guideStep"></span><span id="guideBars" aria-hidden="true"></span></div>
-              <h3 id="guideTitle" tabindex="-1"></h3>
-              <div id="guideBody"></div>
-              <div id="guideDo"></div>
-              <button id="guideLater" class="plain words" type="button">finish this later</button>
-            </div>
-            <div id="farRow" class="item" hidden><div><div id="farAddress" class="title name"></div><small>the address to send your friends<span id="farTrust">. it's your home's address on the internet, so only give it to people you trust</span>.</small><small id="farState" class="owner-only"></small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
-            <div id="farNone" class="item owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn small" type="button"></button></div>
-            <div id="joinPortRow" class="item"><div><div id="joinPort" class="title name"></div><small>port</small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
-            <div class="item"><div><div id="joinAddress" class="title name"></div><small id="joinWhere"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your home">copy</button></div>
-            <p id="joinNote"></p>
-            <div id="far" class="owner-only">
-              <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>how friends reach your server<small id="farWhat">looking at your router…</small></span></button>
-              <div id="farRest" class="pad" hidden>
-                <button id="farAgain" class="btn small" type="button">check it, or go through the steps again</button>
-                <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
-                <form id="farForm" class="add" hidden>
-                  <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
-                  <button id="farSave" class="btn small" type="submit">save</button>
-                </form>
-                <button id="farOff" class="plain words" type="button" hidden>block everyone outside my home again</button>
-                <p id="farCare" class="small"></p>
-                <p id="farAsks" class="small"></p>
-              </div>
-              <p>want someone to help you run the server too? that's an invite: <button id="toHelpers" class="plain words" type="button">see who has access</button></p>
-            </div>
-          </div>
-        </section>
         <section>
           <div class="row"><h2>whitelist</h2></div>
           <div class="glass box">
@@ -345,7 +359,7 @@
         <div class="glass box">
           <dl class="running">
             <div><dt>game</dt><dd id="versionText"></dd></div>
-            <div id="modeBox"><dt id="modeWhat">mods and datapacks</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Which ones the game uses"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" type="button" aria-expanded="false" aria-controls="someOffBox"></button></dd></div>
+            <div id="modeBox"><dt id="modeWhat">mods and datapacks</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Which ones the game uses"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="packNow" class="names" hidden></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" type="button" aria-expanded="false" aria-controls="someOffBox"></button></dd></div>
             <div id="someOffBox" class="flap" role="group" aria-labelledby="someOffTitle" hidden>
               <div class="about"><h3 id="someOffTitle">disabled mods</h3><p>they're installed, but not used. one you enable is back after the next restart.</p></div>
               <div id="someOffList" class="list"></div>
@@ -365,6 +379,8 @@
                 <input id="worldName" aria-label="name of the world" placeholder="name of the world" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40" required>
                 <input id="worldSeed" aria-label="Seed" placeholder="seed (optional)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40">
                 <div id="worldKinds">
+                <label id="worldGameLine" class="setting picks"><span><span>minecraft version</span></span><span class="pop"><select id="worldGame" aria-label="Minecraft version"></select></span></label>
+                <label id="worldKindLine" class="setting picks" hidden><span><span>mods</span><small id="worldKindNote"></small></span><span class="pop"><select id="worldKind" aria-label="Mods"></select></span></label>
                 <label class="setting picks"><span><span>kind of world</span></span><span class="pop"><select id="worldType" aria-label="Kind of world"><option value="minecraft:normal">normal</option><option value="minecraft:flat">flat</option><option value="minecraft:large_biomes">large biomes</option><option value="minecraft:amplified">amplified, with huge mountains</option><option value="">what server.properties says</option></select></span></label>
                 <label class="setting"><span><span>villages and other structures</span></span><input id="worldPlaces" type="checkbox" role="switch" class="switch-box" checked></label>
                 <label class="setting"><span><span>hardcore</span><small>one life, and always on hard.</small></span><input id="worldHard" type="checkbox" role="switch" class="switch-box"></label>
@@ -376,7 +392,7 @@
           </div>
           <p id="versionNext" class="wait" hidden></p>
           <div id="upgradeRow" class="item" hidden><div id="upgradeText"></div><button id="upgrade" class="btn small"></button></div>
-          <div class="item"><div><span id="updateText" class="title" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
+          <div id="updateRow" class="item"><div><span id="updateText" class="title" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
             <button id="checkUpdates" class="btn small turns">check for updates</button></div>
           <div id="behind" class="item" hidden><div><span id="behindText" class="title"></span><small>older packs often still work, and the test start checks them. to update them, pick the same packs on <a href="https://vanillatweaks.net/picker/datapacks/" target="_blank" rel="noopener noreferrer">vanilla tweaks</a> and add the zip you get here, as it is.</small></div></div>
           <p id="undoRow" hidden>not happy with the last changes? <button id="undo" class="plain words">undo them</button></p>
@@ -412,6 +428,14 @@
           </div>
         </div>
       </section>
+      <section id="forgeBox" aria-labelledby="forgeTitle" hidden>
+        <div class="row"><h2 id="forgeTitle">get forge</h2><button id="forgeClose" class="btn small">close</button></div>
+        <div class="glass box">
+          <div class="item"><div><span class="title">download it from forge</span><small id="forgePick"></small></div><a id="forgePage" class="btn small" target="_blank" rel="noopener noreferrer">open forge's page</a></div>
+          <div class="item"><div><span class="title">give it to the panel</span><small>pick the file you got, and the rest goes by itself.</small></div><button id="forgeFile" class="btn small turns">choose the file</button></div>
+          <p>the ads on that page pay for forge, so the panel doesn't download it for you.</p>
+        </div>
+      </section>
       <section id="findBox" hidden>
         <div class="row"><h2 id="findTitle">add mods</h2><button id="findFile" class="btn small">use a file</button><button id="findClose" class="btn small">close</button></div>
         <div class="glass box">
@@ -424,6 +448,10 @@
           <div id="findList"></div>
           <button id="findMore" class="plain fold" hidden>show more</button>
         </div>
+      </section>
+      <section id="packsBox" hidden>
+        <div class="row"><h2>modpacks</h2><button id="addModpacks" class="btn small turns">add modpacks</button></div>
+        <div class="glass box"><p id="packsNote"></p><div id="packs"></div></div>
       </section>
       <div class="columns">
         <section id="workshopBox" class="half" hidden>
@@ -556,30 +584,21 @@
       <section id="memoryRest" class="inside owner-only" aria-labelledby="memoryTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="memoryTitle" tabindex="-1">server memory</h2>
-        <div class="intro"><p>too little memory (ram) makes the game slow. more than it needs doesn't make it faster, and this pc needs some too.</p></div>
         <div class="stack">
         <section>
-        <h3 id="memoryFor">this server</h3>
         <div class="glass box">
-          <label class="setting picks"><span><span>memory for the game</span><small id="memoryNote"></small></span><span class="pop"><select id="memoryPick" aria-label="Memory for the game" aria-describedby="memoryNote"></select></span></label>
-          <p id="memoryWait" class="wait" hidden>the game gets this the next time it starts.</p>
+          <div class="setting gets" role="group" aria-labelledby="memoryFor"><span><span id="memoryFor">this server gets</span><small id="memoryWait" hidden>after a restart.</small></span>
+            <span class="stepper"><button id="memoryLess" class="plain round" type="button" aria-label="less memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><output id="memoryGb" aria-live="polite"></output><button id="memoryPlus" class="plain round" type="button" aria-label="more memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button></span>
+            <p id="memoryGood"></p></div>
+          <div class="pad" id="memoryRoom"></div>
         </div>
-        </section>
-        <section>
-        <h3 id="memoryHave">this pc</h3>
-        <div class="glass box pad" id="memoryRoom"><div id="memoryNeeds"></div><p id="memoryBoth" role="status"></p></div>
-        </section>
-        <section>
-        <h3>how much is enough</h3>
-        <div class="glass box" id="memoryGuide"></div>
-        <p id="memoryRough">rough starting points. bigger worlds and some mods need more.</p>
         </section>
         </div>
       </section>
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="helpersTitle" tabindex="-1">who has access</h2>
-        <div class="intro"><p>people who help you run your servers, in this panel. to only play, nobody needs an invite: <button id="toJoin" class="plain words" type="button">see how to join</button></p></div>
+        <div class="intro"><p>people who help you run your servers, in this panel. friends who only play don't need this: <button id="toJoin" class="plain words" type="button">invite them to play</button></p></div>
         <div class="stack">
         <section>
         <h3>people</h3>
@@ -668,7 +687,7 @@
           <p>every other device and everyone you gave access is signed out, and signs in again.</p>
           <input id="passwordUser" type="text" autocomplete="username" value="owner" hidden>
           <div class="passes"><input id="passwordOld" type="password" aria-label="your password now" placeholder="your password now" autocomplete="current-password" maxlength="200" required>
-            <input id="passwordNew" type="password" aria-label="new password" placeholder="new password, 10 letters or more" autocomplete="new-password" minlength="10" maxlength="200" required>
+            <input id="passwordNew" type="password" aria-label="new password" placeholder="new password, 10+ letters" autocomplete="new-password" minlength="10" maxlength="200" required>
             <input id="passwordAgain" type="password" aria-label="new password again" placeholder="new password again" autocomplete="new-password" maxlength="200" required></div>
           <div class="add"><button id="passwordSave" class="btn small solid" type="submit">change password</button><button id="passwordCancel" class="btn small" type="button">cancel</button></div>
           <p id="passwordError" class="bad" role="alert"></p>
@@ -713,6 +732,12 @@
   </main>
 
   <main id="missing" class="missing" hidden>
+    <section id="choose" aria-labelledby="chooseTitle" hidden>
+      <h1 id="chooseTitle" tabindex="-1">which game do you want?</h1>
+      <p>you can add the other one any time, with the icon at the top right.</p>
+      <div id="chooseFrom" class="actions"></div>
+    </section>
+    <div id="missingRest">
     <h1 id="missingName"></h1>
     <p id="missingText">not installed yet. once this server exists, this page gets the same controls: start and stop, console, players and backups.</p>
     <form id="buildForm" hidden>
@@ -720,7 +745,7 @@
       <div class="glass box">
       <label class="setting picks" data-build="minecraft"><span><span>kind of server</span><small id="buildKindNote"></small></span>
         <span class="pop"><select id="buildKind" aria-label="Kind of server" aria-describedby="buildKindNote">
-          <option value="modded" selected>fabric, for mods</option><option value="paper">paper, for plugins</option><option value="datapacks">vanilla</option></select></span></label>
+          <option value="modded" selected>fabric, for mods</option><option value="neoforge">neoforge, for mods</option><option value="paper">paper, for plugins</option><option value="datapacks">vanilla</option></select></span></label>
       <label class="setting" data-build="minecraft"><span><span>minecraft version</span><small id="buildVersionNote">leave it empty for the newest release.</small></span>
         <input id="buildVersion" class="short" placeholder="newest" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40"></label>
       <label class="setting"><span><span>memory, in gb</span><small id="buildMemoryNote"></small></span>
@@ -748,7 +773,10 @@
         <pre id="buildingLines" hidden></pre>
       </div>
     </section>
+    <p id="notThis"><button id="notThisGo" class="plain words" type="button"></button></p>
+    </div>
   </main>
+  <p id="outRow"><button id="outGo" class="btn" type="button">sign out</button></p>
   <footer><span id="whoami" hidden></span><span id="version"></span><button id="notesOpen" class="plain words">patch notes</button></footer>
 </div>
 <dialog id="notes" class="glass" aria-labelledby="notesTitle">

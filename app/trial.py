@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The test start: boots a throwaway copy of the server with the queued changes in it.
 
-  trial.py prepare   unpack the newest backup, put the changes in, and let Fabric or Paper fetch their files
+  trial.py prepare   unpack the newest backup, put the changes in, and let Fabric, NeoForge, Forge or Paper fetch their files
   trial.py run       start it without any network, wait until it's up, stop it, and delete the copy
 
 Two steps, because the first needs the internet and the second must not have it: that way the copy
@@ -29,10 +29,11 @@ WORK = os.path.join(files.BASE, "panel-test", "copy")
 COPY = os.path.join(WORK, "server")
 BACKUPS = os.path.join(files.BASE, "backups")
 HEAP = os.environ.get("TEST_HEAP", "-Xmx2G")
+PACK_HEAP = 6  # gb at most. A modpack gets what the server has, because 2 isn't enough for most
 START_SECONDS = int(os.environ.get("TEST_SECONDS", 900))
 # Off in the copy, so it can't reach or be mistaken for the real server.
 PROPERTIES = {"server-ip": "127.0.0.1", "enable-rcon": "false", "enable-query": "false", "management-server-enabled": "false"}
-STAMP = re.compile(r"^\[[\d:]+\] \[[^\]]*\](?: \([^)]*\))?:? ?|^\[[\d:]+ [A-Z]+\]:? ?")  # Mojang's and Fabric's, then Paper's
+STAMP = re.compile(r"^\[[\d:]+\] \[[^\]]*\](?: \([^)]*\)| \[[^\]]*\])?:? ?|^\[[\d:]+ [A-Z]+\]:? ?")  # Mojang's and Fabric's, then Paper's
 ERROR = re.compile(r"/(ERROR|FATAL)\]|^\[[\d:]+ (ERROR|FATAL)\]")
 
 
@@ -85,7 +86,11 @@ def keep(name):
 
 
 def java(extra=()):
-    args = [HEAP if a.startswith("-Xmx") else a for a in start.command(COPY) if not a.startswith("-Xms")]
+    args = start.command(COPY)
+    heap, usual = HEAP, next((re.fullmatch(r"-Xmx(\d+)G", a) for a in args if a.startswith("-Xmx")), None)
+    if usual and (start.current(COPY).get("pack") or {}).get("name") and "TEST_HEAP" not in os.environ:
+        heap = f"-Xmx{max(2, min(PACK_HEAP, int(usual[1])))}G"
+    args = [heap if a.startswith("-Xmx") else a for a in args if not a.startswith("-Xms")]
     return args + list(extra)
 
 
@@ -117,8 +122,13 @@ def prepare():
             lines = [line for line in f.read().splitlines() if line.partition("=")[0].strip() not in PROPERTIES]
         with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
             f.write("\n".join(lines + [f"{k}={v}" for k, v in PROPERTIES.items()]) + "\n")
+        start.install(COPY)
         command = java(["--help"])
+    except subprocess.SubprocessError:
+        fail(start.loader(start.current(COPY)) + " couldn't be installed")
     except (OSError, ValueError, files.Problem) as error:
+        if isinstance(error, shutil.Error) and error.args and isinstance(error.args[0], list) and error.args[0]:
+            error = error.args[0][-1][-1]  # it lists every file, and one says enough
         fail(f"the changes couldn't be put in: {error}")
     progress("boot")
     mode = start.current(COPY)["mode"]
@@ -141,6 +151,14 @@ def why(lines):
         if "Incompatible mods found" in line or "Some of your mods are incompatible" in line:
             found = [m.strip(" \t-") for m in lines[i + 1:i + 60] if m.strip().startswith("- ")]
             return "fabric says some mods don't fit together", found or lines[i:i + 8]
+    if any("Missing or unsupported mandatory dependencies" in line for line in lines):
+        try:
+            says = start.loader(start.current(COPY))
+        except (OSError, ValueError):
+            says = "neoforge"
+        return says + " says some mods don't fit together", list(dict.fromkeys(m[1] for m in (re.search(r"\]: (Mod \S+ (?:requires|is incompatible) .+)", line) for line in lines) if m)) or lines[-8:]
+    if any("java.lang.OutOfMemoryError" in line for line in lines):
+        return "it needs more memory than the server has", ["You can give it more in the settings, under memory."]
     errors = [STAMP.sub("", line).strip() for line in lines if ERROR.search(line) or re.search(r"^Caused by|Exception|^ERROR", line)]
     return "minecraft stopped before it was up", [e for e in dict.fromkeys(errors) if e] or [line.strip() for line in lines[-8:]]
 
@@ -238,6 +256,10 @@ def run():
             if os.path.isdir(os.path.join(COPY, folder)):
                 os.makedirs(os.path.dirname(os.path.join(ready, folder)), exist_ok=True)
                 os.rename(os.path.join(COPY, folder), os.path.join(ready, folder))
+        for name in os.listdir(COPY):  # older Forge starts from files next to its installer
+            if start.current(COPY)["mode"] == "forge" and re.fullmatch(r"(forge-|minecraft_server\.).+\.jar", name):
+                os.makedirs(ready, exist_ok=True)
+                os.rename(os.path.join(COPY, name), os.path.join(ready, name))
     check_packs(lines, True)
     check_plugins(lines)
     finish({"ok": True, "seconds": int(time.time() - began)})

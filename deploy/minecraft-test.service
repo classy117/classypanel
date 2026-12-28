@@ -15,7 +15,8 @@ UMask=0027
 Nice=10
 CPUWeight=20
 IOWeight=20
-MemoryMax=3G
+# Java gets 2 GB, or with a modpack what the server has, up to 6.
+MemoryMax=7500M
 MemorySwapMax=0
 OOMScoreAdjust=1000
 CapabilityBoundingSet=

@@ -114,7 +114,7 @@ class Minecraft(Game):
     name_rule = "they have up to 16 letters, numbers and underscores."
     stop_command = re.compile(r"\s*/?((minecraft:)?execute\b.*\brun\s+)?(minecraft:)?stop\s*", re.S)
     thread = "Server thread"
-    lag_line = r"[/ ]WARN\]: Can't keep up"  # Paper writes "[12:00:01 WARN]: "
+    lag_line = r"[/ ]WARN\](?: \[[^\]]*\])?: Can't keep up"  # Paper writes "[12:00:01 WARN]: ", and NeoForge "[Server thread/WARN] [minecraft/MinecraftServer]: "
 
     def players(self, server, console):
         return minecraft_players(server["game_port"])

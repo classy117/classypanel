@@ -1,0 +1,8 @@
+[Unit]
+Description=Install Java %i next to the usual one, for a world or a mod that needs it
+
+[Service]
+Type=oneshot
+ExecStart=/opt/classypanel/java.sh %i
+SyslogIdentifier=classypanel-java
+TimeoutStartSec=15min

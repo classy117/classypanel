@@ -1,6 +1,7 @@
 """Runs the real panel against fake systemctl, journalctl and Minecraft. Touches nothing real."""
 import base64
 import contextlib
+import glob
 import hashlib
 import hmac
 import html
@@ -42,6 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "app"))
 import compat  # noqa: E402
+import crash  # noqa: E402
 import doorman  # noqa: E402
 import faces  # noqa: E402
 import panel  # noqa: E402
@@ -49,6 +51,7 @@ import passkey  # noqa: E402
 import push  # noqa: E402
 import qr  # noqa: E402
 import start  # noqa: E402
+import trial  # noqa: E402
 import updates  # noqa: E402
 import zomboid  # noqa: E402
 
@@ -72,6 +75,8 @@ exit 0
 FAKE_JOURNALCTL = """#!/bin/bash
 echo "journalctl $*" >> "$FAKE/calls"
 case "$*" in
+  *"--grep : Failed with result"*) cat "$FAKE/failed-run" 2>/dev/null;;
+  *"-n 1500 --since=-1h"*) cat "$FAKE/last-run" 2>/dev/null;;
   *"This crash report"*) cat "$FAKE/crash" 2>/dev/null;;
   *"^Stopping "*) cat "$FAKE/stopping" 2>/dev/null;;
   *"keep up"*) cat "$FAKE/behind" 2>/dev/null;;
@@ -239,7 +244,10 @@ class FakeGame:
 LAUNCHER = "fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar"
 # Says it's up, unless the mods folder has "bad" in it. Notes what it was asked to run.
 FAKE_JAVA = """#!/bin/bash
-case "$*" in *--help*) exit;; *paperclip.patchonly*) echo "$*" >> "$(dirname "$0")/patched"; mkdir -p cache; echo m > cache/mojang.jar; exit;; esac
+case "$*" in *--install-server*) version=${3#neoforge-}; into=libraries/net/neoforged/neoforge/${version%-installer.jar}
+  mkdir -p "$into" && echo args > "$into/unix_args.txt"; exit;;
+  *--installServer*) version=${3#forge-}; version=${version%-installer.jar}; into=libraries/net/minecraftforge/forge/$version
+  case $version in 1.16*) echo f > "forge-$version.jar"; echo m > minecraft_server.1.16.5.jar;; *) mkdir -p "$into" && echo args > "$into/unix_args.txt";; esac; exit;; *--help*) exit;; *paperclip.patchonly*) echo "$*" >> "$(dirname "$0")/patched"; mkdir -p cache; echo m > cache/mojang.jar; exit;; esac
 echo "$* in $PWD with $(ls mods plugins 2>/dev/null | grep jar | tr '\\n' ' ')" >> "$(dirname "$0")/ran"
 if ls plugins 2>/dev/null | grep -q broken; then
   echo "[12:00:00 ERROR]: Could not load 'plugins/broken.jar' in folder 'plugins'"
@@ -266,11 +274,36 @@ def paperclip(version):
     return zipped(**{"META-INF/MANIFEST.MF": "Manifest-Version: 1.0\nMain-Class: io.papermc.paperclip.Main\n", "META-INF/versions.list": f"abc\t{version}\t{version}/server-{version}.jar\n"})
 
 
+NEO_VERSIONS = ("21.4.1", "26.3.0.9", "26.3.0.10", "26.4.0.7-beta", "26.4.0.12-beta", "26.4.1.2-beta", "26.5.0.0-alpha.1+snapshot-1")
+
+
+def neoforge_installer(version, game):
+    return zipped(install_profile__json=json.dumps({"version": f"neoforge-{version}", "minecraft": game}))
+
+
+def forge_installer(version):
+    # the ones for 1.17 and newer don't have the path that older ones do
+    says = {"profile": "forge", "version": version.replace("-", "-forge-", 1)} if int(version.split(".")[1]) > 16 or version[:2] != "1." else {"path": f"net.minecraftforge:forge:{version}"}
+    return zipped(**{"install_profile.json": json.dumps(says), "net/minecraftforge/installer/SimpleInstaller.class": "x"})
+
+
+def forge_mod(ident, version, needs=(("forge", "[47,)"),)):
+    text = f'modLoader="javafml"\n[[mods]]\nmodId="{ident}"\nversion="{version}"\ndisplayName="{ident.title()}"\n' + "".join(
+        f'[[dependencies.{ident}]]\nmodId="{need}"\nmandatory=true\nversionRange="{wanted}"\nside="BOTH"\n' for need, wanted in needs)
+    return zipped(**{"META-INF/mods.toml": text})
+
+
+def neoforge_mod(ident, version, needs=(), **more):
+    text = f'modLoader="javafml"\n[[mods]]\nmodId="{ident}"\nversion="{version}"\ndisplayName="{ident.title()}"\n' + "".join(
+        f'[[dependencies.{ident}]]\nmodId="{need}"\ntype="{kind}"\nversionRange="{wanted}"\nside="{side}"\n' for need, kind, wanted, side in needs)
+    return zipped(**{"META-INF/neoforge.mods.toml": text, **more})
+
+
 def zipped(**files):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         for name, text in files.items():
-            z.writestr(name.replace("__", "."), text)
+            z.writestr(zipfile.ZipInfo(name.replace("__", "."), (2026, 1, 1, 0, 0, 0)), text)  # the same bytes whenever it's made
     return out.getvalue()
 
 
@@ -939,7 +972,7 @@ class PanelTest(unittest.TestCase):
         # The page gets what it needs to draw it and to ask
         self.assertEqual([(one["id"], one["online"]) for one in answer["instead"]], [("zomboid", None)])
         self.assertEqual([(one["id"], one["on"]) for one in answer["room"]["servers"]], [("minecraft", False), ("zomboid", True)])
-        self.assertIsNone(answer["room"]["enough"])
+        self.assertTrue(all("set" in one and one["most"] for one in answer["room"]["servers"]))
         with self.assertRaisesRegex(panel.Problem, "turning a server off"):  # who can't stop a server can't do it this way either
             panel.Panel.allowed(None, {"role": "moderator", "console": False}, "minecraft", "start", {"instead": ["zomboid"]})
         panel.Panel.allowed(None, {"role": "moderator", "console": False}, "minecraft", "start", {})
@@ -1280,7 +1313,7 @@ class FilesTest(PanelTest):
         os.makedirs(f"{self.base}/panel-files/incoming/1.packs")  # left by an upload that was cut short
         super().setUp()
         sock = os.path.join(self.dir, "files.sock")
-        env = {"PATH": "/usr/bin:/bin", "MC_BASE": self.base, "FILES_SOCKET": sock, "MIN_FREE": "0", "MC_COMMAND": f"{self.base}/command", "TEST_TICKS": "0"}
+        env = {"PATH": "/usr/bin:/bin", "MC_BASE": self.base, "FILES_SOCKET": sock, "MIN_FREE": "0", "MC_COMMAND": f"{self.base}/command", "TEST_TICKS": "0", "JVMS": f"{self.base}/jvms"}
         self.helper_env = env
         helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/files.py"], env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -1332,7 +1365,8 @@ class FilesTest(PanelTest):
                               capture_output=True, text=True, check=True).stdout
 
     def mods(self):
-        return sorted(os.listdir(f"{self.base}/server/mods"))
+        folder = f"{self.base}/server/mods"
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []  # a world that is all new has none yet
 
     def test_off_limits(self):
         for bad in ("..", "../backups", "/etc", "config/../..", "config/etc", "myworld", "mods", "logs", "config//deep"):
@@ -1894,6 +1928,8 @@ class UpdatesTest(FilesTest):
         self.pushed, self.push_says = [], 201
         self.new = self.mod("lithium", "2")
         self.served = self.new
+        self.neo_print, self.neo_mod = None, None
+        self.mrpack, self.pack_served = b"", {}
         self.java, self.fabric, self.vanilla = 25, True, zipped(version__json="{}")
         self.paper_jars, self.paper_served, self.paper_unstable = {}, None, {"26.5"}
         self.maps_needs, self.maps_served = [("needed", "required"), ("lithium", "optional")], None
@@ -1922,10 +1958,18 @@ class UpdatesTest(FilesTest):
                     return self.end_headers()
                 body = json.loads(body)
                 test.asked.append(body)
-                known = {hashlib.sha512(test.mod("lithium", "1")).hexdigest(): version("L1", "lithium", "1", "2026-01-01")}
+                known = {hashlib.sha512(test.mod("lithium", "1")).hexdigest(): version("L1", "lithium", "1", "2026-01-01", loaders=["fabric"])}
                 self.answer({h: v for h, v in known.items() if h in body["hashes"]})
 
             def do_GET(self):
+                if self.path == "/neoforge/maven-metadata.xml":
+                    return self.answer("".join(f"<version>{v}</version>" for v in NEO_VERSIONS).encode())
+                if self.path.startswith("/neoforge/"):
+                    ident = self.path.split("/")[2]
+                    data = neoforge_installer(ident, start.neoforge_game(ident))
+                    return self.answer((test.neo_print or hashlib.sha256(data).hexdigest()).encode() if self.path.endswith(".sha256") else data)
+                if self.path.startswith("/forge/") and self.path.endswith(".sha1"):
+                    return self.answer(hashlib.sha1(forge_installer(self.path.split("/")[2])).hexdigest().encode())
                 if self.path == "/v3/projects/paper":
                     return self.answer({"project": {"id": "paper"}, "versions": {"26.5": ["26.5", "26.5-rc-1"], "26.4": ["26.4.1", "26.4"]}})
                 if self.path.startswith("/v3/projects/paper/versions/"):
@@ -1949,11 +1993,11 @@ class UpdatesTest(FilesTest):
                     return self.answer({"properties": [{"name": "textures", "value": packed}]})
                 if self.path.startswith("/texture/"):
                     return self.answer(b"\x89PNG\r\n\x1a\nface")
-                if self.path.startswith("/cdn/") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/fabric-api.jar", "/cdn/lithium.png", "/cdn/maps.png"):
+                if self.path.startswith("/cdn/") and not self.path.startswith("/cdn/skies") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/fabric-api.jar", "/cdn/lithium.png", "/cdn/maps.png"):
                     return self.answer(test.served)
                 if self.path == "/mc/game/version_manifest_v2.json":
                     return self.answer({"latest": {"release": "26.4.1"}, "versions": [
-                        {"id": v, "url": f"{test.web}/v/{v}.json"} for v in ("26.4.1", "26.4", "26.3")]})
+                        {"id": v, "type": "release", "url": f"{test.web}/v/{v}.json"} for v in ("26.4.1", "26.4", "26.3", "1.20.1", "1.16.5", "1.5.2")]})
                 if self.path.startswith("/v/"):
                     return self.answer({"javaVersion": {"majorVersion": test.java}, "downloads": {"server": {
                         "url": f"{test.web}/cdn/server.jar", "size": len(test.vanilla), "sha1": hashlib.sha1(test.vanilla).hexdigest()}}})
@@ -1973,6 +2017,17 @@ class UpdatesTest(FilesTest):
                         hit("lithium", "optional", "optional"), hit("maps", "unsupported", "required"), hit("trees", "required", "required"), hit("minimap", "required", "optional", icon_url="https://elsewhere.example/x.png")]})
                 if self.path == "/project/maps":
                     return self.answer({"id": "maps", "slug": "maps", "title": "Maps", "description": "", "downloads": 5, "client_side": "unsupported", "server_side": "required", "icon_url": None})
+                if self.path == "/project/skies":
+                    return self.answer({"id": "skies", "slug": "skies", "title": "Skies [Fabric]", "project_type": "modpack"})
+                if self.path == "/project/skies/version":
+                    loose = version("S9", "skies", "9", "2026-05-01", loaders=["forge"])
+                    whole = version("S1", "skies", "1.2", "2026-02-01", data=test.mrpack, games=("26.3",), loaders=["fabric"])
+                    whole["files"][0].update(filename="skies.mrpack", url=f"{test.web}/cdn/skies.mrpack")
+                    return self.answer([loose, whole])
+                if self.path == "/cdn/skies.mrpack":
+                    return self.answer(test.mrpack)
+                if self.path.startswith("/cdn/skies/"):
+                    return self.answer(test.pack_served.get(self.path.rpartition("/")[2], b"gone"))
                 if self.path.startswith("/project/gone"):
                     self.send_response(404)
                     return self.end_headers()
@@ -1985,6 +2040,11 @@ class UpdatesTest(FilesTest):
                     return self.answer([])
                 if self.path == "/project/Look/version/Pack1":
                     return self.answer({"files": [{"url": f"{test.web}/cdn/data/Look/versions/Pack1/Nice%20pack.zip", "hashes": {"sha1": "c" * 40}}]})
+                if self.path == "/version/S1":
+                    return self.answer({"id": "S1", "dependencies": [{"project_id": "lithium", "version_id": "L1", "dependency_type": "embedded"}, {"file_name": "birds.jar", "dependency_type": "embedded"},
+                                                                     {"file_name": "sky.zip", "dependency_type": "embedded"}, {"project_id": "maps", "dependency_type": "optional"}]})
+                if self.path.startswith("/versions?"):
+                    return self.answer([version("L1", "lithium", "1", "2026-01-01", loaders=["fabric"])])
                 if self.path == "/version/exact":
                     return self.answer(version("X1", "late", "7", "2026-01-01", data=test.new, games=("26.3",), loaders=["fabric"]))
                 if self.path.startswith("/project/fabric-api/"):
@@ -2007,8 +2067,10 @@ class UpdatesTest(FilesTest):
                 if self.path == "/cdn/needed.jar":
                     return self.answer(test.mod("needed", "1"))
                 if self.path.startswith("/projects"):
-                    return self.answer([{"id": "dep", "title": "Needed Mod"}, {"id": "maps", "title": "Maps"}, {"id": "needed", "title": "Needed"}, {"id": "late", "title": "Late"}, {"id": "lithium", "title": "Lithium"}])
+                    return self.answer([{"id": "dep", "title": "Needed Mod"}, {"id": "maps", "title": "Maps"}, {"id": "needed", "title": "Needed"}, {"id": "late", "title": "Late"}, {"id": "lithium", "slug": "lithium", "title": "Lithium", "project_type": "mod", "client_side": "optional", "server_side": "optional"}])
                 test.asked.append(self.path)
+                if test.neo_mod and "neoforge" in self.path:
+                    return self.answer([version("L9", "lithium", "9", "2025-12-01", data=test.neo_mod, loaders=["neoforge"])])
                 self.answer([version("L1", "lithium", "1", "2026-01-01"),
                              version("L2", "lithium", "2", "2026-02-01", data=test.new,
                                      dependencies=[{"project_id": "dep", "dependency_type": "required"}]),
@@ -2023,7 +2085,7 @@ class UpdatesTest(FilesTest):
         helper = subprocess.Popen([sys.executable, "-I", f"{ROOT}/app/updates.py"], text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, env={**self.more_env, "PATH": "/usr/bin:/bin", "MODRINTH_API": self.web, "MODRINTH_CDN": self.web + "/cdn",
                                                                  "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web,
-                                                                 "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper-files",
+                                                                 "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper-files", "NEOFORGE_MAVEN": self.web + "/neoforge", "FORGE_MAVEN": self.web + "/forge",
                                                                  "MOJANG_PROFILES": self.web, "MOJANG_TEXTURES": self.web,
                                                                  "UPDATES_SOCKET": os.path.join(self.dir, "updates.sock")})
         self.addCleanup(helper.communicate)
@@ -2185,8 +2247,43 @@ class UpdatesTest(FilesTest):
         time.sleep(0.5)
         self.assertEqual(len(started()), 2)  # still only looked at once
 
+    def test_it_says_why_it_crashed(self):
+        why = lambda: self.ask("/api/state")[1]["why"]  # noqa: E731
+        out = io.BytesIO(self.mod("lithium", "3"))
+        with zipfile.ZipFile(out, "a") as z:
+            z.writestr("com/example/lithium/Main.class", b"")
+        with open(f"{self.base}/server/mods/lithium-1.jar", "wb") as f:
+            f.write(out.getvalue())
+        os.makedirs(f"{self.base}/server/crash-reports", exist_ok=True)
+        with open(f"{self.base}/server/crash-reports/crash-2026-12-28_14.13.55-server.txt", "w") as f:
+            f.write(CRASH_REPORT.replace("weathertools", "lithium"))
+        self.assertIsNone(why())
+        self.assertEqual(self.do("crash", lines=[])[0], 400)  # only the panel itself asks that
+        saved = "[14:13:55] [Server thread/ERROR]: This crash report has been saved to: /opt/minecraft/server/./crash-reports/crash-2026-12-28_14.13.55-server.txt"
+        self.put("last-run", "[14:13:50] [Server thread/INFO]: Done (3.1s)!\n" + saved)
+        self.put("run", "a1")
+        self.put("crash", saved)
+        self.put("active", "inactive")
+        self.wait_for(why)
+        self.assertEqual((why()["title"], why()["mod"], why()["changed"]), ("probably because of Lithium", {"file": "lithium-1.jar", "name": "Lithium", "kind": "mods"}, False))
+        self.assertIn("NullPointerException", why()["details"][1])
+        first = why()["time"]
+        os.remove(os.path.join(self.dir, "crash"))
+        self.put("active", "active")
+        time.sleep(0.5)
+        self.assertEqual(why()["time"], first)  # looked into once, and it stays after the server is back
+        self.put("last-run", "java.lang.OutOfMemoryError: Java heap space")  # systemd saw this one itself, and started it again
+        self.put("failed-run", json.dumps({"INVOCATION_ID": "a2", "MESSAGE": "minecraft.service: Failed with result 'exit-code'."}))
+        self.put("restarts", "1")
+        self.wait_for(lambda: why()["kind"] == "memory")
+        self.assertNotIn("mod", why())
+        self.stop()
+        self.launch()
+        self.assertEqual(why()["kind"], "memory")
+
     def test_what_crashed_looks_like(self):
         for line, yes in (("[12:00:00] [Server thread/ERROR]: This crash report has been saved to: /x/crash-1.txt", True), ("[12:00:00] [Server thread/ERROR]: We were unable to save this crash report to disk.", True),
+                          ("[12:00:00] [main/ERROR]: Failed to start the minecraft server", True), ("[12:00:00] [Server thread/INFO]: <bob> Failed to start the minecraft server", False),
                           ("[12:00:00] [Server thread/INFO]: <bob> This crash report has been saved to: ha", False), ("[12:00:00] [Server thread/INFO]: [Not Secure] <bob> [x] [y]: This crash report has been saved to", False)):
             self.assertEqual(bool(re.search(panel.CRASHED, line)), yes, line)
 
@@ -2391,7 +2488,7 @@ class UpgradeTest(UpdatesTest):
 
     def hooks(self, restart="true"):
         """systemd, as far as the panel can tell: backups, the test start, restarts and restores."""
-        env = f"env MC_BASE={self.base} MC_COMMAND={self.base}/command MIN_FREE=0 TEST_TICKS=0 TEST_SECONDS=20"
+        env = f"env MC_BASE={self.base} MC_COMMAND={self.base}/command MIN_FREE=0 TEST_TICKS=0 TEST_SECONDS=20 JVMS={self.base}/jvms"
         app = f"{env} {sys.executable} -I {ROOT}/app"
         self.hook(f"""now=$(date +%F-%H-%M)
 case "$*" in
@@ -2782,6 +2879,392 @@ Caused by: java.lang.IllegalStateException: No key features
         self.assertEqual(self.apply_now()["step"], "done")
         self.assertIn(LAUNCHER, self.command().stdout)
 
+    def test_neoforge_and_back(self):
+        self.neo_mod = self.served = neoforge_mod("lithium", "9", [("neoforge", "required", "[26.4,)", "BOTH"), ("minecraft", "required", "[26.4,26.5)", "BOTH"), ("shaders", "required", "[1,)", "CLIENT")])
+        job = self.prepare(mode="neoforge")
+        self.assertEqual(job["step"], "ready", job)
+        after = self.extras()
+        self.assertEqual({k: after["next"][k] for k in ("version", "mode", "loader", "launcher")},
+                         {"version": "26.4", "mode": "neoforge", "loader": "26.4.0.12-beta", "launcher": "neoforge-26.4.0.12-beta-installer.jar"})
+        # lithium has a file for neoforge, even an older one. spark has none, so it's turned off
+        self.assertEqual(sorted((c["do"], c["file"]) for c in after["pending"]), [("add", "lithium-9.jar"), ("off", "spark.jar"), ("remove", "lithium-1.jar")])
+        self.assertEqual(after["problems"], [])
+        self.assertIn("made for fabric, and this server runs neoforge", self.send("mods", "other.jar", self.mod("other", "1"))[1]["error"])
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("-Xmx", self.command().stdout)
+        self.assertIn(" @libraries/net/neoforged/neoforge/26.4.0.12-beta/unix_args.txt nogui", self.command().stdout)
+        self.assertNotIn("-jar", self.command().stdout)
+        self.assertEqual(self.extras()["setup"]["mode"], "neoforge")
+        self.assertTrue(os.path.isfile(f"{self.base}/server/libraries/net/neoforged/neoforge/26.4.0.12-beta/unix_args.txt"))
+        # turning mods off keeps whose they are
+        self.assertEqual(self.prepare(mode="datapacks")["step"], "ready")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("made for fabric", self.send("mods", "other.jar", self.mod("other", "1"))[1]["error"])
+        self.neo_mod, self.served = None, self.new
+        self.assertEqual(self.prepare(mode="modded")["step"], "ready")
+        self.assertEqual(self.extras()["problems"], [])
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn(LAUNCHER, self.command().stdout)
+
+    # ---------- modpacks ----------
+
+    def make_pack(self, mods=("clouds", "birds"), extra=(), needs=None, **overrides):
+        """A small modpack for an older minecraft, with a mod that's only for the players' own game."""
+        self.pack_served = {f"{name}.jar": self.mod(name, "1") for name in mods}
+        files = [{"path": f"mods/{name}", "hashes": {"sha512": hashlib.sha512(data).hexdigest()}, "downloads": [f"{self.web}/cdn/skies/{name}"], "fileSize": len(data),
+                  "env": {"client": "required", "server": "required"}} for name, data in self.pack_served.items()]
+        files.append({"path": "mods/shaders.jar", "hashes": {"sha512": "0" * 128}, "downloads": [f"{self.web}/cdn/skies/shaders.jar"], "fileSize": 5, "env": {"client": "required", "server": "unsupported"}})
+        files.extend({**files[-1], "path": path, "env": None} for path in ("shaderpacks/nice v1.zip", "resourcepacks/\u7ea2 [1].zip"))  # real packs list these for servers too
+        index = {"formatVersion": 1, "game": "minecraft", "versionId": "1.2", "name": "Skies", "files": [*files, *extra], "dependencies": needs or {"minecraft": "26.3", "fabric-loader": "0.19.0"}}
+        self.mrpack = zipped(**{"modrinth.index.json": json.dumps(index), "overrides/config/clouds.json": "{}", "overrides/options.txt": "x", "overrides/server.properties": "motd=theirs",
+                              "server-overrides/config/clouds.json": '{"server": 1}', "overrides/skydata/a.txt": "a", **overrides})
+
+    def play(self, pack="skies"):
+        status, reply = self.updates("play-modpack", id=pack)
+        self.assertEqual(status, 200, reply)
+        for _ in range(100):
+            job = self.ask("/api/state")[1]["job"]
+            if job["step"] in ("ready", "failed"):
+                return job
+            time.sleep(0.1)
+        self.fail(job)
+
+    def tree(self):
+        found = {}
+        for folder, _, names in os.walk(f"{self.base}/server"):
+            for name in names:
+                path = os.path.join(folder, name)
+                if os.path.relpath(path, f"{self.base}/server").split("/")[0] in ("mods", "config", "skydata", ".classypanel-sets", "options.txt"):
+                    with open(path, "rb") as f:
+                        found[os.path.relpath(path, f"{self.base}/server")] = f.read()
+        return found
+
+    def level(self):
+        return next(line[11:] for line in self.file("server.properties").splitlines() if line.startswith("level-name="))
+
+    def test_a_modpack_and_back(self):
+        self.make_pack()
+        own = self.tree()
+        status, offer = self.updates("modpack", id="skies")
+        mine = {mod["name"]: (mod["state"], mod["with"]) for mod in offer.pop("mine")}
+        self.assertEqual(mine, {"Lithium": ("in", []), "Spark": ("unknown", [])})
+        self.assertEqual((status, offer), (200, {"id": "skies", "name": "Skies [Fabric]", "page": "https://modrinth.com/modpack/skies", "version": "1.2", "type": "release", "game": "26.3", "loader": "fabric", "other": 1, "mods": [
+            {"name": "birds", "version": "", "game": "", "side": "both", "page": None, "have": False, "clash": []}, {"name": "Lithium", "version": "1", "game": "26.4", "side": "both", "page": "https://modrinth.com/mod/lithium", "have": True, "clash": []}]}))
+        self.assertIn("doesn't have that version", self.updates("modpack", id="skies", version="0.1")[1]["error"])
+        self.assertEqual(self.extras()["packs"], {"list": [], "home": "myworld"})
+        self.assertEqual(self.do("own-mods")[0], 400)
+        self.assertEqual(self.play()["step"], "ready")
+        after = self.extras()
+        self.assertEqual((after["next"]["swap"], after["next"]["version"], after["next"]["loader"], after["next"]["pack"]["name"], after["next"]["pack"]["folders"]), ("new", "26.3", "0.19.0", "Skies [Fabric]", ["skydata"]))
+        self.assertEqual([(c["do"], c["kind"], c["file"]) for c in after["pending"]], [("new", "worlds", "Skies")])
+        self.assertEqual(self.tree(), own)  # nothing yet
+        self.assertEqual(self.do("off", kind="mods", file="spark.jar")[0], 409)
+        self.assertEqual(self.do("set-pack")[0], 400)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.mods(), ["birds.jar", "clouds.jar"])
+        self.assertEqual((self.level(), self.file("config/clouds.json"), self.file("skydata/a.txt")), ("Skies", '{"server": 1}', "a"))
+        self.assertNotIn("theirs", self.file("server.properties"))
+        self.assertFalse(os.path.exists(f"{self.base}/server/options.txt"))
+        self.assertIn("mc.26.3-loader.0.19.0", self.command().stdout)
+        after = self.extras()
+        self.assertEqual({w["name"]: (w["now"], w["pack"]) for w in after["worlds"]}, {"Skies": (True, "Skies [Fabric]"), "myworld": (False, None)})
+        self.assertEqual((after["next"], after["pending"], after["upgrade"], after["setup"]["pack"]["version"]), (None, [], None, "1.2"))
+        self.assertEqual(self.prepare(version="26.4")["step"], "failed")  # the pack decides that
+        self.do("clear")
+        self.assertEqual([p["name"] for p in after["packs"]["list"]], ["Skies [Fabric]"])  # also before the game has made its world
+        self.file("Skies/level.dat", "x")  # the real game makes these
+        # Another world of the same pack is only another world
+        self.assertEqual(self.do("world", do="new", name="Second", seed="")[0], 200)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.file("Second/level.dat", "x")
+        packs = self.extras()["packs"]
+        self.assertEqual((packs["home"], [(p["name"], p["on"], p["game"], p["loader"], p["world"], p["worlds"]) for p in packs["list"]]), ("myworld", [("Skies [Fabric]", True, "26.3", "fabric", "Second", 2)]))
+        self.assertEqual({mod["name"]: mod["state"] for mod in self.updates("modpack", id="skies", version="1.2")[1]["mine"]}, {name: state for name, (state, _) in mine.items()})  # the owner's own ones, also now
+        self.assertEqual({w["name"]: w["pack"] for w in self.extras()["worlds"]}, {"Skies": "Skies [Fabric]", "Second": "Skies [Fabric]", "myworld": None})
+        # Back to the owner's own, and it's all as it was
+        self.assertEqual(self.do("world", do="use", name="myworld")[1]["next"]["swap"], "back")
+        self.do("cancel", kind="worlds", file="myworld")
+        self.assertIsNone(self.extras()["next"])
+        self.do("world", do="use", name="myworld")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual({k: v for k, v in self.tree().items() if not k.startswith(".classypanel-sets")}, own)
+        self.assertEqual((self.level(), self.extras()["setup"].get("pack")), ("myworld", None))
+        self.assertEqual([(p["on"], p["world"]) for p in self.extras()["packs"]["list"]], [(False, "Second")])
+        self.assertIn(LAUNCHER, self.command().stdout)
+        # Its mods go to the trash with its last world, and come back with it
+        kept = glob.glob(f"{self.base}/server/.classypanel-sets/1*")
+        self.assertEqual(len(kept), 1)
+        self.do("world", do="remove", name="Second")
+        self.assertTrue(os.path.isdir(kept[0]))
+        self.do("world", do="remove", name="Skies")
+        self.assertFalse(os.path.isdir(kept[0]))
+        gone = next(t for t in self.extras()["trash"] if t["file"] == "Skies")
+        self.assertEqual(self.do("restore", kind="worlds", id=gone["id"])[0], 200)
+        self.assertTrue(os.path.isfile(f"{kept[0]}/mods/clouds.jar"))
+        self.assertEqual(self.do("world", do="use", name="Skies")[0], 200)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.level(), self.mods()), ("Skies", ["birds.jar", "clouds.jar"]))
+
+    def test_the_version_numbers_in_a_modpack(self):
+        for said, games, plain in (("mc1.21.1-0.15.4-fabric", ["1.21.1"], "0.15.4"), ("v8.0.2-1.20.1-Forge", ["1.20.1"], "8.0.2"), ("1.20-2.16.34-forge", ["1.20.1"], "2.16.34"), ("1.4.3+mc.1.19.2", ["1.19.2"], "1.4.3"),
+                                   ("2.3.1+26.3.x", ["26.3"], "2.3.1"), ("2.1.0-beta1+mc26.3", ["26.3"], "2.1.0-beta1"), ("1.20.1-8.29-fabric+forge+neo", ["1.20.1"], "8.29"), ("1.21.1", ["1.21.1"], "1.21.1"),
+                                   ("19.27.0.340", ["1.21.1"], "19.27.0.340"), ("", [], "")):
+            self.assertEqual(updates.plain_number({"version_number": said, "game_versions": games}), plain, said)
+        for file, named in (("smoothchunk-1.20.1-4.1.jar", ("smoothchunk", "4.1")), ("Some_Mod-forge-mc1.20.1-2.0.jar", ("Some_Mod", "2.0")), ("birds.jar", ("birds", "")), ("3dthings-1.0.jar", ("3dthings", "1.0"))):
+            self.assertEqual(updates.from_file(file, "1.20.1"), named)
+
+    def test_how_a_modpack_goes_with_your_own_mods(self):
+        def mod(ident, server="optional", client="optional", games=("26.3",), kind="mod"):
+            return {"id": ident, "slug": ident, "title": ident.title(), "project_type": kind, "server_side": server, "client_side": client, "game_versions": list(games), "loaders": ["fabric"]}
+        about = {one["id"]: one for one in (mod("inside"), mod("sharp"), mod("looks", "unsupported"), mod("paint", kind="resourcepack"), mod("fine"), mod("almost"), mod("old", games=("1.20.1",)), mod("rival"), mod("picky"), mod("later"))}
+        no = lambda project, version=None: {"project_id": project, "version_id": version, "dependency_type": "incompatible"}  # noqa: E731
+        own = {"inside": [], "fine": [no("elsewhere")], "almost": [], "old": [], "rival": [], "picky": [no("inside")], "later": [no("sharp", "another version")]}
+        marks = {name: hashlib.sha512(name.encode()).hexdigest() for name in [*own, "home made"]}
+
+        def api(path, body=None):
+            if path == "version_files":
+                return {marks[name]: {"id": "own " + name, "project_id": name, "dependencies": needs} for name, needs in own.items()}
+            what, _, asked = path.partition("?")
+            if what in ("projects", "versions"):
+                idents = json.loads(urllib.parse.parse_qs(asked)["ids"][0])
+                return [about[i] for i in idents if i in about] if what == "projects" else [{"id": i, "project_id": i[2:], "dependencies": [no("rival")] if i == "v sharp" else []} for i in idents]
+            if what == "version/P1":
+                return {"dependencies": [{"project_id": i, "version_id": "v " + i, "dependency_type": "embedded"} for i in ("inside", "sharp", "looks", "paint")]}
+            return [] if "almost" in what else [{}]
+        with unittest.mock.patch.object(updates, "api", api), unittest.mock.patch.object(updates, "modpack", lambda *_: {**dict.fromkeys(("name", "page", "version", "type"), "x"), "id": "p", "exact": "P1", "game": "26.3", "loader": "fabric"}):
+            found = updates.inside("p", None, list(marks.values()))
+        self.assertEqual({name: (found["mine"][mark]["state"], found["mine"][mark]["with"]) for name, mark in marks.items()}, {
+            "inside": ("in", []), "fine": ("fits", []), "almost": ("none", []), "old": ("none", []), "rival": ("clash", ["Sharp"]), "picky": ("clash", ["Inside"]), "later": ("fits", []), "home made": ("unknown", [])})
+        self.assertEqual([(one["name"], one["side"], one["have"], one["clash"]) for one in found["mods"]], [("Inside", "both", True, ["Picky"]), ("Sharp", "both", False, ["Rival"]), ("Looks", "player", False, [])])
+        self.assertEqual(found["other"], 1)
+
+    def test_a_modpack_that_does_not_work_changes_nothing(self):
+        own = self.tree()
+        self.make_pack(mods=("bad",))
+        self.assertEqual(self.play()["step"], "ready")
+        job = self.apply_now()
+        self.assertEqual((job["step"], "Mod Bad needs Good" in job["error"]), ("failed", True), job)
+        self.assertEqual((self.tree(), self.level()), (own, "myworld"))
+        self.do("clear")
+        for wrong, said in (({"needs": {"minecraft": "26.3", "quilt-loader": "1"}}, "made for quilt"), ({"needs": {"minecraft": "1.20.1", "forge": "47.4.0"}}, "this needs forge 47.4.0 for minecraft 1.20.1"),
+                            ({"extra": [{"path": "../../x.jar", "hashes": {"sha512": "0" * 128}, "downloads": [self.web + "/cdn/skies/x"], "fileSize": 1}]}, "damaged"),
+                            ({"extra": [{"path": "mods/x.jar", "hashes": {"sha512": "0" * 128}, "downloads": [self.web + "/cdn/skies/x.jar"], "fileSize": 4}]}, "fingerprint"),
+                            ({"extra": [{"path": "mods/x.jar", "hashes": {"sha512": "0" * 128}, "downloads": ["https://elsewhere.example/x.jar"], "fileSize": 4}]}, "isn't allowed"),
+                            ({"overrides/logs/x": "x", "overrides/myworld/x": "x"}, "folder called myworld")):
+            self.make_pack(**wrong)
+            job = self.play()
+            self.assertEqual((job["step"], said in job["error"]), ("failed", True), job)
+            after = self.extras()
+            self.assertEqual((after["next"], after["pending"], os.path.exists(f"{self.base}/panel-files/pending/pack")), (None, [], False))
+        self.assertEqual(self.tree(), own)
+
+    def test_a_modpack_with_an_older_java(self):
+        self.make_pack()
+        self.java = 21
+        job = self.play()
+        self.assertEqual((job["step"], "java 21 didn't install" in job["error"]), ("failed", True), job)
+        self.assertTrue(self.ran("start classypanel-java@21.service"))
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-21-openjdk-amd64")
+        self.assertEqual(self.play()["step"], "ready")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("jvms/java-21-openjdk-amd64/bin/java", self.command().stdout)
+        self.do("world", do="use", name="myworld")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertNotIn("jvms", self.command().stdout)
+
+    def give_forge(self, version, name="forge (1).jar", data=None):
+        data = data or forge_installer(version)
+        return self.send("forge", name, data)
+
+    def fresh(self, **more):
+        status, reply = self.updates("fresh", **{"name": "Old times", "seed": "", **more})
+        self.assertEqual(status, 200, reply)
+        return self.until_ready()
+
+    def until_ready(self):
+        for _ in range(100):
+            job = self.ask("/api/state")[1]["job"]
+            if job["step"] in ("ready", "failed"):
+                return job
+            time.sleep(0.1)
+        self.fail(job)
+
+    def test_a_new_world_on_another_version(self):
+        self.assertEqual(self.updates("releases")[1]["releases"], ["26.4.1", "26.4", "26.3", "1.20.1", "1.16.5"])
+        own = self.tree()
+        self.java = 8
+        self.vanilla = zipped(**{"net/minecraft/server/MinecraftServer.class": "x"})  # how mojang's file looked before 1.14
+        job = self.fresh(version="1.16.5", mode="modded")
+        self.assertEqual((job["step"], "java 8 didn't install" in job["error"]), ("failed", True), job)
+        self.assertEqual((self.extras()["next"], self.extras()["pending"], self.tree()), (None, [], own))
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-8-openjdk-amd64")
+        self.assertEqual(self.fresh(version="1.16.5", mode="modded", name="../x")["step"], "failed")
+        self.assertEqual(self.fresh(version="1.16.5", mode="modded", type="minecraft:large_biomes", hardcore=True)["step"], "ready")
+        self.assertEqual(self.tree(), own)
+        self.assertEqual(self.updates("fresh", name="Another", version="26.3", mode="datapacks")[0], 409)  # and what waits stays
+        self.assertEqual(self.extras()["next"]["version"], "1.16.5")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.level(), self.mods()), ("Old times", []))
+        self.assertIn("\nlevel-type=largeBiomes\nhardcore=true", self.file("server.properties"))  # what it was called back then
+        self.assertIn("mc.1.16.5-", self.command().stdout)
+        self.assertIn("java-8-openjdk", self.command().stdout)
+        # Mods can be added there, and its version can go up, with its own java
+        self.assertEqual(self.send("mods", "old.jar", self.mod("old", "1", depends={"minecraft": "1.16.5"}))[0], 200)
+        self.assertEqual(self.extras()["problems"], [])
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.mods(), ["old.jar"])
+        self.java = 17
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-17-openjdk-amd64")
+        self.assertEqual(self.prepare(version="1.20.1")["step"], "ready")
+        self.assertEqual((self.extras()["next"]["java"], self.extras()["next"]["pack"]["name"]), (17, ""))
+        self.do("clear")
+        self.file("Old times/level.dat", "x")
+        self.assertEqual(self.do("world", do="use", name="myworld")[0], 200)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.level(), "jvms" in self.command().stdout), ("myworld", False))
+        self.assertIn("spark.jar", self.mods())
+        self.assertEqual(self.do("world", do="use", name="Old times")[0], 200)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.level(), self.mods()), ("Old times", ["old.jar"]))
+
+    def test_forge_with_an_installer_of_your_own(self):
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-17-openjdk-amd64")
+        self.java = 17
+        job = self.fresh(version="1.20.1", mode="forge")
+        self.assertEqual((job["step"], job["forge"]), ("failed", {"game": "1.20.1", "loader": None}), job)
+        self.assertIn("isn't forge's installer", self.give_forge("", data=self.mod("lithium", "1"))[1]["error"])
+        status, reply = self.give_forge("1.20.1-47.4.32", data=forge_installer("1.20.1-47.4.32") + b" ")  # somebody changed it
+        self.assertEqual((status, "isn't the one forge made" in reply["error"]), (422, True), reply)
+        self.assertEqual(os.listdir(f"{self.base}/panel-files/forge"), [])
+        self.assertEqual(self.give_forge("1.20.1-47.4.32"), (200, {"file": "forge-1.20.1-47.4.32-installer.jar", "game": "1.20.1", "loader": "47.4.32"}))
+        # what waited for it goes on by itself, once
+        self.assertEqual(self.updates("again")[0], 200)
+        self.assertEqual(self.until_ready()["step"], "ready")
+        self.assertEqual(self.updates("again")[0], 409)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("java-17-openjdk-amd64/bin/java -Xmx", self.command().stdout)
+        self.assertIn(" @libraries/net/minecraftforge/forge/1.20.1-47.4.32/unix_args.txt nogui", self.command().stdout)
+        self.assertEqual(self.send("mods", "gears.jar", forge_mod("gears", "1", [("forge", "[47,)"), ("minecraft", "[1.20.1,1.21)")]))[0], 200)
+        self.assertEqual(self.extras()["problems"], [])
+        self.assertIn("made for fabric, and this server runs forge", self.send("mods", "other.jar", self.mod("other", "1"))[1]["error"])
+        self.assertIn("made for neoforge", self.send("mods", "neo.jar", neoforge_mod("neo", "1"))[1]["error"])
+        self.assertEqual(self.send("mods", "new.jar", forge_mod("new", "1", [("forge", "[50,)")]))[0], 200)
+        self.assertEqual([(p["kind"], p["id"]) for p in self.extras()["problems"]], [("version", "forge")])
+
+    def test_old_forge(self):
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-8-openjdk-amd64")
+        self.java = 8
+        self.assertEqual(self.give_forge("1.16.5-36.2.42")[0], 200)
+        self.assertEqual(self.fresh(version="1.16.5", mode="forge")["step"], "ready")
+        self.assertEqual(self.apply_now()["step"], "done")
+        said = self.command().stdout
+        self.assertIn("-jar forge-1.16.5-36.2.42.jar nogui", said)
+        self.assertIn("-Dlog4j2.formatMsgNoLookups=true", said)
+        old = zipped(**{"mcmod.info": '[{"modid": "gears", "name": "Gears", "version": "${version}"}]', "a/Gears.class": b"\xca\xfe\xba\xbe\0\0\0\x34"})
+        self.assertEqual({k: compat.scan(io.BytesIO(old), "forge")[k] for k in ("id", "name", "version", "java")}, {"id": "gears", "name": "Gears", "version": "", "java": 8})
+        bare = zipped(**{"a/Gears.class": b"\xca\xfe\xba\xbe\0\0\0\x34 Lnet/minecraftforge/fml/common/Mod;"})
+        self.assertEqual(compat.scan(io.BytesIO(bare), "forge")["name"], "Gears")
+        self.assertEqual(compat.scan(io.BytesIO(zipped(a="b")), "forge"), {})
+        for name, wanted in (("forge-1.7.10-10.13" + ".4.1614-1.7.10-installer.jar", ("1.7.10", "10.13" + ".4.1614")), ("forge-26.4.1-68.0.2-installer.jar", ("26.4.1", "68.0.2")), ("forge-1.20.1-47.4.32.jar", None)):
+            match = start.FORGE.fullmatch(name)
+            self.assertEqual(match and match.groups(), wanted, name)
+
+    def test_a_modpack_for_forge(self):
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-17-openjdk-amd64")
+        self.java = 17
+        self.make_pack(needs={"minecraft": "1.20.1", "forge": "47.4.0"})
+        self.assertEqual(self.play()["forge"], {"game": "1.20.1", "loader": "47.4.0"})
+        self.give_forge("1.20.1-47.4.32")
+        self.assertEqual(self.play()["step"], "failed")  # that very version
+        self.give_forge("1.20.1-47.4.0")
+        self.assertEqual(self.play()["step"], "ready")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("forge/1.20.1-47.4.0/unix_args.txt", self.command().stdout)
+
+    def test_a_mod_that_needs_a_newer_java(self):
+        self.assertEqual(self.updates("java", java=26)[0], 400)
+        shutil.copytree(f"{self.base}/jdk", f"{self.base}/jvms/java-25-openjdk-amd64")
+        with open(f"{self.base}/jdk/release", "w") as f:
+            f.write('JAVA_VERSION="21.0.1"')
+        self.java = 21
+        self.assertEqual(self.updates("java", java=25)[0], 200)
+        self.assertEqual(self.until_ready()["step"], "ready")
+        self.assertEqual(self.extras()["next"]["java"], 25)
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertIn("java-25-openjdk", self.command().stdout)
+        self.assertEqual(self.prepare(mode="datapacks")["step"], "ready")  # and it stays
+        self.assertEqual(self.extras()["next"]["java"], 25)
+
+    def test_the_power_goes_out_while_worlds_change(self):
+        """Wherever it stops, the next start has the old world with its own mods, or the new one with all of its own."""
+        self.make_pack()
+        self.assertEqual(self.play()["step"], "ready")
+        own, whole = self.tree(), 0
+        shutil.copytree(self.base, f"{self.dir}/before", symlinks=True)
+        script = f"""
+import os, sys
+sys.path.insert(0, {ROOT + '/app'!r})
+import files, modpacks
+left = [int(sys.argv[1])]
+def counted(work):
+    def step(*args, **more):
+        left[0] -= 1
+        if left[0] < 0:
+            os._exit(9)
+        return work(*args, **more)
+    return step
+for name in ("rename", "replace", "remove"):
+    setattr(os, name, counted(getattr(os, name)))
+files.apply()
+"""
+        for steps in range(60):
+            shutil.rmtree(self.base)
+            shutil.copytree(f"{self.dir}/before", self.base, symlinks=True)
+            self.arm()
+            done = subprocess.run([sys.executable, "-c", script, str(steps)], env=self.helper_env, capture_output=True, text=True)
+            self.start()
+            now = {k: v for k, v in self.tree().items() if not k.startswith(".classypanel-sets")}
+            if self.level() == "myworld":
+                self.assertEqual(now, own, steps)
+                self.assertIn(LAUNCHER, self.command().stdout)
+            else:
+                whole += 1
+                self.assertEqual((self.level(), self.mods(), "skydata/a.txt" in now, "config/a.json" in now), ("Skies", ["birds.jar", "clouds.jar"], True, False), steps)
+                self.assertIn("mc.26.3-", self.command().stdout)
+                self.assertTrue(os.path.isfile(f"{self.base}/server/.classypanel-sets/own/mods/spark.jar"))
+            self.assertFalse(os.path.exists(f"{self.base}/server/.classypanel-sets/moving.json"), steps)
+            if not done.returncode:
+                break
+        self.assertEqual((done.returncode, whole > 0), (0, True), done.stderr)
+
+    def test_neoforges_download_is_checked(self):
+        self.neo_print = "0" * 64
+        self.assertIn("didn't match its fingerprint", self.prepare(mode="neoforge")["error"])
+        self.assertIsNone(self.extras()["next"])
+
+    def test_what_neoforge_mods_need(self):
+        self.assertEqual([compat.maven_range(r) for r in ("[1.2,2)", "[1,)", "(,3]", "[1.0]", "2.1", "", "[1,2),[3,)")],
+                         [[">=1.2 <2"], [">=1"], ["<=3"], ["=1.0"], [">=2.1"], ["*"], [">=1 <2", ">=3"]])
+        inner = neoforge_mod("base", "1.5")
+        mod = compat.scan(io.BytesIO(neoforge_mod("big", "${file.jarVersion}", [("base", "required", "[1,)", "BOTH"), ("extra", "required", "[2,)", "BOTH"), ("bad", "incompatible", "[1,)", "BOTH"),
+                                                                              ("maybe", "optional", "[1,)", "BOTH"), ("neoforge", "required", "[27,)", "BOTH")],
+                                                   **{"META-INF/MANIFEST.MF": "Implementation-Version: 3.1\n", "META-INF/jarjar/metadata.json": json.dumps({"jars": [{"path": "base.jar"}]}), "base.jar": inner})), "neoforge")
+        self.assertEqual((mod["version"], [m["id"] for m in mod["inside"]]), ("3.1", ["base"]))
+        found = compat.problems([("big.jar", mod), ("bad.jar", compat.scan(io.BytesIO(neoforge_mod("bad", "1")), "neoforge"))], "26.4", "26.4.0.12-beta", 25, "neoforge")
+        self.assertEqual([(p["kind"], p["id"]) for p in found], [("missing", "extra"), ("version", "neoforge"), ("breaks", "bad")])
+        self.assertEqual(compat.scan(io.BytesIO(inner)), {})  # fabric doesn't know it
+        for version, game in (("26.4.1.7-beta", "26.4.1"), ("26.4.0.3", "26.4"), ("21.1.5", "1.21.1"), ("21.0.9", "1.21"), ("20.4.237", "1.20.4")):
+            self.assertEqual(start.neoforge_game(version), game)
+
+    def test_neoforges_log_reads_like_minecrafts(self):
+        said = ["[13:15:53] [main/ERROR] [ne.ne.fm.lo.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:", "\tMod ID: 'terrablender'",
+                "[13:15:53] [main/ERROR] [ne.ne.fm.lo.FMLLoader/]: Mod biomesoplenty requires terrablender 26.3.0.0.6 or above"]
+        self.assertEqual(trial.why(said), ("neoforge says some mods don't fit together", ["Mod biomesoplenty requires terrablender 26.3.0.0.6 or above"]))
+        line = "[13:05:39] [Server thread/INFO] [minecraft/MinecraftServer]: Some_1 joined the game"
+        self.assertEqual(panel.MC_LINE.match(line).groups(), ("INFO", "Some_1 joined the game"))
+        self.assertRegex("[13:05:39] [Server thread/INFO] [minecraft/MinecraftServer]: <Some_1> hi", panel.CHAT_SEARCH)
+        self.assertEqual(panel.MC_LINE.match("[13:05:39] [Server thread/INFO]: [a/b]: hi")[2], "[a/b]: hi")
+
     def test_upgrade_without_fabric_then_mods_later(self):
         self.fabric = False
         self.assertIn("fabric doesn't support", self.prepare(version="26.4.1")["error"])
@@ -2809,7 +3292,7 @@ Caused by: java.lang.IllegalStateException: No key features
 
     def test_java_too_old(self):
         self.java = 29
-        self.assertIn("needs java 29", self.prepare(version="26.4.1")["error"])
+        self.assertIn("java 29 didn't install", self.prepare(version="26.4.1")["error"])
         self.assertIsNone(self.extras()["next"])
 
     def test_someone_who_came_and_went_gets_into_the_backup(self):
@@ -2873,7 +3356,7 @@ class PaperTest(UpgradeTest):
         self.assertEqual(status, 422)
         self.assertIn("this server runs paper", reply["error"])
         status, reply = self.send("plugins", "lithium-2.jar", self.mod("lithium", "2"))
-        self.assertEqual((status, reply["error"]), (422, "that's a fabric mod. this server runs paper, which uses plugins."))
+        self.assertEqual((status, reply["error"]), (422, "that's a mod. this server runs paper, which uses plugins."))
         self.assertEqual(self.send("plugins", "worldedit.jar", zipped(plugin__yml="name: WorldEdit\n"))[0], 422)  # no main: not a plugin
         status, reply = self.send("plugins", "essentials-2.22.jar", plugin("Essentials", "2.22"))
         self.assertEqual(status, 200, reply)
@@ -4311,6 +4794,176 @@ class NewPanelUnitsTest(unittest.TestCase):
                 self.assertEqual(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), ["-@BASE@"], name)
 
 
+# From a real server that a small made-up mod brought down.
+CRASH_REPORT = """---- Minecraft Crash Report ----
+// Oh - I know what I did wrong!
+
+Time: 2026-12-28 14:13:55
+Description: Exception in server tick loop
+
+java.lang.NullPointerException: Cannot invoke "String.length()" because "<local1>" is null
+\tat knot//com.example.weathertools.Main.tick(Main.java:7)
+\tat knot//net.minecraft.server.MinecraftServer.handler$zha000$fabric-lifecycle-events-v1$onEndTick(MinecraftServer.java:3946)
+\tat knot//net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:1013)
+\tat java.base/java.lang.Thread.run(Thread.java:1474)
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+"""
+STUCK_REPORT = """---- Minecraft Crash Report ----
+Description: Watching Server
+
+java.lang.Error: Watchdog (Watching Server)
+\tat java.base@25.0.5.1/java.lang.Thread.sleepNanos0(Native Method)
+\tat java.base@25.0.5.1/java.lang.Thread.sleep(Thread.java:540)
+\tat knot//com.example.weathertools.Main.tick(Main.java:7)
+\tat knot//com.example.weathertools.Main$$Lambda/0x000000001de7df68.onEndTick(Unknown Source)
+\tat knot//net.minecraft.server.MinecraftServer.tickServer(MinecraftServer.java:1013)
+
+"""
+
+
+class CrashTest(unittest.TestCase):
+    """Why a server crashed, from what real ones wrote down."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.mods = []
+        for ident, name, inside in (("weathertools", "Weather Tools", "com/example/weathertools/Main.class"), ("lithium", "Lithium", "net/caffeinemc/lithium/Mod.class")):
+            with zipfile.ZipFile(f"{self.dir}/{ident}.jar", "w") as z:
+                z.writestr(inside, b"")
+            self.mods.append({"file": ident + ".jar", "name": name, "id": ident, "kind": "mods"})
+
+    def why(self, log="", report="", result=""):
+        return crash.explain(log.splitlines(), report, self.mods, [f"{self.dir}/{m['file']}" for m in self.mods], result)
+
+    def test_a_mod(self):
+        found = self.why(report=CRASH_REPORT)
+        self.assertEqual((found["kind"], found["title"], found["mod"]["file"]), ("mod", "probably because of Weather Tools", "weathertools.jar"))
+        self.assertEqual(found["details"][0], "Exception in server tick loop")
+
+    def test_a_mod_inside_a_mod(self):
+        with zipfile.ZipFile(f"{self.dir}/weathertools.jar") as z:
+            z.extractall(f"{self.dir}/x")
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w") as z:
+            z.writestr("com/example/weathertools/Main.class", b"")
+        with zipfile.ZipFile(f"{self.dir}/weathertools.jar", "w") as z:
+            z.writestr("META-INF/jars/lib.jar", inner.getvalue())
+        self.assertEqual(self.why(report=CRASH_REPORT)["mod"]["name"], "Weather Tools")
+
+    def test_a_piece_of_a_mod_in_minecrafts_own_code(self):
+        report = CRASH_REPORT.replace("knot//com.example.weathertools.Main.tick(Main.java:7)", "knot//net.minecraft.world.Level.handler$zfa000$lithium$tick(Level.java:9)")
+        self.assertEqual(self.why(report=report)["mod"]["name"], "Lithium")
+
+    def test_nobody_is_blamed_without_a_reason(self):
+        for changed in (CRASH_REPORT.replace("com.example.weathertools", "net.minecraft.world"), CRASH_REPORT.replace("com.example.weathertools", "org.unknown.thing")):
+            found = self.why(report=changed)
+            self.assertEqual((found["kind"], found.get("mod")), ("unknown", None))
+        far = CRASH_REPORT.replace("\tat knot//com.example", "\tat java.base/java.util.HashMap.get(HashMap.java:1)\n" * 8 + "\tat knot//com.example", 1)
+        self.assertNotIn("mod", self.why(report=far))
+        self.assertEqual(self.why()["title"], "it didn't write down why")
+
+    def test_caused_by_goes_first(self):
+        report = CRASH_REPORT.replace("com.example.weathertools", "net.minecraft.world").replace("\n\n\nA detailed", "\nCaused by: java.lang.Error: x\n\tat knot//com.example.weathertools.Main.a(Main.java:1)\n\t... 9 more\n\n\nA detailed")
+        self.assertEqual(self.why(report=report)["mod"]["name"], "Weather Tools")
+
+    def test_it_got_stuck(self):
+        found = self.why(report=STUCK_REPORT)
+        self.assertEqual((found["kind"], found["text"]), ("stuck", "it was waiting for Weather Tools, and didn't go on."))
+
+    def test_the_rest(self):
+        for kind, log, result in (("pc-memory", "", "oom-kill"), ("memory", "java.lang.OutOfMemoryError: Java heap space", ""), ("disk", "java.io.IOException: No space left on device", ""),
+                                  ("java", "# A fatal error has been detected by the Java Runtime Environment:", ""), ("port", "[1:2:3] [Server thread/WARN]: **** FAILED TO BIND TO PORT!", "")):
+            self.assertEqual(self.why(log, result=result)["kind"], kind)
+
+    def test_what_a_player_says_is_no_reason(self):
+        for said in ("java.lang.OutOfMemoryError", "No space left on device", "FAILED TO BIND TO PORT", "A single server tick took", "Incompatible mods found"):
+            self.assertEqual(self.why(f"[12:00:00] [Server thread/INFO]: <bob> {said}\n[12:00:01] [Server thread/INFO]: [Not Secure] <bob> {said}")["kind"], "unknown", said)
+
+    def test_mods_that_do_not_start(self):
+        found = self.why("""[14:15:01] [main/ERROR]: Failed to start the minecraft server
+java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'weathertools' at 'com.example.weathertools.Main'!""")
+        self.assertEqual((found["title"], found["mod"]["file"]), ("Weather Tools couldn't start", "weathertools.jar"))
+        found = self.why("""[14:17:45] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+\t - Install cloth-config, version 20 or later.
+More details:
+\t - Mod 'Needy' (needy) 1.0.0 requires version 20 or later of cloth-config, which is missing!
+\tat net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51)""")
+        self.assertEqual((found["kind"], found["text"], len(found["details"])), ("mods", "minecraft suggests: Install cloth-config, version 20 or later.", 2))
+
+
+class FirstInstallTest(unittest.TestCase):
+    """The line in the readme only installs a release that's signed with the release key."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.env = {**os.environ, "HOME": f"{self.dir}/home", "PATH": f"{self.dir}/bin:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": "/dev/null",
+                    **{f"GIT_{who}_{what}": "x@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
+        for folder in ("home", "bin", "up"):
+            os.mkdir(f"{self.dir}/{folder}")
+        for name, does in (("apt-get", ":"), ("sudo", 'if [ "$1" = bash ]; then echo "installs $(cat "$HOME/classypanel/what")"; else "$@"; fi')):
+            with open(f"{self.dir}/bin/{name}", "w") as f:
+                f.write(f"#!/bin/bash\n{does}\n")
+            os.chmod(f"{self.dir}/bin/{name}", 0o755)
+        for key in ("right", "wrong"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", f"{self.dir}/{key}"], check=True)
+        with open(f"{self.dir}/right.pub") as f:
+            mine = " ".join(f.read().split()[:2])
+        with open(os.path.join(ROOT, "site/get.sh")) as f:
+            script = f.read()
+        script = re.sub(r"ssh-ed25519 [A-Za-z0-9+/=]+", lambda _: mine, script, count=1).replace("https://github.com/classy117/classypanel.git", f"{self.dir}/up")
+        with open(f"{self.dir}/get.sh", "w") as f:
+            f.write(script)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *command, text=None):
+        return subprocess.run(["git", "-C", f"{self.dir}/up", *command], env=self.env, input=text, capture_output=True, text=True, check=True).stdout
+
+    def release(self, version, what, key="right", signed_for=None):
+        with open(f"{self.dir}/up/what", "w") as f:
+            f.write(what)
+        self.git("add", "what")
+        self.git("commit", "-q", "--allow-empty", "-m", what)
+        tree = self.git("rev-parse", "HEAD^{tree}").strip()
+        text = signed_for or f"classypanel {version}\ntree {tree}\n"
+        signature = subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-n", "classypanel-release", "-f", f"{self.dir}/{key}"], input=text, capture_output=True, text=True, check=True).stdout
+        self.git("tag", "-a", f"v{version}", "-F", "-", text=text + signature)
+        return text
+
+    def get(self):
+        done = subprocess.run(["setsid", "bash", f"{self.dir}/get.sh"], env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_only_what_was_signed(self):
+        first = self.release("1.0.0", "one")
+        self.assertIn("installs one", self.get()[1])
+        self.release("1.1.0", "two")
+        self.release("1.2.0", "bad", key="wrong")
+        self.release("1.3.0", "worse", signed_for=first)  # a real signature, of other files
+        code, said = self.get()
+        self.assertIn("installs two", said)
+        self.assertNotIn("bad", said)
+
+    def test_nothing_signed(self):
+        self.release("1.0.0", "bad", key="wrong")
+        code, said = self.get()
+        self.assertNotEqual(code, 0)
+        self.assertNotIn("installs", said)
+
+    def test_the_same_key_everywhere(self):
+        keys = []
+        for name in ("site/get.sh", "deploy/release-signers"):
+            with open(os.path.join(ROOT, name)) as f:
+                keys.append(re.search(r"ssh-ed25519 [A-Za-z0-9+/=]+", f.read())[0])
+        self.assertEqual(*keys)
+
+
 class RoomTest(unittest.TestCase):
     """Any number of games can be on, as long as the memory is there."""
 
@@ -4524,6 +5177,11 @@ class NewServerTest(unittest.TestCase):
                         "url": f"{base}/server.jar", "size": len(test.jar), "sha1": test.sha1 or hashlib.sha1(test.jar).hexdigest()}}})
                 if self.path == "/server.jar":
                     return self.answer(test.jar)
+                if self.path == "/neoforge/maven-metadata.xml":
+                    return self.answer(b"<version>26.4.0.7</version><version>26.4.0.8-beta</version>")
+                if self.path.startswith("/neoforge/26.4.0.7/"):
+                    data = neoforge_installer("26.4.0.7", "26.4")
+                    return self.answer((test.sha256 or hashlib.sha256(data).hexdigest()).encode() if self.path.endswith(".sha256") else data)
                 if self.path == "/v2/versions/loader/26.4":
                     return self.answer([{"loader": {"version": "0.20.1", "stable": True}}] if test.fabric else [])
                 if self.path == "/v2/versions/installer":
@@ -4552,7 +5210,7 @@ class NewServerTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.base)
 
     def make(self, *, mode="modded", version="latest"):
-        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper"}
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper", "NEOFORGE_MAVEN": self.web + "/neoforge"}
         return subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "make", self.base, version, mode, "4G",
                                "/usr/lib/jvm/java-25/bin/java", "25565", "25575", "A classypanel server", "minecraft", f"{self.base}/unit"],
                               env=env, capture_output=True, text=True)
@@ -4617,7 +5275,7 @@ class NewServerTest(unittest.TestCase):
         self.assertFalse(os.path.exists(f"{self.base}/server/.fabric"))
         self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx4G -jar paper-26.4-7.jar nogui")
         self.assertIn("enable-rcon=true\n", self.read("server/server.properties"))
-        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper"}
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper", "NEOFORGE_MAVEN": self.web + "/neoforge"}
         java = subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "java", "latest", "paper"], env=env, capture_output=True, text=True)
         self.assertEqual(java.stdout, "21\n", java.stderr)
         shutil.rmtree(self.base)
@@ -4627,6 +5285,16 @@ class NewServerTest(unittest.TestCase):
         self.assertNotEqual(made.returncode, 0)
         self.assertIn("didn't match its fingerprint", made.stderr)
         self.assertFalse(os.path.exists(f"{self.base}/server/paper-26.3-7.jar"))
+
+    def test_neoforge(self):
+        made = self.make(mode="neoforge")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(json.loads(made.stdout.splitlines()[-1]), {"version": "26.4", "java": 25, "mode": "neoforge"})
+        self.assertEqual(self.start_command(), "/usr/lib/jvm/java-25/bin/java -Xmx4G @libraries/net/neoforged/neoforge/26.4.0.7/unix_args.txt nogui")
+        shutil.rmtree(self.base)
+        os.mkdir(self.base)
+        self.sha256 = "0" * 64
+        self.assertIn("didn't match its fingerprint", self.make(mode="neoforge").stderr)
 
     # ---------- a server that's already there ----------
 
@@ -4676,12 +5344,13 @@ class NewServerTest(unittest.TestCase):
         self.assertEqual(self.look(self.old_server(jars=[("spigot-1.21.4.jar", None)]))["mode"], "paper")
         plain = self.look(self.old_server(jars=[("server.jar", "26.4")], properties="level-name=survival\n"))
         self.assertEqual((plain["mode"], plain["version"], plain["world"], plain["world_there"], plain["port"]), ("datapacks", "26.4", "survival", False, "25565"))
-        self.assertIn("Forge or NeoForge", self.look(self.old_server(jars=[("forge-1.20.1-47.2.0-shim.jar", None)])))
+        self.assertIn("This is a Forge server", self.look(self.old_server(jars=[("forge-1.20.1-47.2.0-shim.jar", None)])))
+        self.assertEqual(self.look(self.old_server(jars=[("neoforge-26.4.0.12-beta-installer.jar", None)]))["mode"], "neoforge")
         self.assertIn("no server.properties", self.look(tempfile.mkdtemp()))
 
     def adopt(self, folder, mode="modded", version="26.4"):
         shutil.copytree(folder, f"{self.base}/server")
-        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper"}
+        env = {"PATH": "/usr/bin:/bin", "MOJANG_META": self.web, "MOJANG_FILES": self.web, "FABRIC_META": self.web, "PAPER_API": self.web, "PAPER_FILES": self.web + "/paper", "NEOFORGE_MAVEN": self.web + "/neoforge"}
         return subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/minecraft/new_server.py", "adopt", self.base, version, mode, "6G",
                                "/usr/lib/jvm/java-25/bin/java", "25570", "25575", "minecraft", f"{self.base}/unit"], env=env, capture_output=True, text=True)
 
@@ -4939,6 +5608,94 @@ for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
     setattr(FirstRunTest, _name, getattr(PanelTest, _name))
 
 
+class ServerRowTest(unittest.TestCase):
+    """The owner picks which servers the panel shows, their order and their names. Hiding one only takes it out of view."""
+    more_env = {}
+
+    def settings(self, config):
+        mine = config["servers"][0]
+        config["servers"] = [{**mine, "id": "zomboid", "tab": "zomboid", "name": "knoxtown", "unit": "zomboid.service"}, mine]
+
+    def tabs(self):
+        return [s["id"] for s in self.ask("/api/state")[1]["servers"]]
+
+    def test_by_name_until_it_is_moved(self):
+        self.sign_in()
+        self.assertEqual(self.tabs(), ["minecraft", "zomboid"])
+        status, answer = self.ask("/api/servers", {"order": ["zomboid", "minecraft"]})
+        self.assertEqual((status, answer["sorted"], [g["id"] for g in answer["servers"]]), (200, False, ["zomboid", "minecraft"]))
+        self.assertEqual((self.tabs(), self.ask("/api/state")[1]["id"]), (["zomboid", "minecraft"], "zomboid"))
+        self.stop()
+        self.launch()
+        self.assertEqual(self.tabs(), ["zomboid", "minecraft"])  # it's kept
+        self.assertTrue(self.ask("/api/servers", {"order": None})[1]["sorted"])
+        self.assertEqual(self.tabs(), ["minecraft", "zomboid"])
+
+    def test_hiding_only_takes_it_out_of_view(self):
+        self.sign_in()
+        status, answer = self.ask("/api/servers", {"hidden": ["minecraft"]})
+        self.assertEqual((status, [(g["id"], g["hidden"]) for g in answer["servers"]]), (200, [("minecraft", True), ("zomboid", False)]))
+        self.assertEqual((self.tabs(), self.ask("/api/state")[1]["id"]), (["zomboid"], "zomboid"))
+        self.assertEqual([(s["id"], s["hidden"]) for s in self.ask("/api/about")[1]["servers"]], [("minecraft", True), ("zomboid", False)])
+        self.assertEqual(self.ask("/api/state?server=minecraft")[1]["id"], "minecraft")  # an app that asks for it still gets it
+        self.assertEqual(self.ask("/api/servers", {"hidden": ["minecraft", "zomboid"]})[0], 409)
+        for bad in ({"hidden": ["nope"]}, {"hidden": "zomboid"}, {"order": ["zomboid", "zomboid"]}, {"order": [1]}):
+            self.assertEqual(self.ask("/api/servers", bad)[0], 400, bad)
+        self.assertEqual(self.tabs(), ["zomboid"])
+        self.ask("/api/servers", {"hidden": []})
+        self.assertEqual(self.tabs(), ["minecraft", "zomboid"])
+        self.assertFalse([call for call in self.calls() if "stop" in call])
+
+    def test_removing_keeps_everything(self):
+        self.sign_in()
+        gone = lambda answer: [g["id"] for g in answer["servers"] if g["removed"]]
+        on = {s["id"]: s["on"] for s in self.ask("/api/servers", {})[1]["servers"]}
+        self.assertTrue(on["minecraft"])
+        self.assertEqual(self.ask("/api/servers", {"removed": ["minecraft"]})[0], 409)  # it's on
+        self.assertEqual(self.tabs(), ["minecraft", "zomboid"])
+        self.assertFalse(on["zomboid"])
+        status, answer = self.ask("/api/servers", {"removed": ["zomboid"]})
+        self.assertEqual((status, gone(answer), self.tabs()), (200, ["zomboid"], ["minecraft"]))
+        self.assertEqual(self.ask("/api/servers", {"hidden": ["minecraft"]})[0], 409)  # the last one stays
+        for bad in (["nope"], "zomboid", ["zomboid", "zomboid"]):
+            self.assertEqual(self.ask("/api/servers", {"removed": bad})[0], 400, bad)
+        self.ask("/api/servers", {"order": ["zomboid", "minecraft"]})
+        self.stop()
+        self.launch()
+        self.assertEqual((gone(self.ask("/api/servers", {})[1]), self.tabs()), (["zomboid"], ["minecraft"]))  # it's kept, also by the other changes
+        self.assertEqual(self.ask("/api/state?server=zomboid")[1]["id"], "zomboid")
+        self.assertEqual(gone(self.ask("/api/servers", {"removed": []})[1]), [])
+        self.assertEqual(self.tabs(), ["zomboid", "minecraft"])
+        self.assertFalse([call for call in self.calls() if "stop" in call or "disable" in call])
+
+    def test_a_name_of_its_own(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/api/servers", {"id": "zomboid", "name": "  Muldraugh   nights "})[0], 200)
+        state = self.ask("/api/state?server=zomboid")[1]
+        self.assertEqual((state["name"], [(s["tab"], s["game"]) for s in state["servers"]]), ("Muldraugh nights", [("minecraft", "minecraft"), ("Muldraugh nights", "minecraft")]))
+        for bad in ("a\"b", "x" * 25, "§cred", "-stop", 5):
+            self.assertEqual(self.ask("/api/servers", {"id": "zomboid", "name": bad})[0], 400, bad)
+        self.assertEqual(self.ask("/api/servers", {"id": "nope", "name": "x"})[0], 400)
+        self.assertEqual(self.ask("/api/servers", {"id": "zomboid", "name": "Minecraft"})[0], 409)
+        self.stop()
+        self.launch()
+        self.assertEqual(self.ask("/api/state?server=zomboid")[1]["name"], "Muldraugh nights")
+        self.ask("/api/servers", {"id": "zomboid", "name": ""})
+        self.assertEqual(self.ask("/api/state?server=zomboid")[1]["name"], "knoxtown")
+
+    def test_only_the_owner_changes_it(self):
+        self.sign_in()
+        code, _ = HelpersTest.invite(self)
+        helper = HelpersTest.join(self, code)[1]
+        self.assertEqual(HelpersTest.as_(self, helper, "/api/servers", {"hidden": ["zomboid"]})[0], 403)
+        self.ask("/api/servers", {"hidden": ["zomboid"]})
+        self.assertEqual([s["id"] for s in HelpersTest.as_(self, helper, "/api/state")[1]["servers"]], ["minecraft"])
+
+
+for _name in ("setUp", "launch", "stop", "put", "calls", "ask", "sign_in"):
+    setattr(ServerRowTest, _name, getattr(PanelTest, _name))
+
+
 class BuildTest(unittest.TestCase):
     """A new panel with no Minecraft server yet: its first page builds one, through classypanel-build.service."""
     more_env = {}
@@ -4956,6 +5713,13 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(state["can"], [])
         self.assertFalse(state["building"]["running"])
         self.assertGreater(state["building"]["memory"], 0)
+
+    def test_a_new_panel_asks_which_game_it_is_for(self):
+        self.sign_in()
+        self.assertEqual(self.ask("/api/state")[1]["choose"], "first")
+        self.assertEqual(self.ask("/api/servers", {"hidden": ["minecraft"]})[0], 200)
+        state = self.ask("/api/state")[1]
+        self.assertEqual((state["id"], state["choose"], [s["id"] for s in state["servers"]]), ("zomboid", "again", ["zomboid"]))
 
     def test_build_takes_only_answers_it_can_check(self):
         self.sign_in()
@@ -5223,6 +5987,7 @@ class MemoryTest(unittest.TestCase):
         self.put("active", "active")
         for bad in (None, 0, -1, "2", True, 1.5, 9999):
             self.assertEqual(self.ask("/api/minecraft/memory", {"gb": bad})[0], 400, bad)
+        self.assertIn("more than this pc has", self.ask("/api/minecraft/memory", {"gb": 9999})[1]["error"])
         self.assertFalse(os.path.exists(f"{self.dir}/memory.json"))
         status, answer = self.ask("/api/minecraft/memory", {"gb": 1})
         self.assertEqual((status, answer["ok"], answer["gb"], [one["id"] for one in answer["room"]["servers"]]), (200, True, 1, ["minecraft"]))
@@ -5232,6 +5997,26 @@ class MemoryTest(unittest.TestCase):
             self.assertIn("--no-ask-password start classypanel-memory.service", f.read())
         self.put("units/minecraft.service", self.UNIT.replace("5G", "5500M"))
         self.assertEqual(self.memory(), (True, 5.4))
+
+    def test_the_most_this_pc_can_give(self):
+        """What's left while the other games are off, so two that can only take turns are both fine."""
+        gb, one, mock = 2 ** 30, panel.Panel.__new__(panel.Panel), unittest.mock
+        one.servers = {"minecraft": {"id": "minecraft", "unit": "minecraft.service"}, "zomboid": {"id": "zomboid", "unit": "zomboid.service", "players": "zomboid"}}
+        for total, system, most in ((15.4, 1.9, (12, 11)), (7.5, 1.5, (5, 4)), (3.8, 3.5, (1, 2))):
+            one.most_known = {}
+            with mock.patch.object(panel.room, "look", return_value={"total": total * gb, "system": system * gb}) as look, mock.patch.object(panel, "memory_total", return_value=round(total)):
+                self.assertEqual(tuple(one.most_memory(each) for each in one.servers.values()), most)
+                one.most_memory(one.servers["minecraft"])
+                self.assertEqual(look.call_count, 2)  # the page asks for the state all the time, so it's kept for a while
+                one.most_memory(one.servers["minecraft"], 0)
+                self.assertEqual(look.call_count, 3)
+
+    def test_a_server_off_the_list_needs_no_memory(self):
+        one = panel.Panel.__new__(panel.Panel)
+        one.servers, one.row = {i: {"id": i, "name": i, "unit": i + ".service"} for i in ("a", "b")}, {"removed": ["b"]}
+        for on, seen in ((False, ["a"]), (True, ["a", "b"])):
+            with unittest.mock.patch.object(panel.room, "look", return_value={"total": 8, "free": 1, "system": 1, "each": {i + ".service": {"on": on, "used": 0, "most": 4} for i in "ab"}}):
+                self.assertEqual([each["id"] for each in one.memory_room()["servers"]], seen)
 
     def test_the_root_side_checks_it_again(self):
         d = self.dir

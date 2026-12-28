@@ -27,7 +27,7 @@ const camel = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 class Node extends Target {
   get nodeType() { return this.tagName === '#TEXT' ? 3 : 1; }
   constructor(tag) { super(); Object.assign(this, { tagName: tag.toUpperCase(), childNodes: [], attributes: {}, parentNode: null, data: '', value: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, offsetHeight: 0, offsetWidth: 0 });
-    this.style = { setProperty() {}, removeProperty() {} };
+    this.style = { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' };
     this.dataset = new Proxy({}, { get: (_, k) => this.attributes['data-' + k], set: (_, k, v) => { this.attributes['data-' + k] = String(v); return true; } });
     const list = () => (this.attributes.class || '').split(/\s+/).filter(Boolean), put = (all) => { this.attributes.class = [...new Set(all)].join(' '); };
     this.classList = { contains: (c) => list().includes(c), add: (...c) => put([...list(), ...c]), remove: (...c) => put(list().filter((x) => !c.includes(x))), replace: (a, b) => put(list().map((x) => (x === a ? b : x))),
@@ -380,7 +380,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   await new Promise((done) => setTimeout(done, 1100)); assert.equal($('personFace').querySelectorAll('.bit').length, 0, 'nothing is left behind');
   $('personBack').click(); $('people').querySelector('.item.opens').querySelector('button').click(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
-  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /make operatoradd to the whitelistkickban/); closeMenu();
+  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opadd to the whitelistkickban/); closeMenu();
   assert.doesNotMatch(text('style.css'), /(^|\n|,)\.(inside )?back\{display:none/, 'only settings can do without a way back');
   // In the chat, a player's name and face open their page, and a creeper's name doesn't.
   ids.CaveDave = 'a'.repeat(32); drawPeople({ whitelist: false, players: [person('CaveDave', { id: ids.CaveDave })] }); addChat([{ time: 1, chat: { who: 'CaveDave', text: 'hi', kind: 'says' } }, { time: 2, chat: { text: 'CaveDave was blown up by Creeper' } }]);
@@ -411,8 +411,8 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual(farIs({}), [true, false, 'check now']); assert.equal(farIs({ home: true })[2], 'change that'); assert.equal(farIs({ router: { ...able, shared: true } })[2], 'what can i do?');
   assert.deepEqual(farIs({ failed: 5, outside: '1.2.3.4', router: { ...able, open: true }, on: true }), [true, false, 'help me fix it'], 'an address that doesn\'t work isn\'t offered');
   farIs({ router: { ...able, open: true }, on: true, outside: '1.2.3.4' }); assert.deepEqual([$('farRow').hidden, $('farAddress').textContent, $('farOff').hidden], [false, '1.2.3.4', false]); assert.match($('farState').textContent, /^not checked from outside yet/);
-  drawFar({ works: 5 }); assert.match($('farState').textContent, /^it works/); drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
-  farIs({ address: 'play.example.net', ports: [[25570, 'TCP']] }); assert.deepEqual([$('farRow').hidden, $('farTrust').hidden, $('farAddress').textContent], [false, true, 'play.example.net:25570']);
+  drawFar({ works: 5 }); assert.deepEqual([$('farState').textContent, /^it works/.test($('farWhat').textContent)], ['', true]); drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
+  farIs({ address: 'play.example.net', ports: [[25570, 'TCP']] }); assert.deepEqual([$('farRow').hidden, $('farAddress').textContent], [false, 'play.example.net:25570']);
   // The guide by hand: a step at a time, back and forth, and where you were is kept.
   farIs({ failed: 5, outside: '1.2.3.4' }); startGuide(); assert.deepEqual([at(), $('joinBox').classList.contains('guided')], [['start', ''], true]);
   go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']); assert.equal($('guideDo').querySelectorAll('a')[0].href, 'http://192.0.2.1'); go('i\'m in, next'); assert.deepEqual(at(), ['find', 'step 2 of 4']); go('back'); go('i\'m in, next'); go('found it, next');
@@ -437,6 +437,16 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual($('someOffList').children.map((row) => row.querySelector('.title').textContent), ['alpha', 'Beta']); list(30);
   $('modsMore').click(); assert.deepEqual([$('modsMore').textContent, $('modsRest').hidden], ['show fewer', false]); $('modsMore').click(); assert.equal($('modsRest').hidden, true);
   assert.equal($('someOffMore').textContent, '2 mods are disabled');
+  // A new world can be on any version, with the mods that version has. What a world of its own is called isn't a modpack.
+  assert.deepEqual(['1.7.10', '1.14', '1.20.1', '1.20.2', '26.4.1'].map((v) => loadersFor(v).length), [1, 2, 2, 3, 3]);
+  const own = { ...extras, mods: [], worlds: [{ name: 'world', now: true }], setup: { ...extras.setup, pack: { id: '1', name: '' } } };
+  releases = ['26.4.1', '1.20.1', '1.12.2']; drawExtras(own); assert.equal($('packNow').hidden, true); assert.equal($('worldKindLine').hidden, true);
+  $('worldGame').value = '1.12.2'; $('worldGame').onchange(); assert.deepEqual([$('worldKindLine').hidden, $('worldKind').options.map((o) => o.value)], [false, ['forge', 'datapacks']]);
+  $('worldGame').value = '26.4.1'; $('worldGame').onchange(); assert.deepEqual($('worldKind').options.map((o) => o.value), ['modded', 'neoforge', 'forge', 'datapacks']);
+  drawExtras({ ...own, next: { version: '1.12.2', mode: 'forge', swap: 'new', pack: { id: '2', name: '' } }, pending: [{ do: 'new', kind: 'worlds', file: 'old' }] });
+  assert.equal($('pendingText').textContent, 'waiting: a new world, old, on minecraft 1.12.2, with forge mods.');
+  drawExtras({ ...own, problems: [{ file: 'a.jar', kind: 'version', id: 'java', text: 'a needs java 16', java: 16 }], mods: [jar(2)] }); assert.equal($('problems').querySelectorAll('button')[0].textContent, 'use java 17');
+  releases = []; $('worldGame').value = ''; drawExtras(own);
   $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
   $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
   assert.equal($('reach').closest('.inside').id, 'helpersRest', 'the address for people is where the people are');
@@ -455,7 +465,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
 
   // The eye shows the password and hides it again, and sending the form always hides it.
   const eyes = document.querySelectorAll('.eye'), look = $('password').parentNode.querySelector('.eye');
-  assert.equal(eyes.length, document.querySelectorAll('.secret').length); assert.equal(eyes.length, 6);
+  assert.equal(eyes.length, document.querySelectorAll('.secret').length); assert.equal(eyes.length, 9);
   look.click(); assert.deepEqual([$('password').type, look.getAttribute('aria-pressed')], ['text', 'true']);
   look.click(); assert.equal($('password').type, 'password');
   look.click(); $('loginForm').fire('submit'); assert.deepEqual([$('password').type, look.getAttribute('aria-pressed')], ['password', 'false']); await settle();
@@ -505,6 +515,23 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   asked.length = 0; $('editSave').click(); await new Promise((done) => setTimeout(done, 2600));
   assert.deepEqual(asked.filter(([end, r]) => end === 'options' && r.op === 'save').map(([, r]) => r.set), [{ Zombies: '1', 'ZombieConfig.PopulationMultiplier': '2.5', 'SomeMod.Loud': 'false' }]);
   assert.deepEqual([dirty(), $('saveBar').hidden], [false, true]); leavePart();
+  // The row at the top: the last one that's shown stays, a hidden one that's still on says so, and a name of your own.
+  { const one = (id, more) => ({ id, tab: id, game: id, name: id + ' one', given: id, installed: true, hidden: false, on: true, ...more }), rows = () => $('serverList').querySelectorAll('small').map((line) => line.textContent), flips = () => $('serverList').querySelectorAll('.eye');
+    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { tab: 'nights', name: 'nights' })] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled), $('serversSort').hidden, $('serverAdd').hidden], [['minecraft one, on', 'zomboid, on'], [false, false], true, true]);
+    { const grips = $('serverList').querySelectorAll('.grip'), key = (at, name) => { let kept = false; grips[at].onkeydown({ key: name, preventDefault() { kept = true; } }); return kept; };
+      assert.deepEqual([grips.map((grip) => [grip.hidden, grip.getAttribute('aria-label')]), key(0, 'ArrowUp'), key(0, 'Tab')], [[[false, 'Move minecraft, 1 of 2. use the arrow keys'], [false, 'Move nights, 2 of 2. use the arrow keys']], true, false]); assert.deepEqual(shelfIds(), ['minecraft', 'zomboid']); }
+    flips()[1].onclick(); assert.deepEqual([$('confirm').open, rows()[1], flips()[1].getAttribute('aria-pressed')], [false, 'hidden, still on', 'false']);  // no question, and it's there at once
+    shelf = { sorted: false, servers: [one('minecraft', { hidden: true }), one('zomboid')] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled)], [['hidden, still on', 'the only one, so it stays'], [false, true]]);
+    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { installed: false, hidden: true })] }; drawServers(); assert.deepEqual([rows().length, $('serverAdd').hidden, $('serverAdd').textContent], [1, false, 'add a zomboid server']);
+    // The x: not while it's on, one question that says what stays, and "add" brings it back.
+    { const off = () => $('serverList').querySelectorAll('.away'); shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false })] }; drawServers();
+      const real = arrange; arrange = async () => true; await off()[0].onclick(); arrange = real; assert.deepEqual([$('confirm').open, rows()[0]], [false, 'stop it first, then remove it']); stopFirst = ''; clearTimeout(stopFirstFor); drawServers();
+      off()[1].onclick(); assert.deepEqual([$('confirm').open, $('confirmTitle').textContent], [true, 'remove zomboid from the list?']); assert.match($('confirmText').textContent, /files, worlds and backups all stay/); closeAsk();
+      shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false, removed: true })] }; drawServers(); assert.deepEqual([rows(), off().map((x) => x.disabled), $('serverAdd').textContent], [['the only one, so it stays'], [true], 'add zomboid back']); }
+    // One left still has its tab. Without it, hiding one looked like hiding both.
+    drawChoose({ id: 'minecraft', servers: [{ id: 'minecraft', tab: 'minecraft' }] }); assert.equal($('tabs').hidden, false);
+    drawChoose({ id: 'zomboid', choose: 'again', servers: [{ id: 'zomboid', tab: 'zomboid' }] }); assert.deepEqual([$('choose').hidden, $('notThisGo').textContent], [true, 'choose another game']);
+    drawChoose({ id: 'zomboid', servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }] }); assert.deepEqual([$('notThis').hidden, $('notThisGo').textContent], [false, 'don\'t need this? hide zomboid']); shelf = null; }
   // Zomboid's players: other names, other words, and reactions of their own.
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players'], chat: [{ time: 1, level: 'INFO', text: '', chat: { who: '', text: 'Big Al-2 left the game', about: 'Big Al-2' } }] });
   // The same name in both games is two faces, and the app opens on the server it was on.
@@ -513,7 +540,9 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
   await refresh(); openPage('players'); await settle();
   assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);
-  assert.match($('joinBox').textContent, /16261.*192\.0\.2\.7.*leave the server password empty/);
+  assert.match($('joinBox').textContent, /16261.*192\.0\.2\.7/); assert.deepEqual([$('joinOpen').textContent, $('joinBox').hidden], ['invite friends', true]);
+  $('joinOpen').onclick(); assert.deepEqual([$('joinOpen').textContent, $('joinBox').hidden, $('joinOpen').getAttribute('aria-expanded')], ['close', false, 'true']); $('joinOpen').onclick();
+  assert.match(joinWords('1.2.3.4', 16261), /this address: 1\.2\.3\.4 and this port: 16261\. pick a username/);
   // Only what's needed goes out of the folder, by its place in it. The body's pictures are known by their name.
   const file = (path) => ({ name: path.split('/').pop(), size: 3, webkitRelativePath: path, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
   $('lookFiles').files = [file('textures/Cow.png'), file('textures/Clothes/Hat/Red.png'), file('textures/other/Red.png')]; asked.length = 0; await $('lookFiles').onchange();
@@ -644,6 +673,13 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   hourly($('playersGraph'), dayTimes.map((time) => [time, 0]), 20); assert.deepEqual([scale('players'), $('playersGraph').querySelector('small').textContent], [['4', '0'], 'nobody']);
   assert.deepEqual([roundUp(6.5, 5, 20), roundUp(26, 20, 20), roundUp(1.3, 1, 1), roundUp(185, 143, 250)], [8, 20, 1, 200], 'never more than there is room for');
   for (const [room, by] of [[423, 3], [282, 2], [94, 1], [117, 1]]) { const { wide, each, bar } = evenBars(room, by); assert.deepEqual([wide <= room, wide % by, wide], [true, 0, 23 * each + bar], '24 bars that fit exactly'); }
+  // While it turns nothing is replaced, or it would jump.
+  $('activity').classList.remove('turning'); drawNow('memory', 3 * G, 5 * G);
+  const strip = $('memoryBar').querySelector('.strip'), bright = () => strip.querySelectorAll('rect').filter((one) => one.getAttribute('class') === 'one').length; $('activity').classList.add('turning'); drawNow('memory', 1 * G, 5 * G); assert.equal($('memoryBar').querySelector('.strip'), strip);
+  $('activity').classList.remove('turning'); drawNow('memory', 1 * G, 5 * G); assert.equal($('memoryBar').querySelector('.strip'), strip, 'the same strip, so it can move');
+  drawNow('memory', 4 * G, 5 * G, 'a', 'b'); assert.deepEqual([...$('memoryBar').children].map((one) => one.textContent), ['a', '', 'b']);
+  marks.get(strip)(141, 1); assert.equal(bright(), 4); drawNow('memory', 2 * G, 5 * G); assert.equal(bright(), 2); assert.equal($('memoryBar').children.length, 1);
+  drawNow('memory', 1 * G, 8 * G); assert.notEqual($('memoryBar').querySelector('.strip'), strip, 'another size is another strip');
   // Memory is a block for each gb, and more than 8 are for 2 gb each, or 4.
   const blocks = (used, limit) => { const row = marksOf('memory', used * G, limit * G); marks.get(row)(141, 1); const all = [...row.querySelectorAll('rect')], of = (name) => all.filter((one) => one.getAttribute('class') === name); return [of('free').length, of('one').length, Math.round(all.filter((one) => one.getAttribute('class') === 'free').reduce((most, one) => Math.max(most, Number(one.getAttribute('x')) + Number(one.getAttribute('width'))), 0))]; };
   assert.deepEqual([[2.9, 5], [0, 5], [5, 5], [6, 5], [4.6, 8], [9.1, 16], [18, 32], [.4, .5], [3, 4.5], [2.9, 5.04]].map((one) => blocks(...one)), [[5, 3, 141], [5, 0, 141], [5, 5, 141], [5, 5, 141], [8, 5, 141], [8, 5, 141], [8, 5, 141], [1, 1, 141], [5, 3, 141], [5, 3, 141]]);
@@ -688,6 +724,20 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
 
   // Who's on is folded under how many, and stays how you left it.
   drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), true); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), false);
+
+  // Memory in blocks of 1 gb: what someone set is what they count, and what doesn't fit is orange.
+  const inside = (total, system, ...list) => ({ total: total * G, system: system * G, servers: list.map(([id, set, on]) => ({ id, name: id, set, on, most: (id === 'zomboid' ? set + 2 : set * 1.1 + .3) * G })) });
+  const drawn = (room) => { const box = document.createElement('div'); drawBlocks(box, room); return [...box.children[1].children].map((row) => [...row.children[2].children].map((cell) => (cell.classList.contains('near') ? 'x' : cell.classList.contains('there') ? 'o' : '')).join('')); };
+  const pair = inside(15.4, 1.9, ['zomboid', 6, true], ['minecraft', 8, true]), alone = inside(15.4, 1.9, ['minecraft', 8, true]);
+  assert.deepEqual(drawn(roomOf(alone, 'minecraft', 8)), ['oooooooo', 'oooo', 'ooooo']); assert.deepEqual(roomSays(roomOf(alone, 'minecraft', 8)), []);
+  assert.deepEqual(drawn(roomOf(pair, 'minecraft', 8)), ['ooooxxxx', 'oooooo', 'oooooo', ''], 'the one it is about first'); assert.equal(roomSays(roomOf(pair, 'minecraft', 8)).join(' '), 'only one can be on at a time. both together are 3.6 gb too much.');
+  assert.deepEqual(roomSays(roomOf(pair, 'minecraft', 4)), []);
+  assert.match(roomSays(roomOf(alone, 'minecraft', 14)).join(' '), /^2.2 gb more than this pc has. give it less/);
+  assert.equal(roomOf(pair, 'zomboid', 0, (one) => one.id === 'zomboid').servers.length, 1, 'only the ones that stay on');
+  assert.deepEqual([3.8, 7.7, 15.4, 31.2, 62.6, 125.5, 13].map((gb) => roomOf(inside(gb, 1), 'x', 0).size), [4, 8, 16, 32, 64, 128, 13]);
+  assert.deepEqual([62.6, 125.5].map((gb) => drawn(roomOf(inside(gb, 1), 'x', 0)).join('').length <= 33), [true, true], 'a block is more on a big one');
+  { const was = [space, last.id]; last.id = 'minecraft'; space = pair; assert.deepEqual([mostNow({ least: 1, most: 14 }), mostNow({ least: 1, most: 9 })], [12, 9], 'as if it is the only one on'); [space, last.id] = was; }
+  assert.deepEqual([1, 2, 5, 9, 40].map((gb) => goodFor('minecraft', gb)[0] + goodFor('zomboid', gb)[0]), ['tt', 'gt', 'gg', 'gg', 'mm']);
 
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;

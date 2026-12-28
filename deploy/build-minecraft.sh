@@ -12,10 +12,10 @@ import json, re, shlex, sys
 wish = json.load(open(sys.argv[1]))
 version, mode, memory = wish.get("version"), wish.get("mode"), wish.get("memory")
 if not (version == "latest" or isinstance(version, str) and re.fullmatch(r"[0-9][0-9A-Za-z.-]{0,39}", version)) or \
-        mode not in ("modded", "datapacks", "paper") or not (isinstance(memory, str) and re.fullmatch(r"[1-9][0-9]?G", memory)) or \
+        mode not in ("modded", "neoforge", "datapacks", "paper") or not (isinstance(memory, str) and re.fullmatch(r"[1-9][0-9]?G", memory)) or \
         wish.get("eula") is not True or not re.fullmatch(r"([0-9]|1[0-9]|2[0-3])(,([0-9]|1[0-9]|2[0-3])){0,23}", wish.get("hours", "0,12")):
     sys.exit("ERROR: the answers from the panel don't look right")
-print(shlex.join([wish.get("hours", "0,12"), "--version", version, "--memory", memory, "--agree-eula", "--yes"] + {"datapacks": ["--plain"], "paper": ["--paper"]}.get(mode, [])))
+print(shlex.join([wish.get("hours", "0,12"), "--version", version, "--memory", memory, "--agree-eula", "--yes"] + {"datapacks": ["--plain"], "paper": ["--paper"], "neoforge": ["--neoforge"]}.get(mode, [])))
 PY
 )
 rm -f "$answers"

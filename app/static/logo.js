@@ -48,10 +48,10 @@
   // How much of the name fits, with the computer's name (phones don't show it) and every tab still whole and in reach. On a phone it
   // gets a bit smaller for that, and "sign out" always fades out of the way while it plays.
   function measure() {
-    const box = (node) => node.getBoundingClientRect(), header = $('logo').parentNode, logo = box($('logo')), host = box($('host')), tabs = box($('tabs')), out = box($('logout'));
+    const box = (node) => node.getBoundingClientRect(), header = $('logo').parentNode, logo = box($('logo')), host = box($('host')), last = [...$('tabs').children].filter((tab) => tab.offsetWidth).pop(), tabs = box(last || $('tabs')), out = box($('rowOpen').offsetWidth ? $('rowOpen') : $('logout'));  // the first thing at the end of the row
     const beside = (other) => other.top < logo.bottom && other.bottom > logo.top, row = beside(tabs), named = getComputedStyle($('host')).position !== 'absolute', gap = named ? 12 : 8;
     const start = logo.left + parseFloat(getComputedStyle($('logo')).paddingLeft), edge = box(header).right - parseFloat(getComputedStyle(header).paddingRight) - 1;
-    const next = named ? host.left : tabs.left, width = (row ? tabs.right : Math.max(logo.right, next)) - next + gap;  // of what has to move
+    const next = named ? host.left : box($('tabs')).left, width = (row ? tabs.right : Math.max(logo.right, next)) - next + gap;  // of what has to move
     const whole = length('lassypanel', 0);
     const stays = named && (!beside(out) || out.left - gap - start - width >= whole * SIZE), fit = (stays && beside(out) ? out.left - gap : edge) - start - width;
     return { size: Math.max(.4, Math.min(SIZE, fit / whole)), has: row || named ? next - start - gap : Infinity, stays, row };  // has: the room there already is
@@ -182,7 +182,7 @@
         c.restore();
       }
       put('room', now.room.toFixed(2), (room) => { for (const name of row ? ['host', 'tabs'] : ['host']) $(name).style.translate = room > 0 ? room + 'px' : ''; });
-      put('out', now.out.toFixed(3), (seen) => { $('logout').style.opacity = seen < 1 ? seen : ''; $('logout').style.pointerEvents = seen < 1 ? 'none' : ''; });
+      put('out', now.out.toFixed(3), (seen) => { for (const one of [$('rowOpen'), $('logout')]) { one.style.opacity = seen < 1 ? seen : ''; one.style.pointerEvents = seen < 1 ? 'none' : ''; } });
     } };
   }
 

@@ -179,6 +179,9 @@ function settingRow(id, area) {
     const both = make('span', 'pop');  // draws the arrows
     both.append(control);
     row.append(text, both);
+  } else if (kind === 'secret') {
+    control.setAttribute('aria-label', name);
+    row.append(text, withEye(control));
   } else row.append(text, control);
   if (area === 'changed') {
     one.put = make('button', 'plain words put');

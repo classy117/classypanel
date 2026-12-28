@@ -86,7 +86,7 @@ Pick **minecraft** or **zomboid** at the top. Not sure about a question? Leave i
 **players** page and add your own name in the game, then your friends' names.
 
 **Then get past your router.** Friends play from their own homes, and most home routers block everyone outside until you change that. On the
-players page, "how to join" says if yours does, and helps you fix it:
+players page, "invite friends" says if yours does, and helps you fix it:
 
 1. **Press "check now".** It tries your server from outside. If friends can already get in, you're done.
 2. **If they can't, the panel takes you through it,** one step at a time. Some routers let the panel do it, and then it's one press. For others

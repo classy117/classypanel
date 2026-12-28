@@ -29,7 +29,7 @@ Before something ships:
 | page | what's on it, in this order |
 | --- | --- |
 | **overview** | how it's doing now and over the last 24 hours, who's on, the console and the chat, backups, history |
-| **players** | everyone who has played, how to join, the whitelist, bans |
+| **players** | everyone who has played, inviting friends to play, the whitelist, bans |
 | **game** | the version and mode with the world, mods next to datapacks or maps, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
 
@@ -59,6 +59,7 @@ Before something ships:
 - A name makes sense without its neighbors, because the search shows it on its own: "id of the resource pack", not "its id".
 - The line under it says what it does, or what off or 0 means. What's normal is only there once it's something else.
 - "settings changed" floats above the list in orange, and unfolds. It's a look at the settings, not a section of them.
+- A list you order yourself is dragged by the dots at the start of a line (`take`): the line follows, the others make room, and the arrow keys on the dots do the same. A finger anywhere else scrolls.
 - What belongs to a line unfolds under it, with an arrow. A window is only for a question, or for something that needs all your attention.
 - "edit as text" is a small link at the bottom, for who's used to the files.
 - Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. A switch that works
@@ -101,19 +102,24 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - A card (`glass`) holds rows. A row has its name, a gray line under it, and one control at the right. More than one thing to do goes in the `···` menu.
 - Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
 - What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
-- A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space, or what the servers need together. Its parts are off-white and grays, and always have their name and size under it. The parts flow
+- A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space. Its parts are off-white and grays, and always have their name and size under it. The parts flow
   into each other like pills on top of each other: each has a round end, and the next one, the free one too, starts in the same curve with a gap of
-  1 pixel that follows it. The strip is 6 pixels high (`stripOf`, so all of them stay the same). When things may
-  not fit together, each gets a line of its own and then one for all of them (`roomLines`), with a mark for where this computer ends. What goes
-  past the mark is orange, and it says how much that is. How something went over time is a line (`graph`), or bars
+  1 pixel that follows it. The strip is 6 pixels high (`stripOf`, so all of them stay the same). Memory is in blocks of 1 gb
+  everywhere, on the overview and in the settings (`drawBlocks`), because people set it in whole gb: what you set is what you count. In the
+  settings everything that takes some has its own line, with its name and how much at it, so nobody has to tell shades of gray apart or look
+  them up in a legend. No server can get more than the computer has. Two that only fit one at a time can: then the blocks that are too much are orange, and a sentence
+  says that they can take turns. How something went over time is a line (`graph`), or bars
   if it counts whole things, like players (`hourly`). Those are thin, with a bit more space than bar, and every bar and gap is a whole number of the
   screen's own pixels: anything else makes some look wider than others. Gray is what was, off-white is now: that goes for the
   peak in a graph too.
-- On the overview every number looks the same: its icon, its name and one thing to know above it, the number at the left and its picture at the
-  right, and what the grays in the picture are under it. Each has a shape of its own, so you know which is which without reading: small lines for performance, a
+- On the overview every number looks the same: its icon, its name and one thing to know above it, then the number and its picture, and what the
+  grays in the picture are under it. Each has a shape of its own, so you know which is which without reading: small lines for performance, a
   block for every gb of memory, a pill for every seat, and a strip for the disk (`marksOf`). They're in that order: what the game asks of the computer, then who's on. They all start and end at the same place (`evenBars`, `sizeUp`).
-  On a phone they're one under the other in one card, with the picture next to the number. On a computer each has a card of its own, with the picture under
-  the number, as wide as the card. Four in one line without cards ran into one another.
+  Each has a card of its own, with the picture under the number, as wide as the card: four in one line on a computer, two by two on a phone. Four in one
+  line without cards ran into one another. On a phone there's no room next to the name, so the thing to know comes last, "running smoothly" is "smooth", and
+  a press on the card of players or disk shows who's on or what's in it, under the cards.
+  When a value changes, the strip stays and only the marks between the old and the new value change, one after the other, in half a second: filling from the left,
+  emptying from the right. Not when the page opens, for another server, or with reduced motion.
   Say a thing once: what's free is next to the name, so not in the list as well. Who's online is folded under the arrow next to how many.
   The console has to stay on the first screen, so a new number has to fit there without pushing it down. Try it with nobody on, a full house,
   long names, the server off and a full disk.

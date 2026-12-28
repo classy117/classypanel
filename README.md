@@ -37,12 +37,13 @@ curl -fsSL https://classy117.github.io/classypanel/get.sh | bash
 
 <details><summary>What does that line do, and how do I do it by hand?</summary>
 
-It runs [this short script](site/get.sh), which does the same as these three lines. "curl not found"? `sudo apt install -y curl` first.
+It runs [this short script](site/get.sh). That gets classypanel's newest release, checks that it's signed and that no file was changed, and
+installs it. "curl not found"? `sudo apt install -y curl` first. By hand, so you can read everything before it runs:
 
 ```
-sudo apt update && sudo apt install -y git python3-cryptography
+sudo apt update && sudo apt install -y git
 git clone https://github.com/classy117/classypanel.git ~/classypanel
-sudo bash ~/classypanel/install.sh
+bash ~/classypanel/site/get.sh
 ```
 
 </details>
@@ -66,7 +67,7 @@ sudo bash ~/classypanel/install.sh
 
 ### 3. let friends in
 
-- **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. Most home routers block everyone outside, and "how to join" on that page helps you past yours.
+- **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. Most home routers block everyone outside, and "invite friends" on that page helps you past yours.
   [How to do that](BETA.md#5-let-your-friends-play).
 - **To help you run it:** in settings, open "who has access", and invite them as a moderator or a viewer. The first time, it asks if it may open an
   address on the internet for them. Say yes, and you get a link to send. Neither gets into your computer: a viewer only looks, and a moderator can chat, look after players, and start or restart the server. They open the link, and have an account of their own. That part is new, so
@@ -81,7 +82,7 @@ sudo bash ~/classypanel/install.sh
 - **Your say in it:** every setting and rule without editing files, several worlds or saves on one server, restarts on a schedule when nobody is online, and two-step sign-in.
 - **Updates:** new versions show up in settings and go in with one press. They're signed and checked, and your games keep running.
 
-It's made of systemd and small scripts, so if the panel breaks, the servers keep running. It's in beta: Minecraft can be vanilla, Fabric or
+It's made of systemd and small scripts, so if the panel breaks, the servers keep running. It's in beta: Minecraft can be vanilla, Fabric, NeoForge or
 Paper, and [SCOPE.md](SCOPE.md) says what's in and what waits.
 
 classypanel is built with [Claude](https://claude.com/claude-code), which writes the code, and it runs my own servers.
@@ -93,7 +94,7 @@ Your server keeps running without the panel. On the server, in a terminal:
 | | |
 | --- | --- |
 | see what the panel said | `journalctl -u classypanel -n 50` |
-| repair or update it (your settings stay) | `cd ~/classypanel && git pull && sudo bash install.sh` |
+| repair or update it (your settings stay) | `bash ~/classypanel/site/get.sh` |
 | forgot the password | `sudo python3 /opt/classypanel/panel.py set-password` |
 | take it out (worlds and backups stay) | `sudo bash ~/classypanel/uninstall.sh` |
 

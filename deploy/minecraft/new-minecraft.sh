@@ -5,14 +5,14 @@
 #   sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /home/you/my-server
 #
 # --adopt copies that folder to where the panel keeps its server, and leaves the folder itself as it was, so you can
-# always go back. It finds the version from the world, and whether it runs mods (Fabric) or plugins (Paper, Spigot,
-# Purpur), and keeps the world, settings, mods, plugins and whitelist. It downloads checked files for that same
+# always go back. It finds the version from the world, and whether it runs mods (Fabric, NeoForge) or plugins (Paper,
+# Spigot, Purpur), and keeps the world, settings, mods, plugins and whitelist. It downloads checked files for that same
 # version, turns on the console for the panel on this computer only, and gets its own backups. Stop the server first.
-# Forge, NeoForge and Quilt servers aren't supported yet.
+# Forge and Quilt servers aren't supported yet.
 #
-# It asks which version, with mods (Fabric), with plugins (Paper) or plain, and how much memory, and asks you to agree
+# It asks which version, with mods (Fabric or NeoForge), with plugins (Paper) or plain, and how much memory, and asks you to agree
 # to Minecraft's EULA. Or give the answers up front:
-#   --version 26.4.1  --plain (or --paper)  --memory 4G  --agree-eula  --yes (get Java if it's missing)
+#   --version 26.4.1  --plain (or --paper, or --neoforge)  --memory 4G  --agree-eula  --yes (get Java if it's missing)
 # The panel's first page does that, through classypanel-build.service.
 #
 # It adds: a limited "minecraft" user, /opt/minecraft with the server, its backup script and console password,
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
     --plain) mode=datapacks picked=yes ;;
     --paper) mode=paper picked=yes ;;
     --fabric) mode=modded picked=yes ;;
+    --neoforge) mode=neoforge picked=yes ;;
     --adopt) adopt=${2:?}; shift ;;
     --memory) memory=${2:?}; shift ;;
     --agree-eula) eula=yes ;;
@@ -73,7 +74,7 @@ if [ -n "$adopt" ]; then
   rm -rf "$look"
   kind=$(field mode)
   if [ "$picked" = yes ] && { [ "$kind" = paper ] || [ "$mode" = paper ]; } && [ "$kind" != "$mode" ]; then
-    echo "This is a $([ "$kind" = paper ] && echo "Paper or Spigot" || echo "Fabric or Mojang") server, and it stays one:"
+    echo "This is a $([ "$kind" = paper ] && echo "Paper or Spigot" || echo "Fabric, NeoForge or Mojang") server, and it stays one:"
     echo "Paper keeps the nether and the end in folders of their own, which the others don't read. Nothing was changed."; exit 1
   fi
   [ "$picked" = yes ] || mode=$kind
@@ -94,7 +95,7 @@ if [ -n "$adopt" ]; then
   if [ "$room" -lt $(( need + 2 * 1048576 )) ]; then
     echo "The copy needs $(( need / 1048576 + 1 )) GB, plus room to spare, and $(dirname "$MC_BASE") has $(( room / 1048576 )) GB free. Nothing was changed."; exit 1
   fi
-  echo "Found Minecraft $version, $(case $mode in modded) echo "with mods (Fabric)";; paper) echo "with plugins (Paper)";; *) echo "plain";; esac), playing on port $port, in $src."
+  echo "Found Minecraft $version, $(case $mode in modded) echo "with mods (Fabric)";; neoforge) echo "with mods (NeoForge)";; paper) echo "with plugins (Paper)";; *) echo "plain";; esac), playing on port $port, in $src."
 fi
 
 if [ -z "$adopt" ] && [ -t 0 ] && [ "$version" = latest ]; then
@@ -102,7 +103,8 @@ if [ -z "$adopt" ] && [ -t 0 ] && [ "$version" = latest ]; then
   version=${pick:-latest}
 fi
 if [ -z "$adopt" ] && [ -t 0 ] && [ "$mode" = modded ]; then
-  case $(ask "Mods (Fabric), plugins (Paper) or neither? F/p/n:") in
+  case $(ask "Mods (Fabric or NeoForge), plugins (Paper) or neither? F/neo/p/n:") in
+    neo|NEO|Neo) mode=neoforge ;;
     p|P) mode=paper ;;
     n|N) mode=datapacks ;;
   esac

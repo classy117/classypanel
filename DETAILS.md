@@ -9,22 +9,25 @@ classypanel. To put it on your computer, start with the [guide](BETA.md).
 
 ## installing, opening and removing
 
+- The line in the readme runs `site/get.sh`. It gets the code from GitHub into `~/classypanel`, looks for the newest release that's signed with
+  the release key and holds exactly the files that were signed, goes to that one, and runs its `install.sh`. Code that isn't released yet is never
+  installed that way. The key is in the script itself, so what you trust the first time is that script, from classypanel's own page.
 - On a computer with no Minecraft server, `sudo bash install.sh` puts in only the panel. Its first page, after the setup
-  code, builds the server: choose the version, Fabric for mods, Paper for plugins or vanilla, and memory, and agree to Mojang's EULA. It runs the same
+  code, builds the server: choose the version, Fabric or NeoForge for mods, Paper for plugins or vanilla, and memory, and agree to Mojang's EULA. It runs the same
   installer as below, as root through `classypanel-build.service`, and shows its progress. The zomboid tab does the same for
-  [Project Zomboid](#zomboid). If you'll never want one of the two, take its entry out of `/etc/classypanel/servers.json` and run `sudo systemctl restart classypanel`.
+  [Project Zomboid](#zomboid). A new panel asks which of the two it's for. Later, the icon at the top right hides, shows, renames and orders them. That only changes what you see: a hidden server keeps running if it's on. The × there takes a server that's off out of the list. Its files, worlds and backups stay, its planned backups go on, and "add" in the same menu brings it back.
 - New Minecraft server and the panel from the terminal instead: `sudo bash deploy/minecraft/new-minecraft.sh`.
-  It asks for the version, Fabric, Paper or neither, memory, and your yes to [Mojang's EULA](https://aka.ms/MinecraftEULA), and
+  It asks for the version, Fabric, NeoForge, Paper or neither, memory, and your yes to [Mojang's EULA](https://aka.ms/MinecraftEULA), and
   gets Java if it's missing. Every file from Mojang and Paper is checked against its fingerprint. It never touches a server that's there.
 - Bring in a server you already have, wherever it is: stop it, then
   `sudo bash deploy/minecraft/new-minecraft.sh --adopt /home/you/my-server`. The panel runs a copy of it in
   `/opt/minecraft/server`, and the folder you had stays exactly as it was, so you can always go back.
-  - It reads the version from the world's own `level.dat`, and whether it runs Fabric mods or Paper, Spigot or
+  - It reads the version from the world's own `level.dat`, and whether it runs Fabric or NeoForge mods or Paper, Spigot or
     Purpur plugins (those become Paper, which runs them). Its world, settings, port, whitelist, ops, mods and plugins
     come along. The memory comes from its start script, if it has one.
   - It downloads checked files for that same version, turns on the console for the panel on this computer only,
     and gives it the panel's backups. A service that started the old copy at boot is turned off if you say yes.
-  - Forge, NeoForge and Quilt servers aren't supported yet. Say `--version`, `--fabric`, `--paper` or `--plain` if
+  - Forge and Quilt servers aren't supported. Say `--version`, `--fabric`, `--neoforge`, `--paper` or `--plain` if
     it guesses wrong, and `--memory 6G` for the memory.
 - Install or update the panel for a server you already have: `sudo bash install.sh`
 - Remove: `sudo bash uninstall.sh`
@@ -218,8 +221,10 @@ hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/cla
 ## memory
 
 How much memory a game may use is under "server memory" in the settings. The picture there counts the most each server can use, not what it uses
-now: for Minecraft its `-Xmx` and a tenth, plus 300 MB, and for Zomboid the limit in its service. "This pc itself" is everything that isn't a
-game, and half a gigabyte that stays free. The guide's numbers are rough, from what hosting companies measured and advise in 2026.
+now: for Minecraft its `-Xmx` and a tenth, plus 300 MB, and for Zomboid the limit in its service. A block is 1 GB (more on a
+computer with over 32 GB, and then it says so), and a server has as many as you set. What it takes on top of that is under "the pc itself", with
+everything that isn't a game and half a gigabyte that stays free. A server can't get more than there is while
+the others are off. What it says an amount is good for is rough, from what hosting companies measured and advise in 2026.
 
 The panel can only start `classypanel-memory.service`, which runs
 `/opt/classypanel/memory.sh` as root: it checks the number again, writes it to `-Xmx` in `minecraft.service`, or to `/opt/zomboid/heap`
@@ -284,6 +289,15 @@ To start without the queued changes, empty the queue by writing `[]` to `pending
 
 Plain restarts and crashes leave the queue alone. If the panel itself is restarted halfway through a job,
 it says so afterwards, and `install.sh` refuses to run until a job is done.
+
+### why it crashed
+
+After a crash the panel reads the last lines of that run, and `files.py` reads the crash report they name, and the mods that
+are on. `crash.py` turns that into one sentence: out of memory, a full disk, a port that's taken, mods that don't fit
+together, or a mod that couldn't start. A mod is also named when the error came out of its own code, at most six steps from
+where it went wrong. That's a good guess and not proof, so it says "probably". If nothing is clear, it says that. It's on the
+overview until you close it, do something about it, or three days have passed. Nothing is sent anywhere, and only the owner
+sees the error itself.
 
 ### worlds
 
@@ -383,10 +397,33 @@ it, the jar in `minecraft.service` is used. The memory limit comes from `minecra
 and the settings page changes it there.
 
 - Modded: Fabric, with all mods and datapacks that aren't disabled one by one.
+- Modded, NeoForge: the same with NeoForge. Fabric's mods don't run on it, and the other way around. When you switch, every mod gets its
+  file for the other one from Modrinth, if there is one, and the rest are disabled. "Add mods" then looks for the right kind.
+- Modded, Forge: the same with Forge, for its mods. You get Forge's installer yourself, see below.
 - Datapacks: Mojang's own server, so no mods. They stay installed.
 - Vanilla: the same, with Minecraft's `--safeMode`, so no datapacks either.
 - Paper: Paper's own server, with plugins and datapacks. Paper keeps the nether and the end in folders of their own,
   so a Paper server stays one, and a Fabric or vanilla server can't become one. Choose it when the server is built.
+
+NeoForge comes from [its own download site](https://maven.neoforged.net), checked against its SHA-256: a finished version, or the newest beta if a
+Minecraft version only has those. It's an installer, which downloads the rest itself. That happens in the test start, or at the first start of a new
+server.
+
+Forge's makers ask programs not to download it, because the ads on its page pay for their work. So the panel doesn't: when something needs
+Forge, it opens [Forge's page](https://files.minecraftforge.net) for that version, you give it the installer you got there, and what you were
+doing goes on. It asks Forge's site for one thing, the file's fingerprint, and only runs an installer that matches it. It stays on the server, so
+you do this once for each version.
+
+Modpacks have a section of their own on the game page. It shows which one is enabled, and the arrow on a pack lists the mods it brings and how your
+own go with it: already in the pack, not compatible, not made for its version, or fine. That comes from what the makers say on Modrinth, so the
+test start still has the last word. One pack is enabled at a time, each in its own world, so two packs never meet. They come from Modrinth. A
+pack brings its Minecraft version, its loader and its files, all checked, and always gets a new world. Its maker decides the versions, so the
+panel offers no updates in that world.
+
+A new world can be on any Minecraft version from 1.7.2, with Fabric (from 1.14), NeoForge (from 1.20.2), Forge or no mods. It gets a folder of mods,
+settings and datapacks of its own, like a modpack does, and the world you have keeps its own. Going to the other world switches all of it, with the
+right version, at the restart. The panel gets the Java that version wants: 8, 11, 17, 21 or 25, next to each other, through
+`classypanel-java@.service`. A mod that needs a newer one says so, with a button for it.
 
 Paper comes from [Paper's download service](https://docs.papermc.io/misc/downloads-service/): only stable builds, and
 only from the address it gives, checked against its SHA-256. The panel offers a newer build of the same Minecraft

@@ -20,7 +20,7 @@ have=$(version_of /opt/classypanel/static/patch-notes.md) this=$(version_of app/
 if [ -n "$have" ] && [ "${CLASSYPANEL_OLDER:-}" != yes ] && python3 -I -c 'import sys
 n = lambda v: tuple(int(p) for p in v.split("."))
 sys.exit(0 if n(sys.argv[1]) > n(sys.argv[2]) else 1)' "$have" "$this"; then
-  echo "This panel is on $have already, which is newer than this copy ($this). Get the newest first: git pull."
+  echo "This panel is on $have already, which is newer than this copy ($this). Get the newest first: bash $PWD/site/get.sh"
   echo "To put $this back anyway: sudo CLASSYPANEL_OLDER=yes bash $0. Nothing was changed."; exit 1
 fi
 # Where things are on this computer: the Minecraft entry and "port" in servers.json. See deploy/render.py.
@@ -85,7 +85,7 @@ for file in /opt/classypanel/static/*.js; do  # and scripts an older version had
   [ -e "app/static/${file##*/}" ] || rm -f "$file"
 done
 install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh deploy/mc-save.sh deploy/mc-tell.sh deploy/send-backup.sh deploy/download-backup.sh \
-  deploy/build-minecraft.sh deploy/build-zomboid.sh deploy/backup-times.sh deploy/memory.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
+  deploy/build-minecraft.sh deploy/build-zomboid.sh deploy/backup-times.sh deploy/memory.sh deploy/java.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
 install -m 644 deploy/release-signers /opt/classypanel/release-signers  # the key releases from GitHub must be signed with
 install -d -m 755 /opt/classypanel/copies  # what the panel hands out to computers that keep backup copies
 rm -f /opt/classypanel/copies/install-copies.ps1  # what it was until 1.55.0
@@ -146,7 +146,7 @@ if [ "$fresh" = yes ]; then
   sed -i '/^LoadCredential=minecraft-rcon:/d' "$out/classypanel.service"
   install -m 644 "$out/classypanel.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" "$out/classypanel-router.service" "$out/classypanel-router.socket" \
     "$out/classypanel-build.service" "$out/classypanel-build-zomboid.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" \
-    "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" "$out/classypanel-memory.service" /etc/systemd/system/
+    "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" "$out/classypanel-memory.service" "$out/classypanel-java@.service" /etc/systemd/system/
 else
 install -m 644 "$out"/*.service "$out"/*.path "$out"/*.socket "$out"/*.timer /etc/systemd/system/
 install -d -m 755 "/etc/systemd/system/$MC_UNIT.d"

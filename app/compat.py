@@ -1,11 +1,13 @@
-"""Reads what Fabric mods say they need, and checks a whole set of mods together. Also reads the little a Paper plugin says.
+"""Reads what Fabric and NeoForge mods say they need, and checks a whole set of mods together. Also reads the little a Paper plugin says.
 
 It follows Fabric's own rules for version ranges. When it can't read something it says nothing,
 because the test start has the last word.
 """
+import contextlib
 import io
 import json
 import re
+import tomllib
 import zipfile
 
 MAX_JSON = 1_000_000
@@ -17,8 +19,100 @@ ADDS = (("blocks", re.compile(r"assets/(?!minecraft/)[^/]+/blockstates/.+\.json"
 TERRAIN = re.compile(r"data/[^/]+/(worldgen|dimension|dimension_type)/.+\.json")
 
 
-def scan(source, depth=0):
-    """What a mod jar declares, with the mods packed inside it. {} if it can't be read."""
+# Where a mod says what it is. NeoForge's had Forge's name before Minecraft 1.20.5.
+DECLARES = {"fabric": ("fabric.mod.json",), "neoforge": ("META-INF/neoforge.mods.toml", "META-INF/mods.toml"), "forge": ("META-INF/mods.toml",)}
+LOADERS = ("fabric", "neoforge", "forge")
+OLD_MOD = re.compile(rb"L(?:net/minecraftforge|cpw/mods)/fml/common/Mod;")  # how a program file from before Minecraft 1.13 says that it's a mod for Forge
+
+
+def maven_range(text):
+    """NeoForge's way to write versions, "[1.2,2)", as Fabric's: [">=1.2 <2"]. A bare version means that one or newer."""
+    found = []
+    for opens, inside, closes in re.findall(r"([\[(])([^\[\]()]*)([\])])", str(text or "")):
+        low, comma, high = (part.strip() for part in inside.partition(","))
+        if not comma:
+            found.append("=" + low if low else "*")
+        else:
+            found.append(" ".join(filter(None, ((">=" if opens == "[" else ">") + low if low else "", ("<=" if closes == "]" else "<") + high if high else ""))) or "*")
+    return found or ([">=" + str(text).strip()] if str(text or "").strip() not in ("", "*") else ["*"])
+
+
+def scan_toml(source, loader, depth=0):
+    """The same as scan(), for a mod for NeoForge or Forge. One jar can declare more than one mod: the first is the one it's named after."""
+    try:
+        with zipfile.ZipFile(source) as z:
+            names = z.namelist()
+            inside = next(n for n in DECLARES[loader] if n in names)
+            if z.getinfo(inside).file_size > MAX_JSON:
+                return {}
+            data = tomllib.loads(z.read(inside).decode("utf-8", "replace"))
+            first, *others = data["mods"]
+
+            def version(mod):
+                said = str(mod.get("version") or "1")
+                if "${" in said:  # it's in the jar's own description then
+                    text = z.read("META-INF/MANIFEST.MF").decode("utf-8", "replace") if "META-INF/MANIFEST.MF" in names else ""
+                    match = re.search(r"^Implementation-Version:\s*(\S+)", text, re.M)
+                    said = match[1] if match else ""
+                return said[:100]
+            asks = {str(need.get("modId")) for listed in (data.get("dependencies") or {}).values() for need in listed}
+            if inside == "META-INF/mods.toml" and {"forge", "neoforge"} & asks and loader not in asks:  # both used this name for a while
+                return {}
+            needs, clashes = {}, {}
+            for mod in data["mods"]:
+                for need in (data.get("dependencies") or {}).get(mod["modId"]) or []:
+                    if str(need.get("side", "BOTH")).upper() == "CLIENT":
+                        continue
+                    kind = str(need.get("type") or ("required" if need.get("mandatory", True) else "optional")).lower()
+                    if kind in ("required", "incompatible"):
+                        (needs if kind == "required" else clashes)[str(need["modId"])] = maven_range(need.get("versionRange"))
+            mod = {"id": str(first["modId"])[:100], "name": str(first.get("displayName") or first["modId"])[:100], "version": version(first), "client": False,
+                   "provides": [str(m["modId"]) for m in others], "depends": needs, "breaks": clashes,
+                   "java": java_of(z) if not depth else None,
+                   "adds": [what for what, shape in ADDS if any(shape.fullmatch(n) for n in names)], "inside": []}
+            packed = "META-INF/jarjar/metadata.json"
+            for jar in json.loads(z.read(packed)).get("jars", []) if packed in names and depth < 5 else []:
+                try:
+                    if z.getinfo(jar["path"]).file_size <= MAX_INNER:
+                        inner = scan_toml(io.BytesIO(z.read(jar["path"])), loader, depth + 1)
+                        if inner:
+                            mod["inside"].append(inner)
+                            mod["adds"] += [a for a in inner["adds"] if a not in mod["adds"]]
+                except UNREADABLE:
+                    pass
+            return mod
+    except (*UNREADABLE, StopIteration):
+        return {}
+
+
+def scan_old(source):
+    """A Forge mod from before Minecraft 1.13. Its mcmod.info only has a name to show: what it needs is in its program files, where only Forge
+    reads it. So the panel goes by what Modrinth says, and by the test start."""
+    try:
+        with zipfile.ZipFile(source) as z:
+            names, said = z.namelist(), {}
+            if "mcmod.info" in names and z.getinfo("mcmod.info").file_size <= MAX_JSON:
+                with contextlib.suppress(ValueError, TypeError, KeyError, IndexError, AttributeError):
+                    listed = json.loads(z.read("mcmod.info").decode("utf-8", "replace"), strict=False)
+                    said = (listed.get("modList") or listed.get("modlist") if isinstance(listed, dict) else listed)[0]
+            if not isinstance(said, dict) or not said.get("modid"):
+                programs = [n for n in names if n.endswith(".class") and "$" not in n and z.getinfo(n).file_size < 2_000_000]
+                main = next((n for n in programs[:5000] if OLD_MOD.search(z.read(n))), None)
+                if not main:
+                    return {}
+                said = {"modid": main.removesuffix(".class").replace("/", "."), "name": main.rpartition("/")[2].removesuffix(".class")}
+            version = str(said.get("version") or "")
+            return {"id": str(said["modid"])[:100], "name": str(said.get("name") or said["modid"])[:100], "version": "" if "$" in version or "@" in version else version[:100],
+                    "client": False, "java": java_of(z), "provides": [], "depends": {}, "breaks": {},
+                    "adds": [what for what, shape in ADDS if any(shape.fullmatch(n) for n in names)], "inside": []}
+    except UNREADABLE:
+        return {}
+
+
+def scan(source, loader="fabric", depth=0):
+    """What a mod jar declares, with the mods packed inside it. {} if it can't be read, or isn't for this loader."""
+    if loader != "fabric":
+        return scan_toml(source, loader, depth) or (scan_old(source) if loader == "forge" else {})
     try:
         with zipfile.ZipFile(source) as z:
             if z.getinfo("fabric.mod.json").file_size > MAX_JSON:
@@ -33,7 +127,7 @@ def scan(source, depth=0):
             for jar in data.get("jars", []) if depth < 5 else []:
                 try:
                     if z.getinfo(jar["file"]).file_size <= MAX_INNER:
-                        inner = scan(io.BytesIO(z.read(jar["file"])), depth + 1)
+                        inner = scan(io.BytesIO(z.read(jar["file"])), "fabric", depth + 1)
                         if inner:
                             mod["inside"].append(inner)
                             mod["adds"] += [a for a in inner["adds"] if a not in mod["adds"]]
@@ -167,9 +261,9 @@ def made_for(mod, file):
 
 # ---------- the whole set ----------
 
-def problems(mods, game, loader, java):
+def problems(mods, game, loader, java, whose="fabric"):
     """mods: a list of (file, scan). Returns what would stop this set from starting."""
-    present, chosen = {"minecraft": [game], "fabricloader": [loader]}, {}
+    present, chosen = {"minecraft": [game], "fabricloader" if whose == "fabric" else whose: [loader]}, {}
     asleep = set()
     if java:
         present["java"] = [str(java)]
@@ -203,18 +297,18 @@ def problems(mods, game, loader, java):
             present.pop(ident, None)
     found = []
     for mod, file, _ in chosen.values():
-        def note(kind, ident, text):
-            item = {"file": file, "kind": kind, "id": ident, "text": f"{parents[file]} {text}"}
+        def note(kind, ident, text, **more):
+            item = {"file": file, "kind": kind, "id": ident, "text": f"{parents[file]} {text}", **more}
             if item not in found:
                 found.append(item)
         if java and (mod.get("java") or 0) > java:
-            note("version", "java", f"needs java {mod['java']}, and this server runs on java {java}")
+            note("version", "java", f"needs java {mod['java']}, and this server runs on java {java}", java=mod["java"])
         for ident, wanted in mod["depends"].items():
             have = present.get(ident)
             if ident == "java" and java and (mod.get("java") or 0) > java:
                 continue  # said already
             name, need = names.get(ident, ident), "" if wanted == ["*"] else " " + " or ".join(wanted)
-            if ident == "mixinextras" or ident == "java" and not java:  # the first comes with Fabric itself, often in a newer version than a mod packs
+            if ident == "mixinextras" or ident == "java" and not java:  # the first comes with Fabric and NeoForge themselves, often in a newer version than a mod packs
                 continue
             if have is None and ident in asleep:
                 continue

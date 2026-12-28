@@ -28,7 +28,9 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compat  # noqa: E402
+import crash  # noqa: E402
 import heap  # noqa: E402
+import modpacks  # noqa: E402
 import packs  # noqa: E402
 import start  # noqa: E402
 
@@ -45,6 +47,7 @@ FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()\[\]-]{0,120}")
 MAX_TEXT = 1_000_000
 MAX_UPLOAD = 100_000_000  # Cloudflare's free plan stops at 100 MB too
 MAX_JAR = 400_000_000  # Minecraft itself, which the panel downloads
+MAX_PACK = 1_000_000_000  # and a modpack
 KEEP_VERSIONS = 20
 ARMED_SECONDS = 600
 MIN_FREE = int(os.environ.get("MIN_FREE", 5_000_000_000))  # leave room for backups
@@ -493,16 +496,23 @@ def need_name(kind, name):
 seen = {}
 
 
-def look(path):
+def loader():
+    """Whose mods this server uses, once the waiting changes are in."""
+    after = load("setup.json", None) or setup_now()
+    return start.loader(after) if after else "fabric"
+
+
+def look(path, whose=None):
     """What's inside a mod or datapack, and what the page shows of it."""
     info = os.stat(path)
-    key = (path, info.st_mtime_ns, info.st_size)
+    whose = whose or loader()
+    key = (path, info.st_mtime_ns, info.st_size, whose)
     if key not in seen:
         if len(seen) > 1000:
             seen.clear()
         with open(path, "rb") as f:
             shown = {"sha512": hashlib.file_digest(f, "sha512").hexdigest()}
-        mod = compat.scan(path)
+        mod = compat.scan(path, whose)
         shown.update({k: mod[k] for k in ("id", "name", "version", "adds") if k in mod})
         if mod:
             shown["game"] = compat.made_for(mod, os.path.basename(path))
@@ -536,10 +546,27 @@ def installed(kind):
     return items
 
 
+def why_crashed(lines, result):
+    """Why the last run ended, from its last lines, the crash report they name, and the mods and plugins that are on."""
+    if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+        raise Problem("bad request", 400)
+    named, report = next((m[1] for m in map(crash.REPORT.match, reversed(crash.real(lines))) if m), None), ""
+    if named:
+        with contextlib.suppress(OSError), open(os.path.join(SERVER, "crash-reports", named), encoding="utf-8", errors="replace") as f:
+            report = f.read(crash.MAX_REPORT)
+    mods = [{"kind": kind, "file": i["file"], "name": i["info"].get("name") or i["file"], "id": i["info"].get("id")} for kind in ("mods", "plugins")
+            for i in installed(kind).values() if i["on"]]
+    found = crash.explain(lines, report, mods, [os.path.join(home(m["kind"]), m["file"]) for m in mods], str(result or ""))
+    # A crash soon after the last changes is often because of them.
+    changed = os.path.join(STORE, "last.json")
+    found["changed"] = bool(load("last.json", [])) and time.time() - os.stat(changed).st_mtime < 86400
+    return found
+
+
 def extras():
     changes = load("pending.json", [])
     result = {"pending": changes, "undo": bool(load("last.json", [])), "mark": mark(), "test": load("test.json", None),
-              "setup": setup_now(), "next": load("setup.json", None), "problems": problems(), "worlds": worlds(), "configs": configs()}
+              "setup": setup_now(), "next": load("setup.json", None), "problems": problems(), "worlds": worlds(), "packs": packs_here(), "configs": configs()}
     for kind in KINDS:
         result[kind] = sorted(installed(kind).values(), key=lambda i: (i["info"].get("name") or i["file"]).lower())
     result["pending"] = [{**c, "info": {**(describe(waiting(c["kind"], c["file"])) if c["do"] == "add" and os.path.isfile(waiting(c["kind"], c["file"])) else {}),
@@ -622,10 +649,21 @@ def same_world(kind):
         raise Problem("another world is waiting for the restart, and datapacks belong to a world. restart first, or cancel that.")
 
 
+def swapping():
+    """Is a modpack, or the way back from one, waiting for the restart?"""
+    return bool((load("setup.json", None) or {}).get("swap"))
+
+
+def no_swap():
+    if swapping():
+        raise Problem("another world with its own mods is waiting for the restart. restart first, or cancel that.")
+
+
 def queue(do, kind, name):
     if kind == "worlds" and do == "cancel":
-        return save("world.json", None)
+        return clear() if swapping() else save("world.json", None)
     need_name(kind, name)
+    no_swap()
     same_world(kind)
     changes = load("pending.json", [])
     drop_change(changes, kind, name)
@@ -646,6 +684,7 @@ def same_thing(kind, name, path):
 def queue_file(kind, name, path, replaces=None):
     """Queue a new file. The installed file it replaces, or another version of the same mod or
     datapack, is queued for removal."""
+    no_swap()
     same_world(kind)
     changes = load("pending.json", [])
     drop_change(changes, kind, name)
@@ -665,24 +704,57 @@ def queue_file(kind, name, path, replaces=None):
 
 
 def check_jar(name, path):
-    """A server file has to be a whole zip, and Fabric's launcher or Paper has to be for the version it says."""
+    """A server file has to be a whole zip, and Fabric's launcher, NeoForge or Paper has to be for the version it says."""
     try:
         with zipfile.ZipFile(path) as z:
             if z.testzip():
                 raise ValueError
-            launcher, paper = start.LAUNCHER.fullmatch(name), start.PAPER.fullmatch(name)
+            launcher, paper, neo, forge = (shape.fullmatch(name) for shape in (start.LAUNCHER, start.PAPER, start.NEOFORGE, start.FORGE))
             if paper:
                 if paper[1] not in z.read("META-INF/versions.list").decode().split() or \
                         "io.papermc.paperclip" not in z.read("META-INF/MANIFEST.MF").decode():
+                    raise ValueError
+            elif neo:
+                profile = json.loads(z.read("install_profile.json"))
+                if profile["version"] != f"neoforge-{neo[1]}" or profile["minecraft"] != start.neoforge_game(neo[1]):
+                    raise ValueError
+            elif forge:
+                if forge_name(z) != name:
                     raise ValueError
             elif launcher:
                 inside = z.read("install.properties").decode().split()
                 if f"game-version={launcher[1]}" not in inside or f"fabric-loader-version={launcher[2]}" not in inside:
                     raise ValueError
-            else:
-                z.getinfo("version.json")
+            elif "version.json" not in z.namelist():  # came with 1.14
+                z.getinfo("net/minecraft/server/MinecraftServer.class")
     except Exception:  # damaged data raises all kinds
         raise Problem("the download for the server is damaged or isn't the right one", 422)
+
+
+def forge_name(z):
+    """What Forge itself calls this installer, whatever the browser or its owner made of the name. None if it isn't one."""
+    try:
+        profile = json.loads(z.read("install_profile.json"))
+        old = profile.get("install") or {}  # before Minecraft 1.13
+        path = str(profile.get("path") or old.get("path") or "")
+        if not path and profile.get("profile") == "forge":  # since 1.17 it only says "1.20.1-forge-47.4.32"
+            path = "net.minecraftforge:forge:" + str(profile["version"]).replace("-forge-", "-", 1)
+        if not path.startswith("net.minecraftforge:forge:") or "net/minecraftforge/installer/SimpleInstaller.class" not in z.namelist():
+            return None
+        name = f"forge-{path.split(':')[2]}-installer.jar"
+    except (KeyError, ValueError, AttributeError, TypeError, IndexError):
+        return None
+    return name if start.FORGE.fullmatch(name) else None
+
+
+def forge_here(game=None, version=None):
+    """Forge's installers that someone gave to the panel, the newest first."""
+    found = {}
+    for folder in (os.path.join(STORE, "forge"), os.path.join(STORE, "pending", "server"), SERVER):
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            if (match := start.FORGE.fullmatch(name)) and game in (None, match[1]) and version in (None, match[2]):
+                found[name] = {"file": name, "game": match[1], "loader": match[2]}
+    return sorted(found.values(), key=lambda one: [[int(p) for p in one[k].split(".")] for k in ("game", "loader")], reverse=True)
 
 
 def packs_after():
@@ -751,22 +823,24 @@ def fits_server(kind):
     """Fabric's mods and Paper's plugins don't run on each other."""
     mode = (setup_now() or {}).get("mode")
     if kind == "mods" and mode == "paper":
-        raise Problem("this server runs paper, which uses plugins, not fabric mods. add plugins instead.", 422)
+        raise Problem("this server runs paper, which uses plugins, not mods. add plugins instead.", 422)
     if kind == "plugins" and mode not in (None, "paper"):
-        raise Problem("plugins only run on a paper server. this one runs " + ("fabric, which uses mods" if mode == "modded" else "mojang's own server") + ".", 422)
+        raise Problem("plugins only run on a paper server. this one runs " + (start.loader(setup_now()) + ", which uses mods" if mode in start.MODDED else "mojang's own server") + ".", 422)
 
 
 def check_upload(kind, path):
     if kind == "plugins":
         if compat.plugin(path):
             return
-        if compat.scan(path):
-            raise Problem("that's a fabric mod. this server runs paper, which uses plugins.", 422)
+        if any(compat.scan(path, one) for one in compat.LOADERS):
+            raise Problem("that's a mod. this server runs paper, which uses plugins.", 422)
         raise Problem("that isn't a paper plugin. it needs a plugin.yml inside.", 422)
-    needed = "fabric.mod.json" if kind == "mods" else "pack.mcmeta"
+    whose = loader()
+    needed = compat.DECLARES[whose] if kind == "mods" else ("pack.mcmeta",)
     try:
         with zipfile.ZipFile(path) as z:
-            z.getinfo(needed)
+            if not (compat.scan(path, whose) if kind == "mods" and whose != "fabric" else set(needed) & set(z.namelist())):
+                raise KeyError(needed)
             if z.testzip():
                 raise zipfile.BadZipFile
             names = z.namelist()
@@ -776,8 +850,10 @@ def check_upload(kind, path):
         raise
     except KeyError:
         if kind == "mods" and compat.plugin(path):
-            raise Problem("that's a paper plugin. this server runs fabric, which uses mods.", 422)
-        raise Problem("that isn't a fabric mod" if kind == "mods" else
+            raise Problem(f"that's a paper plugin. this server runs {whose}, which uses mods.", 422)
+        if kind == "mods" and (other := next((one for one in compat.LOADERS if one != whose and compat.scan(path, one)), None)):
+            raise Problem(f"that one is made for {other}, and this server runs {whose}. most mods have a file for each.", 422)
+        raise Problem(f"that isn't a {whose} mod" if kind == "mods" else
                       "that isn't a datapack. pack.mcmeta has to be at the top of the zip.", 422)
     except (OSError, ValueError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError):
         raise Problem("that file is damaged or isn't a zip", 422)
@@ -788,10 +864,16 @@ def check_upload(kind, path):
 def upload(kind, name, size, stream, sha512=None, replaces=None, sha1=None, sha256=None):
     if kind == "server":
         server_file(name)
+    elif kind == "forge":
+        if (setup_now() or {}).get("mode") == "paper":
+            raise Problem("this server runs paper, and it stays one. forge's mods don't run on that.", 422)
+    elif kind == "pack":  # the modpack itself, and then the files it asks for
+        if not (name == "pack.mrpack" or sha512 and modpacks.good_path(name)):
+            raise Problem("that file isn't allowed in a modpack", 422)
     else:
         need_name(kind, name)
         fits_server(kind)
-    if not isinstance(size, int) or not 0 < size <= (MAX_JAR if kind == "server" else MAX_UPLOAD):
+    if not isinstance(size, int) or not 0 < size <= (MAX_PACK if kind == "pack" else MAX_JAR if kind in ("server", "forge") else MAX_UPLOAD):
         raise Problem("that file is too big. the limit is 100 mb.", 413)
     if shutil.disk_usage(BASE).free < size + MIN_FREE:
         raise Problem("the disk is almost full", 507)
@@ -813,6 +895,24 @@ def upload(kind, name, size, stream, sha512=None, replaces=None, sha1=None, sha2
                 with open(path, "rb") as f:
                     if hashlib.file_digest(f, kind_of).hexdigest() != wanted:
                         raise Problem("the download didn't match its official fingerprint, so it was thrown away", 422)
+        if kind == "pack":
+            target = pack_file(name) if name == "pack.mrpack" else pack_file("files", name)
+            with Locked():
+                os.makedirs(os.path.dirname(target), mode=0o750, exist_ok=True)
+                os.replace(path, target)
+            return {"ok": True}
+        if kind == "forge":
+            try:
+                with zipfile.ZipFile(path) as z:
+                    name = forge_name(z) if not z.testzip() else None
+            except Exception:  # damaged data raises all kinds
+                name = None
+            if not name:
+                raise Problem("that isn't forge's installer. on forge's page, it's the file called \"installer\".", 422)
+            with Locked():
+                os.makedirs(os.path.join(STORE, "forge"), mode=0o750, exist_ok=True)
+                os.replace(path, os.path.join(STORE, "forge", name))
+            return next(one for one in forge_here() if one["file"] == name)
         if kind == "server":
             check_jar(name, path)
             with Locked():
@@ -839,6 +939,7 @@ def upload(kind, name, size, stream, sha512=None, replaces=None, sha1=None, sha2
 WORLD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,38}[A-Za-z0-9]|[A-Za-z0-9]")
 BESIDE = ("", "_nether", "_the_end")
 WORLD_TYPES = ("minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified")
+OLD_TYPES = dict(zip(WORLD_TYPES, ("default", "flat", "largeBiomes", "amplified")))  # what they were called before 1.19
 sizes = {}
 
 
@@ -875,12 +976,48 @@ def world_folders():
 
 def worlds():
     """Every world that's here, the one that's played first."""
-    now, found = world(), []
+    now, found, packs_here = world(), [], modpacks.packs_of(SERVER)
     for name in [now, *(name for name in world_folders() if name != now)]:
         said, path = level(name), os.path.join(SERVER, name)
         version, played = said.get("Version"), said.get("LastPlayed")
         found.append({"name": name, "now": name == now, "size": sum(folder_size(path + end) for end in BESIDE), "played": played if isinstance(played, int) and played > 0 else None,
-                      "version": str(version.get("Name"))[:40] if isinstance(version, dict) and version.get("Name") else None, "hardcore": bool((said.get("difficulty_settings") or said).get("hardcore"))})
+                      "version": str(version.get("Name"))[:40] if isinstance(version, dict) and version.get("Name") else None, "hardcore": bool((said.get("difficulty_settings") or said).get("hardcore")),
+                      "pack": (packs_here.get(name) or {}).get("name")})
+    return found
+
+
+def packs_here():
+    """The modpacks of this server, and the world to go to for each. "home" is the one for when none of them is enabled."""
+    belongs, now, found = modpacks.packs_of(SERVER), setup_now(), {}
+    folders = sorted({world(), *world_folders()})  # the one that's played may be so new that the game is still making it
+
+    def best(which, names):
+        """The world where that set was played last."""
+        last = world() if which == modpacks.ident(now) else (modpacks.waiting(SERVER, which) or {}).get("world")
+        return last if last in names else max(names, key=lambda name: level(name).get("LastPlayed") or 0, default=None)
+    for name in folders:
+        if (belongs.get(name) or {}).get("name"):
+            found.setdefault(belongs[name]["id"], []).append(name)
+    packs = []
+    for ident, names in found.items():
+        pack, choice = belongs[names[0]], now if ident == modpacks.ident(now) else (modpacks.waiting(SERVER, ident) or {}).get("choice")
+        if choice:
+            packs.append({"id": ident, **{k: pack.get(k) for k in ("name", "version", "page")}, "on": choice is now, "game": choice["version"], "loader": start.loader(choice), "world": best(ident, names), "worlds": len(names)})
+    own = [name for name in folders if (belongs.get(name) or {}).get("id", modpacks.OWN) == modpacks.OWN] or [name for name in folders if not (belongs.get(name) or {}).get("name")]
+    return {"list": sorted(packs, key=lambda pack: (not pack["on"], pack["name"].lower())), "home": best(modpacks.OWN, own)}
+
+
+def own_mods():
+    """The mods that aren't from a modpack, also while one is enabled."""
+    now = setup_now()
+    if not ((now or {}).get("pack") or {}).get("name"):
+        return [{"name": item["info"].get("name") or name, "sha512": item["info"]["sha512"]} for name, item in sorted(installed("mods").items())]
+    folder, choice = os.path.join(SERVER, modpacks.SETS, modpacks.OWN, "mods"), (modpacks.waiting(SERVER, modpacks.OWN) or {}).get("choice")
+    found = []
+    for name in sorted(os.listdir(folder)) if choice and os.path.isdir(folder) else []:
+        if name.removesuffix(OFF).endswith(KINDS["mods"]) and os.path.isfile(os.path.join(folder, name)):
+            said = look(os.path.join(folder, name), start.loader(choice))[0]
+            found.append({"name": said.get("name") or name.removesuffix(OFF), "sha512": said["sha512"]})
     return found
 
 
@@ -901,11 +1038,19 @@ def queue_world(wanted):
         kind = wanted.get("type")
         if kind is not None and kind not in WORLD_TYPES:
             raise Problem("that kind of world isn't one i know", 400)
+        played = wanted.get("version") or (load("setup.json", None) or setup_now() or {}).get("version")
+        if kind and played and compat.newer("1.19", str(played)) is True:
+            kind = OLD_TYPES[kind]
         more = {key: wanted[key] for key in ("hardcore", "structures") if isinstance(wanted.get(key), bool)}
+        no_swap()
         return save("world.json", {"do": "new", "name": name, "seed": seed.strip(), "packs": wanted.get("packs") is not False, **({"type": kind} if kind else {}), **more})
     if name not in world_folders():
         raise Problem("that world isn't here any more", 404)
+    if do == "use" and (modpacks.packs_of(SERVER).get(name) or {}).get("id", modpacks.OWN) != modpacks.ident(setup_now()):
+        return queue_set(name)
     if do == "use":
+        if swapping():
+            clear()
         made, now = (level(name).get("Version") or {}).get("Name"), (load("setup.json", None) or setup_now() or {}).get("version")
         if made and now and compat.newer(str(made), now) is True:
             raise Problem(f"that world was played on minecraft {made}, and it can't go back to {now}.", 422)
@@ -921,6 +1066,125 @@ def queue_world(wanted):
     for end in BESIDE:
         if os.path.isdir(os.path.join(SERVER, name + end)):
             os.rename(os.path.join(SERVER, name + end), os.path.join(folder, name + end))
+    # With the last world of a modpack, its mods go too.
+    belongs = modpacks.packs_of(SERVER)
+    pack = (belongs.get(name) or {}).get("id")
+    if pack and pack != modpacks.ident(setup_now()) and not any(one["id"] == pack for other, one in belongs.items() if other != name and other in world_folders()) and \
+            os.path.isdir(os.path.join(SERVER, modpacks.SETS, pack)):
+        os.rename(os.path.join(SERVER, modpacks.SETS, pack), os.path.join(folder, ".set"))
+
+
+def queue_set(name):
+    """To a world with other mods and maybe another Minecraft: a modpack's, or back to the owner's own."""
+    if load("pending.json", []) or load("setup.json", None) and not swapping():
+        raise Problem("other changes are waiting. restart first, or cancel those.")
+    which = (modpacks.packs_of(SERVER).get(name) or {}).get("id", modpacks.OWN)
+    kept = modpacks.waiting(SERVER, which)
+    if not kept:
+        raise Problem("the mods of that world aren't here any more", 404)
+    choice = kept["choice"]
+    clear()
+    if not os.path.isfile(os.path.join(SERVER, start.jar(choice))):
+        raise Problem("minecraft's files for that world aren't here any more", 422)
+    if choice.get("java") and not start.find_java(choice["java"]):
+        raise Problem(f"that world needs java {choice['java']}, and it isn't installed any more.", 422)
+    save("setup.json", {**choice, "swap": "back"})
+    save("world.json", {"do": "use", "name": name})
+
+
+# ---------- modpacks ----------
+
+def pack_file(*path):
+    return os.path.join(STORE, "pending", "pack", *path)
+
+
+def read_pack():
+    try:
+        return modpacks.read(pack_file("pack.mrpack"))
+    except modpacks.Refused as problem:
+        raise Problem(str(problem), 422)
+
+
+def set_pack(wanted):
+    """Everything of a new modpack is here: it goes in at the restart, with a new world."""
+    pack, name, files = read_pack(), wanted.get("name"), pack_file("files")
+    for file in pack["files"]:
+        if not os.path.isfile(os.path.join(files, file["path"])):
+            raise Problem(f"{file['path']} isn't here yet", 422)
+    modpacks.unpack(pack_file("pack.mrpack"), files)
+    ours = modpacks.belongs(setup_now())
+    folders = [f for f in sorted(os.listdir(files)) if f not in modpacks.FOLDERS]
+    if clash := next((f for f in folders if f not in ours and os.path.lexists(os.path.join(SERVER, f))), None):
+        raise Problem(f"that pack has a folder called {clash}, and your server has one too. the panel leaves yours alone, so this pack can't go in.", 422)
+    launcher, neo = str(wanted.get("launcher")), pack["mode"] == "neoforge"
+    match = start.JARS[pack["mode"]].fullmatch(launcher)
+    if not match or (match[1] != pack["loader"] or start.neoforge_game(match[1]) != pack["game"] if neo else match[1] != pack["game"] or match[2] != pack["loader"]) or not have(launcher):
+        raise Problem("minecraft's files for that pack aren't here", 422)
+    java = which_java(wanted.get("java"), True)
+    base = re.sub(r"[^A-Za-z0-9 ._-]", "", re.sub(r"\s*[\[(].*?[\])]", "", pack["name"])).strip(" ._-")[:30].strip(" ._-") or "modpack"
+    taken = {entry.lower() for entry in os.listdir(SERVER)} | HIDDEN | set(folders) | {"datapacks", "plugins", "config"}
+    world_name = next(n for n in (base, *(f"{base} {i}" for i in range(2, 1000))) if not any(n.lower() + end in taken for end in BESIDE))
+    with open(pack_file("pack.mrpack"), "rb") as f:
+        fingerprint = hashlib.file_digest(f, "sha512").hexdigest()
+    save("setup.json", {"version": pack["game"], "loader": pack["loader"], "launcher": launcher, "mode": pack["mode"], "unlisted": [], "java": java,
+                        "pack": {"id": str(time.time_ns() // 1_000_000), "name": str(name or pack["name"])[:80], "version": pack["version"], "page": str(wanted.get("page") or "")[:200], "folders": folders},
+                        "swap": "new", "print": fingerprint})
+    save("world.json", {"do": "new", "name": world_name, "seed": "", "packs": False})
+
+
+def set_fresh(wanted):
+    """A new world on any Minecraft version, older ones too. Like a modpack's it has its own mods and settings, only it starts with none."""
+    now = setup_now()
+    if not now or now["mode"] == "paper":
+        raise Problem("a paper server only has worlds for its own version.", 422)
+    if load("pending.json", []) or load("setup.json", None) or load("world.json", None):
+        raise Problem("other changes are waiting. restart first, or cancel those.")
+    name, seed, mode, version, launcher = (wanted.get(k) for k in ("name", "seed", "mode", "version", "launcher"))
+    queue_world({**{k: wanted[k] for k in ("type", "hardcore", "structures") if k in wanted}, "do": "new", "name": name, "seed": seed, "packs": False, "version": version})  # it says what's wrong with the name
+    try:
+        if mode not in start.MODES or mode == "paper" or not start.VERSION.fullmatch(str(version)):
+            raise Problem("bad request", 400)
+        choice = {"version": version, "loader": wanted.get("loader") if mode in start.MODDED else None, "launcher": launcher if mode in start.MODDED else None, "mode": mode,
+                  "unlisted": [], "java": which_java(wanted.get("java"), True), "pack": {"id": str(time.time_ns() // 1_000_000), "name": "", "folders": []}, "swap": "new"}
+        match = start.JARS[mode].fullmatch(str(launcher)) if mode in start.MODDED else None
+        right = not match if mode not in start.MODDED else match and (match[1] == choice["loader"] and start.neoforge_game(match[1]) == version if mode == "neoforge" else match.group(1, 2) == (version, choice["loader"]))
+        if not right or not have(start.jar(choice).rpartition("/")[2]):
+            raise Problem("minecraft's files for that version aren't here", 422)
+        os.makedirs(pack_file("files"), mode=0o750, exist_ok=True)
+        save("setup.json", choice)
+    except Exception:
+        clear()
+        raise
+
+
+def swap_sets(setup, going, copy=False):
+    """Minecraft is off, or this is the test's copy. The mods and settings of one world go aside, and the other's come in."""
+    made = going["name"] if going["do"] == "new" else None
+    if made and os.path.lexists(os.path.join(SERVER, made)):
+        raise Problem("there's something with that name already")
+    try:
+        modpacks.change(SERVER, start.current(SERVER), setup, world(), pack_file("files") if setup["swap"] == "new" else None, copy, made)
+        enter_world(going)
+        if made:
+            remember_world(made, setup)
+        choose(setup)
+        modpacks.finish(SERVER)
+    except (OSError, ValueError, shutil.Error, Problem):
+        undo_swap()
+        raise
+
+
+def undo_swap():
+    """After a change of sets that didn't get to its end, also when the power went out: everything is where it was."""
+    if before := modpacks.recover(SERVER, start.current(SERVER)):
+        set_properties({"level-name": before})
+        print("panel: a change to another world didn't finish, so everything was put back", flush=True)
+
+
+def remember_world(name, choice):
+    """A new world belongs to the modpack it was made with."""
+    if choice.get("pack"):
+        modpacks.save(SERVER, {**modpacks.packs_of(SERVER), name: {k: choice["pack"].get(k) for k in ("id", "name", "page", "version")}}, "worlds.json")
 
 
 def restore_world(when, name):
@@ -929,8 +1193,9 @@ def restore_world(when, name):
         raise Problem("that isn't in the trash any more", 404)
     if any(os.path.lexists(os.path.join(SERVER, name + end)) for end in BESIDE):
         raise Problem("there's another world with that name now.")
+    pack = (modpacks.packs_of(SERVER).get(name) or {}).get("id")
     for part in os.listdir(folder):
-        os.rename(os.path.join(folder, part), os.path.join(SERVER, part))
+        os.rename(os.path.join(folder, part), os.path.join(SERVER, modpacks.SETS, pack) if part == ".set" and pack else os.path.join(SERVER, part))
     os.rmdir(folder)
 
 
@@ -987,10 +1252,10 @@ def setup_now():
         return None
 
 
-def java_version():
-    """The Java that minecraft.service uses."""
+def java_version(choice=None):
+    """The Java that this version of the server uses, or that minecraft.service does."""
     try:
-        path = os.path.realpath(start.original()[0][0])
+        path = os.path.realpath(start.java_for(choice))
         if named := re.search(r"/java-(\d+)-openjdk", path):  # Ubuntu's Java 8 has no file that says it
             return int(named[1])
         with open(os.path.join(os.path.dirname(os.path.dirname(path)), "release")) as f:
@@ -1014,8 +1279,12 @@ def mods_after():
 
 
 def check_set(files, setup):
-    mods = [(name, look(path)[1]) for name, path in sorted(files.items()) if os.path.isfile(path)]
-    return compat.problems(mods, setup["version"], setup.get("loader") or "0", java_version())
+    whose = start.loader(setup)
+    mods = [(name, look(path, whose)[1]) for name, path in sorted(files.items()) if os.path.isfile(path)]
+    strangers = [(name, other, mod) for name, mine in mods if not mine for other in compat.LOADERS if other != whose and (mod := compat.scan(files[name], other))]
+    strangers = {name: (other, mod) for name, other, mod in reversed(strangers)}
+    return [{"file": name, "kind": "loader", "id": other, "text": f"{mod['name']} is made for {other}, not for {whose}"} for name, (other, mod) in strangers.items()] + \
+        compat.problems(mods, setup["version"], setup.get("loader") or "0", java_version(setup), whose)
 
 
 def problems():
@@ -1024,10 +1293,10 @@ def problems():
     if not now:
         return []
     after = load("setup.json", None) or now
-    if after["mode"] != "modded":
+    if after["mode"] not in start.MODDED or after.get("swap"):  # a modpack's mods were put together by its maker, and the test start tries them
         return []
     found = check_set(mods_after(), after)
-    if now["mode"] == "modded" and found:
+    if now["mode"] == after["mode"] and found:
         # It runs like this today, so what's already true can't be a real problem.
         today = {name: os.path.join(home("mods"), name) for name, item in installed("mods").items() if item["on"]}
         old = check_set(today, now)
@@ -1046,8 +1315,8 @@ def mark():
 
 
 def server_file(name):
-    """Where a downloaded server file belongs: Fabric's launcher, Paper, or Mojang's own server."""
-    if isinstance(name, str) and (start.LAUNCHER.fullmatch(name) or start.PAPER.fullmatch(name)):
+    """Where a downloaded server file belongs: Fabric's launcher, NeoForge's installer, Paper, or Mojang's own server."""
+    if isinstance(name, str) and any(shape.fullmatch(name) for shape in start.JARS.values()):
         return name
     if isinstance(name, str) and name.endswith("-server.jar") and start.VERSION.fullmatch(name.removesuffix("-server.jar")):
         return os.path.join(".fabric", "server", name)
@@ -1056,7 +1325,7 @@ def server_file(name):
 
 def have(name, sha1=None):
     """Is this server file already here, or waiting?"""
-    for path in (waiting("server", name), os.path.join(SERVER, server_file(name))):
+    for path in (waiting("server", name), os.path.join(STORE, "forge", server_file(name)), os.path.join(SERVER, server_file(name))):
         if os.path.isfile(path):
             if sha1 is None:
                 return True
@@ -1066,37 +1335,58 @@ def have(name, sha1=None):
     return False
 
 
+def which_java(needed, exact=False):
+    """What to write down as the Java for a version: nothing if the usual one will do. A world of its own gets exactly the one its Minecraft
+    is made for, because old mods stop on a newer one."""
+    usual = java_version()
+    if not needed or needed == usual or not exact and needed < (usual or 0):
+        return None
+    if not start.find_java(needed):
+        raise Problem(f"that needs java {needed}, and it isn't here", 422)
+    return needed
+
+
 def set_setup(wanted):
     """Queue another version or mode. The files it needs have to be here already."""
     now = setup_now()
     if not now:
         raise Problem("i can't tell which minecraft version this is, so i won't change it")
+    no_swap()
+    if (now.get("pack") or {}).get("name"):
+        raise Problem("this world is a modpack's, and the pack decides the version. go to a world of your own first.", 422)
     new = {k: wanted.get(k) for k in ("version", "loader", "launcher", "mode", "unlisted")}
     launcher = start.LAUNCHER.fullmatch(new["launcher"] or "")
     if new["mode"] not in start.MODES or not start.VERSION.fullmatch(str(new["version"])):
         raise Problem("bad request", 400)
     if (new["mode"] == "paper") != (now["mode"] == "paper"):
-        raise Problem("a paper server stays a paper server, and a fabric or plain one can't become one: "
+        raise Problem("a paper server stays a paper server, and another one can't become one: "
                       "paper keeps the nether and the end in folders of their own.", 422)
     if new["version"] != now["version"] and compat.newer(new["version"], now["version"]) is not True:
         raise Problem("a world can't go back to an older minecraft version", 422)
     if new["mode"] == "plain" and not start.safe_mode(new["version"]) and compat.newer("1.13", new["version"]) is False:
         raise Problem("minecraft can only leave out datapacks since 1.16. disable them one by one instead.", 422)
-    if (wanted.get("java") or 0) > (java_version() or 0):
-        raise Problem(f"minecraft {new['version']} needs java {wanted['java']}, and this server has java {java_version()}. "
-                      "java has to be updated first.", 422)
+    new["java"] = which_java(max(wanted.get("java") or 0, now.get("java") or 0) if new["version"] == now["version"] else wanted.get("java"), bool(now.get("pack")))
+    new["pack"] = now.get("pack")
     if new["mode"] == "paper":
         paper = start.PAPER.fullmatch(new["launcher"] or "")
         if not paper or paper[1] != new["version"] or not have(new["launcher"]):
             raise Problem("paper's file for that version isn't here", 422)
         new["loader"] = None
+    elif new["mode"] == "neoforge":
+        neo = start.NEOFORGE.fullmatch(new["launcher"] or "")
+        if not neo or neo[1] != new["loader"] or start.neoforge_game(neo[1]) != new["version"] or not have(new["launcher"]):
+            raise Problem("neoforge's files for that version aren't here", 422)
+    elif new["mode"] == "forge":
+        forge = start.FORGE.fullmatch(new["launcher"] or "")
+        if not forge or forge[1] != new["version"] or forge[2] != new["loader"] or not have(new["launcher"]):
+            raise Problem("forge's installer for that version isn't here", 422)
     elif new["mode"] == "modded":
         if not launcher or launcher[1] != new["version"] or launcher[2] != new["loader"] or not have(new["launcher"]):
             raise Problem("fabric's files for that version aren't here", 422)
     elif not have(f"{new['version']}-server.jar"):
         raise Problem("minecraft's files for that version aren't here", 422)
     new["unlisted"] = [str(n)[:100] for n in new["unlisted"] or []][:50]
-    same = all(new[k] == now.get(k) for k in ("version", "mode")) and (new["mode"] not in start.JARS or new["launcher"] == now["launcher"])
+    same = all(new[k] == now.get(k) for k in ("version", "mode", "java")) and (new["mode"] not in start.JARS or new["launcher"] == now["launcher"])
     save("setup.json", None if same else new)
 
 
@@ -1108,7 +1398,8 @@ def clear():
     save("pending.json", [])
     save("setup.json", None)
     save("world.json", None)
-    shutil.rmtree(os.path.join(STORE, "pending", "server"), ignore_errors=True)
+    for folder in ("server", "pack"):
+        shutil.rmtree(os.path.join(STORE, "pending", folder), ignore_errors=True)
 
 
 def restore_trash(kind, ident):
@@ -1188,6 +1479,8 @@ def put_in_server_files(setup):
         shutil.copyfile(os.path.join(folder, name), target + ".new")
         os.replace(target + ".new", target)
     needed = start.jar(setup)
+    if start.FORGE.fullmatch(needed) and not os.path.isfile(os.path.join(SERVER, needed)) and os.path.isfile(os.path.join(STORE, "forge", needed)):
+        shutil.copyfile(os.path.join(STORE, "forge", needed), os.path.join(SERVER, needed))
     if not os.path.isfile(os.path.join(SERVER, needed)):
         raise Problem(f"{needed} is missing")
 
@@ -1197,7 +1490,9 @@ def rehearse():
     setup = load("setup.json", None)
     if setup:
         put_in_server_files(setup)
-    if load("world.json", None):
+    if setup and setup.get("swap"):
+        swap_sets(setup, load("world.json", None), copy=True)
+    elif load("world.json", None):
         enter_world(load("world.json", None))
     for change in sorted(load("pending.json", []), key=lambda c: c["do"] == "add"):
         do, kind, name = change["do"], change["kind"], change["file"]
@@ -1213,11 +1508,18 @@ def rehearse():
         elif do in ("on", "off") and now:
             os.rename(now, live if do == "on" else live + OFF)
     if setup:
-        replace_file(os.path.join(SERVER, start.CHOICE), json.dumps(setup).encode())
+        choose(setup)
+
+
+def choose(setup):
+    replace_file(os.path.join(SERVER, start.CHOICE), json.dumps({k: v for k, v in setup.items() if k not in ("swap", "print")}).encode())
 
 
 def apply():
     """Make the queued changes. One that fails is skipped, and the server still starts."""
+    if os.path.isfile(os.path.join(SERVER, modpacks.SETS, "moving.json")):
+        with Locked():
+            undo_swap()
     setup, going = load("setup.json", None), load("world.json", None)
     if not load("pending.json", []) and not setup and not going:
         return
@@ -1232,7 +1534,12 @@ def apply():
                 put_in_server_files(setup)
                 if os.path.isdir(os.path.join(STORE, "ready")):  # what the test start had to download
                     merge(os.path.join(STORE, "ready"), SERVER)
-            except (OSError, Problem) as error:
+                if setup.get("swap"):
+                    swap_sets(setup, going)
+                    print(f"panel: now the world {going['name']}", flush=True)
+                    save("world.json", None)
+                    going = None
+            except (OSError, ValueError, shutil.Error, Problem, modpacks.Refused) as error:
                 print(f"ERROR: the panel could not switch versions, so nothing was changed: {error}", flush=True)
                 return
         undo = []
@@ -1240,6 +1547,8 @@ def apply():
             before = world()
             try:
                 enter_world(going)
+                if going["do"] == "new":
+                    remember_world(going["name"], start.current(SERVER))
                 undo.append({"do": "world", "name": before})
                 print(f"panel: now the world {going['name']}", flush=True)
                 save("world.json", None)
@@ -1279,11 +1588,11 @@ def apply():
             except (OSError, ValueError) as error:
                 print(f"ERROR: the panel could not remove the settings that go with {ident}: {error}", flush=True)
         if setup:
-            replace_file(os.path.join(SERVER, start.CHOICE), json.dumps(setup).encode())
+            choose(setup)
             print(f"panel: now minecraft {setup['version']}, {setup['mode']}", flush=True)
             undo = []  # going back means restoring the backup
             save("setup.json", None)
-            for name in ("pending/server", "ready"):
+            for name in ("pending/server", "pending/pack", "ready"):
                 shutil.rmtree(os.path.join(STORE, name), ignore_errors=True)
         save("last.json", undo)
         save("pending.json", [])
@@ -1307,6 +1616,9 @@ def handle(request, stream):
         return {"worlds": sum(one["size"] for one in worlds())}
     if op == "players":
         return players()
+    if op == "crash":
+        with Locked():
+            return why_crashed(request.get("lines"), request.get("result"))
     if op == "person":
         return person(request.get("id"))
     if op == "upload":
@@ -1314,6 +1626,15 @@ def handle(request, stream):
                       request.get("sha512"), request.get("replaces"), request.get("sha1"), request.get("sha256"))
     if op == "progress":
         return load("progress.json", {})
+    if op == "pack":
+        return read_pack()
+    if op == "own-mods":
+        return {"mods": own_mods()}
+    if op == "java":  # "exact": a world of its own needs that very one, and otherwise a newer one does too
+        usual = java_version() or 0
+        return {"have": request.get("java") == usual or not request.get("exact") and request.get("java") < usual or bool(start.find_java(request.get("java")))}
+    if op == "forge":
+        return {"files": forge_here(request.get("game"), request.get("loader"))}
     if op == "have":
         return {"have": have(request.get("file"), request.get("sha1"))}
     with Locked():
@@ -1331,6 +1652,14 @@ def handle(request, stream):
             set_setup(request)
         elif op == "world":
             queue_world(request)
+        elif op == "set-pack":
+            set_pack(request)
+        elif op == "set-fresh":
+            set_fresh(request)
+        elif op == "drop-forge":
+            if start.FORGE.fullmatch(str(request.get("file"))):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(STORE, "forge", request["file"]))
         elif op == "clear":
             clear()
         elif op == "allow":
@@ -1349,7 +1678,7 @@ def serve_one(conn):
         try:
             request = json.loads(stream.readline(8_000_000))
             reply = handle(request, stream)
-            if request["op"] not in ("read", "extras", "players", "person", "have", "progress", "memory"):
+            if request["op"] not in ("read", "extras", "players", "person", "have", "progress", "pack", "own-mods", "java", "memory", "crash"):
                 print(request["op"], request.get("kind", ""), request.get("file") or request.get("id") or
                       request.get("path", ""), flush=True)
         except Problem as problem:

@@ -9,7 +9,7 @@
   const NOT_HERE = 'this is a demo, so that isn\'t in here. everything else you press works, and nothing can break.';
   const OWNER = { id: '', name: 'owner', role: 'owner', console: true };
   const servers = {};
-  let tabs, helpers;
+  let tabs, allTabs, helpers;
 
   // ---------- what the panel would know ----------
 
@@ -27,7 +27,8 @@
   const ready = real(new URL('demo.json', base)).then((response) => response.json()).then((all) => {
     const now = Date.now();
     fresh(all, now);
-    tabs = all.minecraft.state.servers;
+    contents = all.packs;
+    tabs = allTabs = all.minecraft.state.servers;
     helpers = [{ id: 'h1', name: 'MossyMo', role: 'moderator', console: false, joined: now - 3 * 86400000, invited: false, expired: false, invite_until: null }];
     for (const id of ['minecraft', 'zomboid']) {
       const { state, players, people, events, history, things } = all[id];
@@ -41,9 +42,8 @@
   const PC = 15.4, ON_ITS_OWN = 1.9;
   const may = (server) => { const gb = server.gb || server.state.memory.limit / 2 ** 30; return (server.id === 'zomboid' ? gb + 2 : gb * 1.1 + .3) * 2 ** 30; };
   function space() {
-    const all = Object.values(servers).map((server) => ({ id: server.id, name: server.state.name, on: server.status !== 'offline', used: server.status !== 'offline' ? server.memory : 0, most: may(server) }));
-    const need = ON_ITS_OWN * 2 ** 30 + all.reduce((sum, one) => sum + one.most, 0);
-    return { total: PC * 2 ** 30, free: (PC - ON_ITS_OWN + .5) * 2 ** 30 - all.reduce((sum, one) => sum + one.used, 0), system: ON_ITS_OWN * 2 ** 30, servers: all, enough: [8, 16, 24, 32, 48, 64].find((gb) => gb * 2 ** 30 * .92 >= need) };
+    const all = Object.values(servers).map((server) => ({ id: server.id, name: server.state.name, on: server.status !== 'offline', used: server.status !== 'offline' ? server.memory : 0, set: server.gb || server.state.memory.limit / 2 ** 30, most: may(server) }));
+    return { total: PC * 2 ** 30, free: (PC - ON_ITS_OWN + .5) * 2 ** 30 - all.reduce((sum, one) => sum + one.used, 0), system: ON_ITS_OWN * 2 ** 30, servers: all };
   }
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
@@ -51,7 +51,7 @@
     return { ...s, game_version: server.id === 'zomboid' ? '42.19' : '26.4.1', servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', server.id === 'minecraft' ? 'updates' : 'workshop'],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
-      memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(PC) - 1, total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
+      memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(server.id === 'zomboid' ? PC - ON_ITS_OWN - 2 : (PC - ON_ITS_OWN - .3) / 1.1), total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
       log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       disk: { ...s.disk, worlds: 9.4e9, backups: Object.values(servers).reduce((all, one) => all + one.state.backups.items.reduce((sum, b) => sum + b.size, 0), 0) },
       job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
@@ -218,14 +218,36 @@
   const configs = { 'config/ferritecore.mixin.properties': '# replace the way blocks look up their neighbors\nreplaceNeighborLookup = true\n# share the shapes of blocks that look the same\ndeduplicateShapes = true\n',
     'config/spark/config.json': '{\n  "backgroundProfiler": false\n}\n' };
   addons.configs = [{ path: 'config/ferritecore.mixin.properties', of: addons.mods[1].file }, { path: 'config/spark/config.json', of: addons.mods[5].file }];
-  const extras = () => ({ ...addons, trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
+  // What's in some real modpacks, from demo.json: {version, game, loader, other, mods: [[name, page, side, version, game if it's another]], mine: {name: how it goes with it}}
+  let contents = {};
+  function packsHere() {
+    const now = addons.setup, all = { ...sets, [now.pack ? now.pack.id : 'own']: { setup: now } }, own = addons.worlds.filter((one) => !one.pack);
+    return { home: (own.find((one) => one.name === 'world') || own[0] || { name: null }).name, list: Object.values(all).map((one) => one.setup).filter((one) => one.pack && one.pack.name).map(({ pack, version: at, mode }) => {
+      const worlds = addons.worlds.filter((one) => one.pack === pack.name);
+      return { ...pack, on: Boolean(now.pack && now.pack.id === pack.id), game: at, loader: { modded: 'fabric' }[mode] || mode, world: (worlds[0] || {}).name, worlds: worlds.length };
+    }).filter((pack) => pack.worlds).sort((a, b) => b.on - a.on || a.name.localeCompare(b.name)) };
+  }
+  function insidePack([id, name]) {
+    const pack = contents[id], own = (addons.setup.pack && sets.own ? sets.own.mods : addons.mods).map((mod) => mod.info.name), side = { p: 'player', s: 'server' };
+    return { id, name, page: packPage(id), version: pack.version, type: 'release', game: pack.game, loader: pack.loader, other: pack.other,
+      mods: pack.mods.map(([title, page, where, number, at = pack.game]) => ({ name: title, version: number, game: at, side: side[where] || 'both', page: page ? 'https://modrinth.com/mod/' + page : null, have: own.includes(title), clash: [] })),
+      mine: own.map((title) => ({ name: title, state: pack.mine[title] || 'fits', with: [] })) };
+  }
+  const extras = () => ({ ...addons, packs: packsHere(), trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
   const drop = (kind, file) => { addons.pending = addons.pending.filter((one) => one.kind !== kind || (one.file !== file && one.replaced !== file)); };
   function goIn() {
+    if (addons.next && addons.next.swap) {  // the mods of one world go aside, and the other's come in
+      const now = addons.setup, { swap, ...to } = addons.next, key = (one) => (one.pack ? one.pack.id : 'own');
+      sets[key(now)] = { mods: addons.mods, datapacks: addons.datapacks, configs: addons.configs, setup: now };
+      const back = sets[key(to)] || { mods: [], datapacks: [], configs: [], setup: to };
+      addons.mods = back.mods.length || swap === 'back' ? back.mods : (to.pack.name ? [...(to.mode === 'modded' ? ['Fabric API', 'Lithium'] : []), 'FerriteCore', 'Architectury', 'JEI', 'Waystones'] : []).map((name) => item(to.pack.id + ' ' + name + '.jar', name, '', { game: to.version }));
+      Object.assign(addons, { datapacks: back.datapacks, configs: back.configs, next: null, setup: back.setup });
+    }
     for (const { do: what, kind, file, replaced, info } of addons.pending) {
       if (kind === 'worlds') {
         for (const world of addons.worlds) world.now = false;
         let world = addons.worlds.find((one) => one.name === file);
-        if (!world) addons.worlds.push(world = { name: file, size: 12000000, version: game, hardcore: false });
+        if (!world) addons.worlds.push(world = { name: file, size: 12000000, version: addons.setup.version, hardcore: false, pack: addons.setup.pack ? addons.setup.pack.name : null });
         Object.assign(world, { now: true, played: Date.now() });
         addons.worlds.sort((a, b) => b.now - a.now);
       } else if (what === 'add') { if (!addons[kind].some((one) => one.file === file)) addons[kind].push(file.startsWith('lithium') ? item(file, 'Lithium', '0.27.2', { game: '26.4' }) : item(file, info?.name || '', '', info && { game: '26.4' })); }
@@ -253,14 +275,66 @@
   const SHELF = [['veinminer', 'VeinMiner', 'Mine a whole vein of ore at once.', 'free', 118000000], ['simple-voice-chat', 'Simple Voice Chat', 'Talk to the players near you.', 'free', 82000000],
     ['biomes-o-plenty', 'Biomes O\' Plenty', 'More than 50 new biomes, with their own trees and flowers.', 'all', 40000000], ['chunky', 'Chunky', 'Makes the land around your spawn ahead of time, so exploring doesn\'t slow the server down.', 'free', 21000000],
     ['worldedit', 'WorldEdit', 'Build and change big things quickly.', 'none', 12000000]];
+  const PACKS = [['cobblemon-fabric', 'Cobblemon Official Modpack [Fabric]', 'The official modpack of the Cobblemon mod, for Fabric!', 11800000, '1.21.1', '1.8.4'], ['better-mc-fabric-bmc2', 'Better MC [FABRIC] - BMC2', 'A Proper Vanilla+ Modpack', 3800000, '1.20.1', 'v40'],
+    ['vanilla-perfected', 'Vanilla Perfected', 'A compilation of Vanilla Plus mods & packs to perfect the Minecraft experience.', 2800000, '26.3', '1.0.0+26.3'], ['create-plus', 'Create+', 'A simple, optimized, Vanilla+ pack, with the special exception of Create.', 1600000, '1.19.2', '1.0.2'],
+    ['better-mc-forge-bmc4', 'Better MC [FORGE] - BMC4', 'Better MC on Forge, with new bosses, dimensions and quests.', 1500000, '1.20.1', 'v59', 'forge', '47.4.10']];
+  const packPage = (id) => 'https://modrinth.com/modpack/' + id, sets = {};
+  // One that was played before, so there's something to enable.
+  const COBBLEMON = { id: 'cobblemon', name: PACKS[0][1], version: PACKS[0][5], page: packPage(PACKS[0][0]) };
+  sets.cobblemon = { mods: ['Architectury', 'Cobblemon', 'Fabric API', 'FerriteCore', 'JEI', 'Lithium'].map((name) => item('cobblemon ' + name + '.jar', name, '', { game: PACKS[0][4] })), datapacks: [], configs: [], setup: { version: PACKS[0][4], mode: 'modded', launcher: 'demo', pack: COBBLEMON } };
+  addons.worlds.push({ name: 'Cobblemon Official Modpack', now: false, size: 640000000, played: Date.now() - 9 * 86400000, version: PACKS[0][4], hardcore: false, pack: COBBLEMON.name });
+  const RELEASES = [game, '26.4', '26.3', '26.2', '26.1.2', '26.1.1', '26.1', '1.21.11', '1.21.10', '1.21.8', '1.21.4', '1.21.1', '1.20.6', '1.20.4', '1.20.1', '1.19.4', '1.19.2', '1.18.2', '1.17.1', '1.16.5', '1.15.2', '1.14.4', '1.12.2', '1.8.9', '1.7.10'];
   function shelf({ kind, text = '', easy }) {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean), file = (id) => id + '.jar';
-    return { game, more: false, items: kind !== 'mods' ? [] : SHELF.filter(([id, name, about, friends]) => words.every((word) => (id + ' ' + name + ' ' + about).toLowerCase().includes(word)) && !(easy && friends === 'all')).map(([id, name, about, friends, downloads]) =>
+    if (kind === 'modpacks') return { game, more: false, items: PACKS.filter(([id, name, about]) => words.every((word) => (id + ' ' + name + ' ' + about).toLowerCase().includes(word))).map(([id, name, about, downloads]) => ({ id, name, about, friends: null, downloads, by: '', picture: false, page: packPage(id), have: false })) };
+    return { game: (addons.next || addons.setup).version, more: false, items: kind !== 'mods' ? [] : SHELF.filter(([id, name, about, friends]) => words.every((word) => (id + ' ' + name + ' ' + about).toLowerCase().includes(word)) && !(easy && friends === 'all')).map(([id, name, about, friends, downloads]) =>
       ({ id, name, about, friends, downloads, by: '', picture: false, page: 'https://modrinth.com/mod/' + id, have: addons.mods.some((one) => one.file === file(id)) || addons.pending.some((one) => one.file === file(id)) })) };
+  }
+  // Forge comes from Forge's own page. Here the button only acts as if you got it there.
+  const gotForge = new Set();
+  let again = null;
+  function needsForge(server, body, forge, wanted, loader = null) {
+    if (!forge || gotForge.has(wanted + (loader || ''))) return false;
+    again = body;
+    begin(server, [['download', 'download what it needs', 2]]);
+    later(1, () => { step(server, 'failed'); Object.assign(server.job, { ended: Date.now(), error: 'this needs forge for minecraft ' + wanted + '. get its installer on forge\'s page first.', forge: { game: wanted, loader } }); });
+    return true;
   }
   function updates(server, body) {
     const { op, hash, mode, version } = body;
     if (op === 'find') return shelf(body);
+    const pack = PACKS.find(([id]) => id === body.id);
+    if (op === 'modpack' && pack) return insidePack(pack);
+    if (op === 'play-modpack' && pack) {
+      if (addons.pending.length || addons.next) refuse('other changes are waiting. restart first, or cancel those.');
+      const base = pack[1].replace(/\s*\[.*?\]/g, '').replace(/[^\w .-]/g, '').trim().slice(0, 30);
+      let name = base;
+      for (let i = 2; addons.worlds.some((one) => one.name === name); i++) name = base + ' ' + i;
+      if (needsForge(server, body, pack[6] === 'forge', pack[4], pack[7])) return extras();
+      begin(server, [['download', 'download what it needs', 5]]);
+      later(5, () => {
+        addons.next = { version: pack[4], mode: pack[6] || 'modded', swap: 'new', pack: { id: name, name: pack[1], version: pack[5], page: packPage(pack[0]) } };
+        addons.pending = [{ do: 'new', kind: 'worlds', file: name }];
+        finish(server, '', 'ready');
+      });
+      return extras();
+    }
+    if (op === 'releases') return { releases: RELEASES };
+    if (op === 'again' && again) return updates(server, again);
+    if (op === 'fresh') {
+      const name = String(body.name || '').trim();
+      if (addons.pending.length || addons.next) refuse('other changes are waiting. restart first, or cancel those.');
+      if (!/^[\w -]{1,40}$/.test(name)) refuse('use letters, numbers, spaces and dashes for the name, at most 40 of them.', 400);
+      if (addons.worlds.some((one) => one.name.toLowerCase() === name.toLowerCase())) refuse('there\'s something with that name already. pick another one.');
+      if (needsForge(server, body, mode === 'forge', version)) return extras();
+      begin(server, [['download', 'download what it needs', 5]]);
+      later(5, () => {
+        addons.next = { version, mode, swap: 'new', pack: { id: name, name: '' } };
+        addons.pending = [{ do: 'new', kind: 'worlds', file: name }];
+        finish(server, '', 'ready');
+      });
+      return extras();
+    }
     if (op === 'take') {
       const one = SHELF.find(([id]) => id === body.id);
       if (!one) refuse('modrinth doesn\'t have that one.', 404);
@@ -275,8 +349,9 @@
       const old = addons.mods.find((one) => one.info.sha512 === hash), file = 'lithium-0.27.2.jar';
       if (old) addons.pending.push({ do: 'remove', kind: 'mods', file: old.file, replaced: file }, { do: 'add', kind: 'mods', file });
     } else if (op === 'prepare' && mode && mode !== 'paper' && !version) {
+      if (needsForge(server, body, mode === 'forge', addons.setup.version)) return extras();
       begin(server, [['download', 'download what it needs', 4]]);
-      later(4, () => { addons.next = mode === addons.setup.mode ? null : { version: game, mode }; finish(server, '', 'ready'); });
+      later(4, () => { addons.next = mode === addons.setup.mode ? null : { version: addons.setup.version, mode }; finish(server, '', 'ready'); });
     } else refuse(NOT_HERE, 403);
     return extras();
   }
@@ -430,10 +505,16 @@
       else {
         if (!/^[\w -]{1,40}$/.test(name)) refuse('use letters, numbers, spaces and dashes for the name, at most 40 of them.', 400);
         if (body.do === 'new' && addons.worlds.some((one) => one.name.toLowerCase() === name.toLowerCase())) refuse('there\'s something with that name already. pick another one.');
+        const there = addons.worlds.find((one) => one.name === name), its = there ? there.pack ?? null : null, mine = addons.setup.pack ? addons.setup.pack.name : null;
+        if (body.do === 'use' && its !== mine) {
+          if (addons.pending.length) refuse('other changes are waiting. restart first, or cancel those.');
+          addons.next = { ...Object.values(sets).find((one) => (one.setup.pack ? one.setup.pack.name : null) === its).setup, swap: 'back' };
+        }
         addons.pending = [...addons.pending.filter((one) => one.kind !== 'worlds'), { do: body.do, kind: 'worlds', file: name }];
       }
     } else if (['on', 'off', 'remove', 'cancel'].includes(op)) {
       const now = kind !== 'worlds' && addons[kind].find((one) => one.file === file);
+      if (kind === 'worlds' && addons.next && addons.next.swap) addons.next = null;
       drop(kind, file);
       if (op !== 'cancel' && !(now && op !== 'remove' && now.on === (op === 'on'))) addons.pending.push({ do: op, kind, file });
     } else if (op === 'clear') Object.assign(addons, { pending: [], next: null });
@@ -529,11 +610,24 @@
 
   const QUIET = { 'two-step': { on: false }, notifications: { key: '', you: '', devices: [] }, pairing: { host: null, setup: '', until: null },
     'panel-update': { current: 'demo', newest: null, checked: null, why: null, error: null, running: false, failed: false, lines: [] } };
+  let hidden = [], removed = [], order = null;
+  const names = {}, inOrder = () => [...allTabs].sort((a, b) => (order ? order.indexOf(a.id) - order.indexOf(b.id) : 0) || a.tab.localeCompare(b.tab));
+  function shelf(body) {
+    if (body.hidden) hidden = body.hidden;
+    if (body.removed) removed = body.removed;
+    if ('order' in body) order = body.order;
+    if ('name' in body) names[body.id] = body.name.trim();
+    allTabs = allTabs.map((one) => ({ id: one.id, game: one.id, tab: names[one.id] || one.id }));
+    for (const one of allTabs) { const { state } = servers[one.id]; state.first ||= state.name; state.name = names[one.id] || state.first; }
+    tabs = inOrder().filter((one) => !hidden.includes(one.id) && !removed.includes(one.id));
+    return { sorted: !order, servers: inOrder().map((one) => ({ ...one, name: servers[one.id].state.name, given: one.id, installed: true, hidden: hidden.includes(one.id), removed: removed.includes(one.id), on: servers[one.id].status !== 'offline' })) };
+  }
   function answer(url, body) {
     const path = url.pathname.split('/api/')[1].split('/'), what = path.pop(), asked = (key) => url.searchParams.get(key) || '';
     if (!path.length && what !== 'state') {
       if (what === 'setup') return { open: false };
       if (what === 'helpers') return access(body || {});
+      if (what === 'servers') return shelf(body || {});
       if (what === 'door') return door(body || {});
       if (what === 'password') refuse(NOT_HERE, 403);
       if (body && body.do && !['status', 'list'].includes(body.do)) refuse(NOT_HERE, 403);
@@ -548,6 +642,7 @@
       if (what === 'search') return { more: false, lines: server.lines.filter((line) => line.text.toLowerCase().includes(asked('q').toLowerCase()) && (asked('in') !== 'chat' || line.chat)).reverse() };
       refuse('not found', 404);
     }
+    if (what === 'upload' && asked('kind') === 'forge') { const wanted = server.job.forge; gotForge.add(wanted.game).add(wanted.game + (wanted.loader || '')); return { ...wanted, loader: wanted.loader || '47.4.10' }; }
     if (what === 'files') return files(server, body);
     if (what === 'far') return anywhere(server, body);
     if (what === 'options') return zomboidOptions(server, body);
@@ -630,10 +725,15 @@
 
   // What only makes sense on a panel of your own isn't on the page. On the website, a line on top says what this is.
   const style = document.createElement('style');
-  style.textContent = '#logout,#alertsLine,#lookBox,#pairBox,#releaseBox,#copyStart{display:none!important}' +
+  style.textContent = '#logout,#outRow,#alertsLine,#lookBox,#pairBox,#releaseBox,#copyStart{display:none!important}' +
     '#demoLine{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 18px;padding:max(8px,env(safe-area-inset-top)) 18px 8px;border-bottom:1px solid rgb(255 138 42/.4);background:rgb(28 18 10);color:var(--soft);font-size:14px;text-align:center}' +
     '#demoLine a{color:var(--ink);line-height:32px;text-underline-offset:3px}';
   document.head.append(style);
+  document.addEventListener('click', (event) => {  // no file to pick here, so it goes on as if you did
+    if (!event.target.closest('#forgeFile')) return;
+    event.stopImmediatePropagation();
+    giveForge(new File([''], 'forge-installer.jar'));
+  }, true);
   const home = document.currentScript.dataset.home;
   if (home) {
     const line = document.createElement('div'), link = document.createElement('a');

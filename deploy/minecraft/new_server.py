@@ -13,9 +13,9 @@ after it has made the user and the folder; nothing here needs root, so the tests
       for a server copied into BASE/server: download checked files for its version and kind, turn on its console
       for the panel, and write everything around it. Its world, settings, mods and plugins stay as they are
 
-MODE is "modded" (Fabric, so mods work), "datapacks" (Mojang's server as it comes) or "paper" (Paper, so plugins
-work). The panel can switch between the first two later, and between versions; a Paper server stays one. Every file
-from Mojang and Paper is checked against its fingerprint. A folder that already has a server in it is never touched.
+MODE is "modded" (Fabric, so mods work), "neoforge" (NeoForge, for its mods), "datapacks" (Mojang's server as it comes) or "paper" (Paper, so plugins
+work). The panel can switch between the first three later, and between versions; a Paper server stays one. Every file
+from Mojang, NeoForge and Paper is checked against its fingerprint. A folder that already has a server in it is never touched.
 """
 import gzip
 import hashlib
@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "app"))
 import updates  # noqa: E402  the panel's own way of asking Mojang and Fabric
 from start import vanilla_jar  # noqa: E402
 
-MODES = ("modded", "datapacks", "paper")
+MODES = ("modded", "neoforge", "datapacks", "paper")
 MEMORY = re.compile(r"[1-9][0-9]{0,2}[MG]")
 NAME = re.compile(r"[^\x00-\x1f\\]{1,59}")
 
@@ -42,6 +42,8 @@ NAME = re.compile(r"[^\x00-\x1f\\]{1,59}")
 def version_info(version, mode="modded"):
     if mode == "paper":  # Paper's newest stable build. The newest Minecraft is often a little ahead of it.
         return updates.paper(None if version == "latest" else version)
+    if mode == "neoforge":
+        return updates.neoforge(None if version == "latest" else version)
     return updates.versions(None if version == "latest" else version)
 
 
@@ -63,6 +65,19 @@ def fetch(url, path, size=None, sha1=None, sha256=None):
         os.unlink(part)
         raise SystemExit(f"the download from {url} didn't match its fingerprint. Nothing was kept, so run this again.")
     os.replace(part, path)
+
+
+def fetch_neoforge(server, info):
+    """NeoForge's installer. start.py runs it before the first start, and it gets the rest."""
+    print(f"Downloading NeoForge {info['loader']}.", flush=True)
+    url = f"{updates.NEOFORGE}/{info['loader']}/{info['file']}"
+    try:
+        with updates.web.open(urllib.request.Request(url + ".sha256", headers={"User-Agent": updates.HEADERS["User-Agent"]}), timeout=30) as reply:
+            sha256 = reply.read(200).decode("ascii", "replace").strip()
+    except OSError as error:
+        raise SystemExit(f"NeoForge's fingerprint couldn't be read: {error}")
+    fetch(url, os.path.join(server, info["file"]), sha256=sha256)
+    return {"version": info["game"], "loader": info["loader"], "launcher": info["file"], "mode": "neoforge"}
 
 
 def write(path, text, mode=0o640):
@@ -92,6 +107,12 @@ def make(base, version, mode, memory, java, game_port, rcon_port, name, user, un
     version = info["game"]
     if mode == "paper":
         return make_paper(base, server, info, memory, java, game_port, rcon_port, name, user, unit_out)
+    if mode == "neoforge":
+        for folder in (server, os.path.join(server, "mods"), os.path.join(base, "tools", "mcrcon"), os.path.join(base, "backups")):
+            os.makedirs(folder, mode=0o750, exist_ok=True)
+        write(os.path.join(server, ".classypanel.json"), json.dumps(fetch_neoforge(server, info)) + "\n")
+        surroundings(base, server, info["file"], memory, java, game_port, rcon_port, name, user, unit_out)
+        return print(json.dumps({"version": version, "java": info["java"], "mode": mode}))
     if mode == "modded" and not info["loader"]:
         raise SystemExit(f"Fabric doesn't support Minecraft {version} yet, so mods can't run on it. "
                          "Choose plain Minecraft, or an older version.")
@@ -237,12 +258,14 @@ def look(server):
     names = set(os.listdir(server))
     jars = sorted(n for n in names if n.endswith(".jar") and os.path.isfile(os.path.join(server, n)))
     low = " ".join(jars).lower()
-    if "forge" in low or os.path.isdir(os.path.join(server, "libraries", "net", "minecraftforge")) or \
-            os.path.isdir(os.path.join(server, "libraries", "net", "neoforged")):
-        raise SystemExit("This is a Forge or NeoForge server. classypanel runs Fabric, Paper and Mojang's own server, not Forge yet.")
+    neoforge = "neoforge" in low or os.path.isdir(os.path.join(server, "libraries", "net", "neoforged", "neoforge"))
+    if not neoforge and ("forge" in low or os.path.isdir(os.path.join(server, "libraries", "net", "minecraftforge"))):
+        raise SystemExit("This is a Forge server. classypanel runs Fabric, NeoForge, Paper and Mojang's own server, not Forge.")
     if "quilt" in low:
-        raise SystemExit("This is a Quilt server. classypanel runs Fabric, Paper and Mojang's own server, not Quilt yet.")
-    if re.search(r"\b(paper|purpur|spigot|craftbukkit|bukkit|pufferfish|folia)", low) or {"bukkit.yml", "spigot.yml"} & names or \
+        raise SystemExit("This is a Quilt server. classypanel runs Fabric, NeoForge, Paper and Mojang's own server, not Quilt.")
+    if neoforge:
+        mode = "neoforge"
+    elif re.search(r"\b(paper|purpur|spigot|craftbukkit|bukkit|pufferfish|folia)", low) or {"bukkit.yml", "spigot.yml"} & names or \
             os.path.isfile(os.path.join(server, "config", "paper-global.yml")):
         mode = "paper"  # Paper runs Spigot and Bukkit plugins, and keeps the nether and the end where they do
     elif "fabric" in low or ".fabric" in names or any(n.endswith(".jar") for n in listing(os.path.join(server, "mods"))):
@@ -321,6 +344,8 @@ def adopt(base, version, mode, memory, java, game_port, rcon_port, user, unit_ou
         if not os.path.exists(os.path.join(server, info["file"])):
             fetch(info["url"], os.path.join(server, info["file"]), info["size"], sha256=info["sha256"])
         start, choice = info["file"], {"version": version, "loader": None, "launcher": info["file"], "mode": "paper"}
+    elif mode == "neoforge":
+        start, choice = info["file"], fetch_neoforge(server, info)
     else:
         if mode == "modded" and not info["loader"]:
             raise SystemExit(f"Fabric doesn't support Minecraft {version}, which this world is on. "

@@ -1,5 +1,28 @@
 # Patch notes
 
+## 2.7.0: Any version, any mods (2026-12-28)
+- Added: a new world can be on any version of minecraft, back to 1.7.2. It gets its own mods and settings and the right java, and the world you have keeps its own. You can switch between them any time.
+- Added: modpacks, in a section of their own. You see which one is enabled, and press "enable" or "disable" to change that. Each has its own world, so they can't clash with each other or with your mods, and your own world and mods wait for you.
+- Added: the arrow on a modpack opens its list of mods, with the version of each and the game it is for, and how your own mods go with it: which are in it too, which aren't compatible, and which aren't made for its version.
+- Added: forge. Its makers ask programs not to download it, so the panel opens forge's page for you. You give it the file you get there, and the rest goes by itself.
+- Added: when a mod needs a newer java, one press gets it.
+- Added: neoforge, for the mods that are only made for that. Pick it when you build a server, or under "change" on the game page.
+- Added: when you switch between fabric and neoforge, every mod gets its file for the other one. The few without one are disabled, and you see which before anything changes.
+- Added: when a server crashes, the overview says why in plain words, and offers what helps, like disabling the mod it came from.
+- Added: "invite friends" on the players page has everything someone needs to come and play, with a message ready to paste. It replaces "how to join", so the whitelist is right next to the players. If your internet provider is what keeps friends out, it says what you can do about it.
+- Added: the icon at the top right manages your servers. Drag them into order, rename them, hide the ones you don't use, or add one. A hidden server keeps running if it's on. The × takes a server off the list: its files, worlds and backups stay, and "add" brings it back.
+- Added: a new panel first asks which game you want.
+- Changed: the server memory page is a lot simpler. Every server has its own line of blocks, 1 gb each, and so does what's free to allocate. You press − or +, and one sentence says what that amount is good for. It stops at what your pc can really give, and it says when two servers can't be on at the same time.
+- Changed: on a phone, performance, memory, players and disk are four cards too, two by two. Press players or disk to see more.
+- Changed: on a phone, "sign out" is at the bottom of settings.
+- Improved: a long list of disabled mods has thinner rows, and shows ten at first.
+- Improved: "add mods" and the check before a restart know which of the two your server runs. A mod for the wrong one says so.
+- Improved: the pictures on the overview move smoothly when a number changes, and "last 24 hours" stays in place.
+- Improved: every amount under "disk used" says gb or mb.
+- Improved: the first install checks the signature of the release, like updates do.
+- Improved: the eye in the password box matches the other icons.
+- Fixed: the players menu says "op", "deop" and "remove" again.
+
 ## 2.6.0: Easier on the eyes (2026-12-28)
 - Changed: on a computer, performance, memory, players and disk each have a card of their own on the overview, with wider bars and graphs. They were in one line, and ran into each other. "last 24 hours" is above them.
 - Changed: logs on the overview are called history.

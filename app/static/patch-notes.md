@@ -1,5 +1,12 @@
 # Patch notes
 
+## 2.4.4: Memory you can trust (2026-12-28)
+- Changed: server memory on the overview is about what you set. 4 gb is 4 blocks, for both games, and what's filled is how much of that the game itself uses. Before, it also counted what running the game takes on top, so it looked fuller than it was. The graph of the last 24 hours starts again with this number, so it's back after a day.
+- Added: when performance, server memory or the disk gets close to its limit, the end of its row turns orange, and a line says what helps. For memory that's only when the game really needs nearly all of it, not when it's full for a moment.
+- Improved: where you set the memory, it says how much running the game takes on top of that.
+- Fixed: with a zomboid server on, the picture of this pc's memory counted part of it twice, so another server could seem not to fit.
+- Changed: opening the app always starts with how it is now, not with the last 24 hours.
+
 ## 2.4.3: Also while it's off (2026-12-28)
 - Fixed: server memory on the overview was an empty space while a server is off, and always for zomboid. Now you see its blocks, like the other rows.
 - Improved: server memory for zomboid also says how much it may use and how much is free, counted with what running the game takes besides.

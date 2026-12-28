@@ -761,10 +761,12 @@ function draw(data) {
     if (view === 'players') loadPeople();
   }
   const m = data.memory;
-  setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
+  // Some start commands keep Java from saying what the game itself uses. Then it's what all of it takes, and that isn't a part of what was set.
+  const early = m.used && !m.own && data.status === 'starting';
+  setText('memory', !m.used ? 'not running' : early ? 'measuring' : gb(m.used) + (m.own && m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
   if (dayOf !== data.id) { dayOf = data.id; for (const what of Object.keys(lately)) $(what + 'Graph').hidden = true; $('dayRow').hidden = true; $('dayRow').classList.remove('says'); drawDay(); }  // the other server's day
   drawPlayersBar(online ? data.players : null);
-  drawMemoryBar(m);
+  drawMemoryBar(early ? { ...m, used: null } : m);
   drawDisk(data.disk);
   $('backups').hidden = !data.backups;
   if (logsFor !== data.id) { logsFor = data.id; loadLogs(true); }
@@ -1028,13 +1030,13 @@ function drawMemory(m) {
   const pick = $('memoryPick');
   setText('memorySum', m.chosen + ' gb.');
   setText('memoryFor', last.name);
-  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - (last.id === 'zomboid' ? onTop(0) : 0) - m.chosen) < 0.06;
+  $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / 2 ** 30 - m.chosen) < 0.06;
   if (partShown === 'memory') { drawSpace(); drawGuide(m); }
   if (pick === document.activeElement || pick.disabled) return;  // not while it's being picked or saved
   const choices = [...new Set([...Array.from({ length: Math.max(0, m.most - m.least + 1) }, (_, i) => m.least + i), m.chosen])].sort((a, b) => a - b);
   if ([...pick.options].map((o) => o.value).join() !== choices.join()) pick.replaceChildren(...choices.map((n) => new Option(n + ' gb', String(n))));
   pick.value = String(m.chosen);
-  const more = 'running it takes about ' + +onTop(m.chosen).toFixed(1) + ' gb more', left = Math.max(0, m.total - m.chosen - onTop(m.chosen));
+  const more = 'running ' + (last.id === 'zomboid' ? 'zomboid' : 'minecraft') + ' takes about ' + +onTop(m.chosen).toFixed(1) + ' gb on top of that', left = Math.max(0, m.total - m.chosen - onTop(m.chosen));
   setText('memoryNote', 'the most the game can use. ' + more + (m.chosen > m.total * .75 ? ', and that leaves ' + +left.toFixed(1) + ' gb for the rest of this pc. it can get slow if that\'s not enough.' : '.'));
 }
 // Another game is on, and this one doesn't fit next to it.
@@ -1160,7 +1162,12 @@ function drawDisk(d) {
   if (key === diskShown) return;
   diskShown = key;
   $('diskBar').hidden = !parts.length;
-  $('diskBar').replaceChildren(make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), roomBar(parts, d.total, 'what fills the disk', big));
+  const box = roomBar(parts, d.total, 'what fills the disk', big);
+  if (low) {  // the end of what's used is orange, whatever it is
+    let at = 0;
+    box.firstElementChild.replaceWith(stripOf(parts.flatMap((part) => { const from = at, to = at += part.size / d.total, cut = Math.max(from, Math.min(to, NEAR)); return [[part.kind, cut - from], ['near', to - cut]]; })));
+  }
+  $('diskBar').replaceChildren(make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), box, ...(low ? [make('p', 'long', 'delete old backups to make room.')] : []));
   for (const row of $('diskBar').querySelectorAll('.strip')) fitted(row);
 }
 // What each kind of server is for, and what the version box means for it.
@@ -2478,7 +2485,8 @@ function drawHistory(points, every) {
   // A number the panel only just started to keep, like performance since 2.4.1, waits until it covers the same time as the others.
   const all = (i) => (covers >= 7200 && end - from((p) => p.length > i) >= covers * .9 ? points.filter((p) => p[0] >= end - covers).map((p) => [p[0], p[i] ?? null]) : []);
   hourly($('playersGraph'), all(2), last.players ? last.players.max : seats[last.id] || 20, every);
-  graph($('memoryGraph'), all(1), every, (most) => Math.max(Math.ceil(most / 2 ** 30) * 2 ** 30, limit || 0), (n) => gb(n) + ' gb');
+  // The game's own part, which the panel keeps since 2.4.4. Before that, and when Java doesn't say, it's what all of it takes.
+  graph($('memoryGraph'), all(points.some((p) => p[4] != null) ? 4 : 1), every, (most) => Math.max(Math.ceil(most / 2 ** 30) * 2 ** 30, limit || 0), (n) => gb(n) + ' gb');
   graph($('paceGraph'), all(3), every, () => 1, share, true);
   $('dayFlip').firstElementChild.textContent = 'last ' + (covers >= 7200 ? Math.round(covers / 3600) : 24) + ' hours';
   $('dayRow').hidden = false;
@@ -2494,11 +2502,12 @@ function notYet() {
 // how the last day went, in the same place. What has nothing to show there stays exactly as it is, and so does the disk.
 const lately = { players: '', memory: '', pace: '' };  // what's drawn
 let dayOf = '';
-function drawNow(what, used, limit, note = '', instead = '') {
-  const full = used && limit ? Math.min(1, used / limit) : 0, key = [limit, what === 'players' ? used : Math.round(full * 200), note, instead].join();
+function drawNow(what, used, limit, note = '', instead = '', near = false) {  // "near" its limit: the end of it is orange, and "instead" says what to do
+  const full = used && limit ? Math.min(1, used / limit) : 0, key = [limit, what === 'players' ? used : Math.round(full * 200), note, instead, near].join();
+  $(what + 'Cell').classList.toggle('near', near);
   if (key === lately[what]) return;
   lately[what] = key;
-  $(what + 'Bar').replaceChildren(...(note ? [make('small', '', note)] : []), ...(!limit ? [] : [fitted(marksOf(what, used || 0, limit))]), ...(instead ? [make('p', 'long', instead)] : []));
+  $(what + 'Bar').replaceChildren(...(note ? [make('small', near ? 'low' : '', note)] : []), ...(!limit ? [] : [fitted(marksOf(what, used || 0, limit, near))]), ...(instead ? [make('p', 'long', instead)] : []));
 }
 // The names of who's on are folded away under how many there are. It stays how you left it on this device.
 let someHere = false;
@@ -2545,7 +2554,7 @@ window.addEventListener('resize', () => { for (const row of $('activity').queryS
 const fitted = (row) => { fits.observe(row); return row; };
 // Marks in a row, so a value has a shape of its own: a block for each gb of memory, a pill for each place on the server, and the lines of a
 // meter for how hard it works.
-function marksOf(what, used, limit) {
+function marksOf(what, used, limit, near) {
   const row = make('div', 'strip marks'), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
   row.setAttribute('aria-hidden', 'true');
   row.append(svg);
@@ -2566,7 +2575,7 @@ function marksOf(what, used, limit) {
       const each = (full + gap * dot) / all;
       return svg.replaceChildren(...Array.from({ length: count }, (_, i) => {
         const whole = Math.min(1, all - i), long = Math.max(2, each * whole - gap * dot), part = Math.max(0, Math.min(1, (filled - i) / whole));
-        return [mark('free', i * each, long, 9, 2.5), ...(part ? [mark('one', i * each, Math.max(2, long * part), 9, 2.5)] : [])];
+        return [mark('free', i * each, long, 9, 2.5), ...(part ? [mark(near && (i / all >= .74 || filled <= i + whole) ? 'one near' : 'one', i * each, Math.max(2, long * part), 9, 2.5)] : [])];
       }).flat());
     }
     let many, lit, long, step, tall;
@@ -2587,12 +2596,15 @@ function marksOf(what, used, limit) {
       long = (full - gap * (many - 1)) / many; step = long + gap; tall = Math.min(6, Math.max(long, 3));
       lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, Math.ceil(used / every))) : 0;
     }
-    svg.replaceChildren(...Array.from({ length: many }, (_, i) => mark(i < lit ? 'one' : 'free', i * step, long, tall, tall / 2)));
+    svg.replaceChildren(...Array.from({ length: many }, (_, i) => mark(i >= lit ? 'free' : near && i >= Math.min(many * NEAR, lit * .85) ? 'one near' : 'one', i * step, long, tall, tall / 2)));
   });
   return row;
 }
+let dayOpen = false;  // opening the app always starts with now, also when it only waited in the background
+document.addEventListener('visibilitychange', () => { if (document.hidden && dayOpen) { dayOpen = false; drawDay(); } });
+localStorage.removeItem('lastDay');  // where it was kept before 2.4.4
 function drawDay() {
-  const some = Object.keys(lately).filter((what) => !$(what + 'Graph').hidden), open = localStorage.getItem('lastDay') === 'yes';
+  const some = Object.keys(lately).filter((what) => !$(what + 'Graph').hidden), open = dayOpen;
   for (const what of Object.keys(lately)) $(what + 'Cell').classList.toggle('open', open && some.includes(what));
   $('dayRow').classList.toggle('soon', !some.length);
   if (some.length) $('dayRow').classList.remove('says');
@@ -2607,13 +2619,19 @@ $('dayFlip').onclick = () => {
     dayTimer = setTimeout(() => { $('dayRow').classList.remove('says'); dayTimer = setTimeout(() => { $('daySays').textContent = ''; }, 300); }, 4000);
     return;
   }
-  if (localStorage.getItem('lastDay') === 'yes') localStorage.removeItem('lastDay'); else localStorage.setItem('lastDay', 'yes');
+  dayOpen = !dayOpen;
   clearTimeout(dayTimer);
   $('activity').classList.toggle('turning', !calm.matches);
   dayTimer = setTimeout(() => $('activity').classList.remove('turning'), 400);
   drawDay();
 };
-const drawMemoryBar = (m) => drawNow('memory', m.used, m.limit, m.used && m.limit ? gb(Math.max(0, m.limit - m.used)) + ' gb free' : '');
+const NEAR = .8;  // from here on it's orange, once it's a warning
+// A game that uses nearly all of its memory for a moment is fine. "short" is when it stays that way: see Shortage in panel.py.
+function drawMemoryBar(m) {
+  const more = !owner() ? 'ask the owner to give it more.' : m.chosen < m.most ? 'give it more in the settings.' : 'this pc has no more to give, but fewer mods help.';
+  drawNow('memory', m.used, m.limit, !m.used || !m.limit ? '' : m.own ? gb(Math.max(0, m.limit - m.used)) + ' gb free' : 'with what java takes',
+    !m.used || !m.short ? '' : (m.short === 'full' ? 'too little for this game, so it may lag or stop. ' : 'the game needs nearly all of it. ') + more, Boolean(m.used && m.short));
+}
 const seats = {};  // while it's off, as many as there were
 function drawPlayersBar(p) {
   if (p && p.max) seats[last.id] = p.max;
@@ -2735,6 +2753,19 @@ function soften(piece) {
   });
   soft.forEach((value, i) => { piece[i][1] = value; });
 }
+// The ink for a line whose end is near its limit: orange up there, and as always under it. It's there all the time, and .near in the styles uses it.
+function nearInk(id, svg) {
+  const NS = 'http://www.w3.org/2000/svg', ink = document.createElementNS(NS, 'linearGradient');
+  for (const [name, value] of Object.entries({ id, gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: 0, y2: 40 })) ink.setAttribute(name, value);
+  for (const [name, at] of [['hot', 1 - NEAR - .02], ['cool', 1 - NEAR + .02]]) {
+    const stop = document.createElementNS(NS, 'stop');
+    stop.setAttribute('class', name);
+    stop.setAttribute('offset', at);
+    ink.append(stop);
+  }
+  svg.style.setProperty('--near', `url(#${id})`);
+  return ink;
+}
 // A small line next to a number, with a dot at the peak. Pointing at it, or the arrow keys, says what it was at that moment.
 function graph(box, points, every, top, say, calmer = false) {
   const known = points.filter(([, value]) => value !== null);
@@ -2757,6 +2788,7 @@ function graph(box, points, every, top, say, calmer = false) {
   const line = (piece) => piece.map(([a, b], i) => (i ? 'L' : 'M') + a.toFixed(2) + ' ' + b.toFixed(1)).join('');
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 100 40');
+  svg.append(nearInk(box.id + 'Near', svg));
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-hidden', 'true');
   for (const piece of pieces) for (const [className, d] of [['area', line(piece) + 'V40H' + piece[0][0].toFixed(2) + 'Z'], ['line', line(piece)]]) {
@@ -2795,7 +2827,9 @@ function drawPace(data) {
   const pace = data.status === 'online' && data.pace, [color, text] = pace ? PACE[pace.word] : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
   if ($('pace').textContent !== text) $('pace').replaceChildren(make('i', 'dot ' + color), text);
   const load = pace ? pace.load : null;
-  drawNow('pace', load, text === 'unknown' ? 0 : 1, load === null ? '' : 'at ' + share(load) + ' of its limit', pace && pace.word === 'slow' ? 'the game can\'t keep up, so players may notice lag.' : '');
+  const slow = pace && pace.word === 'slow', near = Boolean(pace && (slow || pace.close));
+  drawNow('pace', load, text === 'unknown' ? 0 : 1, load === null ? '' : 'at ' + share(load) + ' of its limit', !near ? '' :
+    (slow ? 'the game can\'t keep up, so it may lag. ' : 'any busier and it may lag. ') + (data.id === 'zomboid' ? 'fewer zombies often help.' : 'a lower view distance often helps.'), near);
 }
 
 // ---------- the logs on the settings page ----------

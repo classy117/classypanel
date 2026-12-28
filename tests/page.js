@@ -608,12 +608,28 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   const blocks = (used, limit) => { const row = marksOf('memory', used * G, limit * G); marks.get(row)(141, 1); const all = [...row.querySelectorAll('rect')], of = (name) => all.filter((one) => one.getAttribute('class') === name); return [of('free').length, of('one').length, Math.round(all.filter((one) => one.getAttribute('class') === 'free').reduce((most, one) => Math.max(most, Number(one.getAttribute('x')) + Number(one.getAttribute('width'))), 0))]; };
   assert.deepEqual([[2.9, 5], [0, 5], [5, 5], [6, 5], [4.6, 8], [9.1, 16], [18, 32], [.4, .5], [3, 4.5], [2.9, 5.04]].map((one) => blocks(...one)), [[5, 3, 141], [5, 0, 141], [5, 5, 141], [5, 5, 141], [8, 5, 141], [8, 5, 141], [8, 5, 141], [1, 1, 141], [5, 3, 141], [5, 3, 141]]);
 
+  // Close to a limit: the end of the strip turns orange, and a line says what to do. Until then nothing changes.
+  const hot = (...args) => { const row = marksOf(...args); marks.get(row)(141, 1); const of = (name) => row.querySelectorAll('rect').filter((one) => one.getAttribute('class') === name).length; return [of('one'), of('one near')]; };
+  assert.deepEqual([hot('memory', 3.9 * G, 4 * G, false), hot('memory', 3.9 * G, 4 * G, true), hot('memory', 7.5 * G, 8 * G, true), hot('memory', .95 * G, G, true)], [[4, 0], [3, 1], [6, 2], [0, 1]]);
+  assert.equal(hot('pace', .9, 1, false)[1], 0); assert.ok(hot('pace', .9, 1, true)[1] > 0); assert.ok(hot('pace', .3, 1, true)[1] > 0, 'also when only the game says that it is behind');
+  const long = (what) => $(what + 'Bar').querySelector('.long')?.textContent || '', mem = (more) => drawMemoryBar({ used: 3.9 * G, limit: 4 * G, own: true, chosen: 4, most: 7, short: null, ...more });
+  mem(); assert.deepEqual([long('memory'), $('memoryCell').classList.contains('near')], ['', false], 'nearly full for a moment is fine');
+  const am = last.me; last.me = { role: 'moderator' }; mem({ short: 'close' }); assert.match(long('memory'), /ask the owner to give it more/); last.me = { role: 'owner' };
+  mem({ short: 'close' }); assert.match(long('memory'), /^the game needs nearly all of it. give it more in the settings/); assert.equal($('memoryCell').classList.contains('near'), true);
+  mem({ short: 'full', chosen: 7 }); assert.match(long('memory'), /^too little for this game.*no more to give/); last.me = am;
+  mem({ own: false }); assert.equal($('memoryBar').querySelector('small').textContent, 'with what java takes');
+  mem({ used: null, short: 'full' }); assert.deepEqual([long('memory'), $('memoryCell').classList.contains('near')], ['', false], 'off');
+  const paced = (word, close, load) => drawPace({ id: last.id, status: 'online', pace: { word, close, load } });
+  paced('busy', false, .8); assert.equal(long('pace'), ''); paced('busy', true, .9); assert.match(long('pace'), /^any busier and it may lag/); paced('slow', true, 1); assert.match(long('pace'), /can't keep up/); paced('smooth', false, .2);
+  const filled = (free) => { drawDisk({ total: 100 * G, used: (100 - free) * G, free: free * G, worlds: 20 * G, backups: 30 * G }); return [$('diskBar').querySelectorAll('i.near').length > 0, long('disk')]; };
+  assert.deepEqual([filled(11), filled(5)], [[false, ''], [true, 'delete old backups to make room.']]);
+
   // A new server has no last day: nothing to press for two hours, then graphs that are full with what there is.
   const past = (minutes, load = () => .2, know = () => 3 * G) => Array.from({ length: minutes / 5 + 1 }, (_, i) => { const ago = minutes - i * 5, p = [Date.now() / 1000 - ago * 60, know(ago), know(ago) === null ? null : 1]; if (load(ago) !== undefined) p.push(load(ago)); return p; });
   const dayShown = () => [$('dayRow').classList.contains('soon') ? '' : $('dayFlip').firstElementChild.textContent, ...['players', 'memory', 'pace'].map((what) => !$(what + 'Graph').hidden)], noDay = ['', false, false, false], said = () => { $('dayFlip').click(); return $('dayRow').classList.contains('says') && $('daySays').textContent; };
   drawHistory([], 300); assert.deepEqual([dayShown(), said()], [noDay, 'still collecting, 2 hours to go']);
   drawHistory(past(20), 300); assert.deepEqual(dayShown(), noDay, 'a dot in an empty box says nothing');
-  assert.deepEqual([said(), localStorage.getItem('lastDay'), $('activity').classList.contains('day')], ['still collecting, 2 hours to go', null, false], 'nothing moves');
+  assert.deepEqual([said(), dayOpen, $('activity').classList.contains('day')], ['still collecting, 2 hours to go', false, false], 'nothing moves');
   drawHistory(past(60), 300); assert.equal(said(), 'still collecting, an hour to go');
   drawHistory(past(90), 300); assert.equal(said(), 'still collecting, 40 minutes to go');
   last.status = 'offline'; assert.equal(said(), 'server has to be online for at least 2 hours'); last.status = 'online';
@@ -622,10 +638,13 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.match($('memoryGraph').querySelector('.line').getAttribute('d'), /^M0.00 .*L100.00 /, 'the line is as wide as the graph');
   drawHistory(past(300), 300); assert.equal(dayShown()[0], 'last 5 hours');
   drawHistory(past(1435, (ago) => (ago < 180 ? .2 : undefined)), 300); assert.deepEqual(dayShown(), ['last 24 hours', true, true, false], 'performance waits until it has the whole day');
-  localStorage.setItem('lastDay', 'yes'); drawDay(); assert.deepEqual([$('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, false]);
-  drawHistory(past(20), 300); assert.deepEqual([dayShown(), $('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [noDay, false, false]); localStorage.removeItem('lastDay');
+  dayOpen = true; drawDay(); assert.deepEqual([$('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, false]);
+  drawHistory(past(20), 300); assert.deepEqual([dayShown(), $('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [noDay, false, false]); dayOpen = false;
   drawHistory(past(1435, () => .2, (ago) => (ago < 240 ? 3 * G : null)), 300); assert.equal(dayShown()[0], 'last 4 hours', 'the panel was there long before the game');
   drawHistory(past(1435, () => .2, (ago) => (ago < 1000 ? 3 * G : null)), 300); assert.equal(dayShown()[0], 'last 24 hours', 'off for the night');
+
+  // Coming back to the app is always about now, also when it only waited in the background.
+  dayOpen = true; drawDay(); document.hidden = true; document.fire('visibilitychange'); assert.deepEqual([dayOpen, $('activity').classList.contains('day')], [false, false]); document.hidden = false;
 
   // Who's on is folded under how many, and stays how you left it.
   drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), true); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), false);

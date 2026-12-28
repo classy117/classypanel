@@ -609,6 +609,28 @@ def process_memory(pid):
     return used, limit
 
 
+class Shortage:
+    """Whether a game has enough memory. Java only cleans up when it has to, so a game that's nearly at its limit for a moment is fine. It's
+    short when that much is still in use after every time, for ten minutes."""
+    LONG = 600
+
+    def __init__(self):
+        self.pid, self.seen = None, []
+
+    def add(self, pid, own, now):
+        if pid != self.pid or not own:
+            self.pid, self.seen = pid, []
+        if own:
+            old = [one for one in self.seen if one[0] <= now - self.LONG][-1:]  # the last one from before then, to know that it's been that long
+            self.seen = old + [one for one in self.seen if one[0] > now - self.LONG] + [(now, own["used"] / own["most"])]
+
+    def word(self):
+        if not self.seen or self.seen[-1][0] - self.seen[0][0] < self.LONG:
+            return None
+        least = min(part for _, part in self.seen)
+        return "full" if least >= 0.95 else "close" if least >= 0.85 else None
+
+
 class Pace:
     """How busy the game is, from 0 to 1. Minecraft does nearly everything in one thread, 20 times a second, so when that thread is
     working all the time, the game can't keep up. Asking the game itself would leave lines in its log every time. Zomboid is the same,
@@ -680,12 +702,11 @@ def chosen_memory(server):
     return round(gb, 1) if gb > 0 else None
 
 
-def memory_limit(server, info, limit, chosen):
-    """The most memory the server may use, in bytes, also while it's off. Zomboid doesn't say what it was started with, and takes more than
-    the game gets, so for that one it's what systemd allows the whole server. "limit" is what a running Java says."""
+def memory_limit(info, limit, chosen):
+    """The most memory the game may use, in bytes, also while it's off: what a running Java says ("limit"), or else what was chosen. Running
+    the game takes some more on top, and that isn't in here."""
     whole = int(info["MemoryMax"]) if info.get("MemoryMax", "").isdigit() else None
-    chosen = int(chosen * 1024 ** 3) if chosen else None
-    return whole or limit or chosen if server.get("players") == "zomboid" else limit or chosen or whole
+    return limit or (int(chosen * 1024 ** 3) if chosen else None) or whole
 
 
 def most_memory(server):
@@ -877,6 +898,7 @@ class Panel:
         self.down_since, self.crashes, self.memory_since = {}, {}, None
         self.versions = {}  # what each game said it is
         self.meters, self.paces, self.peaks, self.tops, self.loads = {}, {}, {}, {}, {}  # how busy each game is, and the most players, memory and load since the last point in its history
+        self.own, self.owns, self.recent, self.shortages = {}, {}, {}, {}  # the game's own part of the memory: now and the most of it. the last loads, and who has too little memory
         self.history = load_state("history.json")  # for each server, a [time, memory, players, load] for every five minutes of the last day. the load is new in 2.4.1
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
@@ -1429,9 +1451,10 @@ class Panel:
             self.versions[server["id"]] = version
         result["game_version"] = self.versions.get(server["id"])
         result["restarts"] = int(info.get("NRestarts") or 0)  # after crashes, since someone last started it
-        used, limit = process_memory(info.get("MainPID", "0"))
-        chosen = chosen_memory(server)
-        result["memory"] = {"used": used, "limit": memory_limit(server, info, limit, chosen)}
+        whole, limit = process_memory(info.get("MainPID", "0"))
+        chosen, own = chosen_memory(server), self.own_memory(server, info.get("MainPID", "0")) if whole else {}
+        result["memory"] = {"used": own.get("used", whole), "limit": memory_limit(info, own.get("most") or limit, chosen), "own": bool(own), "whole": whole,
+                            "short": self.shortages[server["id"]].word() if own and server["id"] in self.shortages else None}
         if chosen:
             result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=most_memory(server), total=memory_total())
         result["disk"] = self.disk(server)
@@ -1962,6 +1985,21 @@ class Panel:
             except Exception as error:
                 print(f"notifications: {error!r}", file=sys.stderr, flush=True)
 
+    def own_memory(self, server, pid):
+        """How much of its memory the game itself uses, and the most it can get: {"used", "most"} in bytes, or {} if its Java doesn't say. Only
+        the game's own user can see that, so its helper looks. The page asks every two seconds, and this changes slower."""
+        path, now = server.get("files_socket") or server.get("options_socket"), time.monotonic()
+        if not path or pid in (None, "", "0"):
+            return {}
+        until, whose, own = self.own.get(server["id"], (0, None, {}))
+        if whose != pid or now >= until:
+            try:
+                own, until = ask_helper(path, {"op": "memory", "pid": int(game_process(pid))}, patience=5), now + 8
+            except Problem:
+                own, until = {}, now + 60
+            self.own[server["id"]] = until, pid, own
+        return own
+
     def sample(self, server):
         """How busy the game is, for the overview, and once in a while a point for the graphs."""
         ident, info = server["id"], unit_info(server["unit"])
@@ -1972,7 +2010,9 @@ class Panel:
         behind = bool(lag) and (status["uptime"] or 0) > 300 and bool(run("journalctl", "-o", "cat", "--no-pager", "-q", "-n", "1", "--since=-2min", "--grep", lag,
                                                                           f"_SYSTEMD_UNIT={server['unit']}").stdout)
         word = pace_word(load, behind)
-        self.paces[ident] = {"word": word, "load": load} if word and (status["uptime"] or 0) > 60 else None
+        recent = self.recent[ident] = [*self.recent.get(ident, []), load][-4:] if load is not None else []
+        close = word == "slow" or len(recent) == 4 and sum(recent) / 4 >= 0.85  # for two minutes, so one busy moment doesn't count
+        self.paces[ident] = {"word": word, "load": load, "close": close} if word and (status["uptime"] or 0) > 60 else None
         if status["players"]:
             self.peaks[ident] = max(self.peaks.get(ident) or 0, status["players"]["online"])
         if self.paces[ident] and load is not None:
@@ -1980,9 +2020,13 @@ class Panel:
         used = process_memory(pid)[0]
         if used:
             self.tops[ident] = max(self.tops.get(ident) or 0, used)
+        own = self.own_memory(server, pid) if used else {}
+        self.shortages.setdefault(ident, Shortage()).add(pid, own, time.monotonic())
+        if own:
+            self.owns[ident] = max(self.owns.get(ident) or 0, own["used"])
         now, points = time.time(), self.history.get(ident, [])
         if not points or now - points[-1][0] >= self.config.get("history_seconds", 300) or now < points[-1][0]:
-            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), self.tops.pop(ident, None), self.peaks.pop(ident, None), self.loads.pop(ident, None)]]
+            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), self.tops.pop(ident, None), self.peaks.pop(ident, None), self.loads.pop(ident, None), self.owns.pop(ident, None)]]
             self.history[ident] = points
             save_state("history.json", self.history)
 

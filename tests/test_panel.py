@@ -449,30 +449,30 @@ class PanelTest(unittest.TestCase):
             if len(points) > 2:
                 break
             time.sleep(0.05)
-        self.assertEqual((points[0][1:], points[-1][1:]), ([3, 4], [None, 1, None]))  # yesterday's is gone. the pretend server has no memory
+        self.assertEqual((points[0][1:], points[-1][1:]), ([3, 4], [None, 1, None, None]))  # yesterday's is gone. the pretend server has no memory
         self.put("active", "inactive")
         time.sleep(0.8)
-        self.assertEqual(self.ask("/api/minecraft/history")[1]["points"][-1][1:], [None, None, None])
+        self.assertEqual(self.ask("/api/minecraft/history")[1]["points"][-1][1:], [None, None, None, None])
 
     def test_the_graph_keeps_the_most_memory(self):
-        used = iter([5, 9, 6, 4])
-        fake = types.SimpleNamespace(meters={}, paces={}, peaks={}, tops={}, loads={}, history={}, config={"history_seconds": 300},
+        used, own = iter([5, 9, 6, 4]), iter([2, 3, 1, 4])
+        fake = types.SimpleNamespace(meters={}, paces={}, peaks={}, tops={}, loads={}, history={}, recent={}, owns={}, shortages={}, own_memory=lambda server, pid: {"used": next(own), "most": 10}, config={"history_seconds": 300},
                                      status=lambda server, info: {"uptime": 10, "players": {"online": 1}})
         with unittest.mock.patch.multiple(panel, unit_info=lambda unit: {"MainPID": "0"}, process_memory=lambda pid: (next(used), None), save_state=lambda *_: None):
             for now in (1000, 1100, 1200, 1300):  # a short jump between two points counts too
                 with unittest.mock.patch.object(panel.time, "time", return_value=now):
                     panel.Panel.sample(fake, {"id": "minecraft", "unit": "x", "game": "minecraft"})
-        self.assertEqual([point[1] for point in fake.history["minecraft"]], [5, 9])
+        self.assertEqual([(point[1], point[4]) for point in fake.history["minecraft"]], [(5, 2), (9, 4)])
 
     def test_the_graph_keeps_the_most_load(self):
         loads = iter([.2, .3, .61234, .4])
-        fake = types.SimpleNamespace(meters={"minecraft": types.SimpleNamespace(measure=lambda pid: next(loads))}, paces={}, peaks={}, tops={}, loads={}, history={},
+        fake = types.SimpleNamespace(meters={"minecraft": types.SimpleNamespace(measure=lambda pid: next(loads))}, paces={}, peaks={}, tops={}, loads={}, history={}, recent={}, owns={}, shortages={}, own_memory=None,
                                      config={"history_seconds": 250}, status=lambda server, info: {"uptime": 100, "players": None})
         with unittest.mock.patch.multiple(panel, unit_info=lambda unit: {"MainPID": "0"}, process_memory=lambda pid: (None, None), save_state=lambda *_: None):
             for now in (1000, 1100, 1200, 1300):
                 with unittest.mock.patch.object(panel.time, "time", return_value=now):
                     panel.Panel.sample(fake, {"id": "minecraft", "unit": "x", "game": "minecraft"})
-        self.assertEqual([point[1:] for point in fake.history["minecraft"]], [[None, None, .2], [None, None, .612]])
+        self.assertEqual([point[1:] for point in fake.history["minecraft"]], [[None, None, .2, None], [None, None, .612, None]])
 
     def test_the_version_of_the_game(self):
         self.sign_in()
@@ -4209,6 +4209,15 @@ class RoomTest(unittest.TestCase):
         self.found["mc"]["ActiveState"] = "active"
         self.assertIsNone(self.room.short("pz", ["mc"]))  # nothing says what it may use
 
+    def test_memory_a_game_could_share_is_its_own(self):
+        """Zomboid's Java keeps the game's memory that way, so without it that would count as the computer's own."""
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(f"{folder}/pz")
+            with open(f"{folder}/pz/memory.stat", "w") as f:
+                f.write("anon 100\nfile 70\nshmem 30\ninactive_anon 9\n")
+            with open(f"{folder}/pz/memory.stat") as f, unittest.mock.patch.object(self.room, "text", lambda path: f.read()):
+                self.assertEqual(self.room.used({"ControlGroup": "/pz"}), 130)
+
     def test_what_is_on_itself_gives_back_what_it_has(self):
         self.free, self.found["pz"]["ActiveState"], self.found["pz"]["ControlGroup"], self.anon["pz"] = 7, "active", "/pz", 4
         self.assertIsNone(self.room.short("pz", ["mc"]))
@@ -5003,14 +5012,62 @@ class MemoryTest(unittest.TestCase):
         return "memory" in state["can"], state["memory"].get("chosen")
 
     def test_the_most_it_may_use(self):
-        gb, zomboid, minecraft = 2 ** 30, {"players": "zomboid"}, {"players": "minecraft"}
+        gb = 2 ** 30
         most = lambda *args: (panel.memory_limit(*args) or 0) / gb
-        self.assertEqual(most(zomboid, {"MemoryMax": str(6 * gb)}, None, 4.0), 6)  # the whole server, on or off
-        self.assertEqual(most(zomboid, {"MemoryMax": "infinity"}, None, 4.0), 4)
-        self.assertEqual(most(minecraft, {"MemoryMax": "infinity"}, 5 * gb, 6.0), 5)  # what it was started with, until the restart
-        self.assertEqual(most(minecraft, {"MemoryMax": "infinity"}, None, 6.0), 6)
-        self.assertEqual(most(minecraft, {"MemoryMax": str(8 * gb)}, None, None), 8)
-        self.assertEqual(most(minecraft, {}, None, None), 0)
+        self.assertEqual(most({"MemoryMax": str(6 * gb)}, None, 4.0), 4)  # zomboid: what was set, not what the whole server may take
+        self.assertEqual(most({"MemoryMax": "infinity"}, 5 * gb, 6.0), 5)  # what it was started with, until the restart
+        self.assertEqual(most({"MemoryMax": "infinity"}, None, 6.0), 6)
+        self.assertEqual(most({"MemoryMax": str(8 * gb)}, None, None), 8)
+        self.assertEqual(most({}, None, None), 0)
+
+    def test_what_the_game_itself_uses(self):
+        """The files here are made like Java's: see heap.py."""
+        import heap
+        mb, gen = 2 ** 20, "sun.gc.generation."
+
+        def java(name, parts, order="<"):
+            counts = {"sun.gc.collector.0.name": name}
+            for i, (most, spaces) in enumerate(parts):
+                counts.update({f"{gen}{i}.name": "x", f"{gen}{i}.maxCapacity": most * mb, f"{gen}{i}.spaces": len(spaces)})
+                for j, (space, used) in enumerate(spaces):
+                    counts.update({f"{gen}{i}.space.{j}.name": space, f"{gen}{i}.space.{j}.used": used * mb})
+            data = b""
+            for key, value in counts.items():
+                text, many = key.encode() + b"\0", isinstance(value, str)
+                at = 20 + len(text) + -len(text) % 8 + 4
+                value = value.encode() + b"\0" * 9 if many else struct.pack(order + "q", value)
+                size = at + len(value) + -len(value) % 8
+                data += (struct.pack(order + "iiibbbbi", size, 20, len(value) if many else 0, ord("B" if many else "J"), 0, 1, 1, at) + text).ljust(at, b"\0") + value.ljust(size - at, b"\0")
+            return b"\xca\xfe\xc0\xc0" + bytes([order == "<", 2, 0, 1]) + struct.pack(order + "iiqii", len(data), 0, 1, 32, len(counts)) + data
+        for data, used, most in ((java("G1 young collection pauses", [(3072, [("eden", 900), ("s0", 0), ("s1", 10)]), (3072, [("space", 164)])]), 174, 3072),
+                                 (java("ZGC minor collection pauses", [(3072, [("space", 182)]), (3072, [("space", 1300)])], ">"), 1482, 3072),
+                                 (java("Serial young collection pauses", [(100, [("eden", 5), ("s0", 1), ("s1", 0)]), (200, [("old", 40)])]), 46, 300)):
+            self.assertEqual(heap.in_use(heap.counters(data)), (used * mb, most * mb))
+        for wrong in (b"", b"x" * 40, data[:60], data[:7] + b"\0" + data[8:]):
+            with self.assertRaises((ValueError, IndexError, struct.error)):
+                heap.in_use(heap.counters(wrong))
+        for pid in (None, "1", True, 0, -5, os.getpid(), 2 ** 40):  # not a game, or not one that says it
+            self.assertEqual(heap.look(pid), {})
+
+    def test_short_only_when_it_stays_so(self):
+        one, at = panel.Shortage(), lambda part: {"used": part * 100, "most": 100}
+        for i in range(20):
+            one.add("7", at(.97), i * 30)
+        self.assertIsNone(one.word())  # not ten minutes yet
+        one.add("7", at(.97), 600)
+        self.assertEqual(one.word(), "full")
+        one.add("7", at(.86), 630)
+        self.assertEqual(one.word(), "close")
+        one.add("7", at(.4), 660)  # it could clean up, so it was only full of what it could do without
+        self.assertIsNone(one.word())
+        for i in range(23, 60):
+            one.add("7", at(.9), i * 30)
+        self.assertEqual(one.word(), "close")
+        self.assertLess(len(one.seen), 25)
+        one.add("8", at(.9), 1800)  # it started again
+        self.assertIsNone(one.word())
+        one.add("8", {}, 3000)
+        self.assertIsNone(one.word())
 
     def test_the_page_picks_it(self):
         self.sign_in()

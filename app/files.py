@@ -28,6 +28,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compat  # noqa: E402
+import heap  # noqa: E402
 import packs  # noqa: E402
 import start  # noqa: E402
 
@@ -1178,6 +1179,8 @@ def handle(request, stream):
     if op == "extras":
         with Locked():  # or a file could move away while it's being looked at, for example when Minecraft starts
             return extras()
+    if op == "memory":  # how much of its memory the game uses
+        return heap.look(request.get("pid"))
     if op == "room":  # how much of the disk the worlds take
         return {"worlds": sum(one["size"] for one in worlds())}
     if op == "players":
@@ -1224,7 +1227,7 @@ def serve_one(conn):
         try:
             request = json.loads(stream.readline(8_000_000))
             reply = handle(request, stream)
-            if request["op"] not in ("read", "extras", "players", "person", "have", "progress"):
+            if request["op"] not in ("read", "extras", "players", "person", "have", "progress", "memory"):
                 print(request["op"], request.get("kind", ""), request.get("file") or request.get("id") or
                       request.get("path", ""), flush=True)
         except Problem as problem:

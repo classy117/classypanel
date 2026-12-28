@@ -82,7 +82,7 @@ Black, off-white `#efeeea` and tangerine `#ff8a2a`. The variables are at the top
 | --- | --- | --- |
 | off-white, filled | the one thing this page or window wants from you | save, start, make world |
 | glass | everything else you can press | restart, copy, add mods |
-| orange | yours: changed, or waiting for you. Orange glass is a button about that | changed settings, "revert all", a restart that's needed |
+| orange | yours: changed, or waiting for you. Also the end of a row that's close to its limit, with a line that says what helps. Orange glass is a button about that | changed settings, "revert all", a restart that's needed |
 | red | it can't be undone, throws something away, or is broken | delete, discard, a crash |
 | green | it's running | the dot next to "online" |
 

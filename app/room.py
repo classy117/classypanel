@@ -45,8 +45,8 @@ def most(info):
 def used(info):
     """What it has now. Not the files Linux keeps in memory for it: those make room when something needs it."""
     group = info.get("ControlGroup", "")
-    found = re.search(r"^anon (\d+)", text(f"{CGROUPS}{group}/memory.stat"), re.M) if group else None
-    return int(found[1]) if found else 0
+    # Zomboid's Java keeps the game's memory in one it could share, so that's counted as "shmem".
+    return sum(int(size) for size in re.findall(r"^(?:anon|shmem) (\d+)", text(f"{CGROUPS}{group}/memory.stat"), re.M)) if group else 0
 
 
 def look(units, spare=0):

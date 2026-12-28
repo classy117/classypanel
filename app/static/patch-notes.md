@@ -1,6 +1,6 @@
 # Patch notes
 
-## 2.5.0: Just invite them (2026-12-28)
+## 2.5.0: Clear settings, easy invites (2026-12-28)
 - Changed: inviting someone to help you run the server is one step. You press "invite" and get a link that works from anywhere. The first time, the panel asks if it may open an address on the internet for that. The switch for it is gone.
 - Improved: if tailscale isn't set up yet, or still wants your yes, the invite says what to do, and the link shows up by itself after that.
 - Improved: the address closes by itself when nobody has access any more and no invite is waiting. You can also close it yourself, under the list of people.
@@ -10,7 +10,7 @@
 - Added: change your password in the panel, under "your devices and sign-in".
 - Changed: taking someone off the whitelist also sends them out, if they're playing and the whitelist is on. Its switch is only on the players page now, and works while the server is off.
 - Improved: for a resource pack you only fill in the link. The panel does the technical part, and the message for players is plain text.
-- Removed: the padlocks on a few settings. 30 settings that only experts need are under "edit as text" now, and show up here if yours are not normal.
+- Removed: the padlocks on a few settings. 30 settings that only experts need are under "edit as text" now. The ones you changed stay on the page.
 - Fixed: a server without paper offered paper as a mode, and that never worked. The choice is gone.
 
 ## 2.4.5: Tidier (2026-12-28)

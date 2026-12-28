@@ -1983,7 +1983,7 @@ class UpdatesTest(FilesTest):
                     return self.answer({"id": self.path[9:], "project_type": "mod" if self.path.endswith("late") else "resourcepack"})
                 if self.path.startswith("/project/looks/"):
                     return self.answer([])
-                if self.path == "/version/Pack1":
+                if self.path == "/project/Look/version/Pack1":
                     return self.answer({"files": [{"url": f"{test.web}/cdn/data/Look/versions/Pack1/Nice%20pack.zip", "hashes": {"sha1": "c" * 40}}]})
                 if self.path == "/version/exact":
                     return self.answer(version("X1", "late", "7", "2026-01-01", data=test.new, games=("26.3",), loaders=["fabric"]))

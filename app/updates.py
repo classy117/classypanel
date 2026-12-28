@@ -448,10 +448,11 @@ def pack_hash(url):
     named = re.fullmatch(r"https?://(?:www\.)?download\.mc-packs\.net/pack/([0-9a-f]{40})\.zip", url)
     if named:
         return named[1]
-    found = re.fullmatch(re.escape(CDN) + r"/data/[A-Za-z0-9_-]{2,64}/versions/([A-Za-z0-9_-]{2,64})/[^/?#]+", url)
+    found = re.fullmatch(re.escape(CDN) + r"/data/([A-Za-z0-9_-]{2,64})/versions/([A-Za-z0-9_][A-Za-z0-9_.+-]{1,63})/[^/?#]+", url)
     if not found:
         return ""
-    files = api(f"version/{found[1]}").get("files") or []
+    said = api(f"project/{found[1]}/version/{quote(found[2])}")  # older links have the version's number instead of its id
+    files = said.get("files") or []
     said = next((f["hashes"].get("sha1") for f in files if unquote(f["url"]) == unquote(url)), "")
     return said if re.fullmatch(r"[0-9a-f]{40}", str(said)) else ""
 

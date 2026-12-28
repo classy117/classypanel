@@ -927,7 +927,7 @@ def change_mods(request):
                 parked = {**{what: list((parked or goal)[what]) for what in LINES}, "mode": to}
                 left = only_maps(parked, game) if to == "maps" else {"items": [], "mods": [], "maps": [name for name in parked["maps"] if name in own] or [HOME_MAP]}
                 if to == "maps" and not left["items"]:
-                    raise Problem("none of the mods that are on brings a map. add one first, or turn it on.")
+                    raise Problem("none of the enabled mods brings a map. add one first, or enable it.")
                 state["kept"] += [i for i in parked["items"] if i not in state["kept"]]
                 goal = {**left, "parked": parked}
             elif to not in ("plain", "maps") and parked:
@@ -1236,7 +1236,7 @@ def mod_problems(goal, gives, game, unread):
     for ident in goal["mods"]:
         if ident not in gives:
             if not unread:
-                found.append({"kind": "unknown", "mod": ident, "text": f"{ident} is turned on, but none of these has it"})
+                found.append({"kind": "unknown", "mod": ident, "text": f"{ident} is enabled, but none of these has it"})
             continue
         item, mod = gives[ident]
         for need in mod["needs"]:

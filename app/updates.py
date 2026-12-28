@@ -126,7 +126,7 @@ def find(project, game):
         versions = []
     best = newest({}, versions)
     if not best:
-        raise Problem(f"i couldn't find {project} for minecraft {game} on modrinth. add it by hand, or turn off the mod that needs it.")
+        raise Problem(f"i couldn't find {project} for minecraft {game} on modrinth. add it by hand, or disable the mod that needs it.")
     return offer(best, "mods")
 
 

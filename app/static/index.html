@@ -225,7 +225,7 @@
         <div class="glass box">
           <p id="copy" hidden></p>
           <p id="backupProblem" class="bad" hidden></p>
-          <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". the logs say more.</p>
+          <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". the history says more.</p>
           <div id="backupList"></div>
           <button id="backupMore" class="plain fold" aria-expanded="false" aria-controls="backupOld" hidden></button>
           <div id="backupOld" hidden></div>
@@ -233,17 +233,17 @@
       </section>
       <div id="logsPlace" class="place"><section id="logsBox" class="room">
         <div id="logsShade" class="shade" aria-hidden="true"><img class="light" src="/glow.png" alt=""></div>
-        <div class="row"><h2 id="logsTitle">logs</h2>
-          <div class="tools"><button id="logsSearch" class="sift lens" aria-pressed="false" aria-label="search the logs" title="search the logs"><svg viewBox="0 0 24 24" aria-hidden="true"><g><circle cx="10.8" cy="10.8" r="5.3"/><path d="M14.8 14.8l4 4"/></g></svg></button>
+        <div class="row"><h2 id="logsTitle">history</h2>
+          <div class="tools"><button id="logsSearch" class="sift lens" aria-pressed="false" aria-label="search the history" title="search the history"><svg viewBox="0 0 24 24" aria-hidden="true"><g><circle cx="10.8" cy="10.8" r="5.3"/><path d="M14.8 14.8l4 4"/></g></svg></button>
           <button id="logsBad" class="sift funnel" aria-pressed="false" aria-label="show only what went wrong" title="show only what went wrong"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5h14"/><path d="M5 12h14"/><path d="M5 16.5h14"/></svg></button>
-          <button id="logsBigger" class="sift arrows" aria-pressed="false" aria-label="bigger logs" title="bigger"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="out"><path d="M13.5 5.5h5v5M18.5 5.5l-5 5"/><path d="M10.5 18.5h-5v-5M5.5 18.5l5-5"/></g><g class="in"><path d="M18.5 10.5h-5v-5M13.5 10.5l5-5"/><path d="M5.5 13.5h5v5M10.5 13.5l-5 5"/></g></svg></button></div>
+          <button id="logsBigger" class="sift arrows" aria-pressed="false" aria-label="bigger history" title="bigger"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="out"><path d="M13.5 5.5h5v5M18.5 5.5l-5 5"/><path d="M10.5 18.5h-5v-5M5.5 18.5l5-5"/></g><g class="in"><path d="M18.5 10.5h-5v-5M13.5 10.5l5-5"/><path d="M5.5 13.5h5v5M10.5 13.5l-5 5"/></g></svg></button></div>
         </div>
         <div id="logsStage" class="stage">
         <div id="logsFrame" class="glass frame">
           <p id="logsOnly" class="only-note" hidden><span role="status">only what went wrong</span><button id="logsAll" class="plain words" type="button">show all</button></p>
-          <form id="logsForm" class="seek" role="search" hidden><input id="logsText" type="search" aria-label="Search the logs" placeholder="search the last 90 days" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="100"><button id="logsDone" class="btn small" type="button">done</button></form>
+          <form id="logsForm" class="seek" role="search" hidden><input id="logsText" type="search" aria-label="Search the history" placeholder="search the last 90 days" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="100"><button id="logsDone" class="btn small" type="button">done</button></form>
           <p id="logsNote" class="found-note" role="status" hidden></p>
-          <div class="feed"><div id="logs" tabindex="0" role="region" aria-label="Logs, newest at the bottom"></div><button id="logsJump" class="plain round jump" type="button" aria-label="jump to newest" title="jump to newest" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M6.5 13l5.5 5.5 5.5-5.5"/></svg></button></div>
+          <div class="feed"><div id="logs" tabindex="0" role="region" aria-label="History, newest at the bottom"></div><button id="logsJump" class="plain round jump" type="button" aria-label="jump to newest" title="jump to newest" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M6.5 13l5.5 5.5 5.5-5.5"/></svg></button></div>
         </div>
         </div>
       </section></div>
@@ -345,8 +345,35 @@
         <div class="glass box">
           <dl class="running">
             <div><dt>game</dt><dd id="versionText"></dd></div>
-            <div><dt id="modeWhat">mods and datapacks</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Which ones the game uses"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" aria-expanded="false" aria-controls="someOffList"></button><div id="someOffList" hidden></div></dd></div>
+            <div id="modeBox"><dt id="modeWhat">mods and datapacks</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Which ones the game uses"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" type="button" aria-expanded="false" aria-controls="someOffBox"></button></dd></div>
+            <div id="someOffBox" class="flap" role="group" aria-labelledby="someOffTitle" hidden>
+              <div class="about"><h3 id="someOffTitle">disabled mods</h3><p>they're installed, but not used. one you enable is back after the next restart.</p></div>
+              <div id="someOffList" class="list"></div>
+            </div>
+            <div id="worldsBox" hidden><dt id="worldsTitle">world</dt><dd><span id="worldNow"></span><button id="worldsOpen" class="btn small pick" type="button" aria-expanded="false" aria-controls="worldsRest">change</button></dd><dd id="worldsNote" class="names" hidden><button id="worldsMore" class="plain alert" type="button" aria-expanded="false" aria-controls="worldsRest"></button></dd></div>
           </dl>
+          <div id="worldsRest" class="flap" role="group" aria-labelledby="worldsPick" hidden>
+            <div class="about"><h3 id="worldsPick">choose a world</h3><p id="worldsHow"></p>
+              <div id="worldOn"><span class="who"><span id="worldOnDot" class="dot off"></span><span id="worldOnName"></span></span><small id="worldOnNote"></small></div></div>
+            <div class="list">
+            <div id="worlds"></div>
+            <div id="worldStart" class="item"><div><div id="worldStartTitle" class="title"></div><small id="worldAbout"></small></div><div class="buttons"><button id="worldNew" class="btn small" type="button" aria-expanded="false" aria-controls="worldForm">new world</button></div></div>
+            </div>
+            <form id="worldForm" class="flap" aria-labelledby="worldFormTitle" hidden>
+              <div class="about"><h3 id="worldFormTitle">set up your new world</h3><p id="worldFormHow"></p></div>
+              <div class="list fresh">
+                <input id="worldName" aria-label="name of the world" placeholder="name of the world" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40" required>
+                <input id="worldSeed" aria-label="Seed" placeholder="seed (optional)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40">
+                <div id="worldKinds">
+                <label class="setting picks"><span><span>kind of world</span></span><span class="pop"><select id="worldType" aria-label="Kind of world"><option value="minecraft:normal">normal</option><option value="minecraft:flat">flat</option><option value="minecraft:large_biomes">large biomes</option><option value="minecraft:amplified">amplified, with huge mountains</option><option value="">what server.properties says</option></select></span></label>
+                <label class="setting"><span><span>villages and other structures</span></span><input id="worldPlaces" type="checkbox" role="switch" class="switch-box" checked></label>
+                <label class="setting"><span><span>hardcore</span><small>one life, and always on hard.</small></span><input id="worldHard" type="checkbox" role="switch" class="switch-box"></label>
+                <label id="worldPacksLine" class="setting"><span><span>copy the datapacks from your current world</span><small>every world has its own datapacks. if this is off, the new world starts without any.</small></span><input id="worldPacks" type="checkbox" role="switch" class="switch-box" checked></label>
+                </div>
+                <button id="worldMake" class="btn small solid" type="submit">create world</button>
+              </div>
+            </form>
+          </div>
           <p id="versionNext" class="wait" hidden></p>
           <div id="upgradeRow" class="item" hidden><div id="upgradeText"></div><button id="upgrade" class="btn small"></button></div>
           <div class="item"><div><span id="updateText" class="title" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
@@ -412,24 +439,6 @@
           <div class="glass box"><div id="plugins"></div><div id="pluginsRest" hidden></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button><button id="pluginsFiles" class="plain fold ahead" hidden>paper's own settings</button></div>
         </section>
         <div class="half">
-        <section id="worldsBox" hidden>
-          <div class="row"><h2 id="worldsTitle">worlds</h2><button id="worldNew" class="btn small turns" aria-expanded="false" aria-controls="worldForm">new world</button></div>
-          <div class="glass box">
-            <form id="worldForm" class="fresh" hidden>
-              <p id="worldAbout"></p>
-              <input id="worldName" aria-label="name of the world" placeholder="name of the world" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40" required>
-              <input id="worldSeed" aria-label="Seed" placeholder="seed, or empty for a surprise" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40">
-              <div id="worldKinds">
-              <label class="setting picks"><span><span>kind of world</span></span><span class="pop"><select id="worldType" aria-label="Kind of world"><option value="minecraft:normal">normal</option><option value="minecraft:flat">flat</option><option value="minecraft:large_biomes">large biomes</option><option value="minecraft:amplified">amplified, with huge mountains</option><option value="">what server.properties says</option></select></span></label>
-              <label class="setting"><span><span>villages and other structures</span></span><input id="worldPlaces" type="checkbox" role="switch" class="switch-box" checked></label>
-              <label class="setting"><span><span>hardcore</span><small>one life, and always on hard.</small></span><input id="worldHard" type="checkbox" role="switch" class="switch-box"></label>
-              <label id="worldPacksLine" class="setting"><span><span>with the same datapacks</span></span><input id="worldPacks" type="checkbox" role="switch" class="switch-box" checked></label>
-              </div>
-              <button id="worldMake" class="btn small solid" type="submit">make world</button>
-            </form>
-            <div id="worlds"></div>
-          </div>
-        </section>
         <section id="mapsBox" hidden>
           <div class="row"><h2>maps</h2><button id="addMaps" class="btn small turns">add maps</button></div>
           <div class="glass box"><div id="maps"></div></div>

@@ -241,7 +241,7 @@
   function apply(server) {
     begin(server, [['backup', 'back up the world', 8], ['copy', 'make a copy to test', 4], ['boot', 'start the copy with the changes', 6], ['warning', 'warn the players', 8], ['restart', 'save and restart the server', 3], ['starting', 'wait until it\'s online', 5]]);
     save(server, () => {
-      step(server, 'copy');
+      step(server, 'copy', 'test');
       later(4, () => { step(server, 'boot', 'test'); later(6, () => {
         step(server, 'warning');
         tell(server, 'New things are coming! ' + server.state.name + ' restarts in 30 seconds. (time goes faster in this demo.)');

@@ -28,9 +28,9 @@ Before something ships:
 
 | page | what's on it, in this order |
 | --- | --- |
-| **overview** | how it's doing now and over the last 24 hours, who's on, the console and the chat, backups, logs |
+| **overview** | how it's doing now and over the last 24 hours, who's on, the console and the chat, backups, history |
 | **players** | everyone who has played, how to join, the whitelist, bans |
-| **game** | the version and mode, mods, worlds, and whatever else belongs to the game itself |
+| **game** | the version and mode with the world, mods next to datapacks or maps, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
 
 - Names in the menu are one word.
@@ -71,7 +71,7 @@ Before something ships:
 
 - Everything is lowercase, like someone talking. Names of people, worlds and mods stay as they were typed.
 - Whole short sentences with a period for explanations. No period for titles, names and buttons.
-- Buttons say what happens: "back up now", "add mods", "make world". Not "ok" or "submit". The word is the same everywhere: it's always
+- Buttons say what happens: "back up now", "add mods", "create world". Not "ok" or "submit". The word is the same everywhere: it's always
   "remove", "check for updates", "whitelist".
 - Use the game's own word where players know it: worlds in Minecraft and saves in Zomboid, operators and admins. In Zomboid a save
   is what's been played, with its characters, and a map is the land: Knox Country, and what mods add to it.
@@ -112,6 +112,8 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - On the overview every number looks the same: its icon, its name and one thing to know above it, the number at the left and its picture at the
   right, and what the grays in the picture are under it. Each has a shape of its own, so you know which is which without reading: small lines for performance, a
   block for every gb of memory, a pill for every seat, and a strip for the disk (`marksOf`). They're in that order: what the game asks of the computer, then who's on. They all start and end at the same place (`evenBars`, `sizeUp`).
+  On a phone they're one under the other in one card, with the picture next to the number. On a computer each has a card of its own, with the picture under
+  the number, as wide as the card. Four in one line without cards ran into one another.
   Say a thing once: what's free is next to the name, so not in the list as well. Who's online is folded under the arrow next to how many.
   The console has to stay on the first screen, so a new number has to fit there without pushing it down. Try it with nobody on, a full house,
   long names, the server off and a full disk.
@@ -120,7 +122,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   Performance jumps around, so its line is softened (`soften`), but the peak is always the real one. Players are 24 bars, one for each hour.
   A picture only changes if there's a graph to show. On a new server the switch is dimmer for the first two hours, and pressing it moves nothing and says next
   to it how long it still takes. After that the graphs show the hours there are, over their whole width, and the switch says how many. Never an empty box.
-- Something long that you read from one end, like the console, the chat, the logs and the patch notes, has a round glass arrow at the bottom, in the
+- Something long that you read from one end, like the console, the chat, the history and the patch notes, has a round glass arrow at the bottom, in the
   middle (`.jump`). It goes to the newest line or the next version, and it's gone when there's nothing further.
 - Icons only where there's no room for words, next to a word in the phone's menu, or next to the names of the overview's numbers: simple and one color. An icon without a word has a label
   for screen readers.

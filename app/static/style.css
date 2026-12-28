@@ -164,18 +164,12 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
 .activity{margin-bottom:24px}
-/* a column for the numbers and one for the graphs, four times, so all the graphs are as wide */
-.activity .stats{grid-template-columns:repeat(3,auto minmax(0,1fr)) minmax(max-content,212px) minmax(0,1fr);gap:20px 0;margin-bottom:0;padding-block:24px 18px}
-.activity .trend{grid-column:span 2;grid-template-columns:subgrid}
-.activity .trend+.trend{padding-left:22px}
 .pace{display:flex;align-items:baseline;gap:10px}
 /* a number, and next to it a strip for now or a graph for the last day, in one line. the dot is the moment the words are about: the peak, or where you point */
 .trend{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:16px}
 .graph{display:contents}
 .activity :is(.pace,small,.roombar li,.room-of li){white-space:nowrap}
 .trend>dd:first-of-type{grid-row:2}
-@media(min-width:1241px){.activity .trend{column-gap:12px}.activity .room-of ul{column-gap:8px!important}.activity .trend>dd:first-of-type{font-size:23px}}
-@media(max-width:1240px){.activity .stats{grid-template-columns:repeat(2,auto minmax(0,1fr));row-gap:28px}.activity .trend:nth-child(odd){padding-left:0}}
 .graph .plot{grid-area:2/2;align-self:end;position:relative;height:36px;margin:-12px 0 2px;border-bottom:1px solid rgb(255 255 255/.22);cursor:crosshair;touch-action:pan-y}
 .graph svg{display:block;width:100%;height:100%;overflow:visible}
 .graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
@@ -262,6 +256,33 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 .disk li:has(.free){display:none}
 .room-of small.low{color:var(--brand)}
 .disk .long{grid-row:4;margin-top:2px}
+/* on a computer each number has a card of its own, as wide as the others: its name, the number, and its picture under that, all the way across */
+@media(min-width:641px){
+.activity{position:relative}
+.activity.glass{border:0;border-radius:0;background:none;box-shadow:none}
+.activity .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0;padding:0}
+.activity .trend{column-gap:0;padding:18px 20px;border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35)}
+.activity .trend>dd:first-of-type{grid-area:2/1/3/3;margin-top:4px;font-size:25px}
+#whoMore{margin-block:-6px}
+.activity .room-of .strip{grid-area:3/1/4/3;align-self:start;margin-top:22px}
+.activity .graph .plot{grid-area:3/1/4/3;align-self:start;margin-top:10px;margin-bottom:0}
+.activity .disk .strip{margin-top:25px}
+.activity .room-of ul{grid-area:4/1/5/3;margin-top:9px;gap:2px 6px}
+.activity .room-of li{font-size:12.5px}
+.activity li .unit{display:none}
+.activity .room-of .long{grid-area:5/1/6/3;margin-top:10px}
+.activity .names-fold{order:1}
+.activity.who-open .names-fold{margin-top:14px}
+.activity #names{padding:0 10px;border:0}
+.activity .day-row{order:2;flex:1 0 100%;margin:4px 0 0}
+}
+/* there's no room for four next to each other */
+@media(min-width:641px) and (max-width:1240px){.activity .stats{grid-template-columns:1fr 1fr}.activity .room-of ul{column-gap:16px}}
+/* the switch for the last day is above the cards, at the end of the row with the pages */
+@media(min-width:961px){
+.activity .day-row{position:absolute;top:-69px;right:0;margin:0;padding:0;flex-direction:row-reverse}
+.activity:not(.day) #dayFlip span+span{display:none}
+}
 dt{font-size:14px;color:var(--dim)}
 dd{margin-top:2px;font:500 24px/1.3 var(--head);letter-spacing:-.02em}
 dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--dim);text-transform:none;overflow-wrap:anywhere}
@@ -556,7 +577,9 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .running dd:not(.names){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:44px;font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.03em}
 .box p.wait{color:var(--brand)}
 .alert{display:inline-flex;align-items:center;gap:8px;padding:0;color:var(--dim);font-size:14px;text-align:left}
-#someOffList p{margin:0;padding:4px 0;font-size:14px}
+.running>.flap{flex:1 1 100%;margin:-2px calc(16px - var(--pad)) 0}  /* under the line its button is in. app.js moves it after the world when that's in the same line */
+#someOffList .item+.item{border-top:1px solid var(--line)}
+#someOffList .item>:first-child{min-width:0;overflow-wrap:anywhere}
 /* looks like the other buttons, and opens the phone's own list: the real one lies on top, see-through */
 .pick{position:relative;display:inline-flex;align-items:center;font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
@@ -591,7 +614,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .activity .day-row{order:3;grid-column:1/-1;min-height:0;margin:-5px 0 -6px;padding:0}
 #dayFlip{flex:none}
 #daySays{margin:-12px 0;font-size:13px}
-.activity .trend{grid-column:1/-1}
+.activity .trend{grid-column:1/-1;grid-template-columns:subgrid}
 .activity .trend+.trend{padding-left:0}
 .activity .disk{order:2}
 .activity .names-fold{order:1;grid-column:1/-1}
@@ -609,8 +632,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* a phone on its side is too low for bars that stay in view */
 @media(min-width:641px) and (max-height:500px){header,.views{position:relative;top:auto}}
 /* the console, with the box you type in, fits on the screen under what's above it */
-@media(min-width:961px) and (min-height:501px){:root{--above:612px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(300px,calc(100dvh - var(--above)),640px)}}
-@media(min-width:961px) and (max-width:1240px){:root{--above:695px}}
+@media(min-width:961px) and (min-height:501px){:root{--above:600px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(300px,calc(100dvh - var(--above)),640px)}}
+@media(min-width:961px) and (max-width:1240px){:root{--above:758px}}
 /* the bigger console. on a phone it fills the screen, above everything but messages */
 @media(min-width:641px) and (min-height:501px){.room{scroll-margin-top:150px}.big :is(#log,#chat,#logs){height:max(380px,calc(100dvh - 300px));max-height:none}}
 /* next to the console there's no room to grow, so the logs go below it, as wide as the page */
@@ -728,7 +751,33 @@ footer>:not(#whoami){white-space:nowrap}
 #findList .buttons small{padding:0 12px}
 #findBox h2{margin-right:auto}
 .half>section:not([hidden])~section{margin-top:32px}
-.fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
+/* what a button opens under itself: a box with a header, a point at that button, and a card with the choices. the worlds, in there a new one, and the mods that are disabled */
+.flap{position:relative;margin:0 16px 20px;border:1px solid transparent;border-radius:var(--in);background:rgb(255 255 255/.05)}
+/* the point is only the half above the edge, in the same glass, and the line around the box leaves room for it. so it's one shape */
+.flap::before{content:"";position:absolute;top:-8px;left:calc(var(--from,50%) - 8px);box-sizing:border-box;width:14px;height:14px;border:solid rgb(255 255 255/.2);border-width:1px 0 0 1px;background:rgb(255 255 255/.05);clip-path:polygon(0 0,100% 0,0 100%);transform:rotate(45deg)}
+.flap::after{--gap:#000 calc(var(--from,50%) - 9px),#0000 0 calc(var(--from,50%) + 9px),#000 0;content:"";position:absolute;inset:-1px;border:1px solid rgb(255 255 255/.2);border-radius:inherit;pointer-events:none;-webkit-mask:linear-gradient(90deg,var(--gap)) top/100% 1px no-repeat,linear-gradient(#000 0 0) 0 1px/100% calc(100% - 1px) no-repeat;mask:linear-gradient(90deg,var(--gap)) top/100% 1px no-repeat,linear-gradient(#000 0 0) 0 1px/100% calc(100% - 1px) no-repeat}
+.flap>.about{padding:20px var(--pad) 18px}
+.flap>.about h3{margin:0;font-size:22px;letter-spacing:-.02em}
+.flap>.about p{margin:4px 0 0;padding:0;font-size:14px;color:var(--dim)}
+#worldOn{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:16px}
+#worldOn>.who{display:flex;align-items:center;gap:10px;min-width:0}
+#worldOnName{min-width:0;font-weight:600;overflow-wrap:anywhere}
+#worldOnNote{font-size:14px;color:var(--dim)}
+@media(min-width:961px){  /* on the right, its two lines next to the title and the words under it */
+  #worldsRest>.about{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:32px;align-items:baseline}
+  #worldsRest>.about p{grid-column:1}
+  #worldOn:not([hidden]){display:contents}
+  #worldOn>.who{grid-area:1/2;justify-self:end}
+  #worldOnNote{grid-area:2/2;justify-self:end;text-align:right;text-wrap:balance}
+}
+.flap>.list{--pad:16px;margin:0 8px 8px;border:1px solid var(--line);border-radius:10px;background:rgb(0 0 0/.45)}  /* the list is a card of its own, so the title above it can't be taken for a row */
+#worlds .item{border-bottom:1px solid var(--line)}
+#worldStart .buttons{margin-right:0}
+#worldForm{margin:18px 8px 8px}
+#worldNow{min-width:0;overflow-wrap:anywhere}
+#worldsMore{overflow-wrap:anywhere}
+#worldsMore.wait{color:var(--brand)}
+.fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad)}
 .fresh>:is(p,label){grid-column:1/-1;padding:0;border:0;color:var(--dim);font-size:14px}
 #worldKinds{grid-column:1/-1;margin:0 calc(-1*var(--pad))}
 .fresh>button{justify-self:start}
@@ -862,6 +911,23 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .pop::after{bottom:15px;transform:rotate(225deg)}
 .pop:has(:disabled)::before,.pop:has(:disabled)::after{display:none}
 option{background:#1c1c1b;color:var(--ink)}
+/* with a mouse, a list opens in the panel's own glass, like the menus. phones keep the list of the phone, and a browser that can't do this keeps its own */
+@supports (appearance:base-select){@media(hover:hover) and (pointer:fine){
+:is(.pop,.pick) select,:is(.pop,.pick) select::picker(select){appearance:base-select}
+select::picker-icon{display:none}
+.pop select{align-items:center;overflow:hidden;text-align:left;white-space:nowrap}
+select::picker(select){box-sizing:border-box;min-width:max(anchor-size(width),190px);min-block-size:calc-size(max-content,min(size,320px));position-try-order:normal;margin:6px 0;padding:6px;border:1px solid rgb(255 255 255/.2);border-radius:24px;background:rgb(38 38 37/.86);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);box-shadow:inset 0 1px 0 rgb(255 255 255/.2),0 12px 36px rgb(0 0 0/.55);color:var(--ink);font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;scrollbar-width:thin;scrollbar-color:rgb(255 255 255/.3) transparent;opacity:0;scale:.97;transition:opacity .12s,scale .12s var(--out),display .12s allow-discrete,overlay .12s allow-discrete}
+select:open::picker(select){opacity:1;scale:1}
+@starting-style{select:open::picker(select){opacity:0;scale:.97}}
+select option{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 14px;border-radius:18px;background:none;color:var(--ink);cursor:pointer;white-space:nowrap}
+select option:is(:hover,:focus-visible){background:rgb(255 255 255/.1);outline:0}
+select option:checked{font-weight:500}
+select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;width:7px;height:12px;margin:0 4px 3px auto;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+}
+@media(prefers-reduced-transparency:reduce){select::picker(select){background:#1c1c1b;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-contrast:more){select::picker(select){background:#141414;border-color:rgb(255 255 255/.6)}}
+@media(prefers-reduced-motion:reduce){select::picker(select){transition:none}}
+}
 :is(#editText,#modSetText){display:block;width:100%;height:min(44vh,480px);margin-bottom:16px;padding:16px;color:var(--soft);font:400 13px/1.6 var(--mono);white-space:pre;resize:vertical}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #trashBox{margin-top:32px}

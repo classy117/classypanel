@@ -2816,7 +2816,7 @@ class Panel:
             if not any(p["id"] == ident and p["kind"] == "missing" for p in after["problems"]):
                 return new["file"]
             self.helper(server, {"op": "cancel", "kind": "mods", "file": new["file"]})  # a different mod with that name
-        raise last or Problem(f"i couldn't find {ident} on modrinth. add it by hand, or turn off the mod that needs it.")
+        raise last or Problem(f"i couldn't find {ident} on modrinth. add it by hand, or disable the mod that needs it.")
 
     def game_after(self, found):
         """The Minecraft version once the waiting changes are in."""
@@ -3040,8 +3040,8 @@ class Panel:
             ask_helper(server["options_socket"], {"op": "settled"}, patience=600)
             self.close(job, "done")
             said = what_it_said(server, began)
-            job.update(step="done", done="the changes are in and the server is back online." + (" but the game couldn't find " + ", ".join(said["lost"][:5]) + "." if said["lost"] else ""))
-            words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "change": "changed", "order": "changed", "update": "updated", "world": "went to the save"}
+            job.update(step="done", look=bool(said["lost"]), done="the changes are in and the server is back online." + (" but the game couldn't find " + ", ".join(said["lost"][:5]) + "." if said["lost"] else ""))
+            words = {"add": "added", "remove": "removed", "on": "enabled", "off": "disabled", "change": "changed", "order": "changed", "update": "updated", "world": "went to the save"}
             parts = (["a new version of zomboid"] if found["next"] else []) + [f"{words[c['do']]} {c['name']}" for c in found["pending"]] + \
                 [f"updated {item['name']}" for item in found["items"] if item["update"]]
             note(server, "the changes went in: " + ", ".join(parts[:8]) + (f", and {len(parts) - 8} more" if len(parts) > 8 else ""))
@@ -3053,7 +3053,7 @@ class Panel:
         note(server, "the server didn't come back with the changes, so they're being undone", True)
         systemctl("stop", server["unit"], 400)
         ask_helper(server["options_socket"], {"op": "back"}, patience=1800)
-        kept = "what you added is still in the list, turned off."
+        kept = "what you added is still in the list, disabled."
         if newer:  # Steam only gives the newest version of a mod, so the old ones can't come back
             for item in newer:
                 self.mods(server, {"op": "change", "do": "off", "id": item})
@@ -3813,7 +3813,7 @@ def because(why):
 
 def changed(found):
     """The waiting changes in a few words."""
-    words = {"add": "added", "remove": "removed", "on": "turned on", "off": "turned off", "new": "started the new world", "use": "went to the world"}
+    words = {"add": "added", "remove": "removed", "on": "enabled", "off": "disabled", "new": "started the new world", "use": "went to the world"}
     parts = [f"{words[c['do']]} {c['file']}" for c in found["pending"] if not c.get("replaced")]
     if found["next"]:
         parts.insert(0, f"minecraft {found['next']['version']}, {found['next']['mode']}")

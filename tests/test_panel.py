@@ -867,7 +867,7 @@ class PanelTest(unittest.TestCase):
             self.assertIn("--reverse", f.read())
         self.assertEqual((panel.because("Updating server…"), panel.because("a new mod")), ("Updating server…", "Reason: a new mod."))
         self.assertEqual(panel.changed({"pending": [{"do": "remove", "file": "a-1.jar", "replaced": "a-2.jar"}, {"do": "add", "file": "a-2.jar"}, {"do": "off", "file": "b.jar"}], "next": None}),
-                         "added a-2.jar, turned off b.jar")
+                         "added a-2.jar, disabled b.jar")
 
     def test_deskpc_copy(self):
         self.sign_in()
@@ -3953,6 +3953,16 @@ case "$*" in *"stop minecraft.service"*) echo inactive > "$FAKE/active";; *"star
                 return job.get("error") or job.get("done") or "ready"
             time.sleep(.05)
         self.fail("it never finished")
+
+    def test_a_missing_mod_keeps_the_window_open(self):
+        self.add(self.LAMP)
+        self.assertIn("back online", self.apply())
+        self.assertFalse(self.ask("/api/state")[1]["job"]["look"])
+        with open(f"{self.dir}/hook", "a") as f:
+            f.write("""[[ "$*" == *"start minecraft.service"* ]] && echo 'required mod "Gone" not found' >> "$FAKE/said"; true\n""")
+        self.add(self.BASE)
+        self.assertIn("couldn't find Gone", self.apply())
+        self.assertTrue(self.ask("/api/state")[1]["job"]["look"])
 
     def add(self, *ids):
         self.assertEqual(self.finish(self.update(op="add", ids=list(ids))), "ready")

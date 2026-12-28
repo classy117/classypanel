@@ -615,7 +615,6 @@ folds($('datapacksMore'), $('datapacksRest'));
 folds($('pluginsMore'), $('pluginsRest'));
 folds($('workshopMore'), $('workshopRest'));
 folds($('trashMore'), $('trashRest'));
-folds($('someOffMore'), $('someOffList'));
 folds($('devicesMore'), $('devices'));
 
 // The browser saves the file by itself, and shows how far it is. The whole world is in it, so only the owner gets this.
@@ -748,6 +747,7 @@ function draw(data) {
 
   const online = data.status === 'online';
   $('dot').className = 'dot ' + ({ online: 'on', offline: 'off', crashed: 'bad', 'not answering': 'bad' }[data.status] || 'wait');
+  lightWorld();
   if (online && upBefore.id === data.id && !upBefore.online) moves($('dot'), [{ boxShadow: '0 0 0 0 rgb(48 164 108/.7)' }, { boxShadow: '0 0 0 12px rgb(48 164 108/0)' }], 900);
   upBefore = { id: data.id, online };
   const tries = data.restarts > 1 ? ' ' + data.restarts + ' times' : '';
@@ -828,6 +828,7 @@ async function refresh() {
     $('offline').textContent = error.status ? error.message : local ? 'can\'t reach the panel. is the ssh tunnel still open?' : 'can\'t reach the panel right now. it keeps trying by itself.';
     $('offline').hidden = false;
     $('dot').className = 'dot off';  // the last answer may be wrong by now
+    lightWorld();
     $('status').textContent = 'unknown right now';
     ready();
     if (!last) $('panel').hidden = false;
@@ -849,7 +850,8 @@ function switchTo(id) {
   closeMenu();
   shrink();
   if (person) showPerson('');
-  showWorldForm(false);
+  showWorlds(false);
+  showOff(false);
   closeLink();
   closeFind();
   closeModSet();
@@ -1635,7 +1637,7 @@ function drawInvite() {
 }
 // What the picked role may do, instead of an explanation of both.
 const ROLES = { moderator: 'moderators can chat, kick and ban players, change the whitelist, and start or restart the server. they can only stop it if you also allow them the console. they can\'t change settings, mods or backups, and can\'t get into your pc. only pick this for someone you trust.',
-  viewer: 'viewers can see who\'s on, the console, the chat and the logs. they can\'t change anything, and can\'t get into your pc.' };
+  viewer: 'viewers can see who\'s on, the console, the chat and the history. they can\'t change anything, and can\'t get into your pc.' };
 $('helperRole').onchange = () => setText('roleNote', ROLES[$('helperRole').value]);
 $('helperRole').onchange();
 $('inviteCancel').onclick = () => spin($('inviteCancel'), async () => {
@@ -1992,12 +1994,17 @@ function stripOf(pieces) {
   }
   return strip;
 }
+function sizeOf(size) {  // the cards on a computer leave the unit out: it's in the number above it
+  const text = make('span', '', size.replace(/ gb$/, ''));
+  if (size.endsWith(' gb')) text.append(make('span', 'unit', ' gb'));
+  return text;
+}
 // One strip for something that has a fixed size, like disk space, with what's in it and what's free. "parts" are {name, size, kind}: the kind
 // ("system", "one" or "two") is its color. The names and sizes are always under it, so nobody has to go by the colors. For what may not fit,
 // see roomLines.
 function roomBar(parts, total, words, say = (n) => gb(n) + ' gb') {
   const box = make('div', 'roombar'), list = make('ul');
-  const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', make('span', '', size)); list.append(row); };
+  const line = (kind, name, size) => { const row = make('li'); row.append(make('i', kind), name + ' ', sizeOf(size)); list.append(row); };
   for (const part of parts) line(part.kind, part.name, say(part.size));
   line('free', 'free', say(total - parts.reduce((all, part) => all + part.size, 0)));
   list.setAttribute('aria-label', words + ', ' + say(total) + ' in all');
@@ -2591,7 +2598,7 @@ function drawFold() {
   $('activity').classList.toggle('who-open', some && open);
 }
 $('whoMore').onclick = () => { if (localStorage.getItem('whoOpen') === 'yes') localStorage.removeItem('whoOpen'); else localStorage.setItem('whoOpen', 'yes'); drawFold(); };
-// The four graphs start and end on the same lines, and every bar and gap is a whole number of the screen's own pixels, or some would look
+// On a phone the four pictures start and end on the same lines, and on a computer they're as wide as their card. Every bar and gap is a whole number of the screen's own pixels, or some would look
 // wider than others. The 24 bars of the last day are the pickiest, so they decide: the widest size up to "room" (in those pixels) where they fit.
 function evenBars(room, by = 1) {
   for (let wide = Math.floor(room / by) * by; wide > 60; wide -= by) for (let each = Math.floor(wide / 23); each > 2; each--) {
@@ -2612,7 +2619,7 @@ function sizeUp(row) {
   const cell = row.closest('.trend'), dot = 1 / (window.devicePixelRatio || 1), area = row.getBoundingClientRect();
   if (!cell || !area.width) return false;
   const all = area.width + (parseFloat(getComputedStyle(row).marginLeft) || 0), room = Math.round(all / dot), by = Number.isInteger(1 / dot) ? 1 / dot : 1, wide = (room) => evenBars(room, by)?.wide || Math.floor(room / by) * by;
-  const now = wide(room), then = wide(room - Math.round((35 - (parseFloat(getComputedStyle(cell).columnGap) || 0)) / dot));  // 35 is for the numbers at the left
+  const now = small.matches ? wide(room) : Math.floor(room / by) * by, then = wide(room - Math.round(((small.matches ? 35 : 33) - (parseFloat(getComputedStyle(cell).columnGap) || 0)) / dot));  // 35 or 33 is for the numbers at the left
   const right = cell.getBoundingClientRect().right;  // and it starts and ends on a whole pixel, in every column. a whole one of the page's (by) where that can be, because some browsers round to those
   let moved = false;
   for (const [name, value] of [['--short', all - now * dot], ['--short-day', all - then * dot], ['--nudge', Math.round(right / dot / by) * dot * by - right]]) {
@@ -3782,17 +3789,29 @@ $('checkUpdates').onclick = () => {
 };
 
 let lastStep = null;
-let jobOpen = false, jobShown = '', jobSince = 0;  // the steps are unfolded; which job is on screen, and since when
+let jobOpen = false, jobShown = '', jobLeft = 0;  // the steps are unfolded; which job is on screen, and how many seconds until it closes by itself
 const finished = (step) => ['ready', 'done', 'failed'].includes(step);
 const jobKey = (data) => data.time + data.step;
-function closeJob() { localStorage.setItem('closedJob', jobKey(job)); $('job').hidden = true; }
+const closedJob = (data) => { if (data) localStorage.setItem('closedJob:' + current, jobKey(data)); return localStorage.getItem('closedJob:' + current); };  // for each server its own
+function closeJob() { closedJob(job); $('job').hidden = true; }
+// Good news goes away by itself, once there was time to read it. Something that went wrong, or that you have to look at, stays until it's closed.
+const staysOpen = (data) => data.step === 'failed' || Boolean(data.look);
+const readingTime = (text) => Math.min(20, Math.round(7 + text.length / 15));
+const canPoint = matchMedia('(hover:hover)');  // on a phone, what you pressed last counts as pointed at
+function jobClock() {
+  const box = $('job');
+  if (box.hidden || !job || !finished(job.step) || staysOpen(job) || document.hidden) return;
+  if ((canPoint.matches && box.matches(':hover')) || box.querySelector(':focus-visible')) { jobLeft = Math.max(jobLeft, 3); return; }  // you're still at it
+  if (--jobLeft <= 0) closeJob();
+}
+setInterval(jobClock, 1000);
 let job = null, movingSince = 0, ahead = 0;  // ahead: how far the server's clock is in front of this one
 function drawJob(data) {
   const clocks = last.now - Date.now();
   if (Math.abs(clocks - ahead) > 1500) ahead = clocks;  // an answer that took a little longer isn't another time, or the progress would go back and forth
   const moving = ['starting', 'stopping'].includes(last.status) ? last.status : null;  // a plain start, stop or restart
   if (!moving) movingSince = 0; else if (!movingSince) movingSince = last.now;
-  if (moving && data && data.step === 'done') localStorage.setItem('closedJob', jobKey(data));  // it's old news once the server stops or starts again
+  if (moving && data && data.step === 'done') closedJob(data);  // it's old news once the server stops or starts again
   job = moving && !(data && !['ready', 'done', 'failed'].includes(data.step)) ? { step: 'moving', time: last.now, steps: [{ id: moving, label: 'the server is ' + moving, state: 'now', began: movingSince, expect: 20 }] } : data;
   const step = job ? job.step : null;
   const text = {
@@ -3813,10 +3832,8 @@ function drawJob(data) {
   }[step];
   working = Boolean(job) && !finished(step);
   const key = job ? working ? 'working' : jobKey(job) : '';
-  if (key !== jobShown) { jobShown = key; jobSince = Date.now(); jobOpen = false; }
-  // Good news goes away by itself. Something that went wrong stays until it's closed.
-  if (finished(step) && step !== 'failed' && !$('job').hidden && !jobOpen && Date.now() - jobSince > 12000) closeJob();
-  const old = !job || (finished(step) && (localStorage.getItem('closedJob') === jobKey(job) || (step !== 'failed' && last.now - job.ended > 600000))) ||
+  if (key !== jobShown) { jobShown = key; jobLeft = readingTime(text || ''); jobOpen = false; }
+  const old = !job || (finished(step) && (closedJob() === jobKey(job) || (!staysOpen(job) && last.now - job.ended > 600000))) ||
     (step === 'ready' && extras && !waiting(extras));
   $('job').hidden = old || !text;
   if ($('jobText').textContent !== (text || '')) $('jobText').textContent = text || '';
@@ -3899,7 +3916,7 @@ function drawShort() {
   setText('jobLeft', span(passed) + ' so far' + (job.step === 'moving' ? '' : left > 10 ? ', about ' + (left > 90 ? Math.round(left / 60) + ' minutes' : Math.ceil(left / 10) * 10 + ' seconds') + ' left' : ', almost done'));
 }
 function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }  // so screen readers hear it once
-$('jobShort').onclick = () => { jobOpen = !jobOpen; jobSince = Date.now(); drawSteps(); };
+$('jobShort').onclick = () => { jobOpen = !jobOpen; jobLeft = Math.max(jobLeft, jobOpen ? 30 : 5); drawSteps(); };
 $('jobClose').onclick = closeJob;
 $('jobCancel').onclick = () => spin($('jobCancel'), () => { power = null; return act('cancel'); }, 'cancelling…');
 setInterval(() => { if (!sliding && job && working && !$('job').hidden && $('offline').hidden) drawSteps(); }, 1000);
@@ -3957,11 +3974,38 @@ function modeMenu(modes, mode) {
     if (wanted !== mode) chooseMode(wanted);
   };
 }
-function drawOff(many, names) {
-  $('someOff').hidden = !names.length;
-  $('someOffMore').textContent = many + (names.length === 1 ? ' is off' : ' are off');
-  $('someOffList').replaceChildren(...names.map((name) => make('p', '', name)));
+// What's disabled, in a box like the one of the worlds, so it can be enabled right there.
+function drawOff(kinds, items) {
+  $('someOff').hidden = !items.length;
+  if (!items.length) showOff(false);
+  setText('someOffMore', kinds.map((kind) => count(items.filter((item) => item.kind === kind).length, kind)).join(' and ') + (items.length === 1 ? ' is' : ' are') + ' disabled');
+  setText('someOffTitle', 'disabled ' + kinds.map((kind) => kind + 's').join(' and '));
+  $('someOffList').replaceChildren(...items.map((item) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
+    text.append(make('div', 'title name', item.name));
+    if (item.wait) text.append(make('small', 'wait', item.wait === 'on' ? 'will be enabled at the restart' : item.wait === 'remove' ? 'will be removed at the restart' : 'will be replaced at the restart'));
+    else if (item.about || kinds.length > 1) text.append(make('small', '', [kinds.length > 1 && item.kind, item.about].filter(Boolean).join(', ')));
+    if (item.wait) buttons.append(link('cancel', 'Cancel the change to ' + item.name, (button) => item.change('cancel', button), ' danger'));
+    else {
+      const go = make('button', 'btn small', 'enable'), more = dots('More for ' + item.name, () => [link('remove', 'Remove ' + item.name, () => item.change('remove', more))]);
+      go.type = 'button';
+      go.setAttribute('aria-label', 'Enable ' + item.name);
+      go.onclick = () => item.change('on', go);
+      buttons.append(go, more);
+    }
+    row.append(text, buttons);
+    return row;
+  }));
+  placeBoxes();
 }
+function showOff(on) {
+  if (on) showWorlds(false);  // one box at a time
+  $('someOffBox').hidden = !on;
+  $('someOffMore').setAttribute('aria-expanded', String(on));
+  placeBoxes();
+}
+$('someOffMore').onclick = () => { showOff($('someOffBox').hidden); bringUp($('someOffBox')); };
+folded.push(() => showOff(false));
 
 function drawVersion(data) {
   const now = data.setup, next = data.next;
@@ -3974,11 +4018,12 @@ function drawVersion(data) {
   $('modePick').hidden = !now || now.mode === 'paper';  // a paper server stays one
   setText('modeWhat', isPaper(data) ? 'plugins and datapacks' : 'mods and datapacks');
   modeMenu(['modded', 'datapacks', 'plain'], mode);
-  // How many are off takes the place of "all mods and datapacks are enabled". Their names are listed under it.
+  // How many are disabled. They're in a box of their own, one press away.
   const used = { modded: ['mods', 'datapacks'], datapacks: ['datapacks'], paper: ['plugins', 'datapacks'] }[now && now.mode] || [];
-  const some = used.filter((kind) => data[kind].some((item) => !item.on)), off = some.flatMap((kind) => data[kind].filter((item) => !item.on)
-    .map((item) => (item.info.name || item.file) + (some.length > 1 ? ' (' + kind.slice(0, -1) + ')' : '')));
-  drawOff(some.map((kind) => count(data[kind].filter((item) => !item.on).length, kind.slice(0, -1))).join(' and '), off);
+  const some = used.filter((kind) => data[kind].some((item) => !item.on)), off = some.flatMap((kind) => inOrder(data[kind].filter((item) => !item.on)).map((item) => ({
+    kind: kind.slice(0, -1), name: (item.info.name || item.file) + (item.info.version ? ' ' + item.info.version : ''), wait: (data.pending.find((c) => c.kind === kind && c.file === item.file) || {}).do,
+    change: (op, button) => change({ op, kind, file: item.file }, button) })));
+  drawOff(some.map((kind) => kind.slice(0, -1)), off);
   $('modeNote').textContent = !now ? '' : !off.length ? MODE_NOTES[now.mode] : now.mode === 'datapacks' ? MODE_NOTES.datapacks : '';
   $('upgradeRow').hidden = !data.upgrade && !data.build;
   if (data.upgrade) {
@@ -4012,7 +4057,7 @@ function drawPackProblems(data) {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     text.append(make('div', 'title name', file), ...texts.map((t) => make('small', 'warn', t)));
     const added = data.pending.some((c) => c.kind === kind && c.file === file && c.do === 'add');
-    buttons.append(link(added ? 'keep it out' : 'turn off', (added ? 'Keep out ' : 'Turn off ') + file, (button) => change({ op: added ? 'cancel' : 'off', kind, file }, button)));
+    buttons.append(link(added ? 'keep it out' : 'disable', (added ? 'Keep out ' : 'Disable ') + file, (button) => change({ op: added ? 'cancel' : 'off', kind, file }, button)));
     row.append(text, buttons);
     return row;
   });
@@ -4115,7 +4160,7 @@ function drawExtras(data) {
   const waits = data.pending.length, going = data.pending.find((c) => c.kind === 'worlds'), files = waits - (going ? 1 : 0);
   const paper = isPaper(data), newBuild = paper && data.next && data.next.version === data.setup.version;
   const parts = [data.next && (newBuild ? 'paper build ' + data.next.launcher.replace(/^.*-|\.jar$/g, '') : 'minecraft ' + data.next.version + ', ' + MODE_SAID[data.next.mode]),
-    files && count(files, 'changed file'), going && (going.do === 'new' ? 'a new world, ' : 'the world ') + going.file].filter(Boolean);
+    files && count(files, 'changed file'), going && (going.do === 'new' ? 'a new world, ' : 'the switch to ') + going.file].filter(Boolean);
   const unlisted = (data.next && data.next.mode !== 'datapacks' && data.next.mode !== 'plain' && data.next.unlisted) || [];
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' +
     (data.problems.length ? ' solve the ' + (data.problems.length === 1 ? 'problem' : 'problems') + ' above first.' : unlisted.length ? ' not marked for minecraft ' + data.next.version + ' yet: ' + unlisted.join(', ') + '. the test start shows if it works anyway.' : '') +
@@ -4145,14 +4190,14 @@ function drawExtras(data) {
   $('modsCount').textContent = changes;
   $('modsCount').setAttribute('aria-label', changes + ' waiting');
   drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files and worlds stay here until you empty it. a ' + (paper ? 'plugin' : 'mod') + ' you put back gets its settings back too.');
-  const words = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off' };
+  const words = { add: 'will be added', remove: 'will be removed', on: 'will be enabled', off: 'will be disabled' };
   $('modsBox').hidden = paper;
   $('pluginsBox').hidden = !paper;
   for (const kind of ADDONS) {
     const names = new Set(data[kind].map((item) => item.file));
     const added = data.pending.filter((c) => c.kind === kind && c.do === 'add' && !names.has(c.file)).map((c) => ({ file: c.file, on: true, info: c.info || {} }));
     const quiet = new Set();  // rows with nothing to do or decide
-    const rows = data[kind].concat(added).map((item) => {
+    const rows = inOrder(data[kind].concat(added)).map((item) => {
       const sets = (data.configs || []).filter((one) => one.of === item.file).map((one) => one.path);
       const wait = data.pending.find((c) => c.kind === kind && c.file === item.file);
       const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
@@ -4161,7 +4206,7 @@ function drawExtras(data) {
       const game = item.info.made || item.info.game;  // a datapack says it in its file name, and a mod inside
       if (game) text.lastChild.append(make('i', 'made', 'for ' + (game === 'any' ? 'any version' : game)));
       if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced' : wait.replaced ? 'will be replaced by the new version' : words[wait.do] + (wait.do === 'remove' && sets.length ? kind === 'plugins' ? ', with its settings and data' : ', with its settings' : '')));
-      else if (!item.on) text.append(make('small', '', 'off'));
+      else if (!item.on) text.append(make('small', '', 'disabled'));
       const found = update(item);
       if (!wait && found.state === 'update') {
         const line = make('small', 'new', 'update available: ' + found.version + (found.type === 'release' ? '' : ' (' + found.type + ')') + ' '), more = make('a', '', 'what changed');
@@ -4179,12 +4224,12 @@ function drawExtras(data) {
       else {
         const more = dots('Change ' + title, () => [
           ...(sets.length && kind !== 'datapacks' ? [link('settings', 'Settings of ' + title, () => { closeMenu(); openModSet('settings of ' + title, sets); })] : []),
-          link(item.on ? 'turn off' : 'turn on', (item.on ? 'Turn off ' : 'Turn on ') + title, () => change({ op: item.on ? 'off' : 'on', kind, file: item.file }, more)),
+          link(item.on ? 'disable' : 'enable', (item.on ? 'Disable ' : 'Enable ') + title, () => change({ op: item.on ? 'off' : 'on', kind, file: item.file }, more)),
           link('remove', 'Remove ' + title, () => change({ op: 'remove', kind, file: item.file }, more))]);
         buttons.append(more);
       }
       row.append(text, buttons);
-      if (!wait && found.state !== 'update') quiet.add(row);
+      if (!wait && (found.state !== 'update' || !item.on)) quiet.add(row);
       return row;
     });
     listRows(kind, rows, quiet);
@@ -4207,6 +4252,10 @@ function drawTrash(list, all, kind, title, about) {
   }));
 }
 
+// By name, with what's disabled at the end.
+const titleOf = (item) => item.name || item.info.name || item.file;
+const inOrder = (items) => [...items].sort((a, b) => b.on - a.on || titleOf(a).localeCompare(titleOf(b), 'en', { sensitivity: 'base', numeric: true }));
+
 // What has an update or a waiting change comes first. A long list shows its first ten, and the rest unfolds. "quiet" are the rows
 // with nothing to do or decide.
 function listRows(kind, rows, quiet) {
@@ -4225,49 +4274,105 @@ function listRows(kind, rows, quiet) {
 // The worlds of a Minecraft server, and the saves of a Zomboid one: the one that's played, the ones that wait, and a new one. Another one
 // goes in at a restart, like the other changes, so there's always a backup first.
 function drawWorlds(data, steam) {
-  const list = data.worlds || [], word = steam ? 'save' : 'world';
+  const list = data.worlds || [], word = steam ? 'save' : 'world', playing = list.find((one) => one.now);
   $('worldsBox').hidden = !data.worlds;
-  setText('worldsTitle', word + 's');
-  setText('worldNew', 'new ' + word);
-  setText('worldMake', 'make ' + word);
+  setText('worldsTitle', word);
+  setText('worldNow', playing ? playing.name : 'none yet');
+  $('worldsOpen').dataset.word = $('worldNew').dataset.word = word;
+  nameWorldButtons();
+  setText('worldsPick', 'choose a ' + word);
+  setText('worldsHow', 'you switch at the next restart. the ' + word + ' you leave is kept, so you can always go back.');
+  setText('worldStartTitle', 'start a new ' + word);
+  setText('worldFormTitle', 'set up your new ' + word);
+  setText('worldFormHow', 'it\'s created at the next restart. the ' + word + ' you leave is kept.');
+  setText('worldMake', 'create ' + word);
   $('worldName').placeholder = 'name of the ' + word;
   $('worldName').setAttribute('aria-label', $('worldName').placeholder);
   $('worldPacksLine').hidden = steam || !data.datapacks.length;
-  setText('worldAbout', steam ? 'everyone starts over in it with a new character. it uses your maps and world settings as they are now, and the whitelist stays. the save you have is kept, and you can go back to it any time.' :
-    'everyone starts over in it with nothing. the world you have is kept, and you can go back to it any time.');
+  setText('worldAbout', steam ? 'everyone starts over with a new character. it uses your maps and world settings as they are now, and the whitelist stays.' :
+    'everyone starts over with nothing.');
   const going = data.pending.find((c) => (steam ? c.do === 'world' : c.kind === 'worlds')), to = going && (steam ? going.name : going.file);
   const fresh = to && !list.some((one) => !one.now && one.name === to) ? [{ name: to, fresh: true }] : [];
-  $('worlds').replaceChildren(...[...list, ...fresh].map((one) => {
-    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons'), waits = !one.now && one.name === to;
+  const others = list.filter((one) => !one.now).length;
+  $('worldsNote').hidden = !to && !others;
+  setText('worldsMore', to ? 'after the restart: ' + to : 'you have ' + count(others, 'other ' + word));
+  $('worldsMore').classList.toggle('wait', Boolean(to));
+  $('worldOn').hidden = !playing;
+  if (playing) { setText('worldOnName', playing.name); $('worldOnNote').dataset.more = (to ? ', until the restart' : '') + (playing.size > 0 ? ', ' + big(playing.size) : ''); }
+  lightWorld();
+  $('worlds').replaceChildren(...[...list.filter((one) => !one.now), ...fresh].map((one) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons'), waits = one.name === to;
     text.append(make('div', 'title name', one.name));
     if (one.hardcore) text.lastChild.append(make('i', 'made', 'hardcore'));
-    if (waits) text.append(make('small', 'wait', one.fresh ? 'will be made at the restart' : 'will be played after the restart'));
-    else text.append(make('small', '', [one.now ? 'in use now' : one.played && 'last played ' + day(one.played), one.size > 0 && big(one.size), !one.now && one.version && 'minecraft ' + one.version].filter(Boolean).join(', ')));
-    if (one.without && one.without.length) text.append(make('small', 'warn', 'it had mods that are off now: ' + one.without.slice(0, 5).join(', ') + (one.without.length > 5 ? ' and more' : '') + '. what came from those is gone if you play on it without them.'));
+    if (waits) text.append(make('small', 'wait', one.fresh ? 'will be created at the restart, and then you play on it' : 'you switch to it at the restart'));
+    else text.append(make('small', '', [one.played && 'last played ' + day(one.played), one.size > 0 && big(one.size), one.version && 'minecraft ' + one.version].filter(Boolean).join(', ')));
+    if (one.without && one.without.length) text.append(make('small', 'warn', 'it had mods that are disabled now: ' + one.without.slice(0, 5).join(', ') + (one.without.length > 5 ? ' and more' : '') + '. what came from those is gone if you switch to it without them.'));
     if (waits) buttons.append(link('cancel', 'Cancel going to ' + one.name, (button) => change(steam ? { op: 'cancel', id: 'world' } : { op: 'cancel', kind: 'worlds', file: one.name }, button), ' danger'));
-    else if (!one.now) {
-      const more = dots('Change ' + one.name, () => [
-        link('play on this one', 'Play on ' + one.name, () => change(steam ? { op: 'change', do: 'world-use', id: one.id } : { op: 'world', do: 'use', name: one.name }, more)),
+    else {
+      const go = make('button', 'btn small', 'switch to this ' + word), more = dots('More for ' + one.name, () => [
         link('remove', 'Remove ' + one.name, () => change(steam ? { op: 'change', do: 'world-remove', id: one.id } : { op: 'world', do: 'remove', name: one.name }, more))]);
-      buttons.append(more);
+      go.type = 'button';
+      go.setAttribute('aria-label', 'Switch to this ' + word + ', ' + one.name);
+      go.onclick = () => change(steam ? { op: 'change', do: 'world-use', id: one.id } : { op: 'world', do: 'use', name: one.name }, go);
+      buttons.append(go, more);
     }
     row.append(text, buttons);
     return row;
   }));
+}
+// The world that's played has the server's own light, so it only says "playing now" while the server is on.
+function lightWorld() {
+  $('worldOnDot').className = $('dot').className;
+  setText('worldOnNote', ($('dot').classList.contains('on') ? 'playing now' : 'the one you\'re on') + ($('worldOnNote').dataset.more || ''));
+}
+// The buttons that open something say how to close it while it's open.
+function nameWorldButtons() {
+  const open = !$('worldsRest').hidden, making = !$('worldForm').hidden, word = $('worldsOpen').dataset.word || 'world';
+  setText('worldsOpen', open ? 'close' : 'change');
+  $('worldsOpen').setAttribute('aria-label', open ? 'Close the list' : 'Change ' + word);
+  setText('worldNew', making ? 'cancel' : 'new ' + word);
+  placeBoxes();
+}
+// Each box has a small point, right under the button it came from.
+function placeBoxes() {
+  $('someOffBox').style.order = 1;
+  if ($('worldsBox').offsetTop > $('modeBox').offsetTop) $('someOffBox').style.order = '';  // the world is in a line of its own, under this
+  for (const [button, box] of [[$('worldsOpen'), $('worldsRest')], [$('worldNew'), $('worldForm')], [$('someOffMore'), $('someOffBox')]]) {
+    const from = button.getBoundingClientRect();
+    if (from.width && !box.hidden) box.style.setProperty('--from', Math.max(24, from.left + from.width / 2 - box.getBoundingClientRect().left) + 'px');
+  }
+}
+window.addEventListener('resize', nameWorldButtons);
+function showWorlds(on) {
+  if (on) showOff(false);
+  $('worldsRest').hidden = !on;
+  for (const id of ['worldsOpen', 'worldsMore']) $(id).setAttribute('aria-expanded', String(on));
+  if (!on) showWorldForm(false);
+  nameWorldButtons();
+}
+$('worldsOpen').onclick = $('worldsMore').onclick = () => {
+  showWorlds($('worldsRest').hidden);
+  bringUp($('worldsRest'));
+};
+// On a phone, what opens can be under the bar.
+function bringUp(box) {
+  const top = box.getBoundingClientRect().top;
+  if (!box.hidden && top > innerHeight * .55) scrollBy({ top: top - innerHeight * .35, behavior: calm.matches ? 'auto' : 'smooth' });
 }
 function showWorldForm(on) {
   $('worldForm').hidden = !on;
   $('worldNew').setAttribute('aria-expanded', String(on));
   if (!on) { $('worldName').value = $('worldSeed').value = ''; $('worldType').value = 'minecraft:normal'; $('worldHard').checked = false; $('worldPlaces').checked = true; }
   $('worldKinds').hidden = Boolean(extras && extras.items);  // zomboid's own start is in its settings
+  nameWorldButtons();
 }
-$('worldNew').onclick = () => { showWorldForm($('worldForm').hidden); if (!$('worldForm').hidden) $('worldName').focus(); };
+$('worldNew').onclick = () => { showWorldForm($('worldForm').hidden); if (!$('worldForm').hidden) { $('worldName').focus({ preventScroll: true }); bringUp($('worldForm')); } };
 $('worldForm').onsubmit = async (event) => {
   event.preventDefault();
   const name = $('worldName').value.trim(), seed = $('worldSeed').value.trim();
   if (await change(extras.items ? { op: 'change', do: 'world-new', name, seed } : { op: 'world', do: 'new', name, seed, packs: $('worldPacks').checked, ...($('worldType').value && { type: $('worldType').value }), hardcore: $('worldHard').checked, structures: $('worldPlaces').checked }, $('worldMake'), 'getting it ready…')) showWorldForm(false);
 };
-folded.push(() => showWorldForm(false));
+folded.push(() => showWorlds(false));
 
 // ---------- zomboid's mods and maps ----------
 
@@ -4295,12 +4400,12 @@ function drawWorkshop(data) {
   const updates = data.items.filter((item) => item.update && !item.wait), here = data.pending.filter((one) => one.do === 'update').length, changes = data.pending.length + (data.next ? 1 : 0), many = data.problems.length;
   $('modsBox').hidden = $('pluginsBox').hidden = $('packProblems').hidden = $('behind').hidden = true;
   $('versionText').textContent = data.game.version ? 'zomboid ' + data.game.version : 'unknown until it starts';
-  const off = data.mode === 'modded' ? data.items.filter((item) => !item.on && !item.wait) : [], turned = data.mode !== data.next_mode;
+  const off = data.mode === 'modded' ? data.items.filter((item) => item.wait === 'on' || !item.on && !item.wait) : [], turned = data.mode !== data.next_mode;
   $('versionMode').textContent = MODES[data.mode];
   $('modePick').hidden = !data.items.length;
   setText('modeWhat', 'mods and maps');
   modeMenu(data.modes, data.next_mode);
-  drawOff(count(off.length, 'mod'), off.map((item) => item.name));
+  drawOff(off.length ? ['mod'] : [], inOrder(off).map((item) => ({ kind: 'mod', name: item.name, about: item.size > 0 && big(item.size), wait: item.wait, change: (what, button) => alter(button, { do: what, id: item.id }) })));
   $('modeNote').textContent = off.length ? '' : !data.items.length ? 'there are no mods yet.' : data.mode === 'plain' ? 'plain zomboid. they stay installed, but aren\'t used.' : data.mode === 'maps' ? 'your maps, with the mods they need. the other mods aren\'t used.' : '';
   $('versionNext').hidden = !data.next && !turned;
   $('versionNext').textContent = 'after the restart: ' + [data.next && 'the newest version of zomboid', turned && MODE_SAID[data.next_mode]].filter(Boolean).join(', ');
@@ -4314,13 +4419,13 @@ function drawWorkshop(data) {
   $('problems').replaceChildren(...data.problems.map((p) => {
     const row = make('div', 'item'), buttons = make('div', 'buttons');
     row.append(make('div', '', p.text + '.'));
-    if (p.kind === 'missing') buttons.append(p.from ? link('turn it on', 'Turn on ' + p.need, (button) => alter(button, data.items.some((item) => item.id === p.from && item.on) ? { do: 'mod', id: p.from, mod: p.need, on: true } : { do: 'on', id: p.from })) :
+    if (p.kind === 'missing') buttons.append(p.from ? link('enable it', 'Enable ' + p.need, (button) => alter(button, data.items.some((item) => item.id === p.from && item.on) ? { do: 'mod', id: p.from, mod: p.need, on: true } : { do: 'on', id: p.from })) :
       link('find it', 'Find ' + p.need + ' on the workshop', () => window.open('https://steamcommunity.com/workshop/browse/?appid=108600&searchtext=' + encodeURIComponent(p.need), '_blank', 'noopener')));
     buttons.append(link('leave this mod out', 'Leave out ' + p.mod, (button) => alter(button, p.item ? { do: 'mod', id: p.item, mod: p.mod, on: false } : { do: 'leave', mod: p.mod })));
     row.append(buttons);
     return row;
   }));
-  const going = data.pending.find((one) => one.do === 'world'), others = data.pending.length - (going ? 1 : 0), parts = [data.next && 'a new version of zomboid', others && count(others, 'change'), going && (data.worlds.some((one) => one.id && one.name === going.name) ? 'the save ' : 'a new save, ') + going.name].filter(Boolean);
+  const going = data.pending.find((one) => one.do === 'world'), others = data.pending.length - (going ? 1 : 0), parts = [data.next && 'a new version of zomboid', others && count(others, 'change'), going && (data.worlds.some((one) => one.id && one.name === going.name) ? 'the switch to ' : 'a new save, ') + going.name].filter(Boolean);
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' + (many ? ' solve the ' + (many === 1 ? 'problem' : 'problems') + ' above first.' : updates.length ? ' the ' + (updates.length === 1 ? 'update' : 'updates') + ' above will come along, because zomboid always starts with the newest version.' : '');
   setText('pendingRestart', !here ? 'back up and restart' : here === 1 ? 'apply update and restart' : 'apply updates and restart');
   hold();
@@ -4334,13 +4439,13 @@ function drawWorkshop(data) {
   $('modsCount').hidden = !changes;
   $('modsCount').textContent = changes;
   $('modsCount').setAttribute('aria-label', changes + ' waiting');
-  const waits = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off', change: 'will be changed', update: 'will be replaced by the new version' }, quiet = new Set();
-  listRows('workshop', data.items.map((item) => {
+  const waits = { add: 'will be added', remove: 'will be removed', on: 'will be enabled', off: 'will be disabled', change: 'will be changed', update: 'will be replaced by the new version' }, quiet = new Set();
+  listRows('workshop', inOrder(data.items).map((item) => {
     const row = make('div', 'item mod'), text = make('div'), buttons = make('div', 'buttons'), only = item.mods.length === 1 && item.mods[0];
     text.append(make('div', item.on ? 'title name' : 'title name off', item.name + (only && only.version && !item.name.includes(only.version) ? ' ' + only.version : '')));
     if (item.mods.length) text.lastChild.append(make('i', 'made', 'for build ' + (item.mods.every((mod) => mod.old) ? '41' : '42')));
     if (item.wait) text.append(make('small', 'wait', waits[item.wait]));
-    else if (!item.on) text.append(make('small', '', 'off'));
+    else if (!item.on) text.append(make('small', '', 'disabled'));
     else if (item.update) text.append(make('small', 'new', 'update available'));
     else text.append(make('small', '', [item.size && big(item.size), item.maps.length && 'has ' + (item.maps.length === 1 ? 'a map' : item.maps.length + ' maps')].filter(Boolean).join(', ')));
     if (item.gone) text.append(make('small', 'warn', 'steam doesn\'t have it any more, so new players can\'t get it.'));
@@ -4349,7 +4454,7 @@ function drawWorkshop(data) {
     // Some have more than one mod in them, to pick from.
     if (!only && item.on) for (const mod of item.mods) {
       const line = make('div', 'inner');
-      line.append(make('span', mod.on ? 'name' : 'name off', mod.name), mod.old ? make('small', '', 'for build 41') : link(mod.on ? 'turn off' : 'turn on', (mod.on ? 'Turn off ' : 'Turn on ') + mod.name, (button) => alter(button, { do: 'mod', id: item.id, mod: mod.id, on: !mod.on })));
+      line.append(make('span', mod.on ? 'name' : 'name off', mod.name), mod.old ? make('small', '', 'for build 41') : link(mod.on ? 'disable' : 'enable', (mod.on ? 'Disable ' : 'Enable ') + mod.name, (button) => alter(button, { do: 'mod', id: item.id, mod: mod.id, on: !mod.on })));
       text.append(line);
     }
     if (item.update && !item.wait) buttons.append(link('update', 'Download the update for ' + item.name, (button) => getUpdates([item.id], button)));
@@ -4358,13 +4463,13 @@ function drawWorkshop(data) {
       const more = dots('Change ' + item.name, () => {
         const page = workshopPage(item, 'workshop page');
         page.className = 'plain pill';
-        return [link(item.on ? 'turn off' : 'turn on', (item.on ? 'Turn off ' : 'Turn on ') + item.name, () => alter(more, { do: item.on ? 'off' : 'on', id: item.id })), page,
+        return [link(item.on ? 'disable' : 'enable', (item.on ? 'Disable ' : 'Enable ') + item.name, () => alter(more, { do: item.on ? 'off' : 'on', id: item.id })), page,
           link('remove', 'Remove ' + item.name, () => alter(more, { do: 'remove', id: item.id }))];
       });
       buttons.append(more);
     }
     row.append(workshopPicture(item), text, buttons);
-    if (!item.wait && !item.update) quiet.add(row);
+    if (!item.wait && (!item.update || !item.on)) quiet.add(row);
     return row;
   }), quiet);
   drawTrash(data.trash, { count: data.trash.length, size: data.trash.reduce((sum, item) => sum + item.size, 0) }, data.trash.some((item) => item.kind) ? 'thing' : 'mod', (item) => item.name, 'removed mods and saves stay here until you empty it.');

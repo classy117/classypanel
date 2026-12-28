@@ -1,5 +1,16 @@
 # Patch notes
 
+## 2.6.0: Easier on the eyes (2026-12-28)
+- Changed: on a computer, performance, memory, players and disk each have a card of their own on the overview, with wider bars and graphs. They were in one line, and ran into each other. "last 24 hours" is above them.
+- Changed: logs on the overview are called history.
+- Changed: on the game page, mods and datapacks are next to each other on a computer.
+- Changed: worlds and saves are in the version section of the game page. "change" opens a "choose a world" box that shows the one you're playing now, with a "switch to this world" button on each of the others.
+- Changed: "new world" opens its own box, and says what copying your datapacks to it does.
+- Changed: mods and datapacks say "enable" and "disable" instead of "turn on" and "turn off". "1 mod is disabled" opens a box with everything that's disabled, each with an "enable" button.
+- Changed: mods and datapacks are listed by name, with the disabled ones at the bottom.
+- Changed: on a computer, dropdown lists look like the rest of the panel, in chrome, edge and the windows app.
+- Fixed: the progress window closes by itself a few seconds after the work is done, also when you unfolded its steps. It stays when something went wrong, and while you point at it.
+
 ## 2.5.0: Clear settings, easy invites (2026-12-28)
 - Changed: inviting someone to help you run the server is one step. You press "invite" and get a link that works from anywhere. The first time, the panel asks if it may open an address on the internet for that. The switch for it is gone.
 - Improved: if tailscale isn't set up yet, or still wants your yes, the invite says what to do, and the link shows up by itself after that.

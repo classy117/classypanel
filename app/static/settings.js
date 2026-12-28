@@ -244,7 +244,7 @@ function hits() {
   const fresh = !n && book.file && wanted.join(' ').length > 2 && ['seed', 'kind of world', 'type', 'flat', 'amplified', 'large biomes', 'hardcore', 'villages and other structures'].some((one) => one.includes(wanted.join(' ')));
   const spare = !n && [...book.items.values()].find((item) => !item.gone && item.spare && wanted.every((word) => item.say.includes(word)));
   const line = spare ? spare.key : !n && book.file && [...book.file.shown.matchAll(lineOf('([a-z][\\w.-]*)'))].map((one) => one[1]).find((key) => wanted.every((word) => (key + ' ' + key.replace(/[-.]/g, '')).includes(word)));
-  setText('setFound', n ? n + (n === 1 ? ' setting' : ' settings') + (n > first.length ? ', and the first ' + first.length + ' are here' : '') : fresh ? 'you choose that when you make a new world, on the game page.' : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
+  setText('setFound', n ? n + (n === 1 ? ' setting' : ' settings') + (n > first.length ? ', and the first ' + first.length + ' are here' : '') : fresh ? 'you choose that when you create a new world, on the game page.' : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
   return n ? [settingCard(first, 'search')] : [];
 }
 const seeking = () => Boolean(sought && book);

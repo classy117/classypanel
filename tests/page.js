@@ -351,6 +351,13 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   const was = last.me; last.me = { id: 'h', name: 'x', role: 'viewer' }; showPart('joining'); assert.deepEqual(open(), ['pairRest']); last.me = was; showPart('');
   openPage('main'); await settle(); assert.deepEqual(open(), []); wide.matches = false; openPage('config'); await settle(); assert.deepEqual([$('configHome').hidden, open()], [false, []]);
   openPage('main'); drawLogs([{ time: 1, text: 'the server started' }]); assert.match($('logs').textContent, /the server started/);
+  // A progress window that ended well closes by itself. One that needs you stays, and so does one you point at or that you unfolded a moment ago.
+  { const box = $('job'), end = (more) => drawJob({ step: 'done', time: ++ends, ended: last.now, steps: [], done: 'the server is back online.', ...more }), wait = (n) => { for (let i = 0; i < n; i++) jobClock(); return box.hidden; }; let ends = 100;
+    end(); assert.deepEqual([wait(7), wait(5)], [false, true]); drawJob({ step: 'done', time: ends, ended: last.now, steps: [], done: 'x' }); assert.equal(box.hidden, true, 'it stays closed');
+    end({ done: 'x'.repeat(150) }); assert.deepEqual([wait(14), wait(6)], [false, true], 'longer words get more time');
+    end({ look: true }); assert.equal(wait(100), false); end({ step: 'failed', error: 'no' }); assert.equal(wait(100), false); end({ step: 'download', steps: [{ id: 'download', label: 'x', state: 'now', began: 1, expect: 5 }] }); assert.equal(wait(100), false);
+    end(); const seen = box.querySelector; box.querySelector = (what) => (what === ':focus-visible' ? {} : seen.call(box, what)); assert.equal(wait(60), false); box.querySelector = seen; assert.equal(wait(12), true);
+    end(); $('jobShort').onclick(); assert.deepEqual([wait(25), wait(10)], [false, true]); drawJob(null); }
   // The logs have the console's three buttons.
   drawLogs([{ time: 1, text: 'the server crashed', bad: true }, { time: 2, text: 'the server started' }, { time: 3, text: 'backup made' }]);
   const listed = () => $('logs').querySelectorAll('.entry').length;
@@ -425,8 +432,11 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   const jar = (n) => ({ file: 'mod' + n + '.jar', on: n > 1, info: {} }), extras = { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null };
   const list = (n) => { drawExtras({ ...extras, mods: Array.from({ length: n }, (_, i) => jar(i)) }); return [$('mods').children.length, $('modsRest').children.length, $('modsMore').hidden]; };
   assert.deepEqual(list(12), [12, 0, true]); assert.deepEqual(list(30), [10, 20, false]); assert.equal($('modsMore').textContent, 'show 20 more mods');
+  drawExtras({ ...extras, mods: [['zoom', true], ['Beta', false], ['mod10', true], ['alpha', false], ['Mod2', true]].map(([name, on]) => ({ file: name + '.jar', on, info: { name } })) });
+  assert.deepEqual($('mods').children.map((row) => row.querySelector('.title').textContent), ['Mod2', 'mod10', 'zoom', 'alpha', 'Beta'], 'by name, and what is disabled last');
+  assert.deepEqual($('someOffList').children.map((row) => row.querySelector('.title').textContent), ['alpha', 'Beta']); list(30);
   $('modsMore').click(); assert.deepEqual([$('modsMore').textContent, $('modsRest').hidden], ['show fewer', false]); $('modsMore').click(); assert.equal($('modsRest').hidden, true);
-  assert.equal($('someOffMore').textContent, '2 mods are off');
+  assert.equal($('someOffMore').textContent, '2 mods are disabled');
   $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
   $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
   assert.equal($('reach').closest('.inside').id, 'helpersRest', 'the address for people is where the people are');
@@ -521,11 +531,17 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
     worlds: [{ id: '', name: 'Knox', now: true, size: 3e6, played: 1, without: [] }, { id: '17', name: 'Second Town', now: false, size: 2e6, played: 1, without: ['Lamps'] }], pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'] }); await refresh(); openPage('mods'); await settle();
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
-  assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available.*update.*Oak Town.*off/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
-  assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'on', '1 mod is off', 'download update', '1 mod, 1 mb']);
-  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['saves', 'new save', 'make save', true]);
-  assert.match($('worlds').textContent, /Knox.*in use now.*Second Town.*mods that are off now: Lamps/);
-  $('worldNew').click(); assert.equal($('worldForm').hidden, false); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
+  assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available.*update.*Oak Town.*disabled/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
+  assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'on', '1 mod is disabled', 'download update', '1 mod, 1 mb']);
+  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['save', 'new save', 'create save', true]);
+  assert.equal($('worldOn').textContent, 'Knoxplaying now, 3 mb'); assert.match($('worldOnDot').className, /\bon\b/); assert.doesNotMatch($('worlds').textContent, /Knox/);
+  assert.match($('worlds').textContent, /Second Town.*mods that are disabled now: Lamps/);
+  $('someOffMore').click(); assert.deepEqual([$('someOffBox').hidden, $('someOffTitle').textContent, $('someOffList').querySelectorAll('button').map((b) => b.textContent)], [false, 'disabled mods', ['enable', '\u00b7\u00b7\u00b7']]); assert.match($('someOffList').textContent, /Oak Town/);
+  asked.length = 0; $('someOffList').querySelectorAll('button')[0].onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'on', id: '1000002' }); await new Promise((done) => setTimeout(done, 900));
+  assert.equal($('worldsMore').textContent, 'you have 1 other save'); $('worldsMore').click(); assert.deepEqual([$('worldsRest').hidden, $('worldsMore').getAttribute('aria-expanded')], [false, 'true']); $('worldsMore').click(); assert.equal($('worldsRest').hidden, true);
+  $('someOffMore').click(); $('worldsOpen').click(); assert.equal($('someOffBox').hidden, true, 'one box at a time'); assert.deepEqual([$('worldsRest').hidden, $('worldsOpen').textContent, $('worldsPick').textContent], [false, 'close', 'choose a save']);
+  asked.length = 0; $('worlds').querySelectorAll('button').find((b) => b.textContent === 'switch to this save').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-use', id: '17' }); await new Promise((done) => setTimeout(done, 900));
+  $('worldNew').click(); assert.deepEqual([$('worldForm').hidden, $('worldNew').textContent, $('worldFormTitle').textContent], [false, 'cancel', 'set up your new save']); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
   assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-new', name: 'Third', seed: 'abc' }); await new Promise((done) => setTimeout(done, 900)); assert.equal($('worldForm').hidden, true);
   assert.deepEqual([big(3.4e6), big(3.6e9), big(12e9)], ['3.4 mb', '3.4 gb', '11 gb']);  // a small backup isn't "0 gb"
   asked.length = 0; $('checkUpdates').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'updates')[1], { op: 'get', ids: ['1000001'] });

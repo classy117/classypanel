@@ -5,7 +5,7 @@
 Every part in detail: what runs, where its files are, and how to do things by hand. You don't need any of this to use
 classypanel. To put it on your computer, start with the [guide](BETA.md).
 
-[installing, opening and removing](#installing-opening-and-removing) &nbsp;·&nbsp; [this computer's settings](#this-computers-settings) &nbsp;·&nbsp; [versions](#versions) &nbsp;·&nbsp; [updates of the panel](#updates-of-the-panel) &nbsp;·&nbsp; [security](#security) &nbsp;·&nbsp; [reaching it from anywhere](#reaching-it-from-anywhere) &nbsp;·&nbsp; [two-step sign-in](#two-step-sign-in) &nbsp;·&nbsp; [who has access](#who-has-access) &nbsp;·&nbsp; [suggestions in the console](#suggestions-in-the-console) &nbsp;·&nbsp; [vibration](#vibration) &nbsp;·&nbsp; [players](#players) &nbsp;·&nbsp; [backups](#backups) &nbsp;·&nbsp; [restores](#restores) &nbsp;·&nbsp; [files, mods, plugins and datapacks](#files-mods-plugins-and-datapacks) &nbsp;·&nbsp; [mod updates](#mod-updates) &nbsp;·&nbsp; [logs](#logs) &nbsp;·&nbsp; [what players see](#what-players-see) &nbsp;·&nbsp; [minecraft versions and modes](#minecraft-versions-and-modes) &nbsp;·&nbsp; [copies on another computer](#copies-on-another-computer) &nbsp;·&nbsp; [adding a server, such as Zomboid](#adding-a-server-such-as-zomboid) &nbsp;·&nbsp; [zomboid](#zomboid) &nbsp;·&nbsp; [the windows app](#the-windows-app) &nbsp;·&nbsp; [for other apps](#for-other-apps)
+[installing, opening and removing](#installing-opening-and-removing) &nbsp;·&nbsp; [this computer's settings](#this-computers-settings) &nbsp;·&nbsp; [versions](#versions) &nbsp;·&nbsp; [updates of the panel](#updates-of-the-panel) &nbsp;·&nbsp; [security](#security) &nbsp;·&nbsp; [reaching it from anywhere](#reaching-it-from-anywhere) &nbsp;·&nbsp; [two-step sign-in](#two-step-sign-in) &nbsp;·&nbsp; [who has access](#who-has-access) &nbsp;·&nbsp; [suggestions in the console](#suggestions-in-the-console) &nbsp;·&nbsp; [vibration](#vibration) &nbsp;·&nbsp; [players](#players) &nbsp;·&nbsp; [backups](#backups) &nbsp;·&nbsp; [restores](#restores) &nbsp;·&nbsp; [files, mods, plugins and datapacks](#files-mods-plugins-and-datapacks) &nbsp;·&nbsp; [mod updates](#mod-updates) &nbsp;·&nbsp; [history](#history) &nbsp;·&nbsp; [what players see](#what-players-see) &nbsp;·&nbsp; [minecraft versions and modes](#minecraft-versions-and-modes) &nbsp;·&nbsp; [copies on another computer](#copies-on-another-computer) &nbsp;·&nbsp; [adding a server, such as Zomboid](#adding-a-server-such-as-zomboid) &nbsp;·&nbsp; [zomboid](#zomboid) &nbsp;·&nbsp; [the windows app](#the-windows-app) &nbsp;·&nbsp; [for other apps](#for-other-apps)
 
 ## installing, opening and removing
 
@@ -136,12 +136,12 @@ can be a code instead: they press "i have an invite code" on the sign-in page, t
 - **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
   players. They read the console, but typing any command, making operators and the stop button are a switch of their own for each of them: whoever has the
   console can stop the server anyway, and the button warns players first.
-- **viewer:** sees the overview, console, players and logs, and can't press anything.
+- **viewer:** sees the overview, console, players and history, and can't press anything.
 - **only the owner:** files, mods, datapacks, versions, backups and restores, settings, notifications and who
   has access.
 
 Helpers don't see players' internet addresses, which Minecraft writes in its log.
-The panel refuses everything a role may not do, not only the page. The logs name the helper who did something.
+The panel refuses everything a role may not do, not only the page. The history names the helper who did something.
 Removing a helper, or giving them a new code, signs them out everywhere at once. Changing the owner's password signs
 everyone out. Helpers are kept in `/var/lib/classypanel-sessions/helpers.json`, with only fingerprints of their passwords
 and codes. Behind Cloudflare Access, add each helper's email to the Access rule too, or they can't reach the sign-in page.
@@ -239,7 +239,7 @@ when it was at 85% for two minutes or the game can't keep up, and for the disk w
 "Download" in a backup's menu sends the file to the browser. The panel itself can't read the backups:
 `classypanel-download.socket` starts `download-backup.sh` as the `minecraft` user for each one, which can read the two backup folders
 and change nothing. The whole world is in a backup, so only the owner can do this, never a helper and never at the friends' address.
-The logs say when it happened. Zomboid's work the same way, with `classypanel-zomboid-download.socket`.
+The history says when it happened. Zomboid's work the same way, with `classypanel-zomboid-download.socket`.
 
 Planned restarts are under "backups and restarts" too. The panel does those by itself, without a timer: at that hour it does the same
 as "restart when empty". It skips one if the server is off, or was restarted less than six hours before.
@@ -256,7 +256,7 @@ To test a backup without stopping or changing anything:
 `sudo /opt/classypanel/mc-restore.sh --check 2026-12-18-12-00`
 
 `minecraft-check.timer` does that with the newest backup on the first of every month, at 4 AM, and only with computer time
-that Minecraft doesn't need. To run it now: `sudo systemctl start minecraft-check`, then look at the logs in the panel.
+that Minecraft doesn't need. To run it now: `sudo systemctl start minecraft-check`, then look at the history in the panel.
 
 ## files, mods, plugins and datapacks
 
@@ -319,7 +319,7 @@ hand. The rest is in `packs.py`:
 
 A Paper server lists plugins where a Fabric server lists mods, from `server/plugins`. Each one's name and version come
 from its `plugin.yml`, and a Fabric mod is refused there, like a plugin is on a Fabric server. Plugins are queued,
-tested and turned off like mods. Their settings, in the folders next to them, stay when a plugin is updated or removed.
+tested and disabled like mods. Their settings, in the folders next to them, stay when a plugin is updated or removed.
 Paper starts without a plugin that doesn't load, so the test start reads its log and names the plugin. Plugins that were
 already in don't count, unless the version changes. "Use them anyway" lets it through.
 
@@ -359,9 +359,9 @@ same fingerprints, to tell what you already have. A mod's required mods are down
 for the restart like a file you add yourself. The pictures come through the panel, so your browser never talks to Modrinth.
 CurseForge isn't searched: its rules don't let an open source program share the key it needs.
 
-## logs
+## history
 
-The logs on the overview come straight from systemd's journal: what Minecraft's service did, the last line of each
+The history on the overview comes straight from systemd's journal: what Minecraft's service did, the last line of each
 backup script, and what was done in the panel, which the panel logs itself as `did minecraft: ...`. Nothing extra is stored.
 
 ## what players see
@@ -382,7 +382,7 @@ That file is inside the server folder, so every backup goes with the version it 
 it, the jar in `minecraft.service` is used. The memory limit comes from `minecraft.service` too,
 and the settings page changes it there.
 
-- Modded: Fabric, with all mods and datapacks that aren't turned off one by one.
+- Modded: Fabric, with all mods and datapacks that aren't disabled one by one.
 - Datapacks: Mojang's own server, so no mods. They stay installed.
 - Vanilla: the same, with Minecraft's `--safeMode`, so no datapacks either.
 - Paper: Paper's own server, with plugins and datapacks. Paper keeps the nether and the end in folders of their own,
@@ -486,7 +486,7 @@ tab does this for you, as root through `classypanel-build-zomboid.service`: it a
   belong to it. Zomboid players start over with a new character in a new save. The accounts and the whitelist stay. It goes in at "back up and
   restart", and if the server doesn't start on it, the old save is put back. Removed ones are in `panel-files/worlds-trash`.
 - Updates of mods: the game gets the newest version of its mods whenever it starts, also without the panel. Steam doesn't keep old
-  versions, so a mod whose update breaks the server is turned off.
+  versions, so a mod whose update breaks the server is disabled.
 - Modes: "maps" keeps the maps on, with the mods that those need, and turns the others off. It's there once a mod brings a map. "vanilla" is no mods and no
   maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.
 - Update Zomboid: on the game page. The new version is made ready in `/opt/zomboid/steam/next`, next to the running one, and they

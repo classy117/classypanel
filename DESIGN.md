@@ -96,19 +96,26 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - A card (`glass`) holds rows. A row has its name, a gray line under it, and one control at the right. More than one thing to do goes in the `···` menu.
 - Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
 - What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
-- A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space, or this computer's memory. If everything has
-  one, none of them stands out. Its parts are off-white and grays, and always have their name and size under it. The parts flow
+- A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space, memory, or how close the game is to its limit. Its parts are off-white and grays, and always have their name and size under it. The parts flow
   into each other like pills on top of each other: each has a round end, and the next one, the free one too, starts in the same curve with a gap of
   1 pixel that follows it. The strip is 6 pixels high (`stripOf`, so all of them stay the same). When things may
   not fit together, each gets a line of its own and then one for all of them (`roomLines`), with a mark for where this computer ends. What goes
   past the mark is orange, and it says how much that is. How something went over time is a line (`graph`), or bars
-  if it counts whole things, like players (`hourly`). Those are thin, 3 pixels with 4 between them, and a bit wider where the graph is. Gray is what was, off-white is now: that goes for the
+  if it counts whole things, like players (`hourly`). Those are thin, with a bit more space than bar, and every bar and gap is a whole number of the
+  screen's own pixels: anything else makes some look wider than others. Gray is what was, off-white is now: that goes for the
   most memory of the last day too, next to what's in use.
-- On the overview every number looks the same: its name and one thing to know above it, the number at the left and its picture at the right.
-  On a phone they're under each other and every picture starts at the same line. Say a thing once: what's free is next to the name, so not in the list as well.
+- On the overview every number looks the same: its icon, its name and one thing to know above it, the number at the left and its picture at the
+  right, and what the grays in the picture are under it. Each has a shape of its own, so you know which is which without reading: small lines for performance, a pill for
+  every seat, a strip for memory and one for the disk. They all start and end at the same place (`evenBars`, `sizeUp`).
+  Say a thing once: what's free is next to the name, so not in the list as well. Who's online is folded under the arrow next to how many.
   The console has to stay on the first screen, so a new number has to fit there without pushing it down. Try it with nobody on, a full house,
   long names, the server off and a full disk.
-- Icons only where there's no room for words, or next to a word in the phone's menu: filled, simple and one color. Every icon has a label
+- "last 24 hours" switches all the pictures to that day at once, and "back to now" switches back. The number at the left stays the one of now. A day has a small scale at its left (`scaleOf`): the top, the peak
+  at its real height, and 0. Pointing at a graph or moving your finger over it says the value and the time, with a faint line at that height (`levelOf`).
+  Performance jumps around, so its line is softened (`soften`), but the peak is always the real one. Players are 24 bars, one for each hour.
+- Something long that you read from one end, like the console, the chat, the logs and the patch notes, has a round glass arrow at the bottom, in the
+  middle (`.jump`). It goes to the newest line or the next version, and it's gone when there's nothing further.
+- Icons only where there's no room for words, next to a word in the phone's menu, or next to the names of the overview's numbers: simple and one color. An icon without a word has a label
   for screen readers.
 
 ## motion

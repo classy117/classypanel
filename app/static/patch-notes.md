@@ -1,5 +1,16 @@
 # Patch notes
 
+## 2.4.1: One overview (2026-12-27)
+- Added: performance on the overview has a graph like the others: how close the game is to its limit.
+- Added: "last 24 hours" on the overview switches all the graphs to the last day, with the peak of each and a small scale next to it. Move your finger or mouse over one to see the amount and the time.
+- Improved: performance, players, memory and disk each have an icon and a shape of their own, and they start and end on the same lines. Every amount says if it's gb or mb.
+- Changed: who's online is behind the arrow next to the number of players.
+- Added: the patch notes have an arrow that jumps to the next version. The console, the chat and the logs have the same one, to jump to the newest line.
+- Added: "how to join" says which minecraft the server runs.
+- Fixed: the bars of the player graph are all the same width, with the same space between them. On many screens some looked wider than others.
+- Fixed: a new zomboid server tries again by itself when steam stops early, which it often does the first time.
+- Improved: on a linux that's too old, the install says which versions work.
+
 ## 2.4.0: Mods and friends (2026-12-27)
 - Added: "add mods" finds mods for you. Search all of modrinth from the game page, or paste a link. You only see what's made for your version, and what a mod needs comes along by itself. It works for plugins and datapacks too.
 - Added: this works for older versions of minecraft too, from 1.14 for mods and 1.13 for datapacks. What a mod needs comes along even if its page doesn't say so, and you're told when one needs a newer java.

@@ -20,7 +20,7 @@ Two computers: one that runs the game and stays on, and the PC or phone you alre
 - **A computer that stays on:** an old PC, a laptop or a mini PC is fine. We'll call it the server. It doesn't need a screen once it's set up.
 - **4 GB of memory:** 8 GB or more is better, for mods or more than a few players.
 - **10 GB free:** for the server, its world and twelve backups. Project Zomboid needs 15 GB, and an Intel or AMD computer.
-- **Ubuntu or Debian on it:** free kinds of Linux, instead of Windows. It's tested on Ubuntu 24.04. Debian should work, but nobody has tried it yet.
+- **Ubuntu 24.04 or newer on it:** a free kind of Linux, instead of Windows. Debian 12 or newer should work too, but nobody has tried it yet.
 
 **No Ubuntu on it yet?** Follow [Ubuntu's own guide](https://ubuntu.com/tutorials/install-ubuntu-server) first. You put it on a USB stick with your
 normal PC, and start the other computer from that. It **erases everything on that computer**, so save your files. On the way, tick "install

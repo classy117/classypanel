@@ -582,6 +582,30 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.deepEqual([$('buildingNow').hidden, $('buildingLines').hidden], [true, false]);
   state.installed = true; delete state.building; await refresh();
 
+  // Two functions with one name: the last one quietly wins, and what used the first breaks.
+  const names = [...text('app.js').matchAll(/^(?:async )?function (\w+)/gm)].map(([, name]) => name);
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+
+  // The last 24 hours on the overview: one switch for all the graphs, each with its peak on a small scale, and what you point at in words.
+  await other('minecraft'); openPage('main');
+  const dayTimes = Array.from({ length: 48 }, (_, i) => Date.now() / 1000 - 86000 + i * 1800), scale = (what) => $(what + 'Graph').querySelectorAll('b').map((one) => one.textContent), G = 2 ** 30;
+  hourly($('playersGraph'), dayTimes.map((time, i) => [time, i === 30 ? 5 : 1]), 20);
+  graph($('memoryGraph'), dayTimes.map((time, i) => [time, (i === 9 ? 5.7 : 3) * G]), 1800, () => 8 * G, (n) => gb(n) + ' gb');
+  graph($('paceGraph'), dayTimes.map((time, i) => [time, i === 20 ? .9 : .1]), 1800, () => 1, share, true);
+  drawDay();
+  assert.deepEqual([scale('players'), scale('memory'), scale('pace')], [['8', '5', '0'], ['8 gb', '5.7 gb', '0'], ['100%', '90%', '0']], 'a softer line still has the real peak');
+  assert.equal($('activity').classList.contains('day'), false);
+  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('paceCell').classList.contains('open'), $('dayFlip').textContent], [true, true, 'back to now']);
+  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('dayFlip').textContent], [false, 'last 24 hours']);
+  const plot = $('memoryGraph').querySelector('.plot'), level = plot.querySelector('.level');
+  assert.equal(level.hidden, true); plot.fire('keydown', { key: 'ArrowRight' }); assert.equal(level.hidden, false); assert.match($('memoryGraph').querySelector('small').textContent, /^3 gb at /);
+  plot.onblur(); assert.equal(level.hidden, true); assert.match(plot.getAttribute('aria-label'), /^peak 5.7 gb at /);
+  hourly($('playersGraph'), dayTimes.map((time) => [time, 0]), 20); assert.deepEqual([scale('players'), $('playersGraph').querySelector('small').textContent], [['4', '0'], 'nobody']);
+  assert.deepEqual([roundUp(6.5, 5, 20), roundUp(26, 20, 20), roundUp(1.3, 1, 1), roundUp(185, 143, 250)], [8, 20, 1, 200], 'never more than there is room for');
+  for (const [room, by] of [[423, 3], [282, 2], [94, 1], [117, 1]]) { const { wide, each, bar } = evenBars(room, by); assert.deepEqual([wide <= room, wide % by, wide], [true, 0, 23 * each + bar], '24 bars that fit exactly'); }
+  // Who's on is folded under how many, and stays how you left it.
+  drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), true); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), false);
+
   // One missed answer is normal, so nothing jumps. After two it says so, and it goes away by itself.
   $('offline').hidden = true;
   away = 2; await refresh(); assert.equal($('offline').hidden, true, 'one miss says nothing');

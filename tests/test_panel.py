@@ -191,7 +191,7 @@ class FakeGame:
             return
         for _ in range(2):
             panel.recv_exact(conn, panel.read_varint(conn))
-        text = json.dumps({"players": {"online": self.online, "max": 20, "sample": [{"name": "classy117"}][:self.online]}}).encode()
+        text = json.dumps({"version": {"name": "Paper 26.4.1"}, "players": {"online": self.online, "max": 20, "sample": [{"name": "classy117"}][:self.online]}}).encode()
         body = b"\0" + panel.varint(len(text)) + text
         conn.sendall(panel.varint(len(body)) + body)
 
@@ -449,20 +449,39 @@ class PanelTest(unittest.TestCase):
             if len(points) > 2:
                 break
             time.sleep(0.05)
-        self.assertEqual((points[0][1:], points[-1][1:]), ([3, 4], [None, 1]))  # yesterday's is gone. the pretend server has no memory
+        self.assertEqual((points[0][1:], points[-1][1:]), ([3, 4], [None, 1, None]))  # yesterday's is gone. the pretend server has no memory
         self.put("active", "inactive")
         time.sleep(0.8)
-        self.assertEqual(self.ask("/api/minecraft/history")[1]["points"][-1][1:], [None, None])
+        self.assertEqual(self.ask("/api/minecraft/history")[1]["points"][-1][1:], [None, None, None])
 
     def test_the_graph_keeps_the_most_memory(self):
         used = iter([5, 9, 6, 4])
-        fake = types.SimpleNamespace(meters={}, paces={}, peaks={}, tops={}, history={}, config={"history_seconds": 300},
+        fake = types.SimpleNamespace(meters={}, paces={}, peaks={}, tops={}, loads={}, history={}, config={"history_seconds": 300},
                                      status=lambda server, info: {"uptime": 10, "players": {"online": 1}})
         with unittest.mock.patch.multiple(panel, unit_info=lambda unit: {"MainPID": "0"}, process_memory=lambda pid: (next(used), None), save_state=lambda *_: None):
             for now in (1000, 1100, 1200, 1300):  # a short jump between two points counts too
                 with unittest.mock.patch.object(panel.time, "time", return_value=now):
                     panel.Panel.sample(fake, {"id": "minecraft", "unit": "x", "game": "minecraft"})
         self.assertEqual([point[1] for point in fake.history["minecraft"]], [5, 9])
+
+    def test_the_graph_keeps_the_most_load(self):
+        loads = iter([.2, .3, .61234, .4])
+        fake = types.SimpleNamespace(meters={"minecraft": types.SimpleNamespace(measure=lambda pid: next(loads))}, paces={}, peaks={}, tops={}, loads={}, history={},
+                                     config={"history_seconds": 250}, status=lambda server, info: {"uptime": 100, "players": None})
+        with unittest.mock.patch.multiple(panel, unit_info=lambda unit: {"MainPID": "0"}, process_memory=lambda pid: (None, None), save_state=lambda *_: None):
+            for now in (1000, 1100, 1200, 1300):
+                with unittest.mock.patch.object(panel.time, "time", return_value=now):
+                    panel.Panel.sample(fake, {"id": "minecraft", "unit": "x", "game": "minecraft"})
+        self.assertEqual([point[1:] for point in fake.history["minecraft"]], [[None, None, .2], [None, None, .612]])
+
+    def test_the_version_of_the_game(self):
+        self.sign_in()
+        state = self.ask("/api/state")[1]
+        self.assertEqual(state["game_version"], "26.4.1")
+        self.assertNotIn("version", state["players"])
+        self.game.online = 0
+        self.put("active", "inactive")
+        self.assertEqual(self.ask("/api/state")[1]["game_version"], "26.4.1")  # it's still known while the server is off
 
     def test_how_busy_the_game_is(self):
         spin = subprocess.Popen([sys.executable, "-c", "open('/proc/self/comm', 'w').write('Server thread')\nwhile True: pass"])
@@ -3306,7 +3325,7 @@ class ZomboidSettingsTest(unittest.TestCase):
         os.makedirs(folder)
         with open(folder + "/1_1.bin", "wb") as f:
             f.write(bytes(5000))
-        self.assertEqual(panel.ask_helper(f"{self.dir}/zomboid.sock", {"op": "room"}), {"worlds": 5000})
+        self.assertEqual(panel.ask_helper(f"{self.dir}/zomboid.sock", {"op": "room"}), {"worlds": 5000, "version": None})
         self.sign_in()
         self.assertIn("options", self.ask("/api/state")[1]["can"])
         status, found = self.ask("/api/zomboid/options", {"op": "read"})
@@ -5938,6 +5957,37 @@ class PairTest(unittest.TestCase):
         self.sign_in()
         status, info = self.ask("/api/two-step", {"do": "start"})
         self.assertEqual(qr.rows(info["uri"]), info["qr"])
+
+
+class InstallerHiccupTest(unittest.TestCase):
+    """What the two installers do when something outside doesn't work the first time."""
+
+    def run_part(self, path, start, end, setup="", swap=("", "")):
+        with open(f"{ROOT}/{path}") as f:
+            text = f.read()
+        part = text[text.index(start):]
+        part = part[:part.index(end)].replace(*swap) if swap[0] else part[:part.index(end)]
+        done = subprocess.run(["bash", "-c", "set -euo pipefail\n" + setup + "\n" + part + "\necho went on"], capture_output=True, text=True)
+        return done.returncode, done.stdout
+
+    def test_steam_gets_another_try(self):
+        for fails, code in ((0, 0), (3, 0), (4, 1)):
+            tries = tempfile.NamedTemporaryFile("w+")
+            self.addCleanup(tries.close)
+            status, said = self.run_part("deploy/zomboid/install-zomboid.sh", "for left in", "[ -x ",
+                                         f'HOME_DIR=/x STEAMCMD=x STEAM_PAUSE=0; runuser() {{ echo x >> {tries.name}; [ "$(wc -l < {tries.name})" -gt {fails} ]; }}')
+            self.assertEqual((status, said.count("Trying again"), "went on" in said), (code, min(fails, 3), code == 0))
+            self.assertEqual(len(tries.read().split()), min(fails + 1, 4))
+
+    def test_a_linux_that_is_too_old(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        part = lambda setup: self.run_part("install.sh", "if [ ! -e /etc/polkit-1/rules.d ] &&", "# No Minecraft server here yet", setup, ("/etc/polkit-1/rules.d", folder + "/rules.d"))  # noqa: E731
+        status, said = part("apt-get() { return 1; }")
+        self.assertEqual(status, 1)
+        self.assertIn("Ubuntu 24.04 or newer, or Debian 12 or newer", said)
+        self.assertEqual(part(f"apt-get() {{ mkdir {folder}/rules.d; }}")[0], 0)  # a small Debian: it only had to be added
+        self.assertEqual(part("apt-get() { echo asked; }")[1], "went on\n")
 
 
 class InstallEndTest(unittest.TestCase):

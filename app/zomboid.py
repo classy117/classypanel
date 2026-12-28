@@ -1514,7 +1514,7 @@ def handle(request):
     if op in MOD_OPS:
         return MOD_OPS[op](request)
     if op == "room":  # how much of the disk the saves take
-        return {"worlds": sum(folder_size(place) for place in [save_folder(), *(os.path.join(WORLDS, ident, "save") for ident in parked_worlds())])}
+        return {"worlds": sum(folder_size(place) for place in [save_folder(), *(os.path.join(WORLDS, ident, "save") for ident in parked_worlds())]), "version": game_version()}
     if op == "players":
         return players()
     if op == "person":

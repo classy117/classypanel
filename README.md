@@ -29,7 +29,7 @@ buttons, instead of typing commands and editing files.
 
 ### 1. put the panel on your server
 
-On a computer with **Ubuntu or Debian**, **4 GB of memory** and **10 GB free**, paste this line in a terminal:
+On a computer with **Ubuntu 24.04 or newer, or Debian 12 or newer**, **4 GB of memory** and **10 GB free**, paste this line in a terminal:
 
 ```
 curl -fsSL https://classy117.github.io/classypanel/get.sh | bash
@@ -74,7 +74,7 @@ sudo bash ~/classypanel/install.sh
 
 ## what it does
 
-- **Overview:** start, stop and restart with a countdown for players, who's online, memory, and the console with search and chat.
+- **Overview:** start, stop and restart with a countdown for players, how it runs (performance, players, memory and disk, now and over the last 24 hours), and the console with search and chat.
 - **Backups:** made at the times you pick and checked before they count. Restore or download one, and keep copies on up to ten other computers.
 - **Mods, plugins and datapacks:** search Modrinth and add them from the page, along with what they need, and edit their settings files. Mod changes are tried on a copy of your world first, after a backup. If the server doesn't come back, the old ones do.
 - **Players:** kick, ban and the whitelist, and a page for each player with time played and visits.

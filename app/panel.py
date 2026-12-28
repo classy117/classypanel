@@ -867,8 +867,9 @@ class Panel:
         self.alerts = load_state("alerts.json")  # what they've been told about
         self.push_key = load_state("push-key.json").get("key")
         self.down_since, self.crashes, self.memory_since = {}, {}, None
-        self.meters, self.paces, self.peaks, self.tops = {}, {}, {}, {}  # how busy each game is, and the most players and memory since the last point in its history
-        self.history = load_state("history.json")  # for each server, a [time, memory, players] for every five minutes of the last day
+        self.versions = {}  # what each game said it is
+        self.meters, self.paces, self.peaks, self.tops, self.loads = {}, {}, {}, {}, {}  # how busy each game is, and the most players, memory and load since the last point in its history
+        self.history = load_state("history.json")  # for each server, a [time, memory, players, load] for every five minutes of the last day. the load is new in 2.4.1
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
@@ -1416,6 +1417,9 @@ class Panel:
         found = units(*filter(None, (server["unit"], server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."))))
         info = found.get(server["unit"], {})
         result.update(self.status(server, info, found))
+        if version := (result["players"] or {}).pop("version", None):
+            self.versions[server["id"]] = version
+        result["game_version"] = self.versions.get(server["id"])
         result["restarts"] = int(info.get("NRestarts") or 0)  # after crashes, since someone last started it
         used, limit = process_memory(info.get("MainPID", "0"))
         result["memory"] = {"used": used, "limit": limit}
@@ -1962,12 +1966,14 @@ class Panel:
         self.paces[ident] = {"word": word, "load": load} if word and (status["uptime"] or 0) > 60 else None
         if status["players"]:
             self.peaks[ident] = max(self.peaks.get(ident) or 0, status["players"]["online"])
+        if self.paces[ident] and load is not None:
+            self.loads[ident] = max(self.loads.get(ident) or 0, round(load, 3))
         used = process_memory(pid)[0]
         if used:
             self.tops[ident] = max(self.tops.get(ident) or 0, used)
         now, points = time.time(), self.history.get(ident, [])
         if not points or now - points[-1][0] >= self.config.get("history_seconds", 300) or now < points[-1][0]:
-            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), self.tops.pop(ident, None), self.peaks.pop(ident, None)]]
+            points = [p for p in points if now - 86400 < p[0] < now] + [[round(now, 1), self.tops.pop(ident, None), self.peaks.pop(ident, None), self.loads.pop(ident, None)]]
             self.history[ident] = points
             save_state("history.json", self.history)
 
@@ -2435,7 +2441,10 @@ class Panel:
 
         def count():
             try:
-                self.rooms[ident] = int(ask_helper(place, {"op": "room"})["worlds"])
+                said = ask_helper(place, {"op": "room"})
+                self.rooms[ident] = int(said["worlds"])
+                if said.get("version"):
+                    self.versions[ident] = str(said["version"])
             except (Problem, KeyError, TypeError, ValueError) as problem:
                 print(f"room: {problem!r}", file=sys.stderr, flush=True)
         threading.Thread(target=count, daemon=True).start()

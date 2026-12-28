@@ -113,7 +113,6 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 /* clear like the other buttons, and white like a solid one under the pointer */
 .btn.fills:hover:enabled:not(.busy),html:not(.swiping) .btn.fills:active:enabled{border-color:#fff;background-color:#fff;color:#000}
 /* it floats over the text, so it stays solid */
-.feed .jump:hover:not(:disabled,.busy){background-color:rgb(66 66 64/.97)}
 /* red buttons are a soft red, and full red under the pointer, like clear ones turn white */
 .btn.danger:hover:enabled:not(.busy),html:not(.swiping) .btn.danger:active:enabled{border-color:#dd5257;background-color:#cd2b31;color:#fff}
 .btn.orange:hover:enabled:not(.busy),html:not(.swiping) .btn.orange:active:enabled{border-color:var(--brand);background-color:var(--brand);color:#111}
@@ -165,41 +164,86 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
 .activity{margin-bottom:24px}
-.activity .stats{grid-template-columns:auto minmax(0,1fr) minmax(0,.9fr) minmax(0,1.15fr);gap:20px 36px;margin-bottom:0}
+/* a column for the numbers and one for the graphs, four times, so all the graphs are as wide */
+.activity .stats{grid-template-columns:repeat(3,auto minmax(0,1fr)) minmax(max-content,212px) minmax(0,1fr);gap:20px 0;margin-bottom:0;padding-block:24px 18px}
+.activity .trend{grid-column:span 2;grid-template-columns:subgrid}
+.activity .trend+.trend{padding-left:22px}
 .pace{display:flex;align-items:baseline;gap:10px}
-/* a number, and next to it how it went the last day, in one line. the dot is the moment the words are about: now, or where you point */
-.trend{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:20px}
+/* a number, and next to it a strip for now or a graph for the last day, in one line. the dot is the moment the words are about: the peak, or where you point */
+.trend{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:16px}
 .graph{display:contents}
-.activity :is(.pace,small){white-space:nowrap}
+.activity :is(.pace,small,.roombar li,.room-of li){white-space:nowrap}
 .trend>dd:first-of-type{grid-row:2}
-.going>dd:first-of-type{grid-column:1/-1}
-#paceMore{grid-area:1/2;justify-self:end;margin:0;white-space:nowrap}
-#paceMore.long{grid-area:3/1/auto/-1;justify-self:start;max-width:30ch;margin-top:3px;white-space:normal}
-@media(max-width:1060px){.activity .stats{grid-template-columns:1fr 1fr}}
-/* next to each other: 3 pixels for a bar and 4 between them, so they're even on every screen. under each other they start where the strips do */
-@media(min-width:1061px){.graph:has(.bars)>:is(.plot,.ends){width:100%;max-width:164px;justify-self:end}}
-.graph .plot{grid-area:2/2;align-self:center;position:relative;height:30px;margin-top:4px;border-bottom:1px solid rgb(255 255 255/.14);cursor:crosshair;touch-action:pan-y}
-.graph svg{display:block;width:100%;height:100%}
-.graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+@media(min-width:1241px){.activity .trend{column-gap:12px}.activity .room-of ul{column-gap:8px!important}.activity .trend>dd:first-of-type{font-size:23px}}
+@media(max-width:1240px){.activity .stats{grid-template-columns:repeat(2,auto minmax(0,1fr));row-gap:28px}.activity .trend:nth-child(odd){padding-left:0}}
+.graph .plot{grid-area:2/2;align-self:end;position:relative;height:36px;margin:-12px 0 2px;border-bottom:1px solid rgb(255 255 255/.22);cursor:crosshair;touch-action:pan-y}
+.graph svg{display:block;width:100%;height:100%;overflow:visible}
+.graph .line{fill:none;stroke:var(--dim);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .graph .area{fill:rgb(255 255 255/.05)}
-/* a bar for each hour. the one of this hour is bright, like the number next to it */
-.graph .bars{display:flex;align-items:flex-end;justify-content:space-between;margin-right:0;border:0}
-.graph .bars i{position:static;flex:none;width:clamp(3px,1.8%,5px);height:3px;margin:0;border-radius:999px;background:none;box-shadow:none}
-.graph .bars .none{background:rgb(255 255 255/.18)}
-.graph .bars .some{background:#777671}
-.graph .bars i:is(.some:last-child,.at){background:var(--ink)}
-.graph .ends{grid-area:3/2;display:flex;justify-content:space-between;margin-top:3px;font-size:12px;line-height:1.4;color:var(--faint)}
-.room-of.open .graph .plot{grid-row:2/4;height:40px;margin-right:4px}
-.room-of:not(.open) #memoryGraph{display:none}
-#memoryBar button{grid-area:1/2;justify-self:end;align-self:center;margin:-12px -4px;font-size:14px;line-height:1.5}
-.room-of.open #memoryBar button{position:relative;z-index:1}
-.room-of.open #memoryGraph small{margin-right:50px}
+/* a bar for each hour. the peak is bright. hourly() says how wide they are */
+.graph .bars svg{position:absolute;top:0;height:36px;overflow:visible}
+.graph .none{fill:rgb(255 255 255/.18)}
+.graph .off{fill:none}
+.graph .some{fill:#777671}
+.graph .bars:not(:has(.at)) .peak,.graph .bars .at{fill:var(--ink)}
+.graph .bars .none.at{fill:var(--dim)}
+/* both views are in the same place, and one of them shows. on a press (.turning) the strip sinks into the line at the bottom and the graph
+   comes up out of it. pressing again halfway turns it around */
+.room-of:not(.open) .graph>*,.room-of.open :is(#playersBar,#memoryBar,#paceBar)>:not(.long){visibility:hidden;opacity:0}
+.room-of:not(.open) .graph svg{transform:scaleY(.12)}
+.room-of.open :is(#playersBar,#memoryBar,#paceBar)>.strip{transform:translateY(10px) scaleY(.2)}
+.graph svg{transform-origin:50% 100%}
+.turning :is(.strip,.plot,.graph svg){transition:transform .42s cubic-bezier(.4,0,.2,1),opacity .2s .08s,visibility .28s}
+.room-of:not(.open) .graph i{opacity:0}
+.turning .trend:not(.open)>dd>.strip{transition:margin .42s cubic-bezier(.4,0,.2,1)}
+.turning .graph i{transition:opacity .1s}
+.turning .open .graph i{transition:opacity .16s .26s}
+.turning .trend small{transition:opacity .16s .14s,visibility 0s .14s}
+.turning :is(.room-of:not(.open) .graph,.room-of.open :is(#playersBar,#memoryBar,#paceBar))>small{transition:opacity .12s,visibility .12s}
+/* the switch for the last day, in the corner */
+.activity{display:flex;flex-wrap:wrap;align-items:flex-end}
+.activity .stats{flex:1 0 100%}
+dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:currentColor;opacity:.8}
+/* who's on folds out under how many there are */
+.activity .trend>dd:first-of-type{height:32px;line-height:32px}
+#whoMore{display:flex;align-items:center;gap:9px;min-height:44px;margin:-6px -8px;padding:0 8px;font:inherit;letter-spacing:inherit;color:inherit;opacity:1}
+#whoMore:not(:disabled)::after{content:"";width:7px;height:7px;margin-top:-4px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
+#whoMore[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
+.names-fold{display:grid;grid-template-rows:0fr;flex:1 0 100%;visibility:hidden;opacity:0;transition:grid-template-rows .26s cubic-bezier(.4,0,.2,1),opacity .18s,margin .26s cubic-bezier(.4,0,.2,1),visibility .26s}
+.names-fold>*{min-height:0;overflow:hidden}
+.names-fold:not(.who-open *)>#names{padding-block:0;border-color:transparent}
+.who-open .names-fold{grid-template-rows:1fr;visibility:visible;opacity:1}
+@media(prefers-reduced-motion:reduce){.names-fold,#whoMore::after,.activity #memoryCell{transition:none!important}}
+/* a row of marks, drawn by marksOf: a pill for each seat, or the lines of a meter. all graphs are cut to the same width, see evenBars */
+.activity .strip{position:relative;margin-left:var(--short,0px)}
+.activity :is(.strip,.plot){left:var(--nudge,0px)}
+/* the graphs of the last day are a little shorter, so their numbers fit at the left. the disk has no graph, and its strip lines up with them */
+.activity .plot,.activity.day .trend:not(.open) .strip{margin-left:var(--short-day,0px)}
+.scale{position:absolute;top:0;bottom:-1px;right:100%;width:4px}
+.scale b{position:absolute;right:8px;translate:0 -50%;font-size:8px;font-weight:400;line-height:1;letter-spacing:.02em;white-space:nowrap;color:var(--dim)}
+.scale .peak{color:var(--ink)}
+/* while you point, the words need the place of the top number */
+.activity .trend .graph small{font-size:13px}
+.plot:has(.level:not([hidden])) .scale{clip-path:inset(5px 0 -9px -40px)}
+.level{position:absolute;left:0;right:0;height:1px;background:rgb(255 255 255/.3);pointer-events:none}
+.activity .scale i{all:unset;position:absolute;right:0;width:4px;background:rgb(255 255 255/.22)}
+.activity .scale .line{width:1px}
+.activity .scale i.peak{background:rgb(255 255 255/.7)}
+.strip.marks{position:relative;height:12px}
+.marks svg{position:absolute;top:0;height:12px;overflow:visible}
+.marks .free{fill:rgb(255 255 255/.12)}
+.marks .one{fill:var(--ink)}
+.day-row{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;margin:-8px 0 6px;padding:0 var(--pad);color:var(--faint);font-size:14px}
+.day-row .words{padding-inline:0;font-size:14px;color:var(--dim)}
 .graph i{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #111;pointer-events:none}
-:is(.graph,.disk) small{grid-area:1/2;justify-self:end;font-size:14px;text-transform:lowercase}
+.activity .trend small{grid-area:1/2;justify-self:end;font-size:14px;text-transform:lowercase}
 /* the disk has a strip where the others have their line, with what's in it under both. what's free is at the top already */
-.room-of :is(#memoryBar,#diskBar):not([hidden]),.room-of .roombar{display:contents}
+.room-of :is(#paceBar,#playersBar,#memoryBar,#diskBar):not([hidden]),.room-of .roombar{display:contents}
 .room-of .strip{grid-area:2/2;align-self:center;margin-top:4px}
-.room-of ul{grid-area:3/1/auto/-1;margin-top:3px}
+.activity .room-of ul{grid-area:3/1/auto/-1;gap:2px 10px;margin-top:0;letter-spacing:-.01em}
+.activity .room-of li i{margin-right:5px}
+.activity .room-of ul,.activity .room-of li{font-size:13px}
+.room-of .long{grid-area:3/1/auto/-1;max-width:32ch}
 .disk li:has(.free){display:none}
 .disk small.low{color:var(--brand)}
 dt{font-size:14px;color:var(--dim)}
@@ -227,7 +271,11 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .only-bad #log:not(:has(.WARN,.ERROR,.FATAL))::before{content:"no warnings or errors lately.";color:var(--faint)}
 /* for when you've scrolled up */
 .feed{position:relative}
-.feed .jump{position:absolute;left:50%;bottom:12px;translate:-50%;text-transform:lowercase;background-color:rgb(48 48 47/.95);box-shadow:inset 0 1px 1px rgb(255 255 255/.3),0 6px 24px rgb(0 0 0/.5)}
+.feed .jump{position:absolute;left:50%;bottom:12px;translate:-50%}
+/* the round arrow that floats over long text and jumps through it: the same glass as the bar at the bottom of a phone, and always in the middle */
+.jump{width:48px;height:48px;border:1px solid rgb(255 255 255/.15);background:linear-gradient(to bottom,rgb(84 84 81/.5),rgb(40 40 39/.62));box-shadow:inset 0 1px 1px rgb(255 255 255/.3),0 6px 24px rgb(0 0 0/.5);-webkit-backdrop-filter:blur(10px) saturate(1.8) brightness(1.1);backdrop-filter:blur(10px) saturate(1.8) brightness(1.1);color:var(--ink);transition:opacity .18s,scale .18s var(--out),visibility .18s,border-color .12s}
+.jump:hover:not(:disabled){border-color:rgb(255 255 255/.34)}
+.jump:disabled{visibility:hidden;opacity:0;scale:.85}
 /* a quiet icon that fills in while it's on. a finger gets 44 pixels, the circle is smaller */
 .sift{display:grid;place-items:center;width:44px;height:44px;margin-right:-4px;padding:0;border:0;background:none;color:var(--dim)}
 .sift svg{width:32px;height:32px;padding:4px;border-radius:50%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -402,14 +450,14 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .strip i{flex:0 1 auto;width:var(--long);min-width:6px;border-radius:999px;background:var(--part)}
 .strip i+i{width:calc(var(--long) + 3px);min-width:7px;margin-left:-3px;border-radius:0 999px 999px 0;-webkit-mask:var(--curve);mask:var(--curve);--curve:radial-gradient(circle at 0 50%,#0000 3.9px,#000 4.1px)}
 .strip .free{flex:1 1 0;min-width:0}
-:is(.strip,.roombar li) i{--part:rgb(255 255 255/.12)}
-:is(.strip,.roombar li) i.one{--part:var(--ink)}
-:is(.strip,.roombar li) i.two{--part:#94938d}
-:is(.strip,.roombar li) i:is(.three,.peak){--part:#777671}
-:is(.strip,.roombar li) i.system{--part:#5d5c58}
-.roombar ul{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:14px;line-height:1.45}
-.roombar li span{color:var(--ink);white-space:nowrap}
-.roombar li i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:3px;background:var(--part)}
+:is(.strip,.roombar li,.room-of li) i{--part:rgb(255 255 255/.12)}
+:is(.strip,.roombar li,.room-of li) i.one{--part:var(--ink)}
+:is(.strip,.roombar li,.room-of li) i.two{--part:#94938d}
+:is(.strip,.roombar li,.room-of li) i:is(.three,.peak){--part:#777671}
+:is(.strip,.roombar li,.room-of li) i.system{--part:#5d5c58}
+:is(.roombar,.room-of) ul{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:14px;line-height:20px}
+:is(.roombar,.room-of) li span{color:var(--ink);white-space:nowrap}
+:is(.roombar,.room-of) li i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:3px;background:var(--part)}
 .job progress,#buildingBar{appearance:none;width:100%;height:6px;border:0;border-radius:999px;overflow:hidden;background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-bar,#buildingBar::-webkit-progress-bar{background:rgb(255 255 255/.12)}
 .job progress::-webkit-progress-value,#buildingBar::-webkit-progress-value{border-radius:999px;background:var(--ink);transition:width 1.1s linear}
@@ -519,12 +567,20 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views .under{color:#fff}
 .stats{grid-template-columns:1fr 1fr;gap:16px 20px}
 /* one under the other, and every line and strip starts at the same place. who's online is right under how many */
-.activity{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 20px;padding:18px var(--pad)}
+.activity{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:21px 16px;padding:14px var(--pad) 16px}
 .activity .stats{display:contents}
-.activity .trend{grid-column:1/-1;grid-template-columns:subgrid}
+.activity .day-row{order:3;grid-column:1/-1;min-height:0;margin:-5px 0 -6px;padding:0}
+.activity .trend{grid-column:1/-1}
+.activity .trend+.trend{padding-left:0}
 .activity .trend{order:2}
-.activity :is(.going,.here){order:0}
-.activity #names{order:1;grid-column:1/-1;margin:-12px -6px -6px;padding:0;border:0;gap:0 2px;font-size:14px}
+.activity :is(#paceCell,.here){order:0}
+.activity .names-fold{order:1;grid-column:1/-1}
+.activity #memoryCell{margin-top:-21px;transition:margin .26s cubic-bezier(.4,0,.2,1)}
+.activity.who-open #memoryCell{margin-top:-8px}
+.activity.who-open .names-fold{margin-top:-15px}
+#whoMore{margin-block:-9px}
+.activity .trend>dd:first-of-type{height:28px;line-height:28px}
+.activity #names{margin:0 -6px;padding:0;border:0;gap:0 4px}
 .activity #names .who{gap:6px;padding:4px 6px}
 .stats dd:not(.names){font-size:20px}
 }
@@ -533,7 +589,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* a phone on its side is too low for bars that stay in view */
 @media(min-width:641px) and (max-height:500px){header,.views{position:relative;top:auto}}
 /* the console, with the box you type in, fits on the screen under what's above it */
-@media(min-width:961px) and (min-height:501px){:is(#log,#chat,#foundLines,#chatHits){height:clamp(320px,calc(100dvh - 575px),640px)}}
+@media(min-width:961px) and (min-height:501px){:root{--above:612px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(300px,calc(100dvh - var(--above)),640px)}}
+@media(min-width:961px) and (max-width:1240px){:root{--above:695px}}
 /* the bigger console. on a phone it fills the screen, above everything but messages */
 @media(min-width:641px) and (min-height:501px){.room{scroll-margin-top:150px}.big :is(#log,#chat,#logs){height:max(380px,calc(100dvh - 300px));max-height:none}}
 /* next to the console there's no room to grow, so the logs go below it, as wide as the page */
@@ -561,7 +618,7 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 .drop b{font:600 28px/1.25 var(--head);letter-spacing:-.02em}
 .drop span{max-width:420px;color:var(--soft)}
 /* for who asks their device for less see-through or more contrast */
-@media(prefers-reduced-transparency:reduce){:is(.views,header,.menu,#toast,dialog).glass{background:#1c1c1b!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media(prefers-reduced-transparency:reduce){:is(.views,header,.menu,#toast,dialog).glass,.jump{background:#1c1c1b!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
 /* the waiting changes sit at the end of details, next to the update check */
 #pending{margin:16px;padding:16px;border:1px solid rgb(255 138 42/.5);border-radius:var(--in);background:rgb(255 138 42/.06)}
@@ -581,10 +638,10 @@ dialog>.actions .btn{flex:1 1 auto}
 .face{flex:none;display:grid;place-items:center;width:40px;height:40px;overflow:hidden;border-radius:8px;background:rgb(255 255 255/.1);color:var(--dim);font:600 18px/1 var(--head);text-transform:uppercase}
 .face .whole,:is(#chat,#chatHits) .face .whole{display:block;width:100%;height:100%}
 .face canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
-#names{display:flex;flex-wrap:wrap;gap:0 10px;padding:6px calc(var(--pad) - 8px);border-top:1px solid var(--line);font-size:15px;color:var(--soft)}
+#names{display:flex;flex-wrap:wrap;gap:0 10px;padding:6px calc(var(--pad) - 8px);border-top:1px solid var(--line);font-size:13px;color:var(--soft)}
 #names:empty{display:none}
 #names .who>span:last-child:not(.face){max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#names .who{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:4px 10px 4px 8px;border-radius:10px;font:inherit;color:inherit;text-transform:none}
+#names .who{display:inline-flex;align-items:center;gap:7px;min-height:44px;margin:0;padding:4px 10px 4px 8px;border-radius:10px;font:inherit;color:inherit;text-transform:none}
 #names .who:is(:hover,[aria-expanded=true]){background:rgb(255 255 255/.08);color:var(--ink)}
 /* one player */
 .hello{display:flex;align-items:center;gap:16px;margin:12px 0 24px}
@@ -606,7 +663,7 @@ dialog>.actions .btn{flex:1 1 auto}
 #personFace .face{width:64px;height:64px;border-radius:12px;font-size:28px}
 .bit{position:absolute;left:50%;top:-4px;margin-left:-8px;font:normal 18px/1 var(--head);pointer-events:none}
 #visits .long,#visitsRest .long{flex:none;color:var(--dim);font-size:14px}
-#names .face{width:24px;height:24px;border-radius:5px;font-size:13px}
+#names .face{width:16px;height:16px;border-radius:3px;font-size:10px}  /* 16 is twice the 8 dots of a face, so they're all as big */
 /* the menu goes under the name when it doesn't fit beside it */
 #people .item{flex-wrap:wrap}
 #people .item>div:nth-child(2),#listed .item>div:nth-child(2),#banned .item>div:nth-child(2){flex:1 1 140px}
@@ -626,6 +683,7 @@ footer .words{margin:0;color:var(--dim)}
 footer>:not(#whoami){white-space:nowrap}
 #notes{width:min(620px,calc(100% - 28px))}
 #notes .row h2{margin:0}
+#notesNext{position:sticky;bottom:-8px;z-index:1;margin:-48px auto 0}
 #notes section{padding:16px 0;border-top:1px solid var(--line)}
 #notes small{display:block;font-size:14px;color:var(--dim)}
 #notes ul{margin:8px 0 0;padding-left:20px;color:var(--soft)}
@@ -852,7 +910,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:640px){#toast{top:calc(84px + env(safe-area-inset-top))}.wrap{padding:calc(10px + env(safe-area-inset-top)) 14px calc(28px + var(--bar) + env(safe-area-inset-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}:is(#log,#foundLines){height:320px;padding:14px}#chat{height:320px}#logs .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
 /* room for "sign out" on the first line, on the smaller phones */
 @media(max-width:640px){
-.top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 12px;padding:20px 0 24px}
+.top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;padding:16px 0 18px}
 .top>div:first-child{display:contents}
 .top h1{margin:0;font-size:clamp(26px,8.7vw,34px);line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
 .top .status{order:1;grid-column:1/-1;font-size:14px}
@@ -880,7 +938,7 @@ option{background:#1c1c1b;color:var(--ink)}
 .drags button,.drags svg{transition:none!important}
 .views.drags .under svg{scale:none}
 .drags .slider.moves{transition-duration:0s,.2s,.2s}
-.btn,.pill,.dots,.round{transition:scale .14s var(--out),--glow .14s,background-color .12s,border-color .12s}
+.btn,.pill,.dots,.round:not(.jump){transition:scale .14s var(--out),--glow .14s,background-color .12s,border-color .12s}
 html:not(.swiping) :is(.btn,.pill,.dots,.round):active:not(:disabled){scale:.97}
 .switch-box{transition:background-color .16s}
 .switch-box::after{transition:translate .2s var(--out),scale .16s var(--out),background-color .16s,box-shadow .16s}

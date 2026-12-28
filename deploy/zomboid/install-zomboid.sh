@@ -80,8 +80,12 @@ if [ -n "$memory" ]; then echo "${memory}g" | put "$HOME_DIR/heap"; elif [ ! -s 
 NAME=$(cat "$HOME_DIR/name")  # a world keeps the name it was made with
 
 echo "Downloading Zomboid from Steam. The first time takes a few minutes."
-runuser -u zomboid -- env HOME="$HOME_DIR" "$STEAMCMD" +force_install_dir "$HOME_DIR/server" +login anonymous +app_update 380870 validate +quit \
-  || { echo "Steam didn't finish. Run this again."; exit 1; }
+# Steam's downloader often stops the first time it runs, with "Missing configuration". Trying again helps, and it goes on where it was.
+for left in 3 2 1 0; do
+  runuser -u zomboid -- env HOME="$HOME_DIR" "$STEAMCMD" +force_install_dir "$HOME_DIR/server" +login anonymous +app_update 380870 validate +quit && break
+  [ "$left" != 0 ] || { echo "Steam didn't finish. Run this again."; exit 1; }
+  echo "Steam stopped early. Trying again."; sleep "${STEAM_PAUSE:-5}"
+done
 [ -x "$HOME_DIR/server/start-server.sh" ] || { echo "Steam finished, but start-server.sh isn't there. Run this again."; exit 1; }
 
 # The first settings. Zomboid adds all the others itself on its first start, and keeps these.

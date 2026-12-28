@@ -97,10 +97,12 @@ def minecraft_players(port):
         size = read_varint(sock)
         if size > 1_000_000:
             raise ValueError("reply too large")
-        players = json.loads(recv_exact(sock, size)).get("players", {})
+        said = json.loads(recv_exact(sock, size))
+    players, version = said.get("players", {}), said.get("version")
+    version = re.search(r"\d[\w.-]*", str(version.get("name", ""))[:80]) if isinstance(version, dict) else None  # Paper puts its own name in front
     sample = [p for p in players.get("sample", []) if isinstance(p, dict)][:20]
     return {"online": players.get("online", 0), "max": players.get("max", 0), "names": [p.get("name", "") for p in sample],
-            "ids": {p.get("name", ""): str(p.get("id", "")).replace("-", "").lower() for p in sample}}
+            "ids": {p.get("name", ""): str(p.get("id", "")).replace("-", "").lower() for p in sample}, **({"version": version[0]} if version else {})}
 
 
 class Minecraft(Game):

@@ -27,12 +27,22 @@ fi
 settings=$(python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.json) || { echo "Nothing was changed."; exit 1; }
 eval "$settings"
 
+# polkit is what lets the panel start and stop the game. A small Debian comes without it, and Ubuntu 22.04 has one that's too old for the
+# rule below.
+if [ ! -e /etc/polkit-1/rules.d ] && command -v apt-get >/dev/null; then
+  echo "Getting polkit, which lets the panel start and stop the game."
+  apt-get install -y -qq polkitd >/dev/null 2>&1 || true
+fi
+if [ ! -e /etc/polkit-1/rules.d ]; then
+  echo "This computer's Linux is too old for classypanel. It needs Ubuntu 24.04 or newer, or Debian 12 or newer."
+  echo "To see what it has: cat /etc/os-release. The panel wasn't installed."; exit 1
+fi
 # No Minecraft server here yet: the panel comes first, and its first page builds one (classypanel-build.service).
 fresh=no
 [ -e "/etc/systemd/system/$MC_UNIT" ] || [ -e "$MC_BASE/server" ] || fresh=yes
 for f in "$MC_BASE/tools/backup.sh" "$MC_BASE/tools/rcon.pass" "$MC_BASE/tools/mcrcon/mcrcon" "$MC_BASE/backups" \
-         "/etc/systemd/system/$MC_UNIT" /etc/polkit-1/rules.d; do
-  [ "$fresh" = yes ] && [ "$f" != /etc/polkit-1/rules.d ] && continue
+         "/etc/systemd/system/$MC_UNIT"; do
+  [ "$fresh" = yes ] && continue
   [ -e "$f" ] || { echo "Missing: $f. Nothing was changed."
     [ -e "/etc/systemd/system/$MC_UNIT" ] || { echo "No Minecraft server yet? To build one: sudo bash $PWD/deploy/minecraft/new-minecraft.sh"
       echo "Or to bring in one you have: sudo bash $PWD/deploy/minecraft/new-minecraft.sh --adopt /path/to/its/folder"; }; exit 1; }

@@ -762,7 +762,8 @@ function draw(data) {
   }
   const m = data.memory;
   setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
-  if ($('memoryBar').dataset.of !== data.id) { $('memoryBar').dataset.of = data.id; memoryDay = false; memoryPeak = 0; }
+  if (dayOf !== data.id) { dayOf = data.id; for (const what of Object.keys(lately)) $(what + 'Graph').hidden = true; drawDay(); }  // the other server's day
+  drawPlayersBar(online ? data.players : null);
   drawMemoryBar(m);
   drawDisk(data.disk);
   $('backups').hidden = !data.backups;
@@ -1155,11 +1156,12 @@ let diskShown = '';
 function drawDisk(d) {
   setText('disk', gb(d.used) + ' of ' + gb(d.total) + ' gb');
   const parts = d.worlds == null ? [] : [{ name: 'worlds', size: d.worlds, kind: 'one' }, { name: 'backups', size: d.backups, kind: 'two' }, { name: 'other', size: d.used - d.worlds - d.backups, kind: 'system' }];
-  const free = d.free ?? d.total - d.used, low = free < d.total / 10, key = [d.total, gb(free), ...parts.map((p) => gb(p.size))].join();
+  const free = d.free ?? d.total - d.used, low = free < d.total / 10, key = [d.total, gb(free), ...parts.map((p) => big(p.size))].join();
   if (key === diskShown) return;
   diskShown = key;
   $('diskBar').hidden = !parts.length;
-  $('diskBar').replaceChildren(make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), roomBar(parts, d.total, 'what fills the disk', gb));
+  $('diskBar').replaceChildren(make('small', low ? 'low' : '', (low ? 'only ' : '') + gb(free) + ' gb free'), roomBar(parts, d.total, 'what fills the disk', big));
+  for (const row of $('diskBar').querySelectorAll('.strip')) fitted(row);
 }
 // What each kind of server is for, and what the version box means for it.
 const KIND_NOTES = {
@@ -1650,9 +1652,29 @@ $('notesOpen').onclick = () => spin($('notesOpen'), async () => {
     drawNotes(await response.text());
     $('notes').showModal();
     $('notes').scrollTop = 0;
+    noteGoal = null;
+    drawNoteNext();
   } catch (error) { showProblem(UNREACHED); }
 });
 $('notesClose').onclick = () => $('notes').close();
+// The arrow goes to the next version. Pressing it again while the page still moves goes one further. It's gone at the last one.
+let noteGoal = null;  // where it's on its way to
+const noteNext = () => { const box = $('notes'), from = noteGoal ?? box.scrollTop; return [...$('notesList').children].map((part) => part.offsetTop - 4).find((top) => top > from + 8); };
+function drawNoteNext() {
+  const box = $('notes'), end = box.scrollHeight - box.clientHeight, gone = (noteGoal ?? box.scrollTop) >= end - 4 || noteNext() === undefined;
+  if (gone && document.activeElement === $('notesNext')) $('notesClose').focus({ preventScroll: true });
+  $('notesNext').disabled = gone;
+}
+$('notes').addEventListener('scroll', drawNoteNext, { passive: true });
+$('notes').addEventListener('scrollend', () => { if (noteGoal !== null && Math.abs($('notes').scrollTop - noteGoal) < 3) noteGoal = null; drawNoteNext(); });  // another press ends the move before it early
+for (const kind of ['wheel', 'touchmove', 'keydown']) $('notes').addEventListener(kind, (event) => { if (event.target.closest('#notesNext') === null || kind !== 'keydown') noteGoal = null; }, { passive: true });
+$('notesNext').onclick = () => {
+  const box = $('notes'), top = noteNext();
+  if (top === undefined) return;
+  noteGoal = calm.matches ? null : Math.min(top, box.scrollHeight - box.clientHeight);
+  box.scrollTo({ top, behavior: calm.matches ? 'auto' : 'smooth' });
+  drawNoteNext();
+};
 // Pressing beside a window closes it too. Not while you're typing a reason: then that press only puts the keyboard away.
 for (const box of [$('confirm'), $('notes')]) {
   let began = false;
@@ -2423,7 +2445,7 @@ folded.push(() => { if (sought) seek(''); if (partShown) showPart(''); });
 
 // A way back down when you've scrolled up to read something older.
 for (const name of ['log', 'chat', 'logs']) {
-  const box = $(name), jump = $(name + 'Jump'), show = () => { jump.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < 60; };
+  const box = $(name), jump = $(name + 'Jump'), show = () => { jump.disabled = box.scrollHeight - box.scrollTop - box.clientHeight < 60; };
   box.addEventListener('scroll', show, { passive: true });
   new MutationObserver(show).observe(box, { childList: true });
   jump.onclick = () => { box.focus({ preventScroll: true }); box.scrollTo({ top: box.scrollHeight, behavior: calm.matches ? 'auto' : 'smooth' }); };
@@ -2439,43 +2461,170 @@ async function loadHistory() {
   try {
     const { points, every } = await api('/api/' + id + '/history');
     if (id !== current) return;
-    const size = (n) => gb(n) + ' gb', limit = last.memory.limit;
-    hourly($('playersGraph'), points.map((p) => [p[0], p[2]]));
-    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, { top: (most) => Math.max(most, limit || 0), say: size, sum: (low, most) => (size(low) === size(most) ? '' : gb(low) + ' to ') + size(most) });
-    memoryDay = !$('memoryGraph').hidden;
-    memoryPeak = Math.max(0, ...points.map((p) => p[1] || 0));
-    drawMemoryBar(last.memory);
+    if ($('activity').querySelector('.level:not([hidden])')) return void (historyAt = Date.now() - 290000);  // someone is pointing at one. again in a moment
+    const limit = last.memory.limit;
+    hourly($('playersGraph'), points.map((p) => [p[0], p[2]]), last.players ? last.players.max : seats);
+    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, (most) => Math.max(Math.ceil(most / 2 ** 30) * 2 ** 30, limit || 0), (n) => gb(n) + ' gb');
+    graph($('paceGraph'), points.map((p) => [p[0], p[3] ?? null]), every, () => 1, share, true);
+    drawDay();
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
-// Memory is a part of a fixed total, so it's a strip like the disk's. A press shows how it went the last day instead, in the same place.
-// After what's in use, a faded part reaches to the most of that day.
-let memoryDay = false, memoryPeak = 0, memoryShown = '';
-function drawMemoryBar(m) {
-  const open = memoryDay && localStorage.getItem('memoryDay') === 'yes', part = (size) => (size && m.limit ? Math.min(1, size / m.limit) : 0), full = part(m.used);
-  const most = memoryPeak && Math.max(memoryPeak, m.used || 0), key = [open, memoryDay, m.limit ? 'limit' : '', Math.round(full * 200), Math.round(part(most) * 200), gb(most)].join();
-  if (key === memoryShown) return;
-  memoryShown = key;
-  $('memoryBar').hidden = false;
-  $('memoryCell').classList.toggle('open', open);
-  const flip = make('button', 'plain words', open ? 'close' : 'last 24 hours'), box = make('div', 'roombar'), past = Math.max(0, part(most) - full);
-  flip.type = 'button';
-  flip.setAttribute('aria-expanded', String(open));
-  flip.setAttribute('aria-label', open ? 'close the memory of the last 24 hours' : 'show the memory of the last 24 hours');
-  flip.onclick = () => { if (open) localStorage.removeItem('memoryDay'); else localStorage.setItem('memoryDay', 'yes'); drawMemoryBar(last.memory); $('memoryBar').querySelector('button').focus({ preventScroll: true }); };
-  box.append(stripOf([['one', full], ['peak', past > .01 ? past : 0]]));
-  if (most) {
-    const list = make('ul'), row = make('li');
-    row.append(make('i', 'peak'), '24 hour peak ', make('span', '', gb(most) + ' gb'));
-    list.append(row);
-    box.append(list);
+// Players, memory and performance are a part of a fixed limit, so each is a strip like the disk's: how it is now. One press switches all of
+// them to how the last day went, in the same place. What has no such day keeps its strip.
+const lately = { players: '', memory: '', pace: '' };  // what's drawn
+let dayOf = '';
+function drawNow(what, used, limit, note = '', instead = '') {
+  const full = used && limit ? Math.min(1, used / limit) : 0, key = [limit, what === 'players' ? used : Math.round(full * 200), note, instead].join();
+  if (key === lately[what]) return;
+  lately[what] = key;
+  $(what + 'Bar').replaceChildren(...(note ? [make('small', '', note)] : []), ...(!limit ? [] : [fitted(what === 'memory' ? stripOf([['one', full]]) : marksOf(what === 'players' ? 'seats' : 'lines', used || 0, limit))]), ...(instead ? [make('p', 'long', instead)] : []));
+}
+// The names of who's on are folded away under how many there are. It stays how you left it on this device.
+let someHere = false;
+function drawFold() {
+  const some = someHere, open = localStorage.getItem('whoOpen') === 'yes';
+  $('whoMore').disabled = !some;
+  $('whoMore').setAttribute('aria-expanded', String(some && open));
+  $('activity').classList.toggle('who-open', some && open);
+}
+$('whoMore').onclick = () => { if (localStorage.getItem('whoOpen') === 'yes') localStorage.removeItem('whoOpen'); else localStorage.setItem('whoOpen', 'yes'); drawFold(); };
+// The four graphs start and end on the same lines, and every bar and gap is a whole number of the screen's own pixels, or some would look
+// wider than others. The 24 bars of the last day are the pickiest, so they decide: the widest size up to "room" (in those pixels) where they fit.
+function evenBars(room, by = 1) {
+  for (let wide = Math.floor(room / by) * by; wide > 60; wide -= by) for (let each = Math.floor(wide / 23); each > 2; each--) {
+    const bar = wide - 23 * each;
+    if (bar > each * .55) break;
+    if (bar >= each * .33) return { wide, each, bar };
   }
-  $('memoryBar').replaceChildren(...(memoryDay ? [flip] : []), ...(open || !m.limit ? [] : [box]));
+  return null;
+}
+// What each strip draws once it's known how wide it is. A strip gets shorter at the left (--short), and its cell remembers by how much.
+// That changes the size it's watched for, so it looks away until the next frame, or the browser calls it a loop.
+const marks = new WeakMap(), fits = new ResizeObserver((all) => {
+  const again = new Set();
+  for (const { target } of all) if (!target.isConnected) fits.unobserve(target); else if (sizeUp(target)) for (const row of target.closest('.trend').querySelectorAll('.strip,.plot')) { fits.unobserve(row); again.add(row); }
+  if (again.size) requestAnimationFrame(() => { for (const row of again) if (row.isConnected) fits.observe(row); });
+});
+function sizeUp(row) {
+  const cell = row.closest('.trend'), dot = 1 / (window.devicePixelRatio || 1), area = row.getBoundingClientRect();
+  if (!cell || !area.width) return false;
+  const all = area.width + (parseFloat(getComputedStyle(row).marginLeft) || 0), room = Math.round(all / dot), by = Number.isInteger(1 / dot) ? 1 / dot : 1, wide = (room) => evenBars(room, by)?.wide || Math.floor(room / by) * by;
+  const now = wide(room), then = wide(room - Math.round((35 - (parseFloat(getComputedStyle(cell).columnGap) || 0)) / dot));  // 35 is for the numbers at the left
+  const right = cell.getBoundingClientRect().right;  // and it starts and ends on a whole pixel, in every column. a whole one of the page's (by) where that can be, because some browsers round to those
+  let moved = false;
+  for (const [name, value] of [['--short', all - now * dot], ['--short-day', all - then * dot], ['--nudge', Math.round(right / dot / by) * dot * by - right]]) {
+    if (Math.abs(value - (parseFloat(cell.style.getPropertyValue(name)) || 0)) < .02) continue;
+    cell.style.setProperty(name, value + 'px');
+    moved = true;
+  }
+  marks.get(row)?.(row.matches('.plot,.day .trend:not(.open) .strip') ? then : now, dot);
+  return moved;
+}
+window.addEventListener('resize', () => { for (const row of $('activity').querySelectorAll('.strip,.plot')) sizeUp(row); });
+const fitted = (row) => { fits.observe(row); return row; };
+// Marks in a row, so a value has a shape of its own: a pill for each place on the server, and the lines of a meter for how hard it works.
+function marksOf(kind, used, limit) {
+  const row = make('div', 'strip marks'), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  row.setAttribute('aria-hidden', 'true');
+  row.append(svg);
+  marks.set(row, (wide, dot) => {
+    const full = wide * dot;
+    let many, lit, long, step, tall;
+    if (kind === 'lines') {  // about 3 wide with 3 between them, and just so that the last one ends at the end
+      let best = null;
+      for (let each = Math.ceil(4.5 / dot); each <= 8 / dot; each++) for (let gap = 1; gap < each; gap++) {
+        if ((wide + gap) % each) continue;
+        const wrong = Math.abs(each * dot - 6) + Math.abs(gap / each - .5) * 8;
+        if (!best || wrong < best.wrong) best = { wrong, each, gap };
+      }
+      const { each, gap } = best || { each: wide + 1, gap: 1 };
+      many = (wide + gap) / each; long = (each - gap) * dot; step = each * dot; tall = 11;
+      lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, Math.round(used / limit * many))) : 0;
+    } else {  // a pill for each, or for every 2, 3 and so on if they don't all fit. all bright only means full, and all dark only means nobody
+      const every = Math.ceil(limit / Math.max(1, Math.floor((full + 2) / 4.7)));
+      many = Math.ceil(limit / every);
+      const gap = Math.max(1.8, Math.min(4, full / many * .3));
+      long = (full - gap * (many - 1)) / many; step = long + gap; tall = Math.min(6, Math.max(long, 3));
+      lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, Math.ceil(used / every))) : 0;
+    }
+    svg.style.width = full + 'px';
+    svg.replaceChildren(...Array.from({ length: many }, (_, i) => {
+      const mark = document.createElementNS(NS, 'rect');
+      for (const [name, value] of Object.entries({ class: i < lit ? 'one' : 'free', x: i * step, y: (12 - tall) / 2, width: long, height: tall, rx: Math.min(long, tall) / 2 })) mark.setAttribute(name, value);
+      return mark;
+    }));
+  });
+  return row;
+}
+function drawDay() {
+  const some = Object.keys(lately).filter((what) => !$(what + 'Graph').hidden), open = localStorage.getItem('lastDay') === 'yes';
+  for (const what of Object.keys(lately)) $(what + 'Cell').classList.toggle('open', open && some.includes(what));
+  $('dayRow').hidden = !some.length;
+  $('activity').classList.toggle('day', open && some.length > 0);
+  $('daySays').hidden = !open;
+  setText('dayFlip', open ? 'back to now' : 'last 24 hours');
+}
+let dayTimer = 0;
+$('dayFlip').onclick = () => {
+  if (localStorage.getItem('lastDay') === 'yes') localStorage.removeItem('lastDay'); else localStorage.setItem('lastDay', 'yes');
+  clearTimeout(dayTimer);
+  $('activity').classList.toggle('turning', !calm.matches);
+  dayTimer = setTimeout(() => $('activity').classList.remove('turning'), 500);
+  drawDay();
+};
+const drawMemoryBar = (m) => drawNow('memory', m.used, m.limit, m.used && m.limit ? gb(Math.max(0, m.limit - m.used)) + ' gb free' : '');
+let seats = 20;  // while it's off, as many as there were
+function drawPlayersBar(p) {
+  if (p && p.max) seats = p.max;
+  const left = p ? p.max - p.online : 0;
+  drawNow('players', p ? p.online : 0, p ? p.max : seats, !p || !p.max ? '' : left > 0 ? 'room for ' + left + (p.online ? ' more' : '') : 'full');
 }
 
-// Whole people, so a bar for each hour: the most that were on at once. The last one is this hour. An hour without a bar has a low mark if
+// A thin line at the left of a graph, from the highest number it goes to down to 0, with a brighter notch at the peak. All the graphs are
+// 36 high. Numbers that would touch each move a little away from their notch.
+function scaleOf(high, peak, say) {
+  const box = make('div', 'scale'), at = 35 * (1 - Math.min(1, peak / high)), text = say(peak), top = say(high), some = parseFloat(text) > 0;
+  const add = (words, top, className) => { const one = make('b', className, words); one.style.top = top + 'px'; box.append(one); };
+  const up = Math.min(3, Math.max(0, 10 - at)), down = Math.min(3, Math.max(0, at - 26));
+  box.setAttribute('aria-hidden', 'true');
+  // The line has a small gap at the top notch and at the peak, like the pieces of a strip. At the bottom it joins the line under the graph. The
+  // top notch makes way for a peak that's right there.
+  const notch = some ? Math.max(0, Math.min(35, Math.round(at - .5))) : null, piece = (className, from, to) => {
+    if (to - from < 1) return;
+    const one = make('i', className);
+    one.style.top = from + 'px';
+    one.style.height = to - from + 'px';
+    box.append(one);
+  };
+  if (notch === null || notch > 3) piece('', 0, 1);
+  piece('', 35, 36);
+  if (notch === null) piece('line', 3, 35);
+  else { piece('peak', notch, notch + 1); if (notch > 6) piece('line', 3, notch - 2); if (notch < 32) piece('line', notch + 3, 35); }
+  if (!some || text === top) add(top, 0, some ? 'peak' : '');
+  else { add(top, -up, ''); add(text, Math.max(10 - up, Math.min(26 + down, at)), 'peak'); }
+  add('0', 35.5 + (some && text !== top ? down : 0), '');
+  return box;
+}
+// While you point at a graph or slide over it, a faint line at that height goes across to the scale.
+function levelOf() {
+  const line = make('div', 'level');
+  line.hidden = true;
+  return line;
+}
+// The top of the players' graph: a round, even number a bit above the peak, but not more than there's room for.
+function roundUp(want, most, room) {
+  let size = 1;
+  while (size * 10 < want) size *= 10;
+  const round = want <= 4 ? 4 : [1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10].map((n) => n * size).find((n) => n >= want && n % 2 === 0);
+  return Math.max(most, Math.min(round, room || round));
+}
+
+// "8 PM". Where that would be a bare number, the whole time.
+const hour = (t) => { const short = new Date(t).toLocaleTimeString([], { hour: 'numeric' }); return /^\d+$/.test(short) ? clock(t) : short; };
+// Whole people, so a bar for each hour: the most that were on at once. The last one is this hour, and the bright one is the peak. An hour without a bar has a low mark if
 // nobody was on, and nothing at all if the server was off.
-function hourly(box, points) {
+function hourly(box, points, room) {
   const now = new Date();
   now.setMinutes(0, 0, 0);
   const first = now.getTime() / 1000 - 23 * 3600, hours = Array(24).fill(null);
@@ -2485,47 +2634,85 @@ function hourly(box, points) {
   }
   box.hidden = hours.filter((one) => one !== null).length < 3;
   if (box.hidden) return box.replaceChildren();
-  const most = Math.max(...hours), high = Math.max(most, 4), usual = most ? 'last 24 hours: up to ' + most : 'nobody in the last 24 hours';
-  const plot = make('div', 'plot bars'), words = make('small', '', usual), ends = make('div', 'ends');
-  const bars = hours.map((value) => { const bar = make('i', value ? 'some' : value === 0 ? 'none' : ''); if (value) bar.style.height = Math.max(12, value / high * 100) + '%'; return bar; });
-  ends.append(make('span', '', '24 hours ago'), make('span', '', 'now'));
-  ends.setAttribute('aria-hidden', 'true');
+  const most = Math.max(...hours), high = roundUp(most * 1.3, most, room), peak = most ? hours.lastIndexOf(most) : -1, usual = most ? '' : 'nobody';
+  const plot = make('div', 'plot bars'), words = make('small', '', usual), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  const bars = hours.map((value, i) => {
+    const bar = document.createElementNS(NS, 'rect'), tall = value ? Math.max(4, value / high * 35) : 3;
+    bar.setAttribute('class', i === peak ? 'some peak' : value ? 'some' : value === 0 ? 'none' : 'off');
+    bar.setAttribute('height', tall);
+    bar.setAttribute('y', 35 - tall);
+    svg.append(bar);
+    return bar;
+  });
+  svg.setAttribute('aria-hidden', 'true');
+  const level = levelOf();
+  let step = 1;
+  marks.set(plot, (wide, dot) => {
+    const { each, bar: long } = evenBars(wide) || { each: wide / 24, bar: wide / 60 };
+    step = each * dot;
+    svg.style.width = wide * dot + 'px';
+    bars.forEach((bar, i) => { bar.setAttribute('x', i * step); bar.setAttribute('width', long * dot); bar.setAttribute('rx', Math.min(1.5, long * dot / 2)); });
+  });
   let at = 23;
   const show = (i) => {
     at = Math.max(0, Math.min(23, i));
     bars.forEach((bar, one) => bar.classList.toggle('at', one === at));
-    words.textContent = (at === 23 ? 'this hour' : 'after ' + clock((first + at * 3600) * 1000)) + ': ' + (hours[at] === null ? 'off' : hours[at] ? 'up to ' + hours[at] : 'nobody');
+    words.textContent = (hours[at] === null ? 'off' : hours[at] || 'nobody') + (at === 23 ? ' this hour' : ' at ' + hour((first + at * 3600) * 1000));
+    level.hidden = hours[at] === null;
+    level.style.top = Math.min(35, 35 - (hours[at] || 0) / high * 35) + 'px';
   };
-  const rest = () => { at = 23; for (const bar of bars) bar.classList.remove('at'); words.textContent = usual; };
-  plot.onpointerdown = plot.onpointermove = (event) => { const area = plot.getBoundingClientRect(); show(Math.floor((event.clientX - area.left) / area.width * 24)); };
+  const told = most ? 'peak ' + most + ', after ' + clock((first + peak * 3600) * 1000) : usual, rest = () => { at = 23; plot.setAttribute('aria-label', told); level.hidden = true; for (const bar of bars) bar.classList.remove('at'); words.textContent = usual; };
+  plot.onpointerdown = plot.onpointermove = (event) => { const area = plot.getBoundingClientRect(); show(Math.floor((event.clientX - area.left) / step)); };
   plot.onpointerleave = plot.onpointercancel = plot.onblur = rest;
   plot.onkeydown = (event) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (step) { event.preventDefault(); show(at + step); plot.setAttribute('aria-label', words.textContent); }
+    const way = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (way) { event.preventDefault(); show(at + way); plot.setAttribute('aria-label', words.textContent); }
   };
   plot.tabIndex = 0;
   plot.setAttribute('role', 'img');
-  plot.setAttribute('aria-label', usual);
-  plot.append(...bars);
-  box.replaceChildren(plot, words, ends);
+  plot.append(svg, scaleOf(high, most, String), level);
+  rest();
+  box.replaceChildren(plot, words);
+  fitted(plot);
 }
 
-// A small line under a number. Pointing at it, or the arrow keys, says what it was at that moment.
-function graph(box, points, every, { top, say, sum }) {
+// Performance jumps up and down all the time, so its line is drawn softer. Each moment first counts as the most within half an hour of it, and
+// then those are averaged over the same half hours. That way the line reaches the real peak, and it's never below what was measured.
+function soften(piece) {
+  const wide = 1800, was = piece.map(([, value]) => value), near = (use) => {  // the ones near each moment, which are always next to each other
+    let from = 0, to = 0;
+    return piece.map(([time]) => {
+      while (piece[from][0] < time - wide) from++;
+      while (to < piece.length && piece[to][0] <= time + wide) to++;
+      return use(from, to, time);
+    });
+  };
+  const most = near((from, to) => Math.max(...was.slice(from, to))), soft = near((from, to, time) => {
+    let sum = 0, all = 0;
+    for (let i = from; i < to; i++) { const weight = 1.02 + Math.cos((piece[i][0] - time) / wide * Math.PI); sum += most[i] * weight; all += weight; }
+    return sum / all;
+  });
+  soft.forEach((value, i) => { piece[i][1] = value; });
+}
+// A small line next to a number, with a dot at the peak. Pointing at it, or the arrow keys, says what it was at that moment.
+function graph(box, points, every, top, say, calmer = false) {
   const known = points.filter(([, value]) => value !== null);
   box.hidden = known.length < 3;
   if (box.hidden) return box.replaceChildren();
   const end = points.at(-1)[0], begin = end - DAY, values = known.map(([, value]) => value), high = top(Math.max(...values)) || 1;
-  const x = (time) => (time - begin) / DAY * 100, y = (value) => 38 - value / high * 34, NS = 'http://www.w3.org/2000/svg';
+  const x = (time) => (time - begin) / DAY * 100, y = (value) => 40 - Math.min(1, value / high) * 40, NS = 'http://www.w3.org/2000/svg';
   // A new piece after each time the server was off, or the panel.
   const pieces = [];
   let before = null;
   for (const [time, value] of points) {
     if (value === null) { before = null; continue; }
     if (!before || time - before > every * 3) pieces.push([]);
-    pieces.at(-1).push([x(time), y(value)]);
+    pieces.at(-1).push([time, value]);
     before = time;
   }
+  if (calmer) for (const piece of pieces) soften(piece);
+  const drawn = new Map(pieces.flat());
+  for (const piece of pieces) for (const point of piece) { point[0] = x(point[0]); point[1] = y(point[1]); }
   const line = (piece) => piece.map(([a, b], i) => (i ? 'L' : 'M') + a.toFixed(2) + ' ' + b.toFixed(1)).join('');
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 100 40');
@@ -2537,12 +2724,12 @@ function graph(box, points, every, { top, say, sum }) {
     path.setAttribute('d', d);
     svg.append(path);
   }
-  const plot = make('div', 'plot'), dot = make('i'), words = make('small', '', sum(Math.min(...values), Math.max(...values)));
-  const usual = words.textContent;
-  let at = known.length - 1;
-  const place = (point) => { dot.style.left = x(point[0]) + '%'; dot.style.top = y(point[1]) / 40 * 100 + '%'; };
-  const show = (i) => { at = Math.max(0, Math.min(known.length - 1, i)); place(known[at]); words.textContent = say(known[at][1]) + ' at ' + clock(known[at][0] * 1000); };
-  const rest = () => { at = known.length - 1; place(known[at]); words.textContent = usual; };
+  const plot = make('div', 'plot'), dot = make('i'), peak = values.lastIndexOf(Math.max(...values)), usual = '', words = make('small', '', usual);
+  const level = levelOf();
+  let at = peak;
+  const place = (point) => { dot.style.left = x(point[0]) + '%'; dot.style.top = y(drawn.get(point[0])) / 40 * 100 + '%'; };
+  const show = (i) => { at = Math.max(0, Math.min(known.length - 1, i)); place(known[at]); level.hidden = false; level.style.top = Math.min(35, y(drawn.get(known[at][0])) / 40 * 35) + 'px'; words.textContent = say(drawn.get(known[at][0])) + ' at ' + clock(known[at][0] * 1000); };
+  const told = 'peak ' + say(values[peak]) + ' at ' + clock(known[peak][0] * 1000), rest = () => { at = peak; plot.setAttribute('aria-label', told); level.hidden = true; place(known[at]); words.textContent = usual; };
   const find = (event) => {
     const area = plot.getBoundingClientRect(), time = begin + (event.clientX - area.left) / area.width * DAY;
     show(known.reduce((best, [when], i) => (Math.abs(when - time) < Math.abs(known[best][0] - time) ? i : best), 0));
@@ -2555,19 +2742,19 @@ function graph(box, points, every, { top, say, sum }) {
   };
   plot.tabIndex = 0;
   plot.setAttribute('role', 'img');
-  plot.setAttribute('aria-label', usual);
-  plot.append(svg, dot);
+  plot.append(svg, scaleOf(high, Math.max(...values), say), level, dot);
   rest();
   box.replaceChildren(plot, words);
+  fitted(plot);
 }
 
+const share = (n) => Math.min(100, Math.round(n * 100)) + '%';
 const PACE = { smooth: ['on', 'running smoothly'], busy: ['wait', 'working hard'], slow: ['bad', 'struggling'] };
 function drawPace(data) {
   const pace = data.status === 'online' && data.pace, [color, text] = pace ? PACE[pace.word] : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
   if ($('pace').textContent !== text) $('pace').replaceChildren(make('i', 'dot ' + color), text);
-  const slow = Boolean(pace) && pace.word === 'slow';
-  $('paceMore').classList.toggle('long', slow);
-  setText('paceMore', !pace ? '' : slow ? 'the game can\'t keep up, so players may notice lag.' : pace.load === null ? '' : 'at ' + Math.min(100, Math.round(pace.load * 100)) + '% of its limit');
+  const load = pace ? pace.load : null;
+  drawNow('pace', load, text === 'unknown' ? 0 : 1, load === null ? '' : 'at ' + share(load) + ' of its limit', pace && pace.word === 'slow' ? 'the game can\'t keep up, so players may notice lag.' : '');
 }
 
 // ---------- the logs on the settings page ----------
@@ -2664,6 +2851,8 @@ function drawHere(id, here) {
     rows.push(rest);
   }
   box.replaceChildren(...rows, ...left);
+  someHere = Boolean(rows.length);
+  drawFold();
   for (const one of left) { one.dataset.gone = 'yes'; moves(one, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: .9 }], 200, () => one.remove()); }
 }
 
@@ -3037,7 +3226,7 @@ function drawJoin(join) {
   }
   joinWord = Boolean(join.password);
   setText('joinPort', String(join.port));
-  setText('joinNote', last.files ? 'in minecraft, open multiplayer, choose add server and type the address.' :
+  setText('joinNote', last.files ? (last.game_version ? 'the server runs minecraft ' + last.game_version + '. ' : '') + 'in minecraft, open multiplayer, choose add server and type the address.' :
     'in zomboid, choose join and add a server with the address and the port. pick a username and a password: the first time, they become yours. ' + (join.password ? 'the server password is the one in the settings.' : 'leave the server password empty.'));
 }
 // Friends in their own homes have to get past the router. The box says if they can, and the guide below helps with what's left.

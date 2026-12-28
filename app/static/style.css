@@ -187,19 +187,17 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 .graph .some{fill:#777671}
 .graph .bars:not(:has(.at)) .peak,.graph .bars .at{fill:var(--ink)}
 .graph .bars .none.at{fill:var(--dim)}
-/* both views are in the same place, and one of them shows. on a press (.turning) the strip sinks into the line at the bottom and the graph
-   comes up out of it. pressing again halfway turns it around */
+/* both views are in the same place, and one of them shows. on a press (.turning) the strip sinks into the line at the bottom while the graph
+   grows out of it, and back. everything moves at the same time and speed, the dot stays on its line, and what leaves is gone before it gets
+   in the way. only transform and opacity, so it's smooth on a phone. pressing again halfway turns it around */
 .room-of:not(.open) .graph>*,.room-of.open :is(#playersBar,#memoryBar,#paceBar)>:not(.long){visibility:hidden;opacity:0}
-.room-of:not(.open) .graph svg{transform:scaleY(.12)}
-.room-of.open :is(#playersBar,#memoryBar,#paceBar)>.strip{transform:translateY(10px) scaleY(.2)}
 .graph svg{transform-origin:50% 100%}
-.turning :is(.strip,.plot,.graph svg){transition:transform .42s cubic-bezier(.4,0,.2,1),opacity .2s .08s,visibility .28s}
-.room-of:not(.open) .graph i{opacity:0}
-.turning .trend:not(.open)>dd>.strip{transition:margin .42s cubic-bezier(.4,0,.2,1)}
-.turning .graph i{transition:opacity .1s}
-.turning .open .graph i{transition:opacity .16s .26s}
-.turning .trend small{transition:opacity .16s .14s,visibility 0s .14s}
-.turning :is(.room-of:not(.open) .graph,.room-of.open :is(#playersBar,#memoryBar,#paceBar))>small{transition:opacity .12s,visibility .12s}
+.room-of:not(.open) .graph svg{transform:scaleY(.25)}
+.room-of:not(.open) .graph i{transform:translateY(calc(var(--high,0px)*.75))}
+.room-of.open :is(#playersBar,#memoryBar,#paceBar)>.strip{transform:translateY(8px) scaleY(.3)}
+.turning .graph :is(svg,i){transition:transform .32s cubic-bezier(.3,.1,.1,1);will-change:transform}
+.turning :is(#playersBar>*,#memoryBar>*,#paceBar>*,.graph>*){transition:transform .32s cubic-bezier(.3,.1,.1,1),opacity .15s linear,visibility 0s .15s;will-change:transform,opacity}
+.turning :is(.open .graph>*,.room-of:not(.open) :is(#playersBar,#memoryBar,#paceBar)>*){transition:transform .32s cubic-bezier(.3,.1,.1,1),opacity .2s .03s linear,visibility 0s}
 /* the switch for the last day, in the corner */
 .activity{display:flex;flex-wrap:wrap;align-items:flex-end}
 .activity .stats{flex:1 0 100%}
@@ -213,18 +211,19 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 .names-fold>*{min-height:0;overflow:hidden}
 .names-fold:not(.who-open *)>#names{padding-block:0;border-color:transparent}
 .who-open .names-fold{grid-template-rows:1fr;visibility:visible;opacity:1}
-@media(prefers-reduced-motion:reduce){.names-fold,#whoMore::after,.activity #memoryCell{transition:none!important}}
-/* a row of marks, drawn by marksOf: a pill for each seat, or the lines of a meter. all graphs are cut to the same width, see evenBars */
+@media(prefers-reduced-motion:reduce){.names-fold,#whoMore::after,.activity .disk{transition:none!important}}
+/* a row of marks, drawn by marksOf: a block for each gb, a pill for each seat, or the lines of a meter. all graphs are cut to the same width, see evenBars */
 .activity .strip{position:relative;margin-left:var(--short,0px)}
 .activity :is(.strip,.plot){left:var(--nudge,0px)}
-/* the graphs of the last day are a little shorter, so their numbers fit at the left. the disk has no graph, and its strip lines up with them */
-.activity .plot,.activity.day .trend:not(.open) .strip{margin-left:var(--short-day,0px)}
+/* the graphs of the last day are a little shorter, so with their numbers at the left they're as wide as the strips */
+.activity .plot{margin-left:var(--short-day,0px)}
 .scale{position:absolute;top:0;bottom:-1px;right:100%;width:4px}
 .scale b{position:absolute;right:8px;translate:0 -50%;font-size:8px;font-weight:400;line-height:1;letter-spacing:.02em;white-space:nowrap;color:var(--dim)}
 .scale .peak{color:var(--ink)}
-/* while you point, the words need the place of the top number */
-.activity .trend .graph small{font-size:13px}
-.plot:has(.level:not([hidden])) .scale{clip-path:inset(5px 0 -9px -40px)}
+/* what you point at stands a bit higher than the other words, so it's clear of the top number and the line */
+.activity .trend .graph small{position:relative;top:-7px;font-size:13px}
+@media(max-width:640px){.activity .trend .graph small{top:-9px}}
+@media(min-width:641px) and (max-width:720px){.activity .trend .graph small{font-size:11.5px}}
 .level{position:absolute;left:0;right:0;height:1px;background:rgb(255 255 255/.3);pointer-events:none}
 .activity .scale i{all:unset;position:absolute;right:0;width:4px;background:rgb(255 255 255/.22)}
 .activity .scale .line{width:1px}
@@ -234,7 +233,18 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 .marks .free{fill:rgb(255 255 255/.12)}
 .marks .one{fill:var(--ink)}
 .day-row{position:relative;display:flex;align-items:center;gap:10px;min-height:44px;margin:-8px 0 6px;padding:0 var(--pad);color:var(--faint);font-size:14px}
+/* "last 24 hours" stays where it is. the line under it goes to what a press does */
 .day-row .words{padding-inline:0;font-size:14px;color:var(--dim)}
+#dayFlip{display:flex;align-items:center;gap:10px;text-decoration:none}
+#dayFlip span{text-decoration:underline;text-decoration-color:#6a6a65;transition:opacity .2s,color .2s,text-decoration-color .2s,visibility .2s}
+/* no graph yet: it's dimmer, and a press says when there is one, right next to it */
+.soon #dayFlip{color:var(--faint)}
+.soon #dayFlip span{text-decoration-color:#45453f}
+.soon #dayFlip span+span,.day-row:not(.soon) #daySays{display:none}
+#daySays{white-space:nowrap;opacity:0;pointer-events:none;color:var(--soft);transition:opacity .2s}
+.says #daySays{opacity:1}
+.activity:not(.day) #dayFlip span+span{visibility:hidden;opacity:0}
+.activity.day #dayFlip span:first-child{color:var(--faint);text-decoration-color:transparent}
 .graph i{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #111;pointer-events:none}
 .activity .trend small{grid-area:1/2;justify-self:end;font-size:14px;text-transform:lowercase}
 /* the disk has a strip where the others have their line, with what's in it under both. what's free is at the top already */
@@ -570,13 +580,13 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .activity{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:21px 16px;padding:14px var(--pad) 16px}
 .activity .stats{display:contents}
 .activity .day-row{order:3;grid-column:1/-1;min-height:0;margin:-5px 0 -6px;padding:0}
+#daySays{font-size:min(14px,3.6vw)}
 .activity .trend{grid-column:1/-1}
 .activity .trend+.trend{padding-left:0}
-.activity .trend{order:2}
-.activity :is(#paceCell,.here){order:0}
+.activity .disk{order:2}
 .activity .names-fold{order:1;grid-column:1/-1}
-.activity #memoryCell{margin-top:-21px;transition:margin .26s cubic-bezier(.4,0,.2,1)}
-.activity.who-open #memoryCell{margin-top:-8px}
+.activity .disk{margin-top:-21px;transition:margin .26s cubic-bezier(.4,0,.2,1)}
+.activity.who-open .disk{margin-top:-8px}
 .activity.who-open .names-fold{margin-top:-15px}
 #whoMore{margin-block:-9px}
 .activity .trend>dd:first-of-type{height:28px;line-height:28px}

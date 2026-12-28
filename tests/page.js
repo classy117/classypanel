@@ -589,20 +589,44 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   // The last 24 hours on the overview: one switch for all the graphs, each with its peak on a small scale, and what you point at in words.
   await other('minecraft'); openPage('main');
   const dayTimes = Array.from({ length: 48 }, (_, i) => Date.now() / 1000 - 86000 + i * 1800), scale = (what) => $(what + 'Graph').querySelectorAll('b').map((one) => one.textContent), G = 2 ** 30;
+  drawHistory(dayTimes.map((time) => [time, G, 0, 0]), 1800);
   hourly($('playersGraph'), dayTimes.map((time, i) => [time, i === 30 ? 5 : 1]), 20);
   graph($('memoryGraph'), dayTimes.map((time, i) => [time, (i === 9 ? 5.7 : 3) * G]), 1800, () => 8 * G, (n) => gb(n) + ' gb');
   graph($('paceGraph'), dayTimes.map((time, i) => [time, i === 20 ? .9 : .1]), 1800, () => 1, share, true);
   drawDay();
   assert.deepEqual([scale('players'), scale('memory'), scale('pace')], [['8', '5', '0'], ['8 gb', '5.7 gb', '0'], ['100%', '90%', '0']], 'a softer line still has the real peak');
   assert.equal($('activity').classList.contains('day'), false);
-  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('paceCell').classList.contains('open'), $('dayFlip').textContent], [true, true, 'back to now']);
-  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('dayFlip').textContent], [false, 'last 24 hours']);
+  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, true, true]);
+  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [false, false]);
   const plot = $('memoryGraph').querySelector('.plot'), level = plot.querySelector('.level');
   assert.equal(level.hidden, true); plot.fire('keydown', { key: 'ArrowRight' }); assert.equal(level.hidden, false); assert.match($('memoryGraph').querySelector('small').textContent, /^3 gb at /);
   plot.onblur(); assert.equal(level.hidden, true); assert.match(plot.getAttribute('aria-label'), /^peak 5.7 gb at /);
   hourly($('playersGraph'), dayTimes.map((time) => [time, 0]), 20); assert.deepEqual([scale('players'), $('playersGraph').querySelector('small').textContent], [['4', '0'], 'nobody']);
   assert.deepEqual([roundUp(6.5, 5, 20), roundUp(26, 20, 20), roundUp(1.3, 1, 1), roundUp(185, 143, 250)], [8, 20, 1, 200], 'never more than there is room for');
   for (const [room, by] of [[423, 3], [282, 2], [94, 1], [117, 1]]) { const { wide, each, bar } = evenBars(room, by); assert.deepEqual([wide <= room, wide % by, wide], [true, 0, 23 * each + bar], '24 bars that fit exactly'); }
+  // Memory is a block for each gb, and more than 8 are for 2 gb each, or 4.
+  const blocks = (used, limit) => { const row = marksOf('memory', used * G, limit * G); marks.get(row)(141, 1); const all = [...row.querySelectorAll('rect')], of = (name) => all.filter((one) => one.getAttribute('class') === name); return [of('free').length, of('one').length, Math.round(all.filter((one) => one.getAttribute('class') === 'free').reduce((most, one) => Math.max(most, Number(one.getAttribute('x')) + Number(one.getAttribute('width'))), 0))]; };
+  assert.deepEqual([[2.9, 5], [0, 5], [5, 5], [6, 5], [4.6, 8], [9.1, 16], [18, 32], [.4, .5], [3, 4.5], [2.9, 5.04]].map((one) => blocks(...one)), [[5, 3, 141], [5, 0, 141], [5, 5, 141], [5, 5, 141], [8, 5, 141], [8, 5, 141], [8, 5, 141], [1, 1, 141], [5, 3, 141], [5, 3, 141]]);
+
+  // A new server has no last day: nothing to press for two hours, then graphs that are full with what there is.
+  const past = (minutes, load = () => .2, know = () => 3 * G) => Array.from({ length: minutes / 5 + 1 }, (_, i) => { const ago = minutes - i * 5, p = [Date.now() / 1000 - ago * 60, know(ago), know(ago) === null ? null : 1]; if (load(ago) !== undefined) p.push(load(ago)); return p; });
+  const dayShown = () => [$('dayRow').classList.contains('soon') ? '' : $('dayFlip').firstElementChild.textContent, ...['players', 'memory', 'pace'].map((what) => !$(what + 'Graph').hidden)], noDay = ['', false, false, false], said = () => { $('dayFlip').click(); return $('dayRow').classList.contains('says') && $('daySays').textContent; };
+  drawHistory([], 300); assert.deepEqual([dayShown(), said()], [noDay, 'still collecting, 2 hours to go']);
+  drawHistory(past(20), 300); assert.deepEqual(dayShown(), noDay, 'a dot in an empty box says nothing');
+  assert.deepEqual([said(), localStorage.getItem('lastDay'), $('activity').classList.contains('day')], ['still collecting, 2 hours to go', null, false], 'nothing moves');
+  drawHistory(past(60), 300); assert.equal(said(), 'still collecting, an hour to go');
+  drawHistory(past(90), 300); assert.equal(said(), 'still collecting, 40 minutes to go');
+  last.status = 'offline'; assert.equal(said(), 'it has to be on for 2 hours'); last.status = 'online';
+  drawHistory(past(120), 300); assert.deepEqual(dayShown(), ['last 2 hours', true, true, true]);
+  assert.equal($('playersGraph').querySelectorAll('.some').length, 24, 'no holes between the points');
+  assert.match($('memoryGraph').querySelector('.line').getAttribute('d'), /^M0.00 .*L100.00 /, 'the line is as wide as the graph');
+  drawHistory(past(300), 300); assert.equal(dayShown()[0], 'last 5 hours');
+  drawHistory(past(1435, (ago) => (ago < 180 ? .2 : undefined)), 300); assert.deepEqual(dayShown(), ['last 24 hours', true, true, false], 'performance waits until it has the whole day');
+  localStorage.setItem('lastDay', 'yes'); drawDay(); assert.deepEqual([$('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, false]);
+  drawHistory(past(20), 300); assert.deepEqual([dayShown(), $('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [noDay, false, false]); localStorage.removeItem('lastDay');
+  drawHistory(past(1435, () => .2, (ago) => (ago < 240 ? 3 * G : null)), 300); assert.equal(dayShown()[0], 'last 4 hours', 'the panel was there long before the game');
+  drawHistory(past(1435, () => .2, (ago) => (ago < 1000 ? 3 * G : null)), 300); assert.equal(dayShown()[0], 'last 24 hours', 'off for the night');
+
   // Who's on is folded under how many, and stays how you left it.
   drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), true); $('whoMore').click(); assert.equal($('activity').classList.contains('who-open'), false);
 

@@ -762,7 +762,7 @@ function draw(data) {
   }
   const m = data.memory;
   setText('memory', !m.used ? 'not running' : gb(m.used) + (m.limit ? ' of ' + gb(m.limit) : '') + ' gb');
-  if (dayOf !== data.id) { dayOf = data.id; for (const what of Object.keys(lately)) $(what + 'Graph').hidden = true; drawDay(); }  // the other server's day
+  if (dayOf !== data.id) { dayOf = data.id; for (const what of Object.keys(lately)) $(what + 'Graph').hidden = true; $('dayRow').hidden = true; $('dayRow').classList.remove('says'); drawDay(); }  // the other server's day
   drawPlayersBar(online ? data.players : null);
   drawMemoryBar(m);
   drawDisk(data.disk);
@@ -2462,23 +2462,43 @@ async function loadHistory() {
     const { points, every } = await api('/api/' + id + '/history');
     if (id !== current) return;
     if ($('activity').querySelector('.level:not([hidden])')) return void (historyAt = Date.now() - 290000);  // someone is pointing at one. again in a moment
-    const limit = last.memory.limit;
-    hourly($('playersGraph'), points.map((p) => [p[0], p[2]]), last.players ? last.players.max : seats);
-    graph($('memoryGraph'), points.map((p) => [p[0], p[1]]), every, (most) => Math.max(Math.ceil(most / 2 ** 30) * 2 ** 30, limit || 0), (n) => gb(n) + ' gb');
-    graph($('paceGraph'), points.map((p) => [p[0], p[3] ?? null]), every, () => 1, share, true);
-    drawDay();
+    drawHistory(points, every);
   } catch (error) { if (error.status === 401) showLogin(); }  // the numbers are still there
 }
 
-// Players, memory and performance are a part of a fixed limit, so each is a strip like the disk's: how it is now. One press switches all of
-// them to how the last day went, in the same place. What has no such day keeps its strip.
+// A new server has no last day yet. Under two hours pressing only says when there's something to see, and after that the graphs show all of it,
+// however long that is, until it's a day. That way they're always full, and never a dot in an empty box.
+let covers = DAY;
+function drawHistory(points, every) {
+  const end = points.length ? points.at(-1)[0] : 0, from = (test) => (points.find(test) || [Infinity])[0], limit = last.memory.limit;
+  covers = end - from(() => true);
+  const on = end - from((p) => p[1] !== null);
+  if (on < covers / 2) covers = on;  // it was off for most of it, like when the panel was there long before the game
+  if (covers > DAY - 1800) covers = DAY;
+  // A number the panel only just started to keep, like performance since 2.4.1, waits until it covers the same time as the others.
+  const all = (i) => (covers >= 7200 && end - from((p) => p.length > i) >= covers * .9 ? points.filter((p) => p[0] >= end - covers).map((p) => [p[0], p[i] ?? null]) : []);
+  hourly($('playersGraph'), all(2), last.players ? last.players.max : seats, every);
+  graph($('memoryGraph'), all(1), every, (most) => Math.max(Math.ceil(most / 2 ** 30) * 2 ** 30, limit || 0), (n) => gb(n) + ' gb');
+  graph($('paceGraph'), all(3), every, () => 1, share, true);
+  $('dayFlip').firstElementChild.textContent = 'last ' + (covers >= 7200 ? Math.round(covers / 3600) : 24) + ' hours';
+  $('dayRow').hidden = false;
+  drawDay();
+}
+// Until then: how long it takes. A new point can take a few minutes to get here, so it's never too early.
+function notYet() {
+  const left = Math.ceil((7200 - Math.max(0, covers)) / 600 + .5) * 10;
+  return last.status === 'offline' ? 'it has to be on for 2 hours' : 'still collecting, ' + (left > 100 ? '2 hours' : left > 50 ? 'an hour' : Math.max(10, left) + ' minutes') + ' to go';
+}
+
+// Players, memory and performance are a part of a fixed limit, so each is a strip like the disk's: how it is now. One press switches them to
+// how the last day went, in the same place. What has nothing to show there stays exactly as it is, and so does the disk.
 const lately = { players: '', memory: '', pace: '' };  // what's drawn
 let dayOf = '';
 function drawNow(what, used, limit, note = '', instead = '') {
   const full = used && limit ? Math.min(1, used / limit) : 0, key = [limit, what === 'players' ? used : Math.round(full * 200), note, instead].join();
   if (key === lately[what]) return;
   lately[what] = key;
-  $(what + 'Bar').replaceChildren(...(note ? [make('small', '', note)] : []), ...(!limit ? [] : [fitted(what === 'memory' ? stripOf([['one', full]]) : marksOf(what === 'players' ? 'seats' : 'lines', used || 0, limit))]), ...(instead ? [make('p', 'long', instead)] : []));
+  $(what + 'Bar').replaceChildren(...(note ? [make('small', '', note)] : []), ...(!limit ? [] : [fitted(marksOf(what, used || 0, limit))]), ...(instead ? [make('p', 'long', instead)] : []));
 }
 // The names of who's on are folded away under how many there are. It stays how you left it on this device.
 let someHere = false;
@@ -2518,20 +2538,39 @@ function sizeUp(row) {
     cell.style.setProperty(name, value + 'px');
     moved = true;
   }
-  marks.get(row)?.(row.matches('.plot,.day .trend:not(.open) .strip') ? then : now, dot);
+  marks.get(row)?.(row.matches('.plot') ? then : now, dot);
   return moved;
 }
 window.addEventListener('resize', () => { for (const row of $('activity').querySelectorAll('.strip,.plot')) sizeUp(row); });
 const fitted = (row) => { fits.observe(row); return row; };
-// Marks in a row, so a value has a shape of its own: a pill for each place on the server, and the lines of a meter for how hard it works.
-function marksOf(kind, used, limit) {
+// Marks in a row, so a value has a shape of its own: a block for each gb of memory, a pill for each place on the server, and the lines of a
+// meter for how hard it works.
+function marksOf(what, used, limit) {
   const row = make('div', 'strip marks'), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
   row.setAttribute('aria-hidden', 'true');
   row.append(svg);
+  const mark = (className, x, width, height, round) => {
+    const one = document.createElementNS(NS, 'rect');
+    for (const [name, value] of Object.entries({ class: className, x, y: (12 - height) / 2, width, height, rx: Math.min(round, width / 2) })) one.setAttribute(name, value);
+    return one;
+  };
   marks.set(row, (wide, dot) => {
     const full = wide * dot;
+    svg.style.width = full + 'px';
+    if (what === 'memory') {  // when there are more than 8, a block is for 2 gb, or 4 and so on. the last one that's in use is filled as far as it goes
+      const size = Number(gb(limit)) || limit / 2 ** 30;
+      let per = 1, gap = Math.round(3 / dot);
+      while (size / per > 8) per *= 2;
+      const all = size / per, count = Math.ceil(all), filled = Math.min(1, used / limit) * all;
+      if (all === count) gap += [0, 1, -1, 2, 3, -2, 4].find((more) => gap + more > 0 && (wide + gap + more) % count === 0) || 0;
+      const each = (full + gap * dot) / all;
+      return svg.replaceChildren(...Array.from({ length: count }, (_, i) => {
+        const whole = Math.min(1, all - i), long = Math.max(2, each * whole - gap * dot), part = Math.max(0, Math.min(1, (filled - i) / whole));
+        return [mark('free', i * each, long, 9, 2.5), ...(part ? [mark('one', i * each, Math.max(2, long * part), 9, 2.5)] : [])];
+      }).flat());
+    }
     let many, lit, long, step, tall;
-    if (kind === 'lines') {  // about 3 wide with 3 between them, and just so that the last one ends at the end
+    if (what === 'pace') {  // about 3 wide with 3 between them, and just so that the last one ends at the end
       let best = null;
       for (let each = Math.ceil(4.5 / dot); each <= 8 / dot; each++) for (let gap = 1; gap < each; gap++) {
         if ((wide + gap) % each) continue;
@@ -2548,29 +2587,30 @@ function marksOf(kind, used, limit) {
       long = (full - gap * (many - 1)) / many; step = long + gap; tall = Math.min(6, Math.max(long, 3));
       lit = used >= limit ? many : used ? Math.max(1, Math.min(many - 1, Math.ceil(used / every))) : 0;
     }
-    svg.style.width = full + 'px';
-    svg.replaceChildren(...Array.from({ length: many }, (_, i) => {
-      const mark = document.createElementNS(NS, 'rect');
-      for (const [name, value] of Object.entries({ class: i < lit ? 'one' : 'free', x: i * step, y: (12 - tall) / 2, width: long, height: tall, rx: Math.min(long, tall) / 2 })) mark.setAttribute(name, value);
-      return mark;
-    }));
+    svg.replaceChildren(...Array.from({ length: many }, (_, i) => mark(i < lit ? 'one' : 'free', i * step, long, tall, tall / 2)));
   });
   return row;
 }
 function drawDay() {
   const some = Object.keys(lately).filter((what) => !$(what + 'Graph').hidden), open = localStorage.getItem('lastDay') === 'yes';
   for (const what of Object.keys(lately)) $(what + 'Cell').classList.toggle('open', open && some.includes(what));
-  $('dayRow').hidden = !some.length;
+  $('dayRow').classList.toggle('soon', !some.length);
+  if (some.length) $('dayRow').classList.remove('says');
   $('activity').classList.toggle('day', open && some.length > 0);
-  $('daySays').hidden = !open;
-  setText('dayFlip', open ? 'back to now' : 'last 24 hours');
 }
 let dayTimer = 0;
 $('dayFlip').onclick = () => {
+  if ($('dayRow').classList.contains('soon')) {  // nothing moves. it says why for a moment
+    $('daySays').textContent = notYet();
+    $('dayRow').classList.add('says');
+    clearTimeout(dayTimer);
+    dayTimer = setTimeout(() => { $('dayRow').classList.remove('says'); dayTimer = setTimeout(() => { $('daySays').textContent = ''; }, 300); }, 4000);
+    return;
+  }
   if (localStorage.getItem('lastDay') === 'yes') localStorage.removeItem('lastDay'); else localStorage.setItem('lastDay', 'yes');
   clearTimeout(dayTimer);
   $('activity').classList.toggle('turning', !calm.matches);
-  dayTimer = setTimeout(() => $('activity').classList.remove('turning'), 500);
+  dayTimer = setTimeout(() => $('activity').classList.remove('turning'), 400);
   drawDay();
 };
 const drawMemoryBar = (m) => drawNow('memory', m.used, m.limit, m.used && m.limit ? gb(Math.max(0, m.limit - m.used)) + ' gb free' : '');
@@ -2623,14 +2663,15 @@ function roundUp(want, most, room) {
 // "8 PM". Where that would be a bare number, the whole time.
 const hour = (t) => { const short = new Date(t).toLocaleTimeString([], { hour: 'numeric' }); return /^\d+$/.test(short) ? clock(t) : short; };
 // Whole people, so a bar for each hour: the most that were on at once. The last one is this hour, and the bright one is the peak. An hour without a bar has a low mark if
-// nobody was on, and nothing at all if the server was off.
-function hourly(box, points, room) {
+// nobody was on, and nothing at all if the server was off. On a newer server there are 24 bars too, each for a shorter time.
+function hourly(box, points, room, every = 300) {
   const now = new Date();
   now.setMinutes(0, 0, 0);
-  const first = now.getTime() / 1000 - 23 * 3600, hours = Array(24).fill(null);
+  const long = covers === DAY ? 3600 : covers / 24, first = covers === DAY ? now.getTime() / 1000 - 23 * 3600 : (points.length ? points.at(-1)[0] : 0) - covers, hours = Array(24).fill(null);
   for (const [time, value] of points) {
-    const at = Math.floor((time - first) / 3600);
-    if (value !== null && at >= 0 && at < 24) hours[at] = Math.max(hours[at] || 0, value);
+    // Each point is about the few minutes before it. Short bars can fall between two of them.
+    const at = Math.min(23, Math.floor((time - first) / long)), since = long < every * 3 ? Math.floor((time - every - first) / long + .01) : at;
+    if (value !== null && time >= first) for (let i = Math.max(0, since); i <= at; i++) hours[i] = Math.max(hours[i] || 0, value);
   }
   box.hidden = hours.filter((one) => one !== null).length < 3;
   if (box.hidden) return box.replaceChildren();
@@ -2657,11 +2698,11 @@ function hourly(box, points, room) {
   const show = (i) => {
     at = Math.max(0, Math.min(23, i));
     bars.forEach((bar, one) => bar.classList.toggle('at', one === at));
-    words.textContent = (hours[at] === null ? 'off' : hours[at] || 'nobody') + (at === 23 ? ' this hour' : ' at ' + hour((first + at * 3600) * 1000));
+    words.textContent = (hours[at] === null ? 'off' : hours[at] || 'nobody') + (at === 23 ? long === 3600 ? ' this hour' : ' now' : ' at ' + (long === 3600 ? hour : clock)((first + at * long) * 1000));
     level.hidden = hours[at] === null;
     level.style.top = Math.min(35, 35 - (hours[at] || 0) / high * 35) + 'px';
   };
-  const told = most ? 'peak ' + most + ', after ' + clock((first + peak * 3600) * 1000) : usual, rest = () => { at = 23; plot.setAttribute('aria-label', told); level.hidden = true; for (const bar of bars) bar.classList.remove('at'); words.textContent = usual; };
+  const told = most ? 'peak ' + most + ', after ' + clock((first + peak * long) * 1000) : usual, rest = () => { at = 23; plot.setAttribute('aria-label', told); level.hidden = true; for (const bar of bars) bar.classList.remove('at'); words.textContent = usual; };
   plot.onpointerdown = plot.onpointermove = (event) => { const area = plot.getBoundingClientRect(); show(Math.floor((event.clientX - area.left) / step)); };
   plot.onpointerleave = plot.onpointercancel = plot.onblur = rest;
   plot.onkeydown = (event) => {
@@ -2676,10 +2717,10 @@ function hourly(box, points, room) {
   fitted(plot);
 }
 
-// Performance jumps up and down all the time, so its line is drawn softer. Each moment first counts as the most within half an hour of it, and
+// Performance jumps up and down all the time, so its line is drawn softer. Each moment first counts as the most within half an hour of it (less on a new server), and
 // then those are averaged over the same half hours. That way the line reaches the real peak, and it's never below what was measured.
 function soften(piece) {
-  const wide = 1800, was = piece.map(([, value]) => value), near = (use) => {  // the ones near each moment, which are always next to each other
+  const wide = Math.max(600, 1800 * covers / DAY), was = piece.map(([, value]) => value), near = (use) => {  // the ones near each moment, which are always next to each other
     let from = 0, to = 0;
     return piece.map(([time]) => {
       while (piece[from][0] < time - wide) from++;
@@ -2699,8 +2740,8 @@ function graph(box, points, every, top, say, calmer = false) {
   const known = points.filter(([, value]) => value !== null);
   box.hidden = known.length < 3;
   if (box.hidden) return box.replaceChildren();
-  const end = points.at(-1)[0], begin = end - DAY, values = known.map(([, value]) => value), high = top(Math.max(...values)) || 1;
-  const x = (time) => (time - begin) / DAY * 100, y = (value) => 40 - Math.min(1, value / high) * 40, NS = 'http://www.w3.org/2000/svg';
+  const end = points.at(-1)[0], begin = end - covers, values = known.map(([, value]) => value), high = top(Math.max(...values)) || 1;
+  const x = (time) => (time - begin) / covers * 100, y = (value) => 40 - Math.min(1, value / high) * 40, NS = 'http://www.w3.org/2000/svg';
   // A new piece after each time the server was off, or the panel.
   const pieces = [];
   let before = null;
@@ -2727,11 +2768,11 @@ function graph(box, points, every, top, say, calmer = false) {
   const plot = make('div', 'plot'), dot = make('i'), peak = values.lastIndexOf(Math.max(...values)), usual = '', words = make('small', '', usual);
   const level = levelOf();
   let at = peak;
-  const place = (point) => { dot.style.left = x(point[0]) + '%'; dot.style.top = y(drawn.get(point[0])) / 40 * 100 + '%'; };
+  const place = (point) => { dot.style.left = x(point[0]) + '%'; dot.style.top = y(drawn.get(point[0])) / 40 * 100 + '%'; dot.style.setProperty('--high', 36 - y(drawn.get(point[0])) / 40 * 36 + 'px'); };
   const show = (i) => { at = Math.max(0, Math.min(known.length - 1, i)); place(known[at]); level.hidden = false; level.style.top = Math.min(35, y(drawn.get(known[at][0])) / 40 * 35) + 'px'; words.textContent = say(drawn.get(known[at][0])) + ' at ' + clock(known[at][0] * 1000); };
   const told = 'peak ' + say(values[peak]) + ' at ' + clock(known[peak][0] * 1000), rest = () => { at = peak; plot.setAttribute('aria-label', told); level.hidden = true; place(known[at]); words.textContent = usual; };
   const find = (event) => {
-    const area = plot.getBoundingClientRect(), time = begin + (event.clientX - area.left) / area.width * DAY;
+    const area = plot.getBoundingClientRect(), time = begin + (event.clientX - area.left) / area.width * covers;
     show(known.reduce((best, [when], i) => (Math.abs(when - time) < Math.abs(known[best][0] - time) ? i : best), 0));
   };
   plot.onpointerdown = plot.onpointermove = find;

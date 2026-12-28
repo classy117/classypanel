@@ -1,5 +1,12 @@
 # Patch notes
 
+## 2.4.2: From the first hour (2026-12-27)
+- Changed: server memory on the overview is a row of blocks, one for each gb, so you see how much is in use without reading. It's right under performance now.
+- Improved: "last 24 hours" switches quicker and smoother, and only what has a graph moves. The disk stays as it is.
+- Improved: on a new server the graphs start after two hours and always fill their whole width. Before that, pressing "last 24 hours" says how long it still takes.
+- Fixed: the top number next to a graph stays when you move over the graph. What you point at stands a bit higher now.
+- Fixed: right after an update or an install, "last 24 hours" could move things without showing a graph, or show an almost empty one.
+
 ## 2.4.1: One overview (2026-12-27)
 - Added: performance on the overview has a graph like the others: how close the game is to its limit.
 - Added: "last 24 hours" on the overview switches all the graphs to the last day, with the peak of each and a small scale next to it. Move your finger or mouse over one to see the amount and the time.

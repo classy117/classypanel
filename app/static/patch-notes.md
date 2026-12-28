@@ -1,5 +1,12 @@
 # Patch notes
 
+## 2.4.5: Tidier (2026-12-28)
+- Changed: removing a mod or a plugin removes its settings too, at the same restart. A plugin's own data goes with it. All of it waits in the trash, so putting the mod back brings its settings back. Updating a mod or turning it off keeps them, and so does anything the panel can't match to that mod for sure. What a mod did in your world stays.
+- Removed: "other settings files" on the game page. You only see settings of what you have installed, in the menu next to each. On paper, its own settings have a button under the plugins.
+- Fixed: settings of mods that come packed inside another mod are in the menu of that one.
+- Fixed: on a phone, the patch notes and the panel's questions stay clear of the notch and the bar at the bottom. The title and the close button were nearly under it.
+- Fixed: the arrow in the patch notes goes to the next version on the first press, and leaves some room above its title.
+
 ## 2.4.4: Memory you can trust (2026-12-28)
 - Changed: server memory on the overview is about what you set. 4 gb is 4 blocks, for both games, and what's filled is how much of that the game itself uses. Before, it also counted what running the game takes on top, so it looked fuller than it was. The graph of the last 24 hours starts again with this number, so it's back after a day.
 - Added: when performance, server memory or the disk gets close to its limit, the end of its row turns orange, and a line says what helps. For memory that's only when the game really needs nearly all of it, not when it's full for a moment.

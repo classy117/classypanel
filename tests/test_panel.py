@@ -2375,7 +2375,7 @@ esac""")
         found = {one["path"]: one["of"] for one in self.extras()["configs"]}
         self.assertEqual(found["config/lithium-server.toml"], "lithium-1.jar")
         self.assertEqual(found["config/spark/deep/c.json"], "spark.jar")
-        self.assertIsNone(found["config/a.json"])
+        self.assertNotIn("config/a.json", found)  # no mod here goes by that name
         self.assertFalse([path for path in found if "etc" in path or "link" in path or "hidden" in path or path.endswith(".db")], found)
         for path in found:
             self.assertEqual(self.do("read", path=path)[0], 200, path)  # whatever is listed can be opened
@@ -2383,6 +2383,56 @@ esac""")
         self.assertEqual(self.do("write", path="config/spark/deep/c.json", text="{ // another\n}", mark=opened["mark"])[0], 200)  # it had comments already
         opened = self.do("read", path="config/a.json")[1]
         self.assertEqual(self.do("write", path="config/a.json", text="{ // no\n}", mark=opened["mark"])[0], 422)
+
+    def test_the_settings_go_with_their_mod(self):
+        """And they come back with it. Only what's surely its own goes, and an update keeps them."""
+        for name in ("spark", "spark-extra", "fabric", "packed"):
+            os.makedirs(f"{self.base}/server/config/{name}")
+            self.file(f"config/{name}/some.json", "{}")
+        for name in ("spark/data.db", "spark-common.toml", "spark.json", "spark-unknown-addon.json", "lithium.properties", "fabric_loader_dependencies.json"):
+            self.file("config/" + name, "x = 1\n")
+        here = lambda: sorted(os.listdir(f"{self.base}/server/config"))
+        before = here()
+        self.send("mods", "extra.jar", self.mod("spark-extra", "1", depends={}))
+        self.apply()
+        self.do("remove", kind="mods", file="spark.jar")
+        self.assertEqual(here(), before)  # it waits for the restart
+        self.apply()
+        self.assertEqual(sorted(set(before) - set(here())), ["spark", "spark-common.toml", "spark.json"])
+        found = self.extras()
+        self.assertFalse([one for one in found["configs"] if one["of"] is None])
+        ident = found["trash"][0]["id"]
+        # Putting it back and changing your mind keeps them with it.
+        self.do("restore", kind="mods", id=ident)
+        self.do("cancel", kind="mods", file="spark.jar")
+        self.do("restore", kind="mods", id=self.extras()["trash"][0]["id"])
+        self.do("empty")
+        self.file("config/spark.json", "mine\n")
+        self.apply()
+        self.assertEqual((here(), self.file("config/spark/data.db"), self.file("config/spark.json")), (before, "x = 1\n", "mine\n"))
+        # The other version of a mod gets the settings of the one it replaces.
+        self.send("mods", "lithium-2.jar", self.mod("lithium", "2", depends={}))
+        self.apply()
+        self.assertEqual(here(), before)
+        self.do("remove", kind="mods", file="spark.jar")
+        self.apply()
+        self.assertNotIn("spark", here())
+        self.do("undo")
+        self.apply()
+        self.assertIn("spark", here())
+        self.do("remove", kind="mods", file="spark.jar")
+        self.apply()
+        self.do("empty")
+        self.assertEqual(os.listdir(f"{self.base}/panel-files/trash/settings"), [])
+
+    def test_whose_settings_they_are(self):
+        owners = {"spark": "s.jar", "sparkextra": "e.jar", "fabric": "f.jar", "clothconfig": "c.jar"}
+        sys.path.insert(0, f"{ROOT}/app")
+        import files
+        sys.path.pop(0)
+        for name, loose, sure in (("spark", "s.jar", "s.jar"), ("spark-client", "s.jar", "s.jar"), ("spark-extra", "e.jar", "e.jar"), ("spark_extra-common", "e.jar", "e.jar"),
+                                  ("spark-more", "s.jar", None), ("fabric", "f.jar", "f.jar"), ("fabric_loader_dependencies", None, None), ("cloth-config", "c.jar", "c.jar"), ("c2me", None, None)):
+            self.assertEqual((files.owner_of(name, owners), files.owner_of(name, owners, sure=True)), (loose, sure), name)
 
     def test_a_mod_that_does_not_say_what_it_needs(self):
         self.maps_needs = []

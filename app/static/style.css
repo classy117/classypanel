@@ -648,7 +648,8 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 #toast span{flex:0 1 auto}
 #toast>.dot{margin-right:-2px}  /* 10px from the words, like the status light */
 /* placed by hand so it stays put while it fades away */
-dialog{position:fixed;inset:0;z-index:30;height:fit-content;max-height:calc(100% - 28px);margin:auto;overflow-y:auto;width:min(460px,calc(100% - 28px));padding:24px;border-radius:24px;color:var(--ink);background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))!important;overscroll-behavior:contain}
+/* never under the notch or a phone's round corners, however long it is */
+dialog{--top:env(safe-area-inset-top,0px);--end:env(safe-area-inset-bottom,0px);position:fixed;inset:var(--top) 0 var(--end);z-index:30;height:fit-content;max-height:calc(100% - 28px - var(--top) - var(--end));margin:auto;overflow-y:auto;width:min(460px,calc(100% - 28px));padding:24px;border-radius:24px;color:var(--ink);background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))!important;overscroll-behavior:contain}
 dialog::backdrop{background:rgb(0 0 0/.6)}
 dialog h2{margin-bottom:8px;line-height:1.25;overflow-wrap:anywhere}
 dialog p{margin-bottom:24px;color:var(--soft);overflow-wrap:anywhere}

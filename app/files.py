@@ -163,16 +163,68 @@ def read(path, version=None):
             "locked": is_main_settings(path)}
 
 
-def configs(kinds=("mods", "plugins")):
-    """The settings files of mods and plugins, and which one each is from, as far as its name tells. [{"path", "of"}]"""
-    owners = {}
-    for kind in kinds:
-        for file, item in installed(kind).items():
-            for name in (item["info"].get("id"), item["info"].get("name")):
-                if name and (plain := re.sub(r"[^a-z0-9]", "", name.lower())):
-                    owners.setdefault((kind, plain), file)
-    found, seen_so_far = [], 0
-    for top, kind in (("config", "mods"), ("plugins", "plugins")):
+PAPER_OWN = "config/paper-global.yml", "config/paper-world-defaults.yml", "bukkit.yml", "spigot.yml"
+SETTINGS_IN = ("config", "mods"), ("plugins", "plugins")
+# What a settings file's name may have after the mod's own name, like in "terrablender-common.toml".
+COMMON_ENDS = {"common", "client", "server", "config", "configs", "settings", "options", "main", "general", "mixin", "mixins", "properties"}
+
+
+def plain(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def owners_of(kind):
+    """{a name in small letters: the file it's from}, for every mod or plugin that's here, on or off. Its own names come before what's packed in it."""
+    found, packed = {}, []
+    for file, item in installed(kind).items():
+        for name in (item["info"].get("id"), item["info"].get("name")):
+            if name and plain(name):
+                found.setdefault(plain(name), file)
+        whole = look(os.path.join(home(kind), file + ("" if item["on"] else OFF)))[1] or {}
+        names, within = list(whole.get("provides") or []), list(whole.get("inside") or [])
+        while within:
+            one = within.pop()
+            names += [one["id"], one["name"], *one.get("provides", [])]
+            within += one["inside"]
+        packed += [(plain(name), file) for name in names if plain(name)]
+    for name, file in packed:
+        found.setdefault(name, file)
+    if "fabricapi" in found:
+        found.setdefault("fabric", found["fabricapi"])
+    return found
+
+
+def owner_of(entry, owners, sure=False):
+    """Which mod or plugin something in config or plugins belongs to: "lithium.properties", "voicechat" and "terrablender-common.toml" are named
+    after theirs. "sure" is for throwing it away: then nothing may follow the mod's name that could be the name of another one."""
+    words = re.split(r"[-_. ]+", entry.lower())
+    for n in range(len(words), 0, -1):
+        # Fabric API keeps its settings in config/fabric. What only starts that way, like fabric_loader_dependencies.json, isn't its.
+        if (name := plain("".join(words[:n]))) in owners and (name != "fabric" or n == len(words)):
+            return owners[name] if not sure or set(words[n:]) <= COMMON_ENDS else None
+    return None
+
+
+def settings_entries():
+    """Everything right in config and plugins that could be settings: [(kind, path, its name without the ending)]"""
+    found = []
+    for top, kind in SETTINGS_IN:
+        with contextlib.suppress(OSError):
+            for entry in os.scandir(os.path.join(SERVER, top)):
+                if entry.name.startswith(".") or entry.is_symlink() or f"{top}/{entry.name}" in PAPER_OWN:
+                    continue
+                if entry.is_dir():
+                    found.append((kind, f"{top}/{entry.name}", entry.name))
+                elif entry.name.lower().endswith(TEXT):
+                    found.append((kind, f"{top}/{entry.name}", entry.name.rsplit(".", 1)[0]))
+    return found
+
+
+def configs():
+    """The settings files of the mods and plugins that are here, and which one each is from, as far as its name tells: [{"path", "of"}]. What no mod
+    here goes by the name of isn't in it. Paper's own files are from nobody."""
+    owners, found, seen_so_far = {kind: owners_of(kind) for _, kind in SETTINGS_IN}, [], 0
+    for top, kind in SETTINGS_IN:
         for folder, inner, names in os.walk(os.path.join(SERVER, top)):
             parts = os.path.relpath(folder, SERVER).split(os.sep)
             inner[:] = sorted(n for n in inner if not n.startswith(".") and not os.path.islink(os.path.join(folder, n))) if len(parts) < 5 else []
@@ -186,15 +238,13 @@ def configs(kinds=("mods", "plugins")):
                         continue
                 except OSError:  # its mod just took it away
                     continue
-                first = parts[1] if len(parts) > 1 else name.rsplit(".", 1)[0]
-                # "lithium.properties", "voicechat/server.toml" and "terrablender-common.toml" belong to the mod they're named after
-                words = re.split(r"[-_. ]+", first.lower())
-                tries = ["".join(re.findall(r"[a-z0-9]", "".join(words[:n]))) for n in range(len(words), 0, -1)]
-                found.append({"path": path, "of": next((owners[kind, t] for t in tries if (kind, t) in owners), None)})
+                of = owner_of(parts[1] if len(parts) > 1 else name.rsplit(".", 1)[0], owners[kind])
+                if of and path not in PAPER_OWN:
+                    found.append({"path": path, "of": of})
                 if len(found) >= 500:
                     return found
     if (setup_now() or {}).get("mode") == "paper":
-        found += [{"path": name, "of": None} for name in ("bukkit.yml", "spigot.yml") if os.path.isfile(os.path.join(SERVER, name))]
+        found += [{"path": name, "of": None} for name in PAPER_OWN if os.path.isfile(os.path.join(SERVER, name))]
     return found
 
 
@@ -503,7 +553,7 @@ def extras():
         for name in os.listdir(folder) if os.path.isdir(folder) else []:
             when, _, file = name.partition("-")
             if when.isdigit():
-                trash.append({"kind": kind, "id": name, "file": file, "time": int(when), "size": os.path.getsize(os.path.join(folder, name))})
+                trash.append({"kind": kind, "id": name, "file": file, "time": int(when), "size": os.path.getsize(os.path.join(folder, name)) + (folder_size(theirs) if os.path.isdir(theirs := os.path.join(STORE, "trash", "settings", name)) else 0)})
     folder = os.path.join(STORE, "trash", "worlds")
     for name in os.listdir(folder) if os.path.isdir(folder) else []:
         when, _, file = name.partition("-")
@@ -522,12 +572,46 @@ def to_trash(kind, path, name):
     return ident
 
 
+def settings_of(changes):
+    """{(kind, file): [paths]}: the settings of each mod and plugin that's really going. One that only makes place for another version keeps them."""
+    owners, going = {kind: owners_of(kind) for _, kind in SETTINGS_IN}, {}
+    leaving = {(c["kind"], c["file"]) for c in changes if c["do"] == "remove" and not c.get("replaced")}
+    for kind, path, name in settings_entries() if leaving else []:
+        of = owner_of(name, owners[kind], sure=True)
+        if (kind, of) in leaving:
+            going.setdefault((kind, of), []).append(path)
+    return going
+
+
+def settings_to_trash(paths, kind, ident):
+    """They wait next to the mod in the trash, and come back with it. What another mod here also goes by the name of stays."""
+    owners = owners_of(kind)
+    for path in paths:
+        if owner_of(path.split("/")[1].rsplit(".", 1)[0], owners) or owner_of(path.split("/")[1], owners):
+            continue
+        there = os.path.join(STORE, "trash", "settings", ident, path)
+        os.makedirs(os.path.dirname(there), mode=0o750, exist_ok=True)
+        os.rename(os.path.join(SERVER, path), there)
+        print(f"panel: {path} goes with it", flush=True)
+
+
+def settings_back(ident, keep=False):
+    """The settings that went with a mod, for when it's back. A file that's there already wins."""
+    folder = os.path.join(STORE, "trash", "settings", str(ident))
+    if os.path.isdir(folder):
+        merge(folder, SERVER)
+        if not keep:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def drop_change(changes, kind, name):
     """Forget a queued change. A file that was waiting goes to the trash."""
     for change in [c for c in changes if c["kind"] == kind and c["file"] == name]:
         changes.remove(change)
         if change["do"] == "add" and os.path.exists(waiting(kind, name)):
-            to_trash(kind, waiting(kind, name), name)
+            ident, theirs = to_trash(kind, waiting(kind, name), name), os.path.join(STORE, "trash", "settings", str(change.get("settings")))
+            if change.get("settings") and os.path.isdir(theirs):
+                os.rename(theirs, os.path.join(STORE, "trash", "settings", ident))
     # The old version it would have replaced stays.
     changes[:] = [c for c in changes if c["kind"] != kind or c.get("replaced") != name]
 
@@ -1023,6 +1107,12 @@ def restore_trash(kind, ident):
     if not when.isdigit() or not os.path.isfile(path):
         raise Problem("that isn't in the trash any more", 404)
     queue_file(kind, name, path)
+    if os.path.isdir(os.path.join(STORE, "trash", "settings", str(ident))):
+        changes = load("pending.json", [])
+        for change in changes:
+            if change["do"] == "add" and change["kind"] == kind and change["file"] == name:
+                change["settings"] = str(ident)
+        save("pending.json", changes)
 
 
 def empty_trash():
@@ -1035,6 +1125,11 @@ def empty_trash():
             if name.partition("-")[0].isdigit():
                 os.remove(os.path.join(folder, name))
     shutil.rmtree(os.path.join(STORE, "trash", "worlds"), ignore_errors=True)
+    coming = {change.get("settings") for change in load("pending.json", [])}  # their mod isn't in the trash any more
+    folder = os.path.join(STORE, "trash", "settings")
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        if name not in coming:
+            shutil.rmtree(os.path.join(folder, name), ignore_errors=True)
 
 
 def undo_last():
@@ -1101,6 +1196,7 @@ def rehearse():
         if do == "add":
             os.makedirs(home(kind), exist_ok=True)
             shutil.copyfile(waiting(kind, name), live)
+            settings_back(change.get("settings"), keep=True)
         elif do in ("on", "off") and now:
             os.rename(now, live if do == "on" else live + OFF)
     if setup:
@@ -1136,7 +1232,12 @@ def apply():
                 save("world.json", None)
             except (OSError, shutil.Error, Problem) as error:
                 print(f"ERROR: the panel could not go to the world {going['name']}: {error}", flush=True)
-        changes = load("pending.json", [])
+        changes, left = load("pending.json", []), []
+        try:
+            theirs = settings_of(changes)
+        except (OSError, ValueError) as error:
+            theirs = {}
+            print(f"ERROR: the panel could not find the settings of what is removed, so they stay: {error}", flush=True)
         for change in sorted(changes, key=lambda c: c["do"] == "add"):  # removals first
             do, kind, name = change["do"], change["kind"], change["file"]
             try:
@@ -1145,9 +1246,12 @@ def apply():
                 now = next((p for p in (live, live + OFF) if os.path.isfile(p)), None)
                 if do in ("remove", "add") and now:
                     undo.append({"do": "restore", "kind": kind, "file": name, "trash": to_trash(kind, now, name)})
+                    if do == "remove" and (kind, name) in theirs:
+                        left.append((theirs[kind, name], kind, undo[-1]["trash"]))
                 if do == "add":
                     os.makedirs(home(kind), exist_ok=True)
                     os.rename(waiting(kind, name), live)
+                    settings_back(change.get("settings"))
                     if not now:
                         undo.insert(0, {"do": "remove", "kind": kind, "file": name})
                 elif do in ("on", "off") and now:
@@ -1156,6 +1260,11 @@ def apply():
                 print(f"panel: {do} {kind}/{name}", flush=True)
             except (OSError, Problem) as error:
                 print(f"ERROR: panel could not {do} {kind}/{name}: {error}", flush=True)
+        for paths, kind, ident in left:  # now that it's known what else is here
+            try:
+                settings_to_trash(paths, kind, ident)
+            except (OSError, ValueError) as error:
+                print(f"ERROR: the panel could not remove the settings that go with {ident}: {error}", flush=True)
         if setup:
             replace_file(os.path.join(SERVER, start.CHOICE), json.dumps(setup).encode())
             print(f"panel: now minecraft {setup['version']}, {setup['mode']}", flush=True)

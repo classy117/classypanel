@@ -336,7 +336,8 @@ What's kept is in `/var/lib/classypanel-sessions/far.json`.
 
 ### settings files of mods and plugins
 
-- They're the text files in `config` and `plugins`, and with Paper also `bukkit.yml` and `spigot.yml`. "settings" in the menu of a mod opens the ones that are named after it. The rest are under the list, as "other settings files".
+- They're the text files in `config` and `plugins`, and with Paper also `bukkit.yml` and `spigot.yml`. "settings" in the menu of a mod opens the ones that are named after it, or after a mod that's packed in it. Files that go by no mod that's here aren't on the page, and the panel leaves them alone. Paper's own are under the plugins.
+- Removing a mod or plugin takes its settings along, at the same restart: the file or folder right in `config` or `plugins` that's named after it, with at most a word like "common" or "client" behind that. For a plugin that's all of its data. An update keeps them, and so does another mod here that goes by the same name. They wait in `panel-files/trash/settings`, come back with the mod, and are gone when you empty the trash. For Zomboid nothing is needed: mods have their settings in the world settings, and the game itself leaves out those of a mod that's gone when it starts.
 - The game reads them when it starts, so a change goes in at the next restart. Unlike a new mod, it isn't test started first.
 - The version you save over is kept, and "bring back the version before" fills it in again.
 - A json file with a typo isn't saved. One that had comments in it already is, because then its mod can read those.

@@ -1666,7 +1666,7 @@ $('notesOpen').onclick = () => spin($('notesOpen'), async () => {
 $('notesClose').onclick = () => $('notes').close();
 // The arrow goes to the next version. Pressing it again while the page still moves goes one further. It's gone at the last one.
 let noteGoal = null;  // where it's on its way to
-const noteNext = () => { const box = $('notes'), from = noteGoal ?? box.scrollTop; return [...$('notesList').children].map((part) => part.offsetTop - 4).find((top) => top > from + 8); };
+const noteNext = () => { const box = $('notes'), from = noteGoal ?? box.scrollTop; return [...$('notesList').children].slice(1).map((part) => part.offsetTop - 14).find((top) => top > from + 8); };
 function drawNoteNext() {
   const box = $('notes'), end = box.scrollHeight - box.clientHeight, gone = (noteGoal ?? box.scrollTop) >= end - 4 || noteNext() === undefined;
   if (gone && document.activeElement === $('notesNext')) $('notesClose').focus({ preventScroll: true });
@@ -4069,7 +4069,7 @@ function drawExtras(data) {
   $('modsCount').hidden = !changes;
   $('modsCount').textContent = changes;
   $('modsCount').setAttribute('aria-label', changes + ' waiting');
-  drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files and worlds stay here until you empty it.');
+  drawTrash(data.trash, gone, 'file', (item) => item.file, 'removed and replaced files and worlds stay here until you empty it. a ' + (paper ? 'plugin' : 'mod') + ' you put back gets its settings back too.');
   const words = { add: 'will be added', remove: 'will be removed', on: 'will be turned on', off: 'will be turned off' };
   $('modsBox').hidden = paper;
   $('pluginsBox').hidden = !paper;
@@ -4078,13 +4078,14 @@ function drawExtras(data) {
     const added = data.pending.filter((c) => c.kind === kind && c.do === 'add' && !names.has(c.file)).map((c) => ({ file: c.file, on: true, info: c.info || {} }));
     const quiet = new Set();  // rows with nothing to do or decide
     const rows = data[kind].concat(added).map((item) => {
+      const sets = (data.configs || []).filter((one) => one.of === item.file).map((one) => one.path);
       const wait = data.pending.find((c) => c.kind === kind && c.file === item.file);
       const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
       const title = item.info.name || item.file;
       text.append(make('div', item.on ? 'title name' : 'title name off', title + (item.info.version ? ' ' + item.info.version : '')));
       const game = item.info.made || item.info.game;  // a datapack says it in its file name, and a mod inside
       if (game) text.lastChild.append(make('i', 'made', 'for ' + (game === 'any' ? 'any version' : game)));
-      if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced' : wait.replaced ? 'will be replaced by the new version' : words[wait.do]));
+      if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced' : wait.replaced ? 'will be replaced by the new version' : words[wait.do] + (wait.do === 'remove' && sets.length ? kind === 'plugins' ? ', with its settings and data' : ', with its settings' : '')));
       else if (!item.on) text.append(make('small', '', 'off'));
       const found = update(item);
       if (!wait && found.state === 'update') {
@@ -4101,7 +4102,6 @@ function drawExtras(data) {
       else if (!wait && found.state === 'none' && !item.info.made) text.append(make('small', '', 'nothing on modrinth for minecraft ' + data.updates.game + '.'));
       if (wait) buttons.append(link('cancel', 'Cancel the change to ' + title, (button) => change({ op: 'cancel', kind, file: item.file }, button), ' danger'));
       else {
-        const sets = (data.configs || []).filter((one) => one.of === item.file).map((one) => one.path);
         const more = dots('Change ' + title, () => [
           ...(sets.length && kind !== 'datapacks' ? [link('settings', 'Settings of ' + title, () => { closeMenu(); openModSet('settings of ' + title, sets); })] : []),
           link(item.on ? 'turn off' : 'turn on', (item.on ? 'Turn off ' : 'Turn on ') + title, () => change({ op: item.on ? 'off' : 'on', kind, file: item.file }, more)),
@@ -4114,12 +4114,10 @@ function drawExtras(data) {
     });
     listRows(kind, rows, quiet);
   }
-  const other = (data.configs || []).filter((one) => !one.of).map((one) => one.path);
-  for (const button of [$('modsFiles'), $('pluginsFiles')]) {
-    button.hidden = !other.length;
-    button.textContent = count(other.length, 'other settings file');
-    button.onclick = () => openModSet('other settings files', other);
-  }
+  // Paper has settings of its own, which aren't from a plugin.
+  const own = (data.configs || []).filter((one) => !one.of).map((one) => one.path);
+  $('pluginsFiles').hidden = !own.length;
+  $('pluginsFiles').onclick = () => openModSet('settings of paper', own);
 }
 
 function drawTrash(list, all, kind, title, about) {

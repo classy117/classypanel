@@ -216,8 +216,8 @@
     worlds: [{ name: 'world', now: true, size: 3900000000, played: Date.now(), version: game, hardcore: false }, { name: 'creative plots', now: false, size: 210000000, played: Date.now() - 40 * 86400000, version: '26.3', hardcore: false }] };
   addons.mods[2].on = false;
   const configs = { 'config/ferritecore.mixin.properties': '# replace the way blocks look up their neighbors\nreplaceNeighborLookup = true\n# share the shapes of blocks that look the same\ndeduplicateShapes = true\n',
-    'config/spark/config.json': '{\n  "backgroundProfiler": false\n}\n', 'config/fabric_loader_dependencies.json': '{\n  "version": 1,\n  "overrides": {}\n}\n' };
-  addons.configs = [{ path: 'config/ferritecore.mixin.properties', of: addons.mods[1].file }, { path: 'config/spark/config.json', of: addons.mods[5].file }, { path: 'config/fabric_loader_dependencies.json', of: null }];
+    'config/spark/config.json': '{\n  "backgroundProfiler": false\n}\n' };
+  addons.configs = [{ path: 'config/ferritecore.mixin.properties', of: addons.mods[1].file }, { path: 'config/spark/config.json', of: addons.mods[5].file }];
   const extras = () => ({ ...addons, trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
   const drop = (kind, file) => { addons.pending = addons.pending.filter((one) => one.kind !== kind || (one.file !== file && one.replaced !== file)); };
   function goIn() {

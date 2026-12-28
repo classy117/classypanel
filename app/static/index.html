@@ -345,7 +345,7 @@
         <div class="glass box">
           <dl class="running">
             <div><dt>game</dt><dd id="versionText"></dd></div>
-            <div><dt>mode</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change mode<select id="mode" aria-label="Change mode"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" aria-expanded="false" aria-controls="someOffList"></button><div id="someOffList" hidden></div></dd></div>
+            <div><dt id="modeWhat">mods and datapacks</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Which ones the game uses"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" aria-expanded="false" aria-controls="someOffList"></button><div id="someOffList" hidden></div></dd></div>
           </dl>
           <p id="versionNext" class="wait" hidden></p>
           <div id="upgradeRow" class="item" hidden><div id="upgradeText"></div><button id="upgrade" class="btn small"></button></div>
@@ -419,7 +419,12 @@
               <p id="worldAbout"></p>
               <input id="worldName" aria-label="name of the world" placeholder="name of the world" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40" required>
               <input id="worldSeed" aria-label="Seed" placeholder="seed, or empty for a surprise" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40">
+              <div id="worldKinds">
+              <label class="setting picks"><span><span>kind of world</span></span><span class="pop"><select id="worldType" aria-label="Kind of world"><option value="minecraft:normal">normal</option><option value="minecraft:flat">flat</option><option value="minecraft:large_biomes">large biomes</option><option value="minecraft:amplified">amplified, with huge mountains</option><option value="">what server.properties says</option></select></span></label>
+              <label class="setting"><span><span>villages and other structures</span></span><input id="worldPlaces" type="checkbox" role="switch" class="switch-box" checked></label>
+              <label class="setting"><span><span>hardcore</span><small>one life, and always on hard.</small></span><input id="worldHard" type="checkbox" role="switch" class="switch-box"></label>
               <label id="worldPacksLine" class="setting"><span><span>with the same datapacks</span></span><input id="worldPacks" type="checkbox" role="switch" class="switch-box" checked></label>
+              </div>
               <button id="worldMake" class="btn small solid" type="submit">make world</button>
             </form>
             <div id="worlds"></div>
@@ -451,7 +456,7 @@
     <div id="configPage" class="page" hidden>
       <section id="glanceBox" class="glass glance owner-only" aria-label="what you've changed" hidden>
         <button id="glance" class="plain" type="button" aria-expanded="false" aria-controls="glanceRest"><b id="glanceCount"></b><span><strong id="glanceTitle"></strong><small id="glanceText"></small></span></button>
-        <div id="glanceRest" class="box" hidden><div id="changedRows"></div><div id="revertRow" hidden><button id="revertAll" class="btn small orange" type="button">revert all</button><small id="revertKeeps"></small></div></div>
+        <div id="glanceRest" class="box" hidden><div id="changedRows"></div><div id="revertRow" hidden><button id="revertAll" class="btn small orange" type="button">revert all</button></div></div>
       </section>
       <nav id="configHome" class="sides" aria-label="settings">
       <div class="owner-only">
@@ -469,12 +474,12 @@
       </div>
       </section>
       <section>
-      <div class="row"><h2>classypanel</h2></div>
+      <div class="row"><h2>this panel</h2></div>
       <div class="glass list">
         <section id="helpersBox" class="part owner-only"><h3><button id="helpersMore" class="folder" type="button"><span>who has access<small id="helpersSum">only you.</small></span></button></h3></section>
         <section id="alertsLine" class="part owner-only"><h3><button id="alertsMore" class="folder" type="button"><span>notifications<small id="alertsSum">off on this device.</small></span></button></h3></section>
-        <section id="pairBox" class="part"><h3><button id="pairMore" class="folder" type="button"><span>devices and sign-in<small id="pairSum">two-step sign-in is off.</small></span></button></h3></section>
-        <section id="releaseBox" class="part owner-only"><h3><button id="releaseMore" class="folder" type="button"><span>updates<small id="releaseSum"></small></span></button></h3></section>
+        <section id="pairBox" class="part"><h3><button id="pairMore" class="folder" type="button"><span>your devices and sign-in<small id="pairSum">add your phone. two-step is off.</small></span></button></h3></section>
+        <section id="releaseBox" class="part owner-only"><h3><button id="releaseMore" class="folder" type="button"><span>panel updates<small id="releaseSum"></small></span></button></h3></section>
       </div>
       </section>
       </div>
@@ -484,11 +489,11 @@
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="setTitle" tabindex="-1"></h2>
         <div id="setIntro" class="intro"><p id="setLine"></p><p id="setOff" hidden>the grey ones are game rules. start the server to see and change those.</p></div>
-        <div id="setBody" class="stack"></div>
         <section id="presetBox" class="preset" hidden>
           <h3>start from a preset</h3>
-          <div class="glass box"><label class="setting picks"><span><span>one of the game's own</span><small>it fills in the settings of the whole world, and nothing changes until you save.</small></span><span class="pop"><select id="presetPick" aria-label="Preset"></select></span></label></div>
+          <div class="glass box"><label class="setting picks"><span><span>one of zomboid's own</span><small>it fills in the settings of the whole world, and nothing changes until you save.</small></span><span class="pop"><select id="presetPick" aria-label="Preset"></select></span></label></div>
         </section>
+        <div id="setBody" class="stack"></div>
         <div id="setText" hidden>
           <div class="intro"><p id="textNote"></p></div>
           <div id="textFiles" class="actions" hidden><button class="btn small turns" type="button" data-file="game">server</button><button class="btn small turns" type="button" data-file="world">world</button></div>
@@ -502,13 +507,13 @@
         <section id="timesBox" hidden>
           <h3>backups</h3>
           <div class="glass box">
-          <label class="setting picks"><span><span>make a backup</span><small id="timesSum"></small></span><span class="pop"><select id="times" aria-label="How often" aria-describedby="timesSum"></select></span></label>
+          <label class="setting picks"><span><span>automatic backups</span><small id="timesSum"></small></span><span class="pop"><select id="times" aria-label="How often" aria-describedby="timesSum"></select></span></label>
           </div>
         </section>
         <section id="planBox" hidden>
           <h3>restarts</h3>
           <div class="glass box">
-          <div class="setting picks"><span><span>restart by itself</span><small id="planSum"></small></span><span class="pop"><select id="planDay" aria-label="Which day" aria-describedby="planSum"></select></span><span id="planAt" class="pop"><select id="planHour" aria-label="What time" aria-describedby="planSum"></select></span></div>
+          <div class="setting picks"><span><span>automatic restart</span><small id="planSum"></small></span><span class="pop"><select id="planDay" aria-label="Which day" aria-describedby="planSum"></select></span><span id="planAt" class="pop"><select id="planHour" aria-label="What time" aria-describedby="planSum"></select></span></div>
           </div>
         </section>
         <section id="copiesBox" hidden>
@@ -542,18 +547,18 @@
       <section id="memoryRest" class="inside owner-only" aria-labelledby="memoryTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="memoryTitle" tabindex="-1">server memory</h2>
-        <div class="intro"><p>memory (ram) is where a running game keeps its world, its players and its mods. too little makes it slow. more than it needs doesn't make it faster, and this pc needs some too.</p></div>
+        <div class="intro"><p>too little memory (ram) makes the game slow. more than it needs doesn't make it faster, and this pc needs some too.</p></div>
         <div class="stack">
-        <section>
-        <h3 id="memoryHave">this pc</h3>
-        <div class="glass box pad" id="memoryRoom"><div id="memoryNeeds"></div><p id="memoryBoth" role="status"></p></div>
-        </section>
         <section>
         <h3 id="memoryFor">this server</h3>
         <div class="glass box">
           <label class="setting picks"><span><span>memory for the game</span><small id="memoryNote"></small></span><span class="pop"><select id="memoryPick" aria-label="Memory for the game" aria-describedby="memoryNote"></select></span></label>
           <p id="memoryWait" class="wait" hidden>the game gets this the next time it starts.</p>
         </div>
+        </section>
+        <section>
+        <h3 id="memoryHave">this pc</h3>
+        <div class="glass box pad" id="memoryRoom"><div id="memoryNeeds"></div><p id="memoryBoth" role="status"></p></div>
         </section>
         <section>
         <h3>how much is enough</h3>
@@ -598,7 +603,7 @@
         <h2 id="alertsTitle" tabindex="-1">notifications</h2>
         <div class="glass list">
         <section id="alertsBox" class="part">
-        <h3><label class="folder plainly"><span>notify this device<small id="alertsWhen">when something needs you.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notify this device" aria-describedby="alertsNote"></label></h3>
+        <h3><label class="folder plainly"><span>notify this device<small id="alertsWhen">when a server goes down, a backup fails, or this pc runs out of room or memory.</small></span><input id="alertsOn" type="checkbox" role="switch" class="switch-box" aria-label="notify this device" aria-describedby="alertsNote"></label></h3>
         <p id="alertsNote" hidden></p>
         <div id="alertsApp" hidden>
           <h3><label class="folder plainly"><span>also when the app is closed<small id="alertsClosedHow">it stays by the clock.</small></span><input id="alertsClosed" type="checkbox" role="switch" class="switch-box" aria-label="notifications when the app is closed"></label></h3>
@@ -611,7 +616,7 @@
       </section>
       <section id="pairRest" class="inside" aria-labelledby="pairTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="pairTitle" tabindex="-1">devices and sign-in</h2>
+        <h2 id="pairTitle" tabindex="-1">your devices and sign-in</h2>
         <div class="stack">
         <section class="owner-only">
           <h3>add your phone or a computer</h3>
@@ -646,8 +651,20 @@
           </div>
         </section>
         <section>
-          <h3>your account and this device</h3>
+          <h3>signing in</h3>
           <div class="glass list">
+        <section id="passwordBox" class="part owner-only">
+        <h3><button id="passwordChange" class="folder" type="button" aria-expanded="false" aria-controls="passwordForm"><span>your password<small>pick another one for this panel.</small></span></button></h3>
+        <form id="passwordForm" class="two-step" hidden>
+          <p>every other device and everyone you gave access is signed out, and signs in again.</p>
+          <input id="passwordUser" type="text" autocomplete="username" value="owner" hidden>
+          <div class="passes"><input id="passwordOld" type="password" aria-label="your password now" placeholder="your password now" autocomplete="current-password" maxlength="200" required>
+            <input id="passwordNew" type="password" aria-label="new password" placeholder="new password, 10 letters or more" autocomplete="new-password" minlength="10" maxlength="200" required>
+            <input id="passwordAgain" type="password" aria-label="new password again" placeholder="new password again" autocomplete="new-password" maxlength="200" required></div>
+          <div class="add"><button id="passwordSave" class="btn small solid" type="submit">change password</button><button id="passwordCancel" class="btn small" type="button">cancel</button></div>
+          <p id="passwordError" class="bad" role="alert"></p>
+        </form>
+      </section>
         <section id="twoStepBox" class="part">
         <h3><label class="folder plainly"><span>two-step sign-in<small id="twoStepSum">a code from an app as well.</small></span><input id="twoStepOn" type="checkbox" role="switch" class="switch-box" aria-label="two-step sign-in" aria-describedby="twoStepSum"></label></h3>
         <form id="twoStepForm" class="two-step" hidden>
@@ -667,13 +684,12 @@
       </section>
       <section id="releaseRest" class="inside owner-only" aria-labelledby="releaseTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="releaseTitle" tabindex="-1">updates</h2>
+        <h2 id="releaseTitle" tabindex="-1">panel updates</h2>
         <div class="glass box">
           <div class="pad">
             <p id="releaseText"></p>
             <pre id="releaseLines" hidden></pre>
             <div class="get"><button id="releaseGo" class="btn small solid" type="button" hidden>update</button><button id="releaseCheck" class="btn small" type="button">check for updates</button></div>
-            <p class="small">every update is checked for a real classypanel signature first. your game keeps running.</p>
           </div>
         </div>
       </section>

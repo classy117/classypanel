@@ -14,9 +14,8 @@ const SERVERS_OWN = [
   'resource-pack', 'require-resource-pack', 'resource-pack-prompt', 'resource-pack-sha1', 'resource-pack-id', 'level-seed',
   'Open', 'AutoCreateUserInWhiteList', 'Password', 'Public', 'PublicName', 'PublicDescription', 'ServerWelcomeMessage', 'DiscordEnable', 'DiscordToken', 'DiscordChatChannel', 'DiscordLogChannel', 'DiscordCommandChannel', 'WebhookAddress',
 ];
-const LOCKS = ['difficulty', 'gamemode', 'Zombies', 'ZombieLore.Speed'];  // the settings with a lock next to them. the panel keeps who's locked, so every device shows the same
-let locking = false;
-let drawn = [];  // every row on the page: { id, area, row, show, lock }. a setting can be in more than one place
+const WHITELIST = ['white-list', 'Open'];  // the switch for these is on the players page, where it works right away
+let drawn = [];  // every row on the page: { id, area, row, show }. a setting can be in more than one place
 const same = (a, b) => a === b || (a !== '' && b !== '' && Number(a) === Number(b));
 const games = () => (last && last.can?.includes('options') ? 'zomboid' : last && last.can?.includes('rules') ? 'minecraft' : '');  // whose settings there are
 const nowOf = (id) => (book.edits.has(id) ? book.edits.get(id) : book.items.get(id).value);
@@ -42,7 +41,8 @@ function newBook(items, sections, basics) {
 
 // ---------- changes ----------
 
-const showable = (item) => !item.gone;
+// A spare one is only on the page once it's different from normal.
+const showable = (item) => !item.gone && !(item.spare && (nowOf(item.id) === null || same(nowOf(item.id), item.usual)));
 // Different from how the game comes, with what you changed. Who gets in, what the server is called and what it's linked to don't count:
 // those are yours to fill in, so they have no normal, and "revert all" should never open the server or lock someone out.
 function differs(id) {
@@ -50,9 +50,6 @@ function differs(id) {
   if (!showable(item) || item.usual === undefined || item.kind === 'secret' || SERVERS_OWN.includes(item.key) || (now === null && !book.edits.has(id))) return false;
   return item.kind === 'number' ? !same(now, item.usual) : now !== item.usual;
 }
-// "revert all" leaves what's locked.
-const isLocked = (item) => LOCKS.includes(item.key) && Boolean(last.locked && last.locked.includes(item.key));
-const revertable = (id) => !isLocked(book.items.get(id));
 const changedOnes = () => (book ? [...book.items.keys()].filter(differs) : []);
 function putEdit(id, value) {
   const item = book.items.get(id);
@@ -71,15 +68,26 @@ const settingsDirty = () => Boolean(book) && (book.edits.size > 0 || book.wrong.
 function said(item, value) {
   if (item.kind === 'switch') return (value === 'true') !== Boolean(item.flip) ? 'on' : 'off';
   if (item.kind === 'menu') return ((item.choices.find(([one]) => one === value) || [])[1] || value).toLowerCase();
-  return value === '' ? 'nothing' : value.length > 30 ? 'what it was' : item.kind === 'number' ? String(Number(value)) : value;
+  return value === '' ? 'nothing' : value.length > 30 ? 'what it was' : item.kind === 'number' ? String(Number(toPage(item, value))) : value;
 }
 
 // ---------- a row ----------
 
-const boundsOf = (item) => (item.high >= 1e9 ? item.low + ' or more' : 'from ' + item.low + ' to ' + item.high);
-const numberRule = (item) => 'use a ' + (item.whole ? 'whole ' : '') + 'number ' + (item.high >= 1e9 ? 'of ' : '') + boundsOf(item) + '.';
+// A number in ticks or milliseconds is in seconds on the page. What's below 0 has a meaning of its own, so that stays.
+const toPage = (item, value) => (item.per && Number(value) > 0 ? String(Number(value) / item.per) : value);
+const toGame = (item, value) => (item.per && Number(value) > 0 ? String(Math.round(Number(value) * item.per)) : value);
+const boundsOf = (item) => (item.high >= 1e9 ? item.low + ' or more' : 'from ' + item.low + ' to ' + toPage(item, item.high));
+const numberRule = (item) => 'use a ' + (item.whole && !item.per ? 'whole ' : '') + 'number ' + (item.high >= 1e9 ? 'of ' : '') + boundsOf(item) + '.';
 const fitsNumber = (item, value) => (item.whole ? /^-?\d{1,10}$/ : /^-?\d{1,10}(\.\d{1,6})?$/).test(value) && Number(value) >= item.low && Number(value) <= item.high;
-let rowCount = 0;
+function whitelistRow(id, area) {
+  const row = make('button', 'folder goes'), text = make('span', '', 'whitelist');
+  row.type = 'button';
+  text.append(make('small', '', said(book.items.get(id), nowOf(id)) + '.' + ' change it on the players page.'));
+  row.append(text);
+  row.onclick = () => openPage('players');
+  drawn.push({ id, area, row, show() {} });
+  return row;
+}
 
 // "area" is where it's drawn, so that place can be drawn again without the others. In a search and in the box with changes it also says where it
 // lives, and in that box there's a button to put it back.
@@ -87,9 +95,9 @@ function settingRow(id, area) {
   const item = book.items.get(id), { key, kind, name } = item, row = make('label', 'setting'), text = make('span'), problem = make('small', 'bad'), notes = [], one = { id, area, row };
   const control = make(kind === 'menu' ? 'select' : kind === 'text' || kind === 'line' ? 'textarea' : 'input');
   if (item.about) notes.push(item.about);
-  if (kind === 'number' && !item.slide) notes.push(boundsOf(item) + (item.usual === undefined ? '.' : ', normally ' + Number(item.usual) + '.'));
-  if (item.flip) notes.push('normally ' + said(item, item.usual) + '.');
-  if (kind === 'menu' && item.usual && said(item, item.usual) !== 'normal') notes.push('normally ' + said(item, item.usual) + '.');
+  if (WHITELIST.includes(key)) return whitelistRow(id, area);
+  // How it normally is, once it's something else. What it can be is said when it can't be what was typed.
+  if ((kind === 'number' || kind === 'menu') && area !== 'changed' && item.usual !== undefined && item.usual !== '' && item.value !== null && !same(item.value, item.usual) && said(item, item.usual) !== 'normal') notes.push('normally ' + said(item, item.usual) + '.');
   problem.setAttribute('role', 'alert');
   text.append(make('span', '', name));
   if (notes.length) text.append(make('small', '', notes.join(' ')));
@@ -101,10 +109,11 @@ function settingRow(id, area) {
   }
   else if (kind === 'number') {
     control.type = item.slide ? 'range' : 'number';
-    control.min = item.low;
-    control.max = item.high;
-    control.step = item.whole ? 1 : 'any';
-    control.inputMode = item.low < 0 ? 'text' : item.whole ? 'numeric' : 'decimal';
+    if (!item.slide && item.high >= 1e6) row.classList.add('long');  // room for all of its digits
+    control.min = toPage(item, item.low);
+    control.max = toPage(item, item.high);
+    control.step = item.whole && !item.per ? 1 : 'any';
+    control.inputMode = item.low < 0 ? 'text' : item.whole && !item.per ? 'numeric' : 'decimal';
     if (!item.slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
   } else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); }
   else if (kind === 'secret') { control.type = 'password'; control.autocomplete = 'off'; row.classList.add('wide'); }
@@ -119,18 +128,19 @@ function settingRow(id, area) {
     problem.textContent = '';
     control.removeAttribute('aria-invalid');
     const unknown = value === null;  // a game rule while the server is off
-    control.disabled = unknown || Boolean(one.locked);
+    control.disabled = unknown;
     if (kind === 'switch') control.checked = !unknown && (value === 'true') !== Boolean(item.flip);
     else if (kind === 'secret') { control.value = value || ''; control.placeholder = item.set ? 'there is one. type another to replace it' : 'none yet'; }
     else {
       if (kind === 'menu' && !unknown && ![...control.options].some((option) => option.value === value)) control.append(new Option(value, value));  // whatever it says now stays a choice
-      if (control.value !== value) control.value = unknown ? '' : value;
+      const shown = kind === 'number' ? toPage(item, value) : value;
+      if (control.value !== shown) control.value = unknown ? '' : shown;
       if (item.slide) slid(value);
     }
   };
   control.oninput = () => {
     const line = key === 'ServerWelcomeMessage' ? ' <LINE> ' : ' ';
-    const value = kind === 'switch' ? String(control.checked !== Boolean(item.flip)) : kind === 'line' || (kind === 'text' && item.which !== 'file') ? control.value.replace(/\s*\n\s*/g, line) : kind === 'text' ? control.value : control.value.trim();
+    const value = kind === 'switch' ? String(control.checked !== Boolean(item.flip)) : kind === 'line' || (kind === 'text' && item.which !== 'file') ? control.value.replace(/\s*\n\s*/g, line) : kind === 'text' ? control.value : toGame(item, control.value.trim());
     const fine = kind !== 'number' || fitsNumber(item, value);
     if (item.slide) slid(value);
     problem.textContent = fine ? '' : numberRule(item);
@@ -170,7 +180,6 @@ function settingRow(id, area) {
     both.append(control);
     row.append(text, both);
   } else row.append(text, control);
-  if (LOCKS.includes(key)) addLock(one, key, name, text, control);
   if (area === 'changed') {
     one.put = make('button', 'plain words put');
     one.put.type = 'button';
@@ -185,48 +194,7 @@ function settingRow(id, area) {
 }
 function mark(one) {
   one.row.classList.toggle('changed', book.edits.has(one.id) || book.wrong.has(one.id));
-  if (one.put) one.put.hidden = !differs(one.id) || Boolean(one.locked);
-}
-
-// A lock keeps a menu from being changed by accident. It's the panel's own, the game doesn't know about it.
-function addLock(one, key, name, text, control) {
-  const button = make('button', 'lock'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const part = (what, values) => { const shape = document.createElementNS(svg.namespaceURI, what); for (const [k, v] of Object.entries(values)) shape.setAttribute(k, v); svg.append(shape); };
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  part('path', { d: 'M8 11V7.5a4 4 0 0 1 8 0V11' });
-  part('rect', { x: 5, y: 11, width: 14, height: 10, rx: 2.5 });
-  button.type = 'button';
-  button.setAttribute('aria-label', 'lock ' + name);
-  button.append(svg);
-  // The row is the menu's label, and the button in it isn't part of the menu's name.
-  one.row.htmlFor = control.id = 'set-' + ++rowCount;
-  control.setAttribute('aria-label', name);
-  text.children[0].after(button);
-  one.lock = (on) => {
-    one.locked = on;
-    button.setAttribute('aria-pressed', String(on));
-    button.title = on ? 'locked. press to unlock' : 'press to lock';
-    control.disabled = on;
-    mark(one);
-  };
-  one.key = key;
-  one.lock(Boolean(last.locked && last.locked.includes(key)));
-  button.onpointerdown = () => button.classList.add('moves');  // only a press moves it, not opening the page
-  button.onclick = async () => {
-    button.classList.add('moves');  // also with the keyboard
-    if (locking) return;
-    const on = button.getAttribute('aria-pressed') !== 'true', all = (state) => { for (const other of drawn) if (other.key === key) other.lock(state); };
-    locking = true;
-    buzz(on ? [8, 45, 16] : [16, 45, 8]);  // a small click and a firm one, like a latch, and the other way around when it opens
-    all(on);
-    try { await api('/api/' + current + '/lock', { key, on }); } catch (error) { all(!on); failed(error); }
-    await refresh();
-    locking = false;
-  };
-}
-function drawLocks(data) {
-  if (!locking && data.locked) for (const one of drawn) if (one.lock && one.locked !== data.locked.includes(one.key)) one.lock(data.locked.includes(one.key));
+  if (one.put) one.put.hidden = !differs(one.id);
 }
 
 // ---------- drawing them ----------
@@ -273,8 +241,10 @@ function drawSection(id) {
 function hits() {
   const wanted = sought.toLowerCase().split(/\s+/).filter(Boolean), found = [...book.items.values()].filter((item) => showable(item) && wanted.every((word) => item.say.includes(word))).map((item) => item.id), n = found.length, first = found.slice(0, 40);
   // The file has a few more in it than this page shows.
-  const line = !n && book.file && [...book.file.shown.matchAll(lineOf('([a-z][\\w.-]*)'))].map((one) => one[1]).find((key) => wanted.every((word) => (key + ' ' + key.replace(/[-.]/g, '')).includes(word)));
-  setText('setFound', n ? n + (n === 1 ? ' setting' : ' settings') + (n > first.length ? ', and the first ' + first.length + ' are here' : '') : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
+  const fresh = !n && book.file && wanted.join(' ').length > 2 && ['seed', 'kind of world', 'type', 'flat', 'amplified', 'large biomes', 'hardcore', 'villages and other structures'].some((one) => one.includes(wanted.join(' ')));
+  const spare = !n && [...book.items.values()].find((item) => !item.gone && item.spare && wanted.every((word) => item.say.includes(word)));
+  const line = spare ? spare.key : !n && book.file && [...book.file.shown.matchAll(lineOf('([a-z][\\w.-]*)'))].map((one) => one[1]).find((key) => wanted.every((word) => (key + ' ' + key.replace(/[-.]/g, '')).includes(word)));
+  setText('setFound', n ? n + (n === 1 ? ' setting' : ' settings') + (n > first.length ? ', and the first ' + first.length + ' are here' : '') : fresh ? 'you choose that when you make a new world, on the game page.' : line ? line + ' is under "edit as text".' : 'nothing by that name. try another word.');
   return n ? [settingCard(first, 'search')] : [];
 }
 const seeking = () => Boolean(sought && book);
@@ -360,7 +330,7 @@ function drawBar(n) {
 function openGlance(on) {
   clearArea('changed');
   $('changedRows').replaceChildren(...(on ? changedOnes().map((id) => settingRow(id, 'changed')) : []));
-  $('revertRow').hidden = !on || !changedOnes().some(revertable);
+  $('revertRow').hidden = !on || !changedOnes().length;
   $('glanceRest').hidden = !on;
   $('glance').setAttribute('aria-expanded', String(on));
   if (on) feel();
@@ -369,14 +339,13 @@ function openGlance(on) {
 // All of them at once. Like every change it waits for the save button, and "discard" takes it back. The button stays until the box is
 // closed, so nothing jumps.
 function drawRevert() {
-  const ones = changedOnes(), left = ones.filter((id) => !revertable(id)).length;
-  if (ones.some(revertable)) $('revertRow').hidden = false;
-  $('revertAll').disabled = !ones.some(revertable);
-  setText('revertKeeps', left ? (left === 1 ? 'the locked one stays.' : 'the locked ones stay.') : '');
+  const any = changedOnes().length > 0;
+  if (any) $('revertRow').hidden = false;
+  $('revertAll').disabled = !any;
 }
 function revertAll() {
   // Some menus fill in numbers of their own, so it looks again until there's nothing left.
-  for (let round = 0; round < 3; round++) for (const id of changedOnes().filter(revertable)) setItem(id, book.items.get(id).usual);
+  for (let round = 0; round < 3; round++) for (const id of changedOnes()) setItem(id, book.items.get(id).usual);
 }
 // Something changed further down while it's open. It's added, and the page moves along, so what you're using stays where it is.
 function growGlance() {
@@ -428,17 +397,25 @@ function putSetting(text, key, value) {
   return found ? text.slice(0, found.index) + line + text.slice(found.index + found[0].length) : text.replace(/\n*$/, '\n') + line + '\n';
 }
 const fileItems = () => [...book.items.values()].filter((item) => item.which === 'file');
-const inFile = (text, item) => { const value = getSetting(text, item.key, item.usual ?? ''); return item.kind === 'switch' ? value.toLowerCase() : value; };
+const inFile = (text, item) => { const value = getSetting(text, item.key, item.usual ?? ''); return item.kind === 'switch' ? value.toLowerCase() : item.key === 'resource-pack-prompt' ? promptText(value) : value; };
+// The game wants this one line as json, like {"text":"hi"}. On the page it's only the words. What says more than that, like a color, stays as it is.
+const asJson = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
+function promptText(value) {
+  const found = asJson(value);
+  return typeof found === 'string' ? found : found && !Array.isArray(found) && typeof found.text === 'string' && Object.keys(found).length === 1 ? found.text : value;
+}
+const promptLine = (words) => { const found = asJson(words); return !words || (found && typeof found === 'object') ? words : JSON.stringify({ text: words }); };
+const forFile = (item, value) => (item.key === 'resource-pack-prompt' ? promptLine(value) : value);
 // server.properties the way it will be: what you typed in the text, if you did, with your other changes in it. What this page has no
 // control for stays as it is.
 function wholeFile() {
-  return fileItems().reduce((text, item) => (book.edits.has(item.id) && inFile(text, item) !== book.edits.get(item.id) ? putSetting(text, item.key, book.edits.get(item.id)) : !book.edits.has(item.id) && inFile(text, item) !== item.value ? putSetting(text, item.key, item.value) : text), book.file.typed);
+  return fileItems().reduce((text, item) => (book.edits.has(item.id) && inFile(text, item) !== book.edits.get(item.id) ? putSetting(text, item.key, forFile(item, book.edits.get(item.id))) : !book.edits.has(item.id) && inFile(text, item) !== item.value ? putSetting(text, item.key, forFile(item, item.value)) : text), book.file.typed);
 }
 
 function minecraftItem([id, name, about, kind, usual]) {
-  const rule = id.startsWith('rule:'), key = rule ? id.slice(5) : id, item = { id: rule ? id : 'file:' + key, key, which: rule ? 'rule' : 'file', name, about, usual, value: null, later: !rule };
+  const rule = id.startsWith('rule:'), key = rule ? id.slice(5) : id, item = { id: rule ? id : 'file:' + key, key, which: rule ? 'rule' : 'file', name, about, usual, value: null, later: !rule, spare: MINECRAFT_SPARE.includes(key) };
   if (typeof kind === 'string') item.kind = kind;
-  else if (typeof kind[0] === 'number') Object.assign(item, { kind: 'number', low: kind[0], high: kind[1], slide: kind[2] === 'slide', whole: true });
+  else if (typeof kind[0] === 'number') Object.assign(item, { kind: 'number', low: kind[0], high: kind[1], slide: kind[2] === 'slide', per: Number(kind[2]) || 0, whole: true });
   else Object.assign(item, { kind: 'menu', choices: kind.map((one) => [].concat(one, one).slice(0, 2)) });
   return item;
 }
@@ -483,7 +460,7 @@ async function loadRules() {
 async function saveFile(file, text) {
   const write = (what, mark) => files({ op: 'write', path: file.path, text: what, mark });
   try { return await write(text, file.mark); } catch (error) {
-    const redo = (onto) => fileItems().reduce((all, item) => { const wanted = inFile(text, item); return wanted === inFile(file.shown, item) ? all : putSetting(all, item.key, wanted); }, onto);
+    const redo = (onto) => fileItems().reduce((all, item) => { const wanted = inFile(text, item); return wanted === inFile(file.shown, item) ? all : putSetting(all, item.key, forFile(item, wanted)); }, onto);
     if (error.status !== 409 || redo(file.shown) !== text) throw error;  // something else was edited too, as text
     const fresh = await files({ op: 'read', path: file.path });
     if (fresh.mark === file.mark) throw error;  // it was something else

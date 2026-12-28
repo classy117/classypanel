@@ -123,7 +123,7 @@ function feelable(buttons) {
     button.append(label);
   }
 }
-const FELT = '.views button,.switch button,#tabs button,#logo,#start,#stop,#restart,#confirmYes,#confirmLater,.lock';  // the first three are glass bars, see glassBar
+const FELT = '.views button,.switch button,#tabs button,#logo,#start,#stop,#restart,#confirmYes,#confirmLater';  // the first three are glass bars, see glassBar
 function feel() {
   feelable(document.querySelectorAll(FELT));
   if (switches) for (const box of document.querySelectorAll('.switch-box')) if (feels || box === $('feelOn')) box.setAttribute('switch', ''); else box.removeAttribute('switch');
@@ -720,7 +720,6 @@ function draw(data) {
   localStorage.setItem('server', current);  // it opens on this one again, however long it was closed
   setText('host', data.host);
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
-  drawLocks(data);
   $('command').placeholder = 'try ' + (data.can?.includes('options') ? 'players' : 'list');
   ready();
   $('login').hidden = true;
@@ -1261,7 +1260,7 @@ async function loadTwoStep() {
 function drawTwoStep(on) {
   twoStep = on;
   $('twoStepOn').checked = on;
-  setText('pairSum', 'two-step sign-in is ' + (on ? 'on.' : 'off.'));
+  setText('pairSum', (owner() ? 'add your phone. two-step is ' : 'two-step sign-in is ') + (on ? 'on.' : 'off.'));
   setText('twoStepSum', on ? 'on. signing in asks for a code from your app.' : 'a code from an app as well.');
 }
 function closeTwoStep() {
@@ -1306,6 +1305,29 @@ $('twoStepForm').onsubmit = async (event) => {
     } catch (error) { if (error.status === 401) return showLogin(); $('twoStepError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
   });
 };
+
+// Another password for the owner. This device stays signed in, all others have to sign in again.
+function showPasswordForm(on) {
+  $('passwordForm').hidden = !on;
+  $('passwordChange').setAttribute('aria-expanded', String(on));
+  $('passwordError').textContent = '';
+  for (const id of ['passwordOld', 'passwordNew', 'passwordAgain']) $(id).value = '';
+}
+$('passwordChange').onclick = () => { showPasswordForm($('passwordForm').hidden); if (!$('passwordForm').hidden) $('passwordOld').focus(); };
+$('passwordCancel').onclick = () => { showPasswordForm(false); $('passwordChange').focus(); };
+$('passwordForm').onsubmit = async (event) => {
+  event.preventDefault();
+  $('passwordError').textContent = '';
+  if ($('passwordNew').value !== $('passwordAgain').value) { $('passwordError').textContent = 'the two new passwords aren\'t the same.'; return; }
+  await spin($('passwordSave'), async () => {
+    try {
+      await api('/api/password', { old: $('passwordOld').value, new: $('passwordNew').value });
+      showPasswordForm(false);
+      toast('your password is changed');
+    } catch (error) { if (error.status === 401) return showLogin(); $('passwordError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
+  }, 'changing…');
+};
+folded.push(() => showPasswordForm(false));
 
 // The computers that keep backup copies, and the way to add one: its script comes from here, with this computer's address in it.
 async function loadCopies() {
@@ -2364,11 +2386,11 @@ function drawRelease(r) {
   $('releaseSum').classList.toggle('wait', Boolean(r.newest) && !r.running && !updated);
   setText('releaseText', r.running ? 'downloading, checking and installing it. this takes a minute or so.'
     : updated ? 'it\'s in. reload the page for the new one, and the patch notes say what\'s new.'
-    : r.failed ? 'the last update stopped, so nothing changed. what it said is below.'
+    : r.failed ? 'the last update stopped, so nothing changed. the details are below.'
     : r.error ? 'couldn\'t check just now: ' + r.error + '.'
     : r.why ? r.why + '.'
-    : r.newest ? 'it\'s signed and ready to go in.'
-    : r.checked ? 'that\'s the newest. last checked ' + day(r.checked) + ', ' + clock(r.checked) + '.' : 'not checked yet.');
+    : r.newest ? 'you have ' + r.current + ', and ' + r.newest + ' is out. your game keeps running.'
+    : r.checked ? 'you have ' + r.current + ', the newest one. last checked ' + day(r.checked) + ', ' + clock(r.checked) + '.' : 'you have ' + r.current + '.');
   $('releaseLines').hidden = !(r.running || r.failed) || !r.lines.length;
   setText('releaseLines', r.lines.join('\n'));
   $('releaseGo').hidden = !r.newest || r.running;
@@ -3092,13 +3114,13 @@ function choicesFor(p, whitelist, more) {
   if (document.body.dataset.role === 'viewer' || last.status !== 'online') return [];
   return [
     p.banned && link('unban', 'Unban ' + p.name, () => go('unban')),
-    !p.banned && all && (p.op ? (last.files ? link('deop', 'Deop ' + p.name, () => go('deop')) : link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop'))) :
-      (last.files ? link('op', 'Op ' + p.name, () => ask('op ' + p.name + '? operators can use every command in the game.', 'op player', () => go('op'))) :
+    !p.banned && all && (p.op ? (last.files ? link('take operator away', 'Take operator away from ' + p.name, () => go('deop')) : link('make normal player', 'Make ' + p.name + ' a normal player', () => go('deop'))) :
+      (last.files ? link('make operator', 'Make ' + p.name + ' an operator', () => ask('make ' + p.name + ' an operator? operators can use every command in the game.', 'make operator', () => go('op'))) :
         link('make admin', 'Make ' + p.name + ' an admin', () => ask('make ' + p.name + ' an admin? admins can use every command in the game.', 'make admin', () => go('op'))))),
-    !p.banned && !p.listed && link('whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
+    !p.banned && !p.listed && link('add to the whitelist', 'Add ' + p.name + ' to the whitelist', () => go('allow')),
     here && link('kick', 'Kick ' + p.name, () => ask('kick ' + p.name + '? they can join again right away.', 'kick player', () => go('kick'))),
     !p.banned && link('ban', 'Ban ' + p.name, () => ask('ban ' + p.name + '? they can\'t join until you unban them.' + (here ? ' they\'re disconnected right away.' : ''), 'ban player', () => go('ban'))),
-    !p.banned && all && !here && p.id && link('remove', 'Remove ' + p.name + ' from the list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'deopped' : 'made a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
+    !p.banned && all && !here && p.id && link('remove from this list', 'Remove ' + p.name + ' from this list', () => ask('remove ' + p.name + ' from the list?' + (p.op || p.listed ? ' they\'re ' + [p.op && (last.files ? 'no operator any more' : 'made a normal player'), p.listed && 'taken off the whitelist'].filter(Boolean).join(' and ') + ' too.' : '') + ' their things in the world are kept' + (whitelist && p.listed ? ', but they can\'t join again until you whitelist them.' : ', and if they join again they\'re back on the list.'), 'remove player', () => tellServer({ do: 'forget', name: p.name, id: p.id }, more), true)),
   ].filter(Boolean);
 }
 // Someone's name was pressed on the overview.
@@ -3655,8 +3677,8 @@ function drawPeople(data) {
   const go = (p, what, button) => tellServer({ do: what, name: p.name }, button);
   const listed = people.filter((p) => p.listed), banned = people.filter((p) => p.banned), played = people.filter((p) => !p.banned && (p.here || p.seen || p.op || p.played));
 
-  $('peopleNote').hidden = on;
-  $('peopleNote').textContent = 'the server has to be online to change anything here.';
+  $('peopleNote').hidden = on || document.body.dataset.role === 'viewer';
+  $('peopleNote').textContent = 'while the server is off, you can only turn the whitelist on or off here.';
   $('people').replaceChildren(...(played.length ? played.map((p) => draw(p, [seen(p), chief(p), data.whitelist && !p.listed && 'not on the whitelist'], () => {
     const more = dots('Options for ' + p.name, () => choicesFor(p, data.whitelist, more));
     return [more];
@@ -3670,12 +3692,13 @@ function drawPeople(data) {
     [link('unban', 'Unban ' + p.name, (button) => go(p, 'unban', button))])));
 
   $('listed').replaceChildren(...listed.map((p) => draw(p, [p.banned ? 'banned, so they still can\'t join' : !p.here && !p.seen && 'hasn\'t joined yet'], () =>
-    [link('remove', 'Remove ' + p.name + ' from the whitelist', (button) => ask('remove ' + p.name + ' from the whitelist?' + (data.whitelist ? ' they can\'t join until you add them again.' : ' it\'s off right now, so this only matters once you turn it on.'), 'remove player', () => go(p, 'disallow', button), true))])));
+    [link('remove', 'Remove ' + p.name + ' from the whitelist', (button) => ask('remove ' + p.name + ' from the whitelist?' + (data.whitelist ? p.op ? ' they help run the server, so they can still join.' : (p.here ? ' they\'re playing now, and leave right away.' : '') + ' they can\'t join until you add them again.' : ' it\'s off right now, so this only matters once you turn it on.'), 'remove player', () => go(p, 'disallow', button), true))])));
   const many = listed.length === 1 ? '1 player' : listed.length + ' players';
   setText('listText', data.whitelist ? listed.length ? 'on. ' + many + ' can join.' : 'on, so nobody can join yet. add yourself and your friends.' : 'off. anyone with the address can join.');
   $('listed').classList.toggle('off', !data.whitelist);
   $('listToggle').checked = data.whitelist;
-  $('listToggle').disabled = $('allow').disabled = !on;
+  $('allow').disabled = !on;
+  $('listToggle').disabled = !on && !['offline', 'crashed'].includes(last.status);
   $('listToggle').onchange = () => {
     $('listToggle').checked = data.whitelist;  // it moves once it's true
     if (data.whitelist) ask('turn off the whitelist? anyone with the address can join then. the list itself is kept.', 'turn off whitelist', () => tellServer({ do: 'whitelist-off' }, $('confirmYes')));
@@ -3892,9 +3915,9 @@ function hold() {
 }
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
-const MODES = { modded: 'Modded', maps: 'Maps', datapacks: 'Datapacks', plain: 'Vanilla', paper: 'Paper' };
-const MODE_NOTES = { modded: 'all mods and datapacks are enabled.', datapacks: 'all datapacks are enabled. all mods are disabled.', plain: 'all mods and datapacks are disabled.',
-  paper: 'all plugins and datapacks are enabled.' };
+const MODES = { modded: 'on', maps: 'only maps', datapacks: 'only datapacks', plain: 'off', paper: 'on' };  // which of what you added the game uses
+const MODE_SAID = { modded: 'with mods', maps: 'with only maps', datapacks: 'with only datapacks', plain: 'without mods', paper: 'on paper' };
+const MODE_NOTES = { modded: '', datapacks: 'the mods stay installed, but aren\'t used.', plain: 'plain minecraft. they stay installed, but aren\'t used.', paper: '' };
 const ADDONS = ['mods', 'datapacks', 'plugins'];
 const ADD_BUTTONS = { mods: 'addMods', datapacks: 'addDatapacks', plugins: 'addPlugins' };
 const isPaper = (data) => Boolean(data && data.setup && data.setup.mode === 'paper');
@@ -3946,25 +3969,26 @@ function drawVersion(data) {
   $('versionMode').textContent = now ? MODES[now.mode] : 'unknown';
   $('versionNext').hidden = !next;
   const newBuild = next && now && next.mode === 'paper' && next.version === now.version;  // the same minecraft, paper's newer build
-  $('versionNext').textContent = !next ? '' : newBuild ? 'after the restart: paper build ' + next.launcher.replace(/^.*-|\.jar$/g, '') : 'after the restart: minecraft ' + next.version + ', ' + MODES[next.mode];
+  $('versionNext').textContent = !next ? '' : newBuild ? 'after the restart: paper build ' + next.launcher.replace(/^.*-|\.jar$/g, '') : 'after the restart: minecraft ' + next.version + ', ' + MODE_SAID[next.mode];
   const mode = now && (next || now).mode;
   $('modePick').hidden = !now || now.mode === 'paper';  // a paper server stays one
-  modeMenu(['modded', 'datapacks', 'plain', 'paper'], mode);
+  setText('modeWhat', isPaper(data) ? 'plugins and datapacks' : 'mods and datapacks');
+  modeMenu(['modded', 'datapacks', 'plain'], mode);
   // How many are off takes the place of "all mods and datapacks are enabled". Their names are listed under it.
   const used = { modded: ['mods', 'datapacks'], datapacks: ['datapacks'], paper: ['plugins', 'datapacks'] }[now && now.mode] || [];
   const some = used.filter((kind) => data[kind].some((item) => !item.on)), off = some.flatMap((kind) => data[kind].filter((item) => !item.on)
     .map((item) => (item.info.name || item.file) + (some.length > 1 ? ' (' + kind.slice(0, -1) + ')' : '')));
   drawOff(some.map((kind) => count(data[kind].filter((item) => !item.on).length, kind.slice(0, -1))).join(' and '), off);
-  $('modeNote').textContent = !now ? '' : !off.length ? MODE_NOTES[now.mode] : now.mode === 'datapacks' ? 'all mods are disabled.' : '';
+  $('modeNote').textContent = !now ? '' : !off.length ? MODE_NOTES[now.mode] : now.mode === 'datapacks' ? MODE_NOTES.datapacks : '';
   $('upgradeRow').hidden = !data.upgrade && !data.build;
   if (data.upgrade) {
     $('upgradeText').replaceChildren(make('div', 'title', 'minecraft ' + data.upgrade + (isPaper(data) ? ' is out on paper.' : ' is out.')), make('small', '', 'players need the same version as the server.'));
-    $('upgrade').textContent = 'get ' + data.upgrade + ' ready';
+    $('upgrade').textContent = 'download ' + data.upgrade;
     $('upgrade').onclick = () => prepare({ version: data.upgrade }, $('upgrade'), 'getting it ready…');
   } else if (data.build) {
     // Paper's fixes for the same minecraft. Players don't need anything new.
     $('upgradeText').replaceChildren(make('div', 'title', 'paper build ' + data.build + ' is out.'), make('small', '', 'fixes for minecraft ' + (data.next || data.setup).version + '. players don\'t need anything new.'));
-    $('upgrade').textContent = 'get build ' + data.build + ' ready';
+    $('upgrade').textContent = 'download build ' + data.build;
     $('upgrade').onclick = () => prepare({}, $('upgrade'), 'getting it ready…');
   }
   $('problems').hidden = !data.problems.length;
@@ -4090,8 +4114,8 @@ function drawExtras(data) {
   extras = data;
   const waits = data.pending.length, going = data.pending.find((c) => c.kind === 'worlds'), files = waits - (going ? 1 : 0);
   const paper = isPaper(data), newBuild = paper && data.next && data.next.version === data.setup.version;
-  const parts = [data.next && (newBuild ? 'paper build ' + data.next.launcher.replace(/^.*-|\.jar$/g, '') : 'minecraft ' + data.next.version + ', ' + MODES[data.next.mode]),
-    files && count(files, 'file change'), going && (going.do === 'new' ? 'a new world, ' : 'the world ') + going.file].filter(Boolean);
+  const parts = [data.next && (newBuild ? 'paper build ' + data.next.launcher.replace(/^.*-|\.jar$/g, '') : 'minecraft ' + data.next.version + ', ' + MODE_SAID[data.next.mode]),
+    files && count(files, 'changed file'), going && (going.do === 'new' ? 'a new world, ' : 'the world ') + going.file].filter(Boolean);
   const unlisted = (data.next && data.next.mode !== 'datapacks' && data.next.mode !== 'plain' && data.next.unlisted) || [];
   $('pendingText').textContent = 'waiting: ' + parts.join(', and ') + '.' +
     (data.problems.length ? ' solve the ' + (data.problems.length === 1 ? 'problem' : 'problems') + ' above first.' : unlisted.length ? ' not marked for minecraft ' + data.next.version + ' yet: ' + unlisted.join(', ') + '. the test start shows if it works anyway.' : '') +
@@ -4210,7 +4234,7 @@ function drawWorlds(data, steam) {
   $('worldName').setAttribute('aria-label', $('worldName').placeholder);
   $('worldPacksLine').hidden = steam || !data.datapacks.length;
   setText('worldAbout', steam ? 'everyone starts over in it with a new character. it uses your maps and world settings as they are now, and the whitelist stays. the save you have is kept, and you can go back to it any time.' :
-    'everyone starts over in it with nothing. the kind of world and the rest is under "for a new world" in the settings. the world you have is kept, and you can go back to it any time.');
+    'everyone starts over in it with nothing. the world you have is kept, and you can go back to it any time.');
   const going = data.pending.find((c) => (steam ? c.do === 'world' : c.kind === 'worlds')), to = going && (steam ? going.name : going.file);
   const fresh = to && !list.some((one) => !one.now && one.name === to) ? [{ name: to, fresh: true }] : [];
   $('worlds').replaceChildren(...[...list, ...fresh].map((one) => {
@@ -4234,13 +4258,14 @@ function drawWorlds(data, steam) {
 function showWorldForm(on) {
   $('worldForm').hidden = !on;
   $('worldNew').setAttribute('aria-expanded', String(on));
-  if (!on) $('worldName').value = $('worldSeed').value = '';
+  if (!on) { $('worldName').value = $('worldSeed').value = ''; $('worldType').value = 'minecraft:normal'; $('worldHard').checked = false; $('worldPlaces').checked = true; }
+  $('worldKinds').hidden = Boolean(extras && extras.items);  // zomboid's own start is in its settings
 }
 $('worldNew').onclick = () => { showWorldForm($('worldForm').hidden); if (!$('worldForm').hidden) $('worldName').focus(); };
 $('worldForm').onsubmit = async (event) => {
   event.preventDefault();
   const name = $('worldName').value.trim(), seed = $('worldSeed').value.trim();
-  if (await change(extras.items ? { op: 'change', do: 'world-new', name, seed } : { op: 'world', do: 'new', name, seed, packs: $('worldPacks').checked }, $('worldMake'), 'getting it ready…')) showWorldForm(false);
+  if (await change(extras.items ? { op: 'change', do: 'world-new', name, seed } : { op: 'world', do: 'new', name, seed, packs: $('worldPacks').checked, ...($('worldType').value && { type: $('worldType').value }), hardcore: $('worldHard').checked, structures: $('worldPlaces').checked }, $('worldMake'), 'getting it ready…')) showWorldForm(false);
 };
 folded.push(() => showWorldForm(false));
 
@@ -4273,15 +4298,16 @@ function drawWorkshop(data) {
   const off = data.mode === 'modded' ? data.items.filter((item) => !item.on && !item.wait) : [], turned = data.mode !== data.next_mode;
   $('versionMode').textContent = MODES[data.mode];
   $('modePick').hidden = !data.items.length;
+  setText('modeWhat', 'mods and maps');
   modeMenu(data.modes, data.next_mode);
   drawOff(count(off.length, 'mod'), off.map((item) => item.name));
-  $('modeNote').textContent = off.length ? '' : !data.items.length ? 'there are no mods yet.' : data.mode === 'plain' ? 'all mods and maps are disabled.' : data.mode === 'maps' ? 'your maps are enabled, with the mods they need. all other mods are disabled.' : 'all mods and maps are enabled.';
+  $('modeNote').textContent = off.length ? '' : !data.items.length ? 'there are no mods yet.' : data.mode === 'plain' ? 'plain zomboid. they stay installed, but aren\'t used.' : data.mode === 'maps' ? 'your maps, with the mods they need. the other mods aren\'t used.' : '';
   $('versionNext').hidden = !data.next && !turned;
-  $('versionNext').textContent = 'after the restart: ' + [data.next && 'the newest version of zomboid', turned && MODES[data.next_mode]].filter(Boolean).join(', ');
+  $('versionNext').textContent = 'after the restart: ' + [data.next && 'the newest version of zomboid', turned && MODE_SAID[data.next_mode]].filter(Boolean).join(', ');
   $('upgradeRow').hidden = !data.upgrade;
   if (data.upgrade) {
     $('upgradeText').replaceChildren(make('div', 'title', 'a new version of zomboid is out.'), make('small', '', (data.upgrade.time ? 'from ' + day(data.upgrade.time * 1000) + '. ' : '') + 'players need the same version as the server, and steam updates theirs by itself.'));
-    $('upgrade').textContent = 'get it ready';
+    $('upgrade').textContent = 'download it';
     $('upgrade').onclick = () => prepare({}, $('upgrade'), 'getting it ready…');
   }
   $('problems').hidden = !many;
@@ -4673,7 +4699,7 @@ function drawApp() {
   setText('alertsSum', app ? (!app.allowed || !app.notifications ? 'off in this app.' : app.closed ? 'on, also when the app is closed.' : 'on while the app is open.') : $('alertsOn').checked ? 'on for this device.' : 'off on this device.');
   if (!app) return;
   for (const id of ['alertsLine', 'alertsRest']) $(id).classList.remove('owner-only');
-  setText('alertsWhen', owner() ? 'when something needs you.' : 'when a server is down.');
+  setText('alertsWhen', owner() ? 'when a server goes down, a backup fails, or this pc runs out of room or memory.' : 'when a server goes down.');
   $('alertsOn').checked = app.notifications && app.allowed;
   $('alertsOn').disabled = !app.allowed;
   $('alertsNote').hidden = app.allowed;

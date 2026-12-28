@@ -112,7 +112,7 @@ const asked = [];
 let refuse = null, away = 0;
 const state = { servers: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'zomboid' }], id: 'minecraft', name: 'oakcraft', installed: true, host: 'homebase', now: Date.now(), build: 'x', version: '1', status: 'online', restarts: 0, uptime: 5000, can: ['rules', 'schedule'],
   players: { online: 2, max: 20, names: ['BlockyBea', 'MossyMo'], ids: {} }, memory: { used: 1e9, limit: 5e9 }, disk: { used: 1e9, total: 9e9 }, log: { reset: true, cursor: 'c', lines: [{ time: Date.now(), level: 'INFO', text: 'hello' }] }, chat: [], problems: [], files: true, console: true,
-  locked: [], unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
+ unapplied: [], empty_wait: 180, when_empty: null, pace: null, job: null, backups: { items: [], next: 0, running: false, problem: null, copy: null } };
 const amount = (key, value, low, high) => ({ key, value, kind: 'number', low, high, usual: value, whole: Number.isInteger(high) && !String(value).includes('.'), about: '' });
 const options = { presets: ['Apocalypse'], game: [amount('MaxPlayers', '8', 1, 254), { key: 'PVP', value: 'true', kind: 'switch', about: 'players can fight', later: false }, { key: 'Open', value: 'true', kind: 'switch', usual: 'true', about: '', later: false }],
   world: [{ key: 'Zombies', value: '4', kind: 'menu', choices: [['1', 'Insane'], ['4', 'Normal']], usual: '4', about: '' }, amount('ZombieConfig.PopulationMultiplier', '0.65', 0, 4), { key: 'SomeMod.Loud', value: 'true', kind: 'switch', about: 'very' }] };
@@ -131,7 +131,7 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'rule') rules[request.rule] = request.value;
   if (end === 'options' && request.op === 'things') return { ok: true, status: 200, json: async () => ({ items: [['Base.Axe', 'Firefighter Axe', 'Tool Weapon'], ['Base.Katana', 'Katana', 'Weapon'], ['Base.Pickaxe', 'Pickaxe', 'Tool']], vehicles: [['Base.CarNormal', 'Chevalier Nyala', '']] }) };
   if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
-  const answer = { options, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  const answer = { options, password: { ok: true }, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, updates: shop, files: shop ? shop : request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
@@ -252,10 +252,6 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
     players.offsetWidth = 0;
     ask('sure? yes.', 'do it', () => {}); assert.ok($('confirmYes').querySelector('.tap')); assert.equal($('confirmYes').textContent, 'do it');
     ask('sure? yes.', 'again', () => {}); assert.equal($('confirmYes').querySelectorAll('.tap').length, 1); closeAsk();
-    const lock = document.querySelector('.lock'), was = lock.getAttribute('aria-pressed'), before = asked.length, [key] = lock.querySelector('.tap').children;
-    key.parentNode.fire('click'); key.fire('click');
-    assert.notEqual(lock.getAttribute('aria-pressed'), was); await settle();
-    assert.equal(asked.slice(before).filter(([what]) => what === 'lock').length, 1, 'one press locks it once');
     assert.ok($('stop').querySelector('.tap')); run('restart'); await settle(); buttons();
     for (const name of ['stop', 'restart']) assert.equal($(name).querySelectorAll('.tap').length, 1, 'still there with new words on it');
     assert.ok($('logo').querySelector('.tap'));
@@ -268,9 +264,6 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
     assert.equal(players.getAttribute('aria-pressed'), 'true'); players.offsetWidth = 0;
     rule.fire('change'); toast('done'); showProblem('no'); showProblem('');
     assert.deepEqual(buzzes, [10, 10, [10, 50, 10], [15, 60, 15]]);
-    const lock = document.querySelector('.lock');
-    lock.setAttribute('aria-pressed', 'false'); lock.click(); assert.deepEqual(buzzes.pop(), [8, 45, 16]); await settle();
-    lock.setAttribute('aria-pressed', 'true'); lock.click(); assert.deepEqual(buzzes.pop(), [16, 45, 8]); await settle();
     buzzes.length = 4;
     $('logo').click(); $('logo').click(); assert.deepEqual(buzzes.pop().length, 7); assert.equal(buzzes.length, 4);
     $('stop').click(); assert.equal(buzzes.at(-1), 10); $('confirmYes').click();
@@ -380,7 +373,7 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   await new Promise((done) => setTimeout(done, 1100)); assert.equal($('personFace').querySelectorAll('.bit').length, 0, 'nothing is left behind');
   $('personBack').click(); $('people').querySelector('.item.opens').querySelector('button').click(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
-  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opwhitelistkickban/); closeMenu();
+  openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /make operatoradd to the whitelistkickban/); closeMenu();
   assert.doesNotMatch(text('style.css'), /(^|\n|,)\.(inside )?back\{display:none/, 'only settings can do without a way back');
   // In the chat, a player's name and face open their page, and a creeper's name doesn't.
   ids.CaveDave = 'a'.repeat(32); drawPeople({ whitelist: false, players: [person('CaveDave', { id: ids.CaveDave })] }); addChat([{ time: 1, chat: { who: 'CaveDave', text: 'hi', kind: 'says' } }, { time: 2, chat: { text: 'CaveDave was blown up by Creeper' } }]);
@@ -489,9 +482,8 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   row('how many zombies', 'changedRows').querySelector('.put').onclick({ preventDefault() {} }); assert.equal(book.edits.size, 0, 'put back'); put('how many zombies', 'select', '1', 'changedRows');
   put('player limit', 'input', '9'); assert.equal(field('player limit', 'input', 'changedRows').value, '9', 'what changes while it\'s open is added'); put('player limit', 'input', '8', 'changedRows'); assert.equal(field('player limit', 'input').value, '8');
   $('glance').click(); assert.deepEqual([$('glanceRest').hidden, $('changedRows').children.length, book.edits.size], [true, 0, 2]);
-  // All of them at once: the menu and the number it filled in. Who can join doesn't count as changed. What's locked stays.
-  { const kept = new Map(book.edits), changed = changedOnes(); setItem('game:Open', 'false'); assert.deepEqual(changedOnes(), changed); $('glance').click(); assert.deepEqual([$('revertRow').hidden, $('revertAll').disabled, $('revertKeeps').textContent], [false, false, '']);
-    last.locked = ['Zombies']; drawState(); assert.equal($('revertKeeps').textContent, 'the locked one stays.'); last.locked = [];
+  // All of them at once: the menu and the number it filled in. Who can join doesn't count as changed.
+  { const kept = new Map(book.edits), changed = changedOnes(); setItem('game:Open', 'false'); assert.deepEqual(changedOnes(), changed); $('glance').click(); assert.deepEqual([$('revertRow').hidden, $('revertAll').disabled], [false, false]);
     $('revertAll').onclick(); assert.deepEqual([changedOnes(), nowOf('game:Open'), $('revertAll').disabled, $('revertRow').hidden, $('glanceTitle').textContent], [[], 'false', true, false, 'nothing changed yet']);
     $('glance').click(); book.edits = kept; drawState(); }
   openPart('text'); await settle(); assert.match($('editText').value, /PVP=true/); $('textFiles').children[1].onclick(); await settle();
@@ -523,14 +515,14 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   assert.ok(kinds.has('turned') && kinds.has('love') && !kinds.has('hissing'));
   assert.equal(readable(encodeURIComponent('Big Al-2')), 'Big Al-2'); assert.equal(readable('%'), '');
   leavePerson(); crew = null; roster = null;
-  // Its game page looks and works like Minecraft's: a mode, updates to download first, a trash. Its two locks are its own.
+  // Its game page looks and works like Minecraft's: a mode, updates to download first, a trash.
   const lamp = { id: '1000001', name: 'Better Lamps', size: 2e6, picture: false, on: true, made: 1, unread: false, maps: [], update: true, gone: false, wait: null, mods: [{ id: 'Lamps', name: 'Better Lamps', version: '1.2', old: false, java: false, least: '', on: true }] };
   shop = { game: { version: '42.23.0', build: '1' }, mode: 'modded', next_mode: 'modded', modes: ['modded', 'maps', 'plain'], trash: [{ id: '1000003', name: 'Tools', size: 1e6, time: 1 }], items: [lamp, { ...lamp, id: '1000002', name: 'Oak Town', on: false, update: false, mods: [] }],
     worlds: [{ id: '', name: 'Knox', now: true, size: 3e6, played: 1, without: [] }, { id: '17', name: 'Second Town', now: false, size: 2e6, played: 1, without: ['Lamps'] }], pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
-  Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'], locked: ['Zombies'] }); await refresh(); openPage('mods'); await settle();
+  Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'] }); await refresh(); openPage('mods'); await settle();
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
   assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available.*update.*Oak Town.*off/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
-  assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'Modded', '1 mod is off', 'download update', '1 mod, 1 mb']);
+  assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'on', '1 mod is off', 'download update', '1 mod, 1 mb']);
   assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['saves', 'new save', 'make save', true]);
   assert.match($('worlds').textContent, /Knox.*in use now.*Second Town.*mods that are off now: Lamps/);
   $('worldNew').click(); assert.equal($('worldForm').hidden, false); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
@@ -539,11 +531,10 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   asked.length = 0; $('checkUpdates').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'updates')[1], { op: 'get', ids: ['1000001'] });
   $('maps').querySelectorAll('button').find((b) => b.textContent === '\u2193' && !b.disabled).onclick(); await settle(); assert.deepEqual(asked.filter(([end]) => end === 'files').at(-1)[1], { op: 'change', do: 'maps', order: ['Elm', 'Oak'] });
   shop = { ...shop, next_mode: 'plain', pending: [{ do: 'update', id: '1000001', name: 'Better Lamps' }], items: [{ ...lamp, update: false, wait: 'update' }] }; await loadExtras();
-  assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value], [false, 'apply update and restart', 'after the restart: Vanilla', 'plain']);
+  assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value], [false, 'apply update and restart', 'after the restart: without mods', 'plain']);
   assert.match($('workshop').textContent, /will be replaced by the new version/);
   shop = null; openPage('config'); await settle();
-  openPart('basics'); await settle(); assert.deepEqual([field('how many zombies', 'select').disabled, field('player limit', 'input').disabled], [true, false]); leavePart();
-  state.locked = []; vm.runInThisContext("extras = null");
+  vm.runInThisContext("extras = null");
   Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: ['rules'], unapplied: [] }); closeSettings(); openPage('main'); await refresh();
   // Minecraft's settings are the same page, with server.properties and the game rules in it.
   openPage('config'); await settle(); openPart('basics'); await settle(); await settle();
@@ -557,6 +548,16 @@ const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await
   $('editSave').click(); await new Promise((done) => setTimeout(done, 2600));
   assert.equal(properties.text, 'motd=hi\nmax-players=30\nwhite-list=true\nlevel-name=world\nmymod.speed=3\npvp-mod=1\n', 'only those lines');
   assert.deepEqual([asked.filter(([end]) => end === 'rule').map(([, r]) => r), dirty()], [[{ rule: 'keep_inventory', value: true }], false]);
+  { $('passwordChange').click(); assert.equal($('passwordForm').hidden, false); $('passwordOld').value = 'the old one'; $('passwordNew').value = 'a new password'; $('passwordAgain').value = 'another one'; asked.length = 0; $('passwordForm').requestSubmit(); await settle();
+    assert.deepEqual([asked.length, $('passwordError').textContent], [0, 'the two new passwords aren\'t the same.']); $('passwordAgain').value = 'a new password'; $('passwordForm').requestSubmit(); await until(() => $('passwordForm').hidden);
+    assert.deepEqual([asked.find(([end]) => end === 'password')?.[1], $('passwordForm').hidden, $('passwordOld').value], [{ old: 'the old one', new: 'a new password' }, true, '']); }
+  // The message with a resource pack is words here, and json in the file. What's more than words stays as it is.
+  assert.deepEqual(['{"text":"take it"}', '"take it"', 'take it', '', '{"text":"a","color":"red"}'].map(promptText), ['take it', 'take it', 'take it', '', '{"text":"a","color":"red"}']);
+  assert.deepEqual(['say "hi"', '', '{"text":"a","color":"red"}', '12'].map(promptLine), ['{"text":"say \\"hi\\""}', '', '{"text":"a","color":"red"}', '{"text":"12"}']);
+  setItem('file:resource-pack-prompt', 'take it'); assert.match(wholeFile(), /^resource-pack-prompt=\{"text"\\:"take it"\}$/m); assert.equal(inFile(wholeFile(), book.items.get('file:resource-pack-prompt')), 'take it'); discardSettings(); await settle();
+  // The whitelist's switch is on the players page. An expert's setting only shows once it's not normal.
+  { const line = whitelistRow('file:white-list', 'test'); assert.match(line.textContent, /^whiteliston\. change it on the players page/); line.onclick(); assert.equal(view, 'players'); openPage('config'); await settle(); clearArea('test'); }
+  { const spare = [...book.items.values()].find((item) => item.spare && item.kind === 'switch'); assert.equal(showable(spare), false); setItem(spare.id, spare.usual === 'true' ? 'false' : 'true'); assert.equal(showable(spare), true); discardSettings(); await settle(); }
   leavePart(); seek('distance'); assert.match($('setFound').textContent, /^\d settings$/); seek('level-name'); assert.equal($('setFound').textContent, 'level-name is under "edit as text".');
   seek('mymod'); assert.equal($('setFound').textContent, '1 setting'); openPage('main'); openPage('config'); assert.equal($('setFind').value, '', 'leaving starts over');
   openPage('main'); await refresh();

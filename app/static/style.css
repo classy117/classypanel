@@ -100,8 +100,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#copyKey,#copyName,#twoStepCode,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#copyKey,#copyName,#twoStepCode,.passes input,#why,.login input,.setting input[type=number],.setting input[type=password],.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#copyKey,#copyName,#twoStepCode,.passes input,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -116,7 +116,7 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 /* red buttons are a soft red, and full red under the pointer, like clear ones turn white */
 .btn.danger:hover:enabled:not(.busy),html:not(.swiping) .btn.danger:active:enabled{border-color:#dd5257;background-color:#cd2b31;color:#fff}
 .btn.orange:hover:enabled:not(.busy),html:not(.swiping) .btn.orange:active:enabled{border-color:var(--brand);background-color:var(--brand);color:#111}
-.plain:hover:enabled,.sift:hover,.switch button:hover,.lock:hover{color:var(--ink)}
+.plain:hover:enabled,.sift:hover,.switch button:hover{color:var(--ink)}
 .choice.danger:hover{color:#ffa5a7}
 }
 
@@ -300,10 +300,12 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #logsPlace{flex:none}
 .shade{display:none}
 .tools{display:flex;flex:none}
-/* three equal lines, and a funnel while the filter is on */
+/* a wide funnel, and a narrow one while the filter is on */
 .funnel path{transform-box:fill-box;transform-origin:center;vector-effect:non-scaling-stroke}
-.funnel[aria-pressed=true] path:nth-child(2){transform:scaleX(.57)}
-.funnel[aria-pressed=true] path:nth-child(3){transform:scaleX(.16)}
+.funnel path:nth-child(2){transform:scaleX(.68)}
+.funnel path:nth-child(3){transform:scaleX(.34)}
+.funnel[aria-pressed=true] path:nth-child(2){transform:scaleX(.5)}
+.funnel[aria-pressed=true] path:nth-child(3){transform:scaleX(.1)}
 /* a light disc behind the filter means it's on. here the arrows say it */
 .arrows svg{overflow:visible;stroke-linejoin:round}
 .arrows[aria-pressed=false] .in,.arrows[aria-pressed=true] .out{display:none}
@@ -728,6 +730,7 @@ footer>:not(#whoami){white-space:nowrap}
 .half>section:not([hidden])~section{margin-top:32px}
 .fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad);border-bottom:1px solid var(--line)}
 .fresh>:is(p,label){grid-column:1/-1;padding:0;border:0;color:var(--dim);font-size:14px}
+#worldKinds{grid-column:1/-1;margin:0 calc(-1*var(--pad))}
 .fresh>button{justify-self:start}
 .fresh>input{min-height:44px;padding:0 16px}
 #joinAddress,#joinPort{text-transform:none;user-select:text}
@@ -753,17 +756,8 @@ footer>:not(#whoami){white-space:nowrap}
 .setting small.bad:empty{display:none}
 .setting.changed>span>span:first-child::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
 .setting:has(:disabled){cursor:default}
-/* what's locked is greyed out, but still easy to read. the lock itself stays bright */
 .setting:has(:disabled)>span>span:first-child{color:var(--faint)}
 .setting select:disabled{border-color:rgb(255 255 255/.08);background:none;box-shadow:none;color:var(--faint);-webkit-text-fill-color:currentColor;opacity:1}
-/* big enough for a finger, without making the row taller */
-.lock{display:inline-grid;place-items:center;width:44px;height:44px;margin:-12px 0 -12px 2px;padding:0;border:0;border-radius:12px;background:none;color:var(--dim);vertical-align:middle;cursor:pointer}
-.lock[aria-pressed=true]{color:var(--ink)}
-.lock svg{width:22px;height:22px;overflow:visible;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.lock rect{fill:currentColor;fill-opacity:0}
-.lock path{transform-origin:8px 11px;transform:rotate(-30deg)}
-.lock[aria-pressed=true] rect{fill-opacity:1}
-.lock[aria-pressed=true] path{transform:none}
 .setting.wide{flex-wrap:wrap}
 .setting.wide>span{flex:1 1 100%}
 .setting input[type=number],.setting input[type=password],.setting textarea{min-height:44px;padding:9px 16px;font-size:16px}
@@ -791,7 +785,7 @@ footer>:not(#whoami){white-space:nowrap}
 .switch-box::after{content:"";position:absolute;top:3px;left:3px;width:38px;height:24px;border-radius:12px;background-color:var(--dim);box-shadow:0 1px 4px rgb(0 0 0/.4)}
 .switch-box:checked{background:var(--ink)}
 /* an invisible switch over a button, because an iPhone only gives a haptic for a finger on one. see app.js */
-:is(.btn,.plain,.lock,.logo,.switch button):has(>.tap){position:relative}
+:is(.btn,.plain,.logo,.switch button):has(>.tap){position:relative}
 .tap{position:absolute;inset:0;border-radius:inherit;cursor:inherit}
 :disabled>.tap{pointer-events:none}
 /* with a finger only the toggle itself reacts, and not the words next to it, because that's where a thumb scrolls. it's a bit bigger than
@@ -859,7 +853,7 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .find input{display:block;width:100%;min-height:48px;padding:0 20px;font-size:16px}
 .find input::-webkit-search-cancel-button{display:none}
 #setFound{margin:12px 0 0;font-size:14px;color:var(--dim)}
-.preset{margin-top:32px}
+.preset{margin:0 0 32px}
 .pop{position:relative;display:flex}
 .setting>.pop{flex:none;max-width:60%}
 .pop select{appearance:none;max-width:100%;min-height:44px;padding:0 36px 0 16px;background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);font-size:15px;cursor:pointer}
@@ -940,7 +934,7 @@ option{background:#1c1c1b;color:var(--ink)}
 @media(max-width:400px){header{padding:4px 12px;gap:0 4px}}
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#copyKey,#copyName,#twoStepCode,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#copyKey,#copyName,#twoStepCode,.passes input,#why,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
@@ -971,18 +965,7 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .menu{transition:opacity .16s var(--out),scale .16s var(--out)}
 .menu[hidden]{opacity:0;scale:.97;pointer-events:none;transition:opacity .1s,scale .1s,display .1s allow-discrete}
 :is(#jobShort,#glance,.fold,.alert,.folder)::after{transition:transform .16s var(--out)}
-/* the shackle swings open softly. it shuts a little faster, and the whole lock gives way for a moment as it clicks */
 .setting>span>span:first-child,.setting select{transition:color .2s,background-color .2s,border-color .2s}
-.lock svg{transition:transform .12s var(--out)}
-html:not(.swiping) .lock:active svg{transform:scale(.92)}
-.lock.moves path{transition:transform .28s var(--out)}
-.lock.moves rect{transition:fill-opacity .2s var(--out)}
-/* an iphone gives its haptic the moment the finger lifts, and it can't wait. so the shackle comes down while you press, and letting go
-   clicks it shut */
-html:not(.swiping) .lock.moves:not([aria-pressed=true]):active path{transform:rotate(-9deg);transition:transform .1s var(--out)}
-.lock.moves[aria-pressed=true] path{transition:transform .05s ease-in}
-.lock.moves[aria-pressed=true] rect{transition:fill-opacity .08s .03s}
-.lock.moves[aria-pressed=true] svg{animation:latch .16s .04s var(--out)}
 /* the magnifying glass looks around when the search opens, and ducks away when it closes */
 .lens g{transform-box:view-box;transform-origin:12px 12px}
 .lens.moves[aria-pressed=true] g{animation:peer .42s ease-in-out}
@@ -1033,7 +1016,6 @@ dialog[open]::backdrop{opacity:0}
 }
 @keyframes next{from{opacity:0}}
 @keyframes tick{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-@keyframes latch{40%{transform:translateY(2px)}}
 @keyframes hop{from{transform:translate(calc(var(--far)*-2px),calc(var(--far)*2px))}45%{transform:translate(calc(var(--far)*2px),calc(var(--far)*-2px))}}
 @keyframes pinch{from{transform:translate(calc(var(--far)*2px),calc(var(--far)*-2px))}45%{transform:translate(calc(var(--far)*-2px),calc(var(--far)*2px))}}
 @keyframes breathe{50%{opacity:.4}}
@@ -1156,8 +1138,17 @@ p.small:empty{display:none}
 .two-step .key{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
 .two-step code{font:600 15px/1.5 var(--mono);letter-spacing:.04em;color:var(--ink);text-transform:none;overflow-wrap:anywhere}
 .two-step .add{display:flex;gap:10px}
+.passes{display:grid;gap:10px;max-width:420px;margin-bottom:14px}
+.passes input{min-width:0;min-height:44px;padding:0 16px}
+#passwordForm .btn{flex:none}
+#passwordChange::after{transform:rotate(45deg)}
+#passwordChange[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
 #twoStepCode{flex:1;min-width:0;min-height:44px;padding:0 16px;letter-spacing:.12em}
 .two-step p.bad:empty{display:none}
 .two-step p.bad{margin:12px 0 0;color:#ff8a8d}
 .two-step a.btn{flex:none;display:inline-flex;align-items:center;color:var(--ink);text-decoration:none;white-space:nowrap}
 @media(max-width:560px){.two-step .key{flex-direction:column;align-items:flex-start}.two-step .add{flex-wrap:wrap}#twoStepCode{flex:1 1 100%}.two-step .add .btn{flex:1}}
+
+/* a row that goes to another page points there, like the ones in the list of settings */
+.goes::after{transform:rotate(-45deg)}
+.setting.long input{width:128px}

@@ -60,7 +60,7 @@ sudo bash ~/classypanel/install.sh
 - **Windows app:** [download it](https://classy117.github.io/classypanel/), run the installer, and paste your panel's address in it. It has your
   panels in a window of their own, and tells you when something is wrong. Windows warns about it, because the app isn't signed: press
   "More info", then "Run anyway".
-- **Phone:** put the Tailscale app on it, with the same account. In the panel's settings, open "devices and sign-in", press "show a code" and scan it with the
+- **Phone:** put the Tailscale app on it, with the same account. In the panel's settings, open "your devices and sign-in", press "show a code" and scan it with the
   phone's camera. On an iPhone, "share", then "add to home screen" makes it an app.
 - **Anything else:** any browser works, on a Mac and on Linux too.
 

@@ -106,13 +106,13 @@ The app is optional, because any browser can open the panel. It gives your panel
 
 1. [Download it](https://classy117.github.io/classypanel/) and open the file. Windows warns about it, because the app is new and isn't signed: press "More info", then "Run
    anyway". Some PCs have "Smart App Control" on, which blocks it completely. Use your browser there.
-2. In the panel, open settings, then **devices and sign-in**. Press **show a code**, then **copy link**.
+2. In the panel, open settings, then **your devices and sign-in**. Press **show a code**, then **copy link**.
 3. Paste that link into the app, and it opens signed in. Pasting the panel's address works too, and then you sign in with your password.
 4. In the app, settings, then **notifications**, has the switches, and a test to see what one looks like.
 
 ### 7. put it on your phone
 
-Put the Tailscale app on your phone and sign in with the same account. In the panel, open settings, then **devices and sign-in**, and press **show a
+Put the Tailscale app on your phone and sign in with the same account. In the panel, open settings, then **your devices and sign-in**, and press **show a
 code**. Scan it with the phone's camera, and it opens signed in. On an iPhone, "share", then "add to home screen", makes it an app with notifications.
 
 Skipped Tailscale before? `sudo bash ~/classypanel/deploy/tailscale.sh` on the server sets it up.
@@ -127,8 +127,8 @@ All in settings:
   in the game and stop the server, so keep that for people you fully trust. The first time, it asks if it may open an address on the internet for them.
   Say yes, and you get a link they only have to open. That part is new, so please report it if it gives trouble.
 - **notifications:** when the server is down or a backup fails.
-- **devices and sign-in:** two-step sign-in, with any authenticator app.
-- **updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and your games keep running.
+- **your devices and sign-in:** another password, and two-step sign-in with any authenticator app.
+- **panel updates:** says when a new classypanel is out. Every release is signed and checked file by file before it goes in, and your games keep running.
 
 ## what's new
 
@@ -149,7 +149,7 @@ If the panel breaks, the server keeps running, and you can always fix things ove
 
 - What the panel said: `journalctl -u classypanel -n 50`
 - Repair or update it (always safe, and it keeps your settings): paste the line from [install classypanel](#2-install-classypanel) again
-- Forgot the password: `sudo python3 /opt/classypanel/panel.py set-password`
+- Another password: settings, **your devices and sign-in**. If you forgot it: `sudo python3 /opt/classypanel/panel.py set-password`
 - Still stuck? [Report it](https://github.com/classy117/classypanel/issues/new/choose): what you did, what it said, and a
   screenshot if there is one. Leave out passwords, setup codes and your panel's address.
 

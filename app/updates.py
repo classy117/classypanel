@@ -17,7 +17,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import push  # noqa: E402
@@ -442,6 +442,20 @@ def launcher(game, loader, version, conn):
     conn.sendall(json.dumps({"size": len(data)}).encode() + b"\n" + data)
 
 
+def pack_hash(url):
+    """The sha-1 of a resource pack, for a link that always gives the same file. Any other link gets none: the file behind it can
+    change, and players whose game expects the old one don't get the new one. Without a sha-1 they download it at every visit."""
+    named = re.fullmatch(r"https?://(?:www\.)?download\.mc-packs\.net/pack/([0-9a-f]{40})\.zip", url)
+    if named:
+        return named[1]
+    found = re.fullmatch(re.escape(CDN) + r"/data/[A-Za-z0-9_-]{2,64}/versions/([A-Za-z0-9_-]{2,64})/[^/?#]+", url)
+    if not found:
+        return ""
+    files = api(f"version/{found[1]}").get("files") or []
+    said = next((f["hashes"].get("sha1") for f in files if unquote(f["url"]) == unquote(url)), "")
+    return said if re.fullmatch(r"[0-9a-f]{40}", str(said)) else ""
+
+
 def download(url, size, conn):
     if not str(url).startswith((CDN + "/", MOJANG_FILES + "/", PAPER_FILES + "/")) or not isinstance(size, int) or not 0 < size <= MAX_SIZE:
         raise Problem("that download isn't allowed")
@@ -482,6 +496,8 @@ def serve_one(conn):
                     reply = release.check(str(request.get("current", "")))
                 except release.Problem as problem:
                     raise Problem(str(problem))
+            elif request["op"] == "pack":
+                reply = {"sha1": pack_hash(str(request["url"])[:2000])}
             elif request["op"] == "outside":
                 reply = {"address": outside()}
             elif request["op"] == "knock":

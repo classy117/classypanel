@@ -143,8 +143,6 @@ RULES = {**dict.fromkeys((
     "fire_spread_radius_around_player": (-1, 1000000), "max_snow_accumulation_height": (0, 8), "max_minecart_speed": (1, 1000),
     "max_block_modifications": (1, 2147483647), "max_command_sequence_length": (0, 2147483647), "max_command_forks": (0, 2147483647)}
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-# Settings the page can lock, so nobody changes them by accident. The game doesn't know about it.
-LOCKS = {"minecraft": ("difficulty", "gamemode"), "zomboid": ("Zombies", "ZombieLore.Speed")}
 INTERNAL = ("arm", "setup", "have", "progress", "person")  # only the panel itself asks files.py for these
 MAX_FOUND = 200  # lines that a search in the console or the chat shows
 MAX_VISITS = 100  # that are kept for each player
@@ -288,6 +286,14 @@ def run_id(info):
 def settings_in(text):
     """What server.properties says, without the whitelist switch, because that one works right away."""
     return {m[1]: m[2] for m in re.finditer(r"^[ \t]*([\w.-]+)[ \t]*[=:][ \t]*(.*?)\s*$", text, re.M) if m[1] != "white-list"}
+
+
+def with_setting(text, key, value):
+    """server.properties with one line changed. The last one of its kind is the one that counts."""
+    found = list(re.finditer(rf"^[ \t]*{re.escape(key)}[ \t]*[=:].*$", text, re.M))
+    if found:
+        return text[:found[-1].start()] + f"{key}={value}" + text[found[-1].end():]
+    return text + ("" if not text or text.endswith("\n") else "\n") + f"{key}={value}\n" if value else text
 
 
 def unit_action(verb, unit):
@@ -884,7 +890,6 @@ class Panel:
         self.version = version()
         self.lists_asked = {}  # when each version's lists were last asked for
         self.updates = load_state("updates.json")
-        self.locks = load_state("locks.json")
         self.limits = {}  # how many players fit, for each run of a server that says so in its settings
         self.unapplied = load_state("unapplied.json")  # the settings that were changed while the server was running
         self.wishes = load_state("when-empty.json")  # who should restart once nobody is online
@@ -1219,6 +1224,30 @@ class Panel:
         note(None, "the owner set up the panel")
         return self.new_session()
 
+    def change_password(self, old, new):
+        """The owner picks another password. Like the one from the terminal it signs everyone out, and this device in again."""
+        with self.login_lock:
+            tries = "account " + OWNER_KEY
+            self.not_too_fast(tries)
+            if not check_password(old):
+                self.wrong(tries)
+                note(None, "someone typed a wrong password, to change it", True)
+                raise Problem("that isn't your password now", 403)
+            self.right(tries)
+            if not 10 <= len(new) <= 200:
+                raise Problem("the password needs at least 10 letters", 400)
+            salt = secrets.token_bytes(16)
+            # The panel can't write over the one from the terminal. So this says which one it takes the place of.
+            line = f"{salt.hex()} {hash_password(new, salt).hex()}" + (f" {file_digest(PASSWORD_FILE)}" if os.path.exists(PASSWORD_FILE) else "")
+            temp = OWNER_FILE + ".new"
+            with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                f.write(line + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, OWNER_FILE)
+        note(None, "the owner changed the password")
+        return self.new_session()
+
     def new_session(self, who=""):
         """Signs in the owner, or with who, one of the helpers."""
         token = secrets.token_urlsafe(32)
@@ -1475,7 +1504,6 @@ class Panel:
         if "pace" in games.of(server).can:
             result["pace"] = self.paces.get(server["id"]) if result["status"] == "online" else None
         result["files"] = bool(server.get("files_socket"))
-        result["locked"] = self.locked(server)
         now, held, wish = run_id(info), self.unapplied.get(server["id"]), self.wishes.get(server["id"])
         result["unapplied"] = held["changed"] if held and now and held["run"] == now else []  # when it's off, they go in at the next start
         wait = result["empty_wait"] = server.get("empty_seconds", 180)
@@ -1491,10 +1519,6 @@ class Panel:
             result["backups"] = self.backups(server)
             result["backups"].update(self.backup_news(server, found.get(server["backup_unit"], {})))
         return result
-
-    def locked(self, server):
-        """The settings someone locked on the page. Both start out locked."""
-        return [key for key in LOCKS.get(server.get("players") or server["id"], ()) if self.locks.get(server["id"], {}).get(key, True)]
 
     def status(self, server, info, found=None):
         active = info.get("ActiveState", "")
@@ -1753,14 +1777,6 @@ class Panel:
                 raise Problem("there's nothing to cancel any more.")
             note(server, "asked for a restart when nobody is online" if on else "called off the restart when nobody is online")
             return {"ok": True}
-        if action == "lock":
-            key, on = body.get("key"), body.get("on")
-            if key not in LOCKS.get(server.get("players") or ident, ()) or not isinstance(on, bool):
-                raise Problem("bad request", 400)
-            with self.lock:
-                self.locks.setdefault(ident, {})[key] = on
-                save_state("locks.json", self.locks)
-            return {"locked": self.locked(server)}
         if action == "player":
             return {"reply": self.player(server, body)}
         if action == "cancel":
@@ -1847,6 +1863,8 @@ class Panel:
                 raise Problem("unknown action", 404)
             self.need_quiet(server)
         before = self.saved_settings(server) if request.get("op") == "write" and request.get("path") == "server.properties" else None
+        if before is not None and isinstance(request.get("text"), str):
+            request = {**request, "text": self.fit_pack(server, before, request["text"])}
         reply = self.helper(server, request, body, size)
         if request.get("op") == "players":  # who was removed from the list stays off it, until they play again or get a role
             gone = self.forgotten.get(server["id"], {})
@@ -1874,6 +1892,20 @@ class Panel:
             on = [i["file"] for i in reply["datapacks"] if i["on"] and i["file"] not in gone] + coming
             reply["behind"] = {"game": game, "files": sorted(f for f in on if packs.behind(f, game))} if game and after["mode"] != "plain" else None
         return reply
+
+    def fit_pack(self, server, before, text):
+        """Another resource pack has another sha-1. If the link changed and the sha-1 didn't, the old one goes, and the new one
+        comes in where it can be known: see pack_hash() in updates.py."""
+        old, new = settings_in(before), settings_in(text)
+        if new.get("resource-pack", "") == old.get("resource-pack", "") or new.get("resource-pack-sha1", "") != old.get("resource-pack-sha1", ""):
+            return text
+        link, sha1 = re.sub(r"\\(.)", r"\1", new.get("resource-pack", "")), ""
+        if link and server.get("updates_socket"):
+            try:
+                sha1 = self.online(server, {"op": "pack", "url": link})["sha1"]
+            except Problem as problem:
+                print(f"resource pack: {problem}", file=sys.stderr, flush=True)
+        return with_setting(text, "resource-pack-sha1", sha1)
 
     def options(self, server, body):
         """Zomboid's settings, through zomboid.py. The server's own work right away, for as far as Zomboid can. The world's wait for a restart."""
@@ -3633,8 +3665,17 @@ class Panel:
             return self.unlist(server, body)
         game = games.of(server)
         shape, name = game.commands.get(str(body.get("do"))), body.get("name")
-        if body.get("do") in ("whitelist-on", "whitelist-off") and server.get("options_socket"):
-            return self.whitelist(server, body["do"] == "whitelist-on")
+        if body.get("do") in ("whitelist-on", "whitelist-off"):
+            on = body["do"] == "whitelist-on"
+            if server.get("options_socket"):
+                return self.whitelist(server, on)
+            if server.get("files_socket") and unit_info(server["unit"]).get("ActiveState") in ("inactive", "failed"):  # it's off, so its console can't
+                with self.action_lock:
+                    self.need_quiet(server)
+                    now = self.helper(server, {"op": "read", "path": "server.properties"})
+                    self.helper(server, {"op": "write", "path": "server.properties", "text": with_setting(now["text"], "white-list", json.dumps(on)), "mark": now["mark"]})
+                note(server, f"turned the whitelist {'on' if on else 'off'}")
+                return f"whitelist is now turned {'on' if on else 'off'}"
         if not shape:
             raise Problem("unknown action", 404)
         # Only a plain name. Something like @a would mean everyone.
@@ -3648,7 +3689,20 @@ class Panel:
             note(server, {"kick": "kicked {}", "ban": "banned {}", "unban": "unbanned {}", "op": "opped {}" if server.get("files_socket") else "made {} an admin", "deop": "deopped {}" if server.get("files_socket") else "made {} a normal player",
                           "allow": "added {} to the whitelist", "disallow": "removed {} from the whitelist", "whitelist-on": "turned the whitelist on",
                           "whitelist-off": "turned the whitelist off"}[body["do"]].format(name))
+            if body["do"] == "disallow":
+                self.show_out(server, name)
         return reply
+
+    def show_out(self, server, name):
+        """Someone was taken off the whitelist. If it's on, they leave right away instead of when they feel like it. Whoever runs
+        the server can always join, so they stay."""
+        try:
+            found = self.files(server["id"], {"op": "players"})
+            person = next((p for p in found["players"] if p["name"].lower() == name.lower()), {})
+            if found["whitelist"] and not person.get("op"):  # who isn't on can't be kicked, and that's fine
+                self.command(server, games.of(server).commands["kick"].format(name))
+        except Problem as error:  # they're off the list all the same
+            print(f"kick after the whitelist: {error!r}", file=sys.stderr, flush=True)
 
     def whitelist(self, server, on):
         """Zomboid's whitelist is a setting: "let anyone join"."""
@@ -3924,8 +3978,21 @@ def own_address():
 # ---------- sessions and passwords ----------
 
 def password_file():
-    """The password that counts: the one set in the terminal, or else the one from the first-run page."""
-    return next((path for path in (PASSWORD_FILE, OWNER_FILE) if os.path.exists(path)), None)
+    """The password that counts: the one set in the terminal, or else the one from the page. One that was changed on the page
+    counts for as long as the terminal's is still the one it took the place of."""
+    if not os.path.exists(PASSWORD_FILE):
+        return OWNER_FILE if os.path.exists(OWNER_FILE) else None
+    try:
+        with open(OWNER_FILE) as f:
+            replaces = f.read().split()[2:]
+    except (OSError, ValueError):
+        replaces = []
+    return OWNER_FILE if replaces == [file_digest(PASSWORD_FILE)] else PASSWORD_FILE
+
+
+def file_digest(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def session_key(token):
@@ -4058,7 +4125,7 @@ def hash_password(password, salt):
 
 def check_password(password):
     with open(password_file()) as f:
-        salt, wanted = (bytes.fromhex(part) for part in f.read().split())
+        salt, wanted = (bytes.fromhex(part) for part in f.read().split()[:2])
     return hmac.compare_digest(hash_password(password, salt), wanted)
 
 
@@ -4366,6 +4433,9 @@ class Handler(BaseHTTPRequestHandler):
         looks = files and files[2] == "files" and body.get("op") == "players"  # the players page, for anyone signed in
         if me["role"] != "owner" and not looks and not (match and not files and match[2] in HELPER_ACTIONS[me["role"]]):
             raise Problem(f"only the owner can do that. a {me['role']} can't.", 403)
+        if path == "/api/password" and not self.door:
+            token = self.panel.change_password(str(body.get("old", ""))[:1000], str(body.get("new", ""))[:1000])
+            return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/door":
             return self.reply(200, self.panel.door(body))
         if path == "/api/helpers":

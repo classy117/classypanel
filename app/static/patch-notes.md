@@ -5,6 +5,13 @@
 - Improved: if tailscale isn't set up yet, or still wants your yes, the invite says what to do, and the link shows up by itself after that.
 - Improved: the address closes by itself when nobody has access any more and no invite is waiting. You can also close it yourself, under the list of people.
 - Kept: if the address was closed, this update doesn't open it. "let them in from anywhere" under the list does, after a yes. For someone at your home there's still a code.
+- Improved: every setting and menu has been gone through. About 180 names and explanations are clearer, on always means on, and times are in seconds or minutes.
+- Added: "new world" asks what kind of world, if it has villages and other structures, and if it's hardcore. Those were settings that did nothing for the world you have.
+- Added: change your password in the panel, under "your devices and sign-in".
+- Changed: taking someone off the whitelist also sends them out, if they're playing and the whitelist is on. Its switch is only on the players page now, and works while the server is off.
+- Improved: for a resource pack you only fill in the link. The panel does the technical part, and the message for players is plain text.
+- Removed: the padlocks on a few settings. 30 settings that only experts need are under "edit as text" now, and show up here if yours are not normal.
+- Fixed: a server without paper offered paper as a mode, and that never worked. The choice is gone.
 
 ## 2.4.5: Tidier (2026-12-28)
 - Changed: removing a mod or a plugin removes its settings too, at the same restart. A plugin's own data goes with it. All of it waits in the trash, so putting the mod back brings its settings back. Updating a mod or turning it off keeps them, and so does anything the panel can't match to that mod for sure. What a mod did in your world stays.

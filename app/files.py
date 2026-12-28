@@ -838,6 +838,7 @@ def upload(kind, name, size, stream, sha512=None, replaces=None, sha1=None, sha2
 
 WORLD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,38}[A-Za-z0-9]|[A-Za-z0-9]")
 BESIDE = ("", "_nether", "_the_end")
+WORLD_TYPES = ("minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified")
 sizes = {}
 
 
@@ -897,7 +898,11 @@ def queue_world(wanted):
         taken = {entry.lower() for entry in os.listdir(SERVER)} | HIDDEN | {"datapacks", "plugins", "config"}
         if any(name.lower() + end in taken for end in BESIDE):
             raise Problem("there's something with that name already. pick another one.")
-        return save("world.json", {"do": "new", "name": name, "seed": seed.strip(), "packs": wanted.get("packs") is not False})
+        kind = wanted.get("type")
+        if kind is not None and kind not in WORLD_TYPES:
+            raise Problem("that kind of world isn't one i know", 400)
+        more = {key: wanted[key] for key in ("hardcore", "structures") if isinstance(wanted.get(key), bool)}
+        return save("world.json", {"do": "new", "name": name, "seed": seed.strip(), "packs": wanted.get("packs") is not False, **({"type": kind} if kind else {}), **more})
     if name not in world_folders():
         raise Problem("that world isn't here any more", 404)
     if do == "use":
@@ -952,6 +957,9 @@ def enter_world(going):
         if os.path.lexists(folder):
             raise Problem("there's something with that name already")
         values["level-seed"] = going["seed"]
+        # What wasn't asked stays the way server.properties says it.
+        values.update({line: going[key] if isinstance(going[key], str) else json.dumps(going[key])
+                       for key, line in (("type", "level-type"), ("hardcore", "hardcore"), ("structures", "generate-structures")) if key in going})
         os.makedirs(folder, mode=0o750)
         if going.get("packs") and os.path.isdir(old):
             shutil.copytree(old, os.path.join(folder, "datapacks"))
@@ -961,6 +969,11 @@ def enter_world(going):
                 shutil.copytree(os.path.join(BASE, "server", name + end), folder + end)
         if not os.path.isdir(folder):
             raise Problem("that world isn't here any more")
+    if going["do"] == "use":  # the server goes by its own settings for this, also in a world that was made the other way
+        said = level(name)
+        hard = (said.get("difficulty_settings") or said).get("hardcore")
+        if hard is not None:
+            values["hardcore"] = json.dumps(bool(hard))
     set_properties(values)
 
 

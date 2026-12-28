@@ -29,13 +29,13 @@ classypanel. To put it on your computer, start with the [guide](BETA.md).
 - Install or update the panel for a server you already have: `sudo bash install.sh`
 - Remove: `sudo bash uninstall.sh`
 - Open: on a new panel, `install.sh` offers to set up Tailscale and ends with the address. Without it, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your own computer, then go to http://localhost:8090
-- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "devices and sign-in" on
+- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "your devices and sign-in" on
   the settings page shows a code to scan, and the phone opens the panel signed in. See reaching it from anywhere below.
 - Or, through a Cloudflare login, at an address you list in `hosts` (installable as an app). See security below.
 - First sign-in: a new install prints a one-time setup code. The panel's first page asks for it, then for the owner's
   password, so nobody who finds the page first can claim it. Once a password is set, the code no longer works.
-- Change the password (this signs every device out): `sudo python3 /opt/classypanel/panel.py set-password`. A password
-  set this way goes before the one chosen on the first page.
+- Change the password (this signs every device out): under "your devices and sign-in" on the settings page. If you forgot it:
+  `sudo python3 /opt/classypanel/panel.py set-password`. The one you set last counts.
 - Panel log: `journalctl -u classypanel`
 - Test: `python3 -m unittest discover tests` (uses fake servers, never the real one)
 - Icon: `python3 icon.py capsule` (or `round`, `last-stroke`, `in-between`) draws the icon files again, then run `install.sh`.
@@ -72,7 +72,7 @@ fixes, the middle one for something new, and the first for a milestone, like a s
 
 ## updates of the panel
 
-The settings page's "updates" offers each new release of classypanel from GitHub, and puts it in with one press.
+The settings page's "panel updates" offers each new release of classypanel from GitHub, and puts it in with one press.
 It checks every 6 hours, or straight away with "check for updates". The games keep running.
 
 - A release is a tag, like `v1.31.0`, signed with the release key. Its message holds the version and the git tree of
@@ -194,7 +194,8 @@ waits for the switch's click.
 ## players
 
 The players page lists everyone in Minecraft's own files: who has played, the whitelist, operators and bans. Changes go
-through the server's console, so it has to be online. Faces come from the skins at Mojang, which `updates.py` asks for at
+through the server's console, so it has to be online. Only the whitelist's switch also works while it's off. Who you take off the whitelist is
+kicked too if it's on, unless they're an operator. Faces come from the skins at Mojang, which `updates.py` asks for at
 most once a day per player. Until one is there, a letter stands in.
 
 Each player has a page. Time played, deaths and distance come from Minecraft's own `stats`, and the first visit from the oldest date in their
@@ -288,7 +289,8 @@ it says so afterwards, and `install.sh` refuses to run until a job is done.
 
 A world is a folder in the server folder, and `level-name` in `server.properties` says which one is played. "New world" and "play on
 this one" wait for "back up, test and restart" like the other changes, in `panel-files/world.json`. Minecraft makes a new world itself
-at its first start in it. A world you remove goes to `panel-files/trash/worlds`, and the one that's played can't be removed. A world that was
+at its first start in it. The form also asks for the kind of world, structures and hardcore, which go in `server.properties` then. Going to another
+world sets `hardcore` to what that world is. A world you remove goes to `panel-files/trash/worlds`, and the one that's played can't be removed. A world that was
 played on a newer Minecraft can't be picked. Datapacks belong to a world, so changes to those and another world don't go in together.
 A backup holds the whole server folder, so the other worlds are in it too.
 
@@ -296,7 +298,9 @@ A backup holds the whole server folder, so the other worlds are in it too.
 
 `settings.js` draws the settings of every game, with the search, the list of what's changed and the text files. What there is to set is in
 `minecraft.js`: everything in `server.properties` and every game rule, by subject, with how the game normally comes. The game keeps its rules in the
-world, so they show and change while it runs, right away. What a mod or a newer Minecraft adds to the file is under "other". The ports, the server's
+world, so they show and change while it runs, right away. What a mod or a newer Minecraft adds to the file is under "other".
+If you change the link of the resource pack, the panel fills in its `resource-pack-sha1` when the link always gives the same file (Modrinth and
+mc-packs), and empties it for any other link. Its message is plain text on the page, and Minecraft's json in the file. The ports, the server's
 address and `level-name` are only in the text.
 
 ### datapacks from Vanilla Tweaks

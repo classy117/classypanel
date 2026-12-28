@@ -32,7 +32,7 @@
     for (const id of ['minecraft', 'zomboid']) {
       const { state, players, people, events, history, things } = all[id];
       servers[id] = { id, state, list: players, people, events: events.events, history, things, told: [], status: 'online', since: now - state.uptime * 1000, lines: state.log.lines,
-        here: [...state.players.names], max: state.players.max, memory: state.memory.used, job: null, waits: null, plan: null, unapplied: [], locked: id === 'zomboid' ? [] : ['difficulty', 'gamemode'] };
+        here: [...state.players.names], max: state.players.max, memory: state.memory.used, job: null, waits: null, plan: null, unapplied: [] };
     }
     for (const server of Object.values(servers)) live(server);
   });
@@ -52,7 +52,7 @@
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
       memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(PC) - 1, total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
-      log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, locked: server.locked, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
+      log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       disk: { ...s.disk, worlds: 9.4e9, backups: Object.values(servers).reduce((all, one) => all + one.state.backups.items.reduce((sum, b) => sum + b.size, 0), 0) },
       job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
   }
@@ -535,6 +535,7 @@
       if (what === 'setup') return { open: false };
       if (what === 'helpers') return access(body || {});
       if (what === 'door') return door(body || {});
+      if (what === 'password') refuse(NOT_HERE, 403);
       if (body && body.do && !['status', 'list'].includes(body.do)) refuse(NOT_HERE, 403);
       return QUIET[what] || refuse('not found', 404);
     }
@@ -554,7 +555,6 @@
     if (what === 'rule') { fillSettings(); rules[body.rule] = body.value; return {}; }
     if (what === 'player') return { reply: player(server, body) };
     if (what === 'command') return { reply: command(server, body.command) };
-    if (what === 'lock') { server.locked = [...server.locked.filter((key) => key !== body.key), ...(body.on ? [body.key] : [])]; return { locked: server.locked }; }
     if (what === 'whenempty') { server.waits = body.on ? { since: null, wait: server.state.empty_wait } : null; return {}; }
     if (what === 'memory') { if (body.op === 'look') return space(); server.gb = body.gb; return { ok: true, gb: body.gb, room: space() }; }
     if (what === 'times') { backups.hours = [...body.hours].sort((a, b) => a - b); return { ok: true, hours: backups.hours }; }

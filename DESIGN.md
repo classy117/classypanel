@@ -48,11 +48,16 @@ Before something ships:
 - One list of sections on the left, one section on the right. On a phone, each is a page of its own. Never deeper than that.
 - "the basics" comes first: about ten settings that most people change. They're in their own section as well.
 - Sections that several games have keep their name and order: joining, players, *what the game is about* (creatures, zombies), world, loot, chat,
-  operators or admins, safety, under the hood.
+  operators or admins, security (anti-cheat), advanced.
 - In a section, what most people change is at the top. What few people need folds behind "show 5 more".
-- Every setting the game has is there. What has no name yet, or is from a mod, is in "other".
+- A setting has to be worth its place. What only an expert needs is under "edit as text" (`MINECRAFT_SPARE`, `ZOMBOID_SPARE`). It comes on the page by
+  itself once it's not normal. What has no name yet, or is from a mod, is in "other".
+- A setting is in one place, where it works. The whitelist is on the players page, so the settings have a line that leads there. What only counts for a new
+  world is in the form that makes one.
+- On always means on: "fire spreads" and not "stop fire from spreading". If the game has it the other way around, the page turns it (`flip`).
+- Times are in seconds, minutes or hours, also when the game counts in ticks or milliseconds (`per`).
 - A name makes sense without its neighbors, because the search shows it on its own: "id of the resource pack", not "its id".
-- The line under it says what it does, or what off or 0 means. It only says what's normal if the control doesn't show that.
+- The line under it says what it does, or what off or 0 means. What's normal is only there once it's something else.
 - "settings changed" floats above the list in orange, and unfolds. It's a look at the settings, not a section of them.
 - What belongs to a line unfolds under it, with an arrow. A window is only for a question, or for something that needs all your attention.
 - "edit as text" is a small link at the bottom, for who's used to the files.

@@ -29,6 +29,7 @@ import unittest
 import unittest.mock
 import urllib.parse
 import urllib.request
+import uuid
 import zipfile
 import zlib
 from urllib.parse import quote, urlencode
@@ -644,17 +645,32 @@ class PanelTest(unittest.TestCase):
         self.assertFalse(self.ask("/api/state?server=zomboid")[1]["installed"])
         self.assertEqual(set(s["disk"]), {"used", "total", "free"})  # nothing here can say what fills it
 
-    def test_locked_settings(self):
-        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": False})[0], 401)
+    def test_changing_the_password(self):
+        change = lambda old, new: self.ask("/api/password", {"old": old, "new": new})[0]  # noqa: E731
+        self.assertEqual(change("correct horse", "battery staple"), 401)
         self.sign_in()
-        self.assertEqual(self.ask("/api/state")[1]["locked"], ["difficulty", "gamemode"])
-        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": False}), (200, {"locked": ["difficulty"]}))
-        self.assertEqual(self.ask("/api/state")[1]["locked"], ["difficulty"])
-        with open(os.path.join(self.dir, "locks.json")) as f:
-            self.assertEqual(json.load(f), {"minecraft": {"gamemode": False}})  # it's still there after the panel restarts
-        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "gamemode", "on": True})[1]["locked"], ["difficulty", "gamemode"])
-        for bad in ({"key": "motd", "on": True}, {"key": ["gamemode"], "on": True}, {"key": "gamemode", "on": "yes"}, {}):
-            self.assertEqual(self.ask("/api/minecraft/lock", bad)[0], 400, bad)
+        phone = self.cookie
+        self.sign_in()
+        self.assertEqual([change("wrong", "battery staple"), change("correct horse", "short"), change("correct horse", "x" * 201)], [403, 400, 400])
+        self.assertEqual(change("correct horse", "battery staple"), 200)
+        self.assertEqual(self.ask("/api/state")[0], 401)  # the cookie from before
+        self.cookie = self.headers["Set-Cookie"].split(";")[0] if self.headers.get("Set-Cookie") else ""
+        self.cookie = phone
+        self.assertEqual(self.ask("/api/state")[0], 401)
+        login = lambda password: (setattr(self, "cookie", ""), self.ask("/api/login", {"password": password})[0])[1]  # noqa: E731
+        self.assertEqual((login("correct horse"), login("battery staple")), (403, 200))
+        self.assertEqual(os.stat(os.path.join(self.dir, "owner-password")).st_mode & 0o777, 0o600)
+        self.stop()
+        self.launch()
+        self.assertEqual(login("battery staple"), 200)
+        # One that's set in the terminal after that, for who forgot it, counts again.
+        salt = b"1" * 16
+        self.put("password", f"{salt.hex()} {panel.hash_password('from the terminal', salt).hex()}")
+        self.assertEqual((login("battery staple"), login("from the terminal")), (403, 200))
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        for _ in range(5):
+            change("guess", "battery staple")
+        self.assertEqual(change("from the terminal", "battery staple"), 429)
 
     def test_game_rules(self):
         self.assertEqual(self.ask("/api/minecraft/rules", {})[0], 401)
@@ -1151,10 +1167,9 @@ esac""")
                 pass
 
     def test_a_full_disk_does_not_keep_you_out(self):
-        for name in ("sessions.json.new", "locks.json.new"):
+        for name in ("sessions.json.new", "known.json.new"):
             os.mkdir(os.path.join(self.dir, name))  # so nothing can be written there
         self.sign_in()
-        self.assertEqual(self.ask("/api/minecraft/lock", {"key": "difficulty", "on": False}), (200, {"locked": ["gamemode"]}))
         self.assertEqual(self.ask("/api/state")[0], 200)
 
     def test_patch_notes(self):
@@ -1424,6 +1439,59 @@ class FilesTest(PanelTest):
         self.assertEqual(self.do("restore", kind="worlds", id=thrown[0]["id"])[0], 200)
         self.assertEqual(names(), [("myworld", True), ("Sky Islands", False)])
         self.assertEqual(self.do("world", do="use", name="nothing")[0], 404)
+
+    def test_a_new_world_of_another_kind(self):
+        for bad in ({"type": "debug"}, {"type": 3}):
+            self.assertEqual(self.do("world", do="new", name="Flat", **bad)[0], 400)
+        self.do("world", do="new", name="Flat", type="minecraft:flat", hardcore=True, structures=False)
+        self.apply()
+        said = self.file("server.properties")
+        for line in ("level-type=minecraft\\:flat\n", "hardcore=true\n", "generate-structures=false\n", "level-name=Flat\n"):
+            self.assertIn(line, said)
+        # Back in the world you had, it isn't hardcore any more
+        root = lambda hard: gzip.compress(b"\x0a\0\0\x0a\0\4Data" + b"\1\0\x08hardcore" + bytes([hard]) + b"\0\0")  # noqa: E731
+        self.file("myworld/level.dat", root(0))
+        self.file("Flat/level.dat", root(1))
+        for name, hard in (("myworld", "false"), ("Flat", "true")):
+            self.do("world", do="use", name=name)
+            self.apply()
+            self.assertIn(f"hardcore={hard}\n", self.file("server.properties"))
+        # What isn't said stays the way it was
+        self.do("world", do="new", name="Next")
+        self.apply()
+        self.assertIn("level-type=minecraft\\:flat\n", self.file("server.properties"))
+
+    def test_the_whitelist_while_it_is_off(self):
+        self.put("active", "inactive")
+        self.game.commands.clear()
+        for what, line in (("whitelist-on", "white-list=true"), ("whitelist-off", "white-list=false")):
+            self.assertEqual(self.ask("/api/minecraft/player", {"do": what})[0], 200)
+            said = self.file("server.properties")
+            self.assertEqual((said.count("white-list="), said.count(line), "rcon.password=SECRET" in said), (1, 1, True))
+        self.assertEqual(self.game.commands, [])
+        self.put("active", "active")
+        self.assertEqual(self.ask("/api/minecraft/player", {"do": "whitelist-on"})[0], 200)
+        self.assertEqual(self.game.commands[-1], "whitelist on")
+
+    def test_off_the_whitelist_is_out(self):
+        off = lambda: (self.game.commands.clear(), self.assertEqual(self.ask("/api/minecraft/player", {"do": "disallow", "name": "Some_1"})[0], 200), list(self.game.commands))[2]  # noqa: E731
+        self.assertEqual(off(), ["whitelist remove Some_1"])  # the whitelist is off, so they can stay
+        self.file("server.properties", "white-list=true\n")
+        self.file("whitelist.json", json.dumps([{"uuid": str(uuid.UUID("a" * 32)), "name": "Some_1"}]))
+        self.assertEqual(off(), ["whitelist remove Some_1", "kick Some_1"])
+        self.file("ops.json", json.dumps([{"uuid": str(uuid.UUID("a" * 32)), "name": "Some_1", "level": 4}]))
+        self.assertEqual(off(), ["whitelist remove Some_1"])  # an operator can always join
+
+    def test_another_resource_pack_has_another_sha1(self):
+        self.file("server.properties", "resource-pack=http\\://x/old.zip\nresource-pack-sha1=" + "a" * 40 + "\n")
+        def write(change):
+            _, opened = self.do("read", path="server.properties")
+            self.assertEqual(self.do("write", path="server.properties", text=change(opened["text"]), mark=opened["mark"])[0], 200)
+            return self.file("server.properties")
+        self.assertIn("resource-pack-sha1=" + "a" * 40, write(lambda text: text + "motd=new\n"))
+        self.assertIn("resource-pack-sha1=\n", write(lambda text: text.replace("old.zip", "new.zip")))
+        both = write(lambda text: text.replace("new.zip", "own.zip").replace("sha1=", "sha1=" + "b" * 40))
+        self.assertIn("resource-pack-sha1=" + "b" * 40, both)  # someone who fills in both knows it themselves
 
     def test_console_password_stays_hidden(self):
         _, opened = self.do("read", path="server.properties")
@@ -1915,6 +1983,8 @@ class UpdatesTest(FilesTest):
                     return self.answer({"id": self.path[9:], "project_type": "mod" if self.path.endswith("late") else "resourcepack"})
                 if self.path.startswith("/project/looks/"):
                     return self.answer([])
+                if self.path == "/version/Pack1":
+                    return self.answer({"files": [{"url": f"{test.web}/cdn/data/Look/versions/Pack1/Nice%20pack.zip", "hashes": {"sha1": "c" * 40}}]})
                 if self.path == "/version/exact":
                     return self.answer(version("X1", "late", "7", "2026-01-01", data=test.new, games=("26.3",), loaders=["fabric"]))
                 if self.path.startswith("/project/fabric-api/"):
@@ -2292,6 +2362,15 @@ esac""")
         self.assertIn("back how it was", self.finish()["error"])
         self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
         self.assertEqual(self.do("extras")[1]["pending"], [])
+
+    def test_the_sha1_of_a_resource_pack(self):
+        self.file("server.properties", "motd=hi\n")
+        for link, sha1 in ((f"{self.web}/cdn/data/Look/versions/Pack1/Nice%20pack.zip", "c" * 40), ("https://download.mc-packs.net/pack/" + "d" * 40 + ".zip", "d" * 40),
+                           ("https://example.com/pack.zip", ""), (f"{self.web}/cdn/data/Look/versions/Gone/pack.zip", ""), ("", "")):
+            _, opened = self.do("read", path="server.properties")
+            text = "motd=hi\nresource-pack=" + link.replace(":", "\\:") + "\n" + "".join(line + "\n" for line in opened["text"].splitlines() if "sha1" in line)
+            self.assertEqual(self.do("write", path="server.properties", text=text, mark=opened["mark"])[0], 200)
+            self.assertEqual(panel.settings_in(self.file("server.properties")).get("resource-pack-sha1", ""), sha1, link)
 
 
 class UpgradeTest(UpdatesTest):
@@ -3602,6 +3681,8 @@ class ZomboidSettingsTest(unittest.TestCase):
         self.assertEqual([act(do, "Boss Lady") for do in ("allow", "op", "deop", "kick", "ban", "unban", "disallow")], [200] * 7)
         self.assertEqual(self.game.commands, ['adduser "Boss Lady"', 'setaccesslevel "Boss Lady" admin', 'setaccesslevel "Boss Lady" user', 'kickuser "Boss Lady"', 'banuser "Boss Lady"',
                                               'unbanuser "Boss Lady"', 'removeuserfromwhitelist "Boss Lady"'])
+        self.assertEqual(act("disallow", "Zo\u00eb"), 200)
+        self.assertEqual(self.game.commands[-2:], ['removeuserfromwhitelist "Zo\u00eb"', 'kickuser "Zo\u00eb"'])  # the one before runs the server, so they stay
         self.game.commands.clear()
         self.assertEqual({act("allow", bad) for bad in ('a" "b', "@a", "x", " a b", "a\nb", "a.b", "a" * 51, None, ["ab"])}, {400})
         self.assertEqual(self.game.commands, [])
@@ -4132,12 +4213,6 @@ case "$*" in *"stop minecraft.service"*) echo inactive > "$FAKE/active";; *"star
         self.assertEqual(self.do(op="mode", to="plain")[0], 403)
         self.assertEqual(self.update(op="add", ids=[self.LAMP])[0], 403)
         self.assertEqual(self.ask(f"/api/zomboid/picture?id={self.LAMP}")[0], 403)
-        self.assertEqual(self.ask("/api/zomboid/lock", {"key": "Zombies", "on": False})[0], 403)
-
-    def test_its_own_locks(self):
-        self.assertEqual(self.ask("/api/state")[1]["locked"], ["Zombies", "ZombieLore.Speed"])
-        self.assertEqual(self.ask("/api/zomboid/lock", {"key": "Zombies", "on": False}), (200, {"locked": ["ZombieLore.Speed"]}))
-        self.assertEqual(self.ask("/api/zomboid/lock", {"key": "difficulty", "on": False})[0], 400)
 
 
 for _name in ("launch", "stop", "put", "calls", "ask", "sign_in"):
@@ -4828,6 +4903,13 @@ class FirstRunTest(unittest.TestCase):
         self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})[0], 429)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "owner-password")))
         self.assertEqual(self.ask("/api/setup"), (200, {"open": True}))
+
+    def test_changing_it_here_after_that(self):
+        self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.ask("/api/password", {"old": "a long new password", "new": "an even longer one"})[0], 200)
+        self.cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.ask("/api/state")[0], 200)
 
     def test_a_password_set_in_the_terminal_goes_first(self):
         salt = b"0" * 16
@@ -5536,7 +5618,7 @@ class HelpersTest(unittest.TestCase):
         for path in ("/api/minecraft/command", "/api/minecraft/player", "/api/minecraft/restart", "/api/minecraft/start"):
             self.assertNotEqual(self.as_(helper, path, {"command": "list", "do": "kick", "name": "x"})[0], 403, path)
         for path in ("/api/minecraft/backup", "/api/minecraft/restore", "/api/minecraft/delete", "/api/minecraft/apply",
-                     "/api/minecraft/rule", "/api/minecraft/event", "/api/minecraft/lock", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
+                     "/api/minecraft/rule", "/api/minecraft/event", "/api/password", "/api/minecraft/times", "/api/minecraft/files", "/api/minecraft/updates",
                      "/api/notifications", "/api/helpers", "/api/minecraft/far"):
             status, answer = self.as_(helper, path, {"do": "list", "op": "read"})
             self.assertEqual(status, 403, path)

@@ -7,6 +7,7 @@
   const later = (seconds, work) => setTimeout(work, seconds * 1000), pick = (list) => list[Math.floor(Math.random() * list.length)];
   const refuse = (error, status = 409) => { throw Object.assign(new Error(error), { status }); };
   const NOT_HERE = 'this is a demo, so that isn\'t in here. everything else you press works, and nothing can break.';
+  window.classypanelDemo = true;  // so pcs.js stays out of the way
   const OWNER = { id: '', name: 'owner', role: 'owner', console: true };
   const servers = {};
   let tabs, allTabs, helpers;

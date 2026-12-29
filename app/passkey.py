@@ -65,13 +65,15 @@ def spend(value, purpose):
         used[raw] = until
 
 
-def said(raw, kind, origin):
-    """What the browser says it was asked, checked: the right kind of question, on the panel's own page. Gives the challenge."""
+def said(raw, kind, origin, app=""):
+    """What the browser says it was asked, checked: the right kind of question, on the panel's own page. Gives the challenge.
+    With app, the panel is shown inside that phone app, and then the browser says so. It may only be inside that one."""
     try:
         client = json.loads(raw)
     except ValueError:
         client = None
-    if not isinstance(client, dict) or client.get("type") != kind or client.get("origin") != origin or client.get("crossOrigin"):
+    if not isinstance(client, dict) or client.get("type") != kind or client.get("origin") != origin \
+            or client.get("crossOrigin") and not app or client.get("topOrigin", app) != app:
         raise Refused("that passkey is for another address")
     return client.get("challenge")
 
@@ -103,12 +105,12 @@ def load_key(der):
     raise Refused("this panel can't use that kind of passkey")
 
 
-def new(answer, purpose, host, origin):
+def new(answer, purpose, host, origin, app=""):
     """A new passkey, from what the browser gave: what to keep of it. Whose it is, the invite says.
 
     The browser takes the public key out of the device's answer itself (getPublicKey), so nothing here reads CBOR. Lying
     about the key only gets someone a passkey that doesn't work, or that's theirs anyway."""
-    wanted = said(data(answer.get("client")), "webauthn.create", origin)
+    wanted = said(data(answer.get("client")), "webauthn.create", origin, app)
     auth = data(answer.get("auth"))
     flags, count = look(auth, host)
     if not flags & NEW_KEY or len(auth) < 55:
@@ -123,13 +125,13 @@ def new(answer, purpose, host, origin):
     return {"id": text(ident), "key": text(der), "count": count}
 
 
-def check(answer, kept, purpose, host, origin):
+def check(answer, kept, purpose, host, origin, app=""):
     """Signs in with a passkey that's kept. Gives its new count, or raises Refused."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
     client, auth, signature = data(answer.get("client")), data(answer.get("auth")), data(answer.get("signature"), 1024)
-    wanted = said(client, "webauthn.get", origin)
+    wanted = said(client, "webauthn.get", origin, app)
     _, count = look(auth, host)
     key, signed = load_key(data(kept["key"], 1000)), auth + hashlib.sha256(client).digest()
     try:

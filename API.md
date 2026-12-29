@@ -11,6 +11,8 @@ number, so ignore what you don't know. It goes up when something here stops work
 - Every `POST` needs the header `X-Classypanel: 1`, and a JSON object as its body (`{}` when there's nothing to say).
 - When something doesn't work you get a status of 400 or higher, with `{"error": "..."}` in words that can be shown to a person.
   401 means: sign in again.
+- The panel's own page also sends `X-Classypanel-App: https://...` when another panel's phone app shows it (`/?app=https://...`). A sign-in
+  made with that header has cookies of its own, which only work together with the same header. Other apps don't need it.
 - `ID` is a server's `id` from `/api/about`. Only offer what's in that server's `can`.
 - `me` in `/api/about` and the state says who is signed in: `role` is owner, moderator or viewer. A helper signs in
   with `{"name", "password"}`. A moderator may only use command, rules, player, cancel, whenempty, start, restart, stop and

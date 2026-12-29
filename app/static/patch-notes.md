@@ -1,5 +1,11 @@
 # Patch notes
 
+## 2.8.0: One app for every pc (2026-12-28)
+- Added: the phone app can show your other pcs too, and the panels of friends who invited you. Press the name at the top, then "add another pc", and paste an address or an invite. After that you switch with one press. Both panels need 2.8.0 or newer.
+- Added: a light next to each pc says if it's online. You can rename them, drag them into order and take them off the list.
+- Changed: on a phone, that menu is always there, also with one pc. The version and "sign out" are at the bottom of it, so "sign out" isn't in settings any more. It only signs you out of the pc you're looking at.
+- Changed: the servers icon at the top right gets a circle while its menu is open, like search and filter.
+
 ## 2.7.0: Any version, any mods (2026-12-28)
 - Added: a new world can be on any version of minecraft, back to 1.7.2. It gets its own mods and settings and the right java, and the world you have keeps its own. You can switch between them any time.
 - Added: modpacks, in a section of their own. You see which one is enabled, and press "enable" or "disable" to change that. Each has its own world, so they can't clash with each other or with your mods, and your own world and mods wait for you.

@@ -791,6 +791,27 @@
   <div id="whyBox" hidden><label for="why">tell players why (optional)</label><div id="whys" class="actions"><button type="button" class="btn small" data-why="Updating server…" aria-pressed="false">update</button><button type="button" class="btn small" data-why="Configuring server files…" aria-pressed="false">settings</button><button type="button" class="btn small" data-why="Performing server maintenance…" aria-pressed="false">maintenance</button></div><input id="why" placeholder="or type your own" autocomplete="off" enterkeyhint="done" maxlength="100"></div>
   <div class="actions"><button id="confirmYes" class="btn solid"></button><button id="confirmLater" class="btn" hidden></button><button id="confirmNo" class="btn">cancel</button></div>
 </dialog>
+<!-- on a phone: which pc this is, and the menu with the others: see pcs.js -->
+<div id="pcTop" hidden><button id="pcLine" class="plain" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pcBox"><span id="pcDot" class="dot wait"></span><span id="pcName"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button></div>
+<div id="pcs" hidden>
+  <div id="pcAway" hidden><h2 id="pcAwayName"></h2><p id="pcAwayWhy" role="alert"></p><div class="actions"><button id="pcAgain" class="btn solid" type="button">try again</button><button id="pcAlone" class="btn" type="button">open it in the browser</button></div></div>
+</div>
+<div id="pcBox" class="menu glass" role="dialog" aria-label="Your pcs" tabindex="-1" hidden>
+  <div id="pcList"></div>
+  <span id="pcSays" role="status"></span>
+  <div id="pcMore"><button id="pcMoreGo" class="plain choice" type="button">add another pc</button></div>
+  <div id="pcEnd"><span id="pcVersion"></span><button id="pcOut" class="plain" type="button" hidden>sign out</button></div>
+</div>
+<dialog id="pcAdd" class="glass" aria-labelledby="pcAddTitle">
+  <h2 id="pcAddTitle">add another pc</h2>
+  <form id="pcForm">
+    <p>paste the address of its panel, an invite from a friend, or a link from "your devices and sign-in" in its settings, which signs you in right away.</p>
+    <label for="pcAddress">address or link</label>
+    <input id="pcAddress" inputmode="url" placeholder="https://homebase.example.ts.net" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="400" enterkeyhint="go">
+    <p id="pcWhy" role="alert"></p>
+    <div class="actions"><button id="pcConnect" class="btn solid" type="submit">connect</button><button id="pcCancel" class="btn" type="button">cancel</button></div>
+  </form>
+</dialog>
 <div id="drop" class="drop" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg><b id="dropTitle"></b><span id="dropText" role="status"></span></div></div>
 <div id="menu" class="menu glass" role="menu" hidden></div>
 <div id="problem" class="notice glass" role="alert" hidden><span id="problemText"></span><button id="problemClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
@@ -803,5 +824,6 @@
 <script src="/commands.js"></script>
 <script src="/suggest.js"></script>
 <script src="/logo.js"></script>
+<script src="/pcs.js"></script>
 </body>
 </html>

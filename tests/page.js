@@ -1,7 +1,7 @@
 'use strict';
 // Opens the real page in a made-up browser, to see that it starts, and that the console's suggestions do what they should.
 // It knows nothing about looks: no sizes, no styles. Run with: node tests/page.js   (test_panel.py does too, if node is there)
-// With "iphone" or "android" after it, it's a phone, and the haptics are tried too.
+// With "iphone" or "android" after it, it's a phone, and the haptics are tried too. With "app", it's one with more pcs.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 // The console's lists aren't shipped: python3 app/lists.py make 26.4 tests/lists makes them from Mojang's server, once.
 const STATIC = path.join(__dirname, '../app/static/'), LISTS = path.join(__dirname, 'lists/');
@@ -43,7 +43,7 @@ class Node extends Target {
   append(...nodes) { for (let n of nodes) { if (!(n instanceof Node)) { const t = new Node('#text'); t.data = String(n); n = t; } n.remove(); n.parentNode = this; this.childNodes.push(n); } }
   remove() { if (this.parentNode) { const all = this.parentNode.childNodes; all.splice(all.indexOf(this), 1); this.parentNode = null; } }
   replaceChildren(...nodes) { for (const n of [...this.childNodes]) n.remove(); this.data = ''; this.append(...nodes); }
-  put(where, nodes) { const parent = this.parentNode, at = parent.childNodes.indexOf(this) + where; const held = parent.childNodes.splice(at); parent.append(...nodes); parent.childNodes.push(...held); }
+  put(where, nodes) { for (const n of nodes) if (n !== this && n instanceof Node) n.remove(); const parent = this.parentNode, at = parent.childNodes.indexOf(this) + where; const held = parent.childNodes.splice(at); parent.append(...nodes); parent.childNodes.push(...held); }
   after(...nodes) { this.put(1, nodes); } before(...nodes) { this.put(0, nodes); } replaceWith(...nodes) { this.put(0, nodes); this.remove(); }
   contains(node) { for (; node; node = node.parentNode) if (node === this) return true; return false; }
   matches(selector) { return selector.split(',').some((one) => {
@@ -63,18 +63,18 @@ class Node extends Target {
   focus() { const old = document.activeElement; if (old === this || this.disabled) return; document.activeElement = this; if (old) old.fire('blur', { bubbles: false }); this.fire('focus', { bubbles: false }); }
   blur() { if (document.activeElement === this) { document.activeElement = document.body; this.fire('blur', { bubbles: false }); } }
   click() { if (!this.disabled) this.fire('click'); }
-  setSelectionRange(a) { this.selectionStart = a; } scrollIntoView() {} scrollTo() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
+  setSelectionRange(a) { this.selectionStart = a; } select() {} scrollIntoView() {} scrollTo() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
   requestSubmit() { this.fire('submit'); } getContext() { return this.pen ||= new Proxy({}, PEN); }
 }
 for (const [name, key] of Object.entries({ id: 'id', className: 'class', role: 'role', title: 'title', type: 'type', htmlFor: 'for', src: 'src', href: 'href' })) Object.defineProperty(Node.prototype, name, { get() { return this.attributes[key] || ''; }, set(v) { this.attributes[key] = String(v); } });
 for (const name of ['hidden', 'disabled', 'checked', 'open', 'inert']) Object.defineProperty(Node.prototype, name, { get() { return name in this.attributes; }, set(v) { if (v) this.attributes[name] = ''; else delete this.attributes[name]; } });
 
-const phone = process.argv[2], buzzes = [];
+const inPhoneApp = process.argv[2] === 'app', phone = inPhoneApp ? '' : process.argv[2], buzzes = [];
 if (phone === 'iphone') Node.prototype.switch = false;
 const window = globalThis, document = new Node('document');
-Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, fire: Target.prototype.fire, scrollTo() {}, scrollBy() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
-  MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, back() {}, pushState() {} } });
-window.window = window;
+Object.assign(window, { document, heard: {}, addEventListener: Target.prototype.addEventListener, removeEventListener() {}, fire: Target.prototype.fire, scrollTo() {}, scrollBy() {}, scrollY: 0, innerHeight: 800, innerWidth: 1200, Node, Option: function (label, value) { const n = new Node('option'); n.textContent = label; n.value = value; return n; }, Image: class {},
+  MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, matchMedia: (what) => ({ matches: Boolean(phone || inPhoneApp) && what.includes('coarse'), addEventListener() {} }), File: class {}, location: { hostname: 'x', origin: 'https://x.example', search: '', hash: '', pathname: '/', reload() {} }, history: { replaceState() {}, back() {}, pushState() {} } });
+window.window = window.parent = window;
 let frames = 1;
 window.requestAnimationFrame ||= (work) => setTimeout(() => work(1e6 + 50 * frames++), 5);  // time goes by faster here
 window.cancelAnimationFrame ||= clearTimeout;
@@ -143,12 +143,66 @@ process.on('unhandledRejection', (error) => broken.push(error));
 const settle = () => new Promise((done) => setTimeout(done, 20));
 const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await settle(); };  // for a busy computer
 
+// Another pc's page can't really load here, so it's played by hand. What browsers do with it was tried with real ones.
+async function morePcs($) {
+  const MAPLE = 'https://maple.example.net:8443', rows = () => $('pcList').children.map((line) => line.querySelector('b').textContent), says = () => $('pcList').querySelectorAll('small').map((one) => one.children[1].textContent);
+  const frames = (name) => document.querySelectorAll('iframe').filter((one) => one.src.includes(name)), said = [];
+  const from = (one, origin, data) => { one.contentWindow ||= { postMessage: (what, to) => said.push([what.classypanel, what.resting, to]) }; window.fire('message', { source: one.contentWindow, origin, data }); };
+  assert.deepEqual([$('pcTop').hidden, $('pcName').textContent, $('pcOut').hidden, $('pcList').querySelector('.grip').hidden, $('pcList').querySelector('.away').hidden], [false, 'homebase', false, true, true], 'one pc: the line is there, with nothing to move or remove');
+  const add = async (text) => { $('pcMoreGo').onclick(); $('pcAddress').value = text; const done = $('pcForm').onsubmit(new Event('submit')); await settle(); return done; };
+  for (const [text, why] of [['', /first/], ['maple', /doesn't look like/], ['http://maple.example.net', /isn't private/], ['ftp://maple.example.net', /doesn't look like/], ['https://me:pw@maple.example.net', /doesn't look like/], ['https://x.example/a', /belongs to/]]) { await add(text); assert.match($('pcWhy').textContent, why, text); }
+  const adding = add(MAPLE + '/some/page#join=ABCD-EFGH-JKMN');
+  await until(() => frames('/here.html').length);
+  assert.equal(frames('/here.html')[0].src, MAPLE + '/here.html?app=https%3A%2F%2Fx.example');
+  from(frames('/here.html')[0], 'https://evil.example', { classypanel: 'here', name: 'evil' });
+  await settle();
+  assert.equal($('pcName').textContent, 'homebase', 'only that address can answer');
+  from(frames('/here.html')[0], MAPLE, { classypanel: 'here', name: 'maple\'s pc' });
+  await adding;
+  const other = frames('/?app=')[0];
+  assert.equal(other.src, MAPLE + '/?app=https%3A%2F%2Fx.example#join=ABCD-EFGH-JKMN');
+  assert.ok(!JSON.stringify([localStorage.getItem('pcs'), localStorage.getItem('pc')]).includes('ABCD'), 'the key isn\'t kept');
+  assert.deepEqual([$('pcName').textContent, $('pcDot').className, $('pcAddress').value, resting, $('panel').inert], ['maple\'s pc', 'dot wait', '', true, true]);
+  const before = asked.length; await refresh(); assert.equal(asked.length, before, 'its own page rests meanwhile');
+  from(other, MAPLE, { classypanel: 'hello', name: 'maple\'s pc' });
+  assert.deepEqual([$('pcDot').className, other.classList.contains('ready'), said.at(-1)], ['dot on', true, ['app', false, MAPLE]]);
+  from(other, MAPLE, { classypanel: 'light', light: 'off' }); assert.equal($('pcDot').className, 'dot bad');
+  from(other, 'https://evil.example', { classypanel: 'light', light: 'on' }); assert.equal($('pcDot').className, 'dot bad');
+  from(other, MAPLE, { classypanel: 'light', light: 'on' });
+  $('pcLine').onclick(); await settle();
+  assert.deepEqual([rows(), says()], [['homebase', 'maple\'s pc'], ['online', 'online']]);
+  const [mine, hers] = $('pcList').children;
+  assert.deepEqual([$('pcVersion').textContent, $('pcOut').hidden], ['app 1', true], 'nobody is known to be signed in there yet');
+  from(other, MAPLE, { classypanel: 'light', light: 'on', signed: true }); assert.equal($('pcOut').hidden, false);
+  $('pcOut').onclick(); assert.deepEqual([said.at(-1)[0], $('pcBox').hidden, $('login').hidden], ['sign out', true, true], 'only of that pc');
+  from(other, MAPLE, { classypanel: 'light', signed: false }); assert.deepEqual([$('pcOut').hidden, $('pcDot').className], [true, 'dot on']);
+  $('pcLine').onclick(); await settle();
+  assert.deepEqual([mine.querySelector('.away').hidden, hers.querySelector('.away').hidden], [true, false], 'the app belongs to its own panel');
+  hers.querySelector('.pencil').onclick(); hers.querySelector('input').value = 'next door'; hers.querySelector('form').onsubmit(new Event('submit')); assert.deepEqual([rows(), $('pcName').textContent], [['homebase', 'next door'], 'next door']);
+  hers.querySelector('.pencil').onclick(); hers.querySelector('input').value = ' '; hers.querySelector('form').onsubmit(new Event('submit')); assert.deepEqual(rows(), ['homebase', 'maple\'s pc'], 'its own name again');
+  hers.querySelector('.grip').onkeydown(new Event('keydown', { key: 'ArrowUp' })); assert.deepEqual([rows(), JSON.parse(localStorage.getItem('pcs')).map((pc) => pc.at)], [['maple\'s pc', 'homebase'], [MAPLE, 'https://x.example']]);
+  mine.querySelector('.go').onclick(); await settle();
+  assert.deepEqual([$('pcs').hidden, resting, $('panel').inert, asked.length > before, said.at(-1), $('pcBox').hidden, localStorage.getItem('pc')], [true, false, false, true, ['app', true, MAPLE], true, null]);
+  phoneApp.mine(); assert.equal($('pcs').hidden, true);
+  hers.querySelector('.go').onclick(); assert.deepEqual([frames('/?app=')[0] === other, localStorage.getItem('pc')], [true, MAPLE], 'it was still there');
+  from(other, MAPLE, { classypanel: 'stuck', why: 'forgets' });
+  assert.deepEqual([$('pcAway').hidden, /can't stay open/.test($('pcAwayName').textContent), frames('/?app=').length], [false, true, 0]);
+  $('pcLine').onclick(); const x = hers.querySelector('.away'); x.onclick(); assert.deepEqual([x.textContent, rows().length], ['remove', 2]); x.onclick(); await settle();
+  const last = frames('/here.html').at(-1); from(last, MAPLE, { classypanel: 'here', name: '' });
+  assert.equal(said.at(-1)[0], 'sign out');
+  from(last, MAPLE, { classypanel: 'signed out' });
+  assert.deepEqual([$('pcTop').hidden, $('pcs').hidden, resting, JSON.parse(localStorage.getItem('pcs')).length, last.isConnected], [false, true, false, 1, false]);
+  $('pcLine').onclick(); $('pcOut').onclick(); await settle(); assert.deepEqual([asked.at(-1)[0] === 'setup' || asked.some(([end]) => end === 'logout'), $('login').hidden, $('pcTop').hidden], [true, false, true], 'signed out, with nothing left in the menu');
+}
+
 (async () => {
   for (const [, name] of text('index.html').matchAll(/<script src="\/([\w.]+)"/g)) vm.runInThisContext(text(name), { filename: name });
   await settle();
   const $ = document.getElementById, box = $('command'), shown = () => ($('hints').hidden ? null : $('hints').children.map((row) => row.children[0].textContent));
   assert.equal($('panel').hidden, false, 'the page opens');
   assert.match($('log').textContent, /hello/);
+  if (inPhoneApp) { await morePcs($); assert.deepEqual(broken, []); console.log('ok'); process.exit(0); }
+  assert.equal($('pcTop').hidden, !phone, 'on a computer, sign out is in the bar at the top');
   const type = (value) => { box.focus(); box.value = value; box.selectionStart = value.length; box.fire('input'); };
   const key = (name, more) => box.fire('keydown', { key: name, ...more });
 

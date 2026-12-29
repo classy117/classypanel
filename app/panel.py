@@ -83,6 +83,9 @@ FILES = {
     "/logo.js": ("logo.js", "text/javascript; charset=utf-8"),
     "/names.js": ("names.js", "text/javascript; charset=utf-8"),
     "/suggest.js": ("suggest.js", "text/javascript; charset=utf-8"),
+    "/pcs.js": ("pcs.js", "text/javascript; charset=utf-8"),
+    "/here.html": ("here.html", "text/html; charset=utf-8"),
+    "/here.js": ("here.js", "text/javascript; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
@@ -129,6 +132,12 @@ WHO = threading.local()  # who sent the request being answered, so the logs can 
 COOKIE = "classypanel"
 DEVICE_COOKIE = "classypanel-device"  # says which account signed in here before. It doesn't sign anyone in
 DEVICE_SECONDS = 365 * 24 * 3600
+# The phone app of one panel can show another panel inside it (pcs.js). A browser only sends the ordinary cookies to a page on its own, so
+# such a page has separate ones, that work inside that one app and nowhere else. The page says which app it's in with each request.
+APP = re.compile(r"https://(?=[^:]{1,253}(:|$))[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?")
+APP_HEADER = "X-Classypanel-App"
+FRAMED = {"/", "/here.html"}  # the only pages that may be shown inside another one
+NO_HEADER = re.compile(r"/api/[a-z0-9]+/(skin|download|copies/(windows|mac-linux))")  # pictures and downloads: the browser asks for those itself
 MAX_DEVICES = 20  # that each account's known devices are kept for, the latest used
 FORGET_TRIES = 3600  # seconds without a wrong try, after which the old ones no longer count
 # The game rules on the page. Minecraft keeps them in the world and changes them right away. Two numbers are the lowest and highest, the rest
@@ -220,9 +229,9 @@ def static_file(name):
         return data, hashlib.sha256(data).hexdigest()[:20]
     with open(os.path.join(STATIC, name), "rb") as f:
         data = f.read()
-    if name == "index.html":  # what the page calls this computer, before it has signed in
+    if name in ("index.html", "here.html"):  # what the page calls this computer, before it has signed in
         data = data.replace(b"@NAME@", html.escape(NAME).encode())
-    if name in ("index.html", "style.css"):
+    if name in ("index.html", "here.html", "style.css"):
         data = re.sub(rb'(?<=[("])/([\w-]+\.(?:js|css|svg|woff2)|glow\.png)(?=[)"])',
                       lambda m: m[0] + b"?v=" + static_file(m[1].decode())[1].encode(), data)
     tag = hashlib.sha256(data).hexdigest()[:20]
@@ -1167,7 +1176,7 @@ class Panel:
         # Someone else may have opened the link first, so the owner should hear about it. It asks the internet, so nobody waits for it.
         threading.Thread(target=self.push, args=("joined", f"{name} joined", f"{name} can use the panel now, as a {role}. Wasn't it them? Remove them in settings."), daemon=True).start()
 
-    def passkey(self, body, host):
+    def passkey(self, body, host, app=""):
         """Joining or signing in at the friends' door with a passkey. Each takes two questions: "join" then "joined",
         or "start" then "finish". Gives an answer for the page, or the new session's token."""
         what, address, origin = body.get("do"), host.rpartition(":")[0], "https://" + host.removesuffix(":443")
@@ -1187,7 +1196,7 @@ class Panel:
                     self.invite(code)
                     with self.lock:
                         who = self.invited(code)
-                    kept = passkey.new(body, "join " + invite_digest(code), address, origin)
+                    kept = passkey.new(body, "join " + invite_digest(code), address, origin, app)
                     if self.passkey_owner(kept["id"])[0]:
                         raise passkey.Refused("that passkey is in use already")
                     self.let_in(who, code, {"passkeys": [{**kept, "added": int(time.time() * 1000)}]}, "a passkey")
@@ -1195,7 +1204,7 @@ class Panel:
                     who, kept = self.passkey_owner(str(body.get("id", "")))
                     if not who:
                         raise passkey.Refused("this panel doesn't know that passkey any more. ask the owner for a new link.")
-                    count = passkey.check(body, kept, "sign in", address, origin)
+                    count = passkey.check(body, kept, "sign in", address, origin, app)
                     with self.lock:
                         if kept not in (self.helpers.get(who) or {}).get("passkeys", []):  # removed meanwhile
                             raise passkey.Refused("this panel doesn't know that passkey any more. ask the owner for a new link.")
@@ -1269,7 +1278,7 @@ class Panel:
 
     def new_session(self, who=""):
         """Signs in the owner, or with who, one of the helpers."""
-        token = secrets.token_urlsafe(32)
+        token = secrets.token_urlsafe(32) + app_mark(getattr(WHO, "app", ""))
         now = time.time()
         with self.lock:
             self.sessions = {t: e for t, e in self.sessions.items() if e[0] > now}
@@ -4281,6 +4290,11 @@ def session_key(token):
         return hmac.new(f.read(), token.encode(), "sha256").hexdigest()
 
 
+def app_mark(app):
+    """The end of a session's token says which phone app it was made in, if any. It's part of what's looked up, so changing it breaks it."""
+    return "-" + hashlib.sha256(app.encode()).hexdigest()[:20] if app else ""
+
+
 def load_state(name):
     try:
         with open(os.path.join(os.path.dirname(SESSION_FILE), name)) as f:
@@ -4463,10 +4477,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        url = urlsplit(self.path)
+        named = parse_qs(url.query, keep_blank_values=True).get("app", []) if url.path in FRAMED else []
+        # One app, named once in the address, or the page itself could read another one there. Any other page that tries to show it gets nothing.
+        inside = named[0] if len(named) == 1 and APP.fullmatch(named[0]) else "'none'"
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "
+                         "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src https:; "
                          "style-src 'self' 'sha256-V8QQ0bM8vK+sYGxIPWsoI2Yh4qMjP/+s12MYfNsLYGE='; font-src 'self'; "
-                         "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         f"form-action 'self'; base-uri 'none'; frame-ancestors {inside}")
         for name, value in extra:
             self.send_header(name, value)
         self.end_headers()
@@ -4474,7 +4492,16 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def token(self, which=0):
-        name = self.COOKIES[which]
+        """What the browser has in that cookie. A sign-in from inside an app only counts in that app, and an ordinary one only outside."""
+        app = getattr(WHO, "app", "")
+        token = self.jar(self.COOKIES[which] + ("-app" if app else ""))
+        if which:
+            return token
+        if not app and NO_HEADER.fullmatch(urlsplit(self.path).path) and self.command != "POST" and not self.panel.me(token, self.door):
+            return self.jar(self.COOKIES[which] + "-app")
+        return token if token[43:] == app_mark(app) else ""
+
+    def jar(self, name):
         try:
             jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
             return jar[name].value if name in jar else ""
@@ -4487,13 +4514,20 @@ class Handler(BaseHTTPRequestHandler):
         return [self.cookie(token, SESSION_SECONDS)] + ([self.cookie(fresh, DEVICE_SECONDS, 1)] if fresh else [])
 
     def cookie(self, token, age, which=0):
+        if getattr(WHO, "app", ""):  # "partitioned": the browser keeps it apart for that one app, and sends it nowhere else
+            return ("Set-Cookie", f"{self.COOKIES[which]}-app={token}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=None; Partitioned")
         https = self.door or self.headers.get("X-Forwarded-Proto") == "https" or self.headers.get("Host", "") in self.panel.tailnet_hosts
         secure = "; Secure" if https else ""
         return ("Set-Cookie", f"{self.COOKIES[which]}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
 
     def guarded(self, work):
-        WHO.name = None  # each request starts as nobody
+        WHO.name, WHO.app = None, ""  # each request starts as nobody
         try:
+            app = self.headers.get(APP_HEADER)  # another website can't send this one: its browser asks first, and gets no yes
+            if app is not None:
+                if not APP.fullmatch(app):
+                    raise Problem("bad request", 400)
+                WHO.app = app
             host = self.headers.get("Host", "")
             self.check_host(host)
             # A safety net for setup mistakes: on the public name, refuse anything that didn't come
@@ -4697,7 +4731,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/invite" and self.door:
             return self.reply(200, self.panel.invite(str(body.get("code", ""))[:100]))
         if path == "/api/passkey" and self.door:
-            answer, token = self.panel.passkey(body, self.headers["Host"])
+            answer, token = self.panel.passkey(body, self.headers["Host"], WHO.app)
             return self.reply(200, answer, extra=self.cookies(token) if token else [])
         if path == "/api/pair":
             token = self.panel.pair(str(body.get("code", ""))[:100])

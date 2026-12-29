@@ -24,6 +24,7 @@ pub fn answer(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         "/zomboid.js" => ("text/javascript", file!("zomboid.js")),
         "/settings.js" => ("text/javascript", file!("settings.js")),
         "/logo.js" => ("text/javascript", file!("logo.js")),
+        "/pcs.js" => ("text/javascript", file!("pcs.js")),
         "/suggest.js" => ("text/javascript", file!("suggest.js")),
         "/commands.js" | "/names.js" => ("text/javascript", b"".as_slice()),
         "/style.css" => ("text/css", file!("style.css")),

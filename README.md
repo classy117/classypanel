@@ -63,6 +63,7 @@ bash ~/classypanel/site/get.sh
   "More info", then "Run anyway".
 - **Phone:** put the Tailscale app on it, with the same account. In the panel's settings, open "your devices and sign-in", press "show a code" and scan it with the
   phone's camera. On an iPhone, "share", then "add to home screen" makes it an app.
+  It can open [your other pcs and friends' panels](DETAILS.md#more-pcs-in-one-phone-app) too.
 - **Anything else:** any browser works, on a Mac and on Linux too.
 
 ### 3. let friends in

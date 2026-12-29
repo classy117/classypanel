@@ -1248,6 +1248,58 @@ esac""")
             if kind == "GET" and not re.search("skin|person|picture|download", path):  # those have tests of their own
                 self.assertEqual(self.ask(path.replace("ID", "minecraft").replace("&cursor=CURSOR", ""))[0], 200, path)
 
+    APP = "https://homebase.tail1234.ts.net"
+
+    def test_only_the_app_that_shows_it_can_frame_it(self):
+        """A panel can be shown inside another panel's phone app, one that the address names. See pcs.js."""
+        def framers(path):
+            self.assertIn(self.ask(path)[0], (200, 401, 404))
+            return re.search(r"frame-ancestors ([^;]*)$", self.headers["Content-Security-Policy"])[1]
+        for path in ("/", "/here.html"):
+            self.assertEqual(framers(path), "'none'")
+            for app in (self.APP, "https://a.example:8443"):
+                self.assertEqual(framers(f"{path}?app={quote(app)}"), app)
+            for odd in ("", "*", "https:", "https://*", "https://*.ts.net", "http://a.example", "https://a.example/", "https://a.example https://b.example", "https://a.example; script-src *",
+                        "https://a.example\r\nX: y", "https://A.example", "https://a.example:123456", "https://-a", "https://a.example,https://b.example", "'self'", "https://" + "a" * 300):
+                self.assertEqual(framers(f"{path}?app={quote(odd)}"), "'none'", odd)
+            for first in ("", "x", quote(self.APP)):  # the page itself reads the first one
+                self.assertEqual(framers(f"{path}?app={first}&app={quote(self.APP)}"), "'none'", first)
+        for path in ("/api/setup", "/api/state", "/app.js", "/manifest.webmanifest", "/nothing"):
+            self.assertEqual(framers(f"{path}?app={quote(self.APP)}"), "'none'", path)
+        self.assertIn(b"<title>homebase</title>", self.ask("/here.html")[1])
+
+    def test_a_sign_in_inside_an_app_only_works_there(self):
+        inside, other = {"X-Classypanel-App": self.APP}, {"X-Classypanel-App": "https://b.example"}
+        self.assertEqual(self.ask("/api/login", {"password": "correct horse"}, inside)[0], 200)
+        made = self.headers.get_all("Set-Cookie")
+        self.assertEqual([c.split("=")[0] for c in made], ["classypanel-app", "classypanel-device-app"])
+        for cookie in made:
+            self.assertTrue(cookie.endswith("; HttpOnly; Secure; SameSite=None; Partitioned"), cookie)
+        app = made[0].split(";")[0]
+        see = lambda cookie, headers={}, path="/api/state": self.ask(path, headers={"Cookie": cookie, **headers})[0]
+        self.assertEqual(see(app, inside), 200)
+        self.assertEqual((see(app), see(app, other)), (401, 401))  # not on its own, and not in another app
+        as_usual = app.replace("classypanel-app=", "classypanel=")
+        self.assertEqual((see(as_usual), see(as_usual, inside)), (401, 401))
+        token = app.split("=")[1]
+        self.assertEqual((see("classypanel=" + token[:43]), see("classypanel-app=" + token[:43], inside)), (401, 401))
+        self.assertEqual(see("classypanel-app=" + token[:43] + panel.app_mark("https://b.example"), other), 401)
+        self.sign_in()
+        normal = self.cookie
+        self.assertEqual((see(normal), see(normal, inside), see(normal.replace("=", "-app=", 1), inside)), (200, 401, 401))
+        # A picture or a download is asked for by the browser itself, so without the header. It works with the cookie, and nothing else does.
+        self.assertNotEqual(see(app, path="/api/minecraft/skin?name=BlockyBea"), 401)
+        self.assertEqual(see(app, path="/api/minecraft/copies/windows?x"), see(normal, path="/api/minecraft/copies/windows?x"))
+        self.assertEqual((see(app, path="/api/about"), see(app, path="/api/minecraft/events")), (401, 401))
+        self.assertEqual(self.ask("/api/minecraft/start", {}, {"Cookie": app})[0], 401)
+        self.assertEqual(self.ask("/api/minecraft/start", {}, {"Cookie": app, **inside, "X-Classypanel": ""})[0], 403)
+        for odd in ("", "x", "http://a.example", self.APP + "/"):
+            self.assertEqual(see(app, {"X-Classypanel-App": odd}), 400, odd)
+        # signing out in the app leaves the other one alone
+        self.assertEqual(self.ask("/api/logout", {}, {"Cookie": app, **inside})[0], 200)
+        self.assertRegex(self.headers["Set-Cookie"], "^classypanel-app=; Path=/; Max-Age=0; .*Partitioned$")
+        self.assertEqual((see(app, inside), see(normal)), (401, 200))
+
     def test_scripts_can_start(self):
         with open(os.path.join(ROOT, "app/static/index.html")) as f:
             loaded = re.findall(r'<script src="/([\w.]+)"', f.read())
@@ -1266,7 +1318,7 @@ esac""")
     @unittest.skipUnless(shutil.which("node"), "node isn't installed")
     @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "tests/lists/names.js")), "no console lists: python3 app/lists.py make 26.4 tests/lists")
     def test_page_opens(self):
-        for phone in ([], ["iphone"], ["android"]):
+        for phone in ([], ["app"], ["iphone"], ["android"]):
             result = subprocess.run(["node", os.path.join(ROOT, "tests/page.js"), *phone], capture_output=True, text=True, timeout=240)
             self.assertEqual((result.returncode, result.stdout), (0, "ok\n"), result.stderr)
 
@@ -7253,6 +7305,31 @@ class DoorTest(unittest.TestCase):
         listed = {h["name"]: h for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}
         self.assertEqual(listed["sam0"]["how"], "a passkey")
         self.assertNotIn("passkeys", listed["sam0"])
+
+    def test_a_friend_inside_their_own_app(self):
+        """A friend's phone app shows this panel through the door, with a sign-in that only works in that app."""
+        app, code = "https://maple.tail1234.ts.net", self.link("maple")[0]
+        inside = {"X-Classypanel-App": app}
+        self.assertEqual(self.knock("/?app=" + quote(app))[0], 200)
+        self.assertTrue(self.headers["Content-Security-Policy"].endswith("frame-ancestors " + app))
+        self.assertEqual(self.knock("/here.html?app=" + quote(app))[0], 200)
+        phone = FakePhone()
+        asked = self.knock("/api/passkey", {"do": "join", "code": code}, headers=inside)[1]
+        made = phone.make(asked, self.ORIGIN)
+        self.assertEqual(self.knock("/api/passkey", {"do": "joined", "code": code, **made}, headers=inside)[0], 200)
+        cookies = self.headers.get_all("Set-Cookie")
+        self.assertEqual([c.split("=")[0] for c in cookies], ["classypanel-friend-app", "classypanel-friend-device-app"])
+        self.assertTrue(all(c.endswith("; Secure; SameSite=None; Partitioned") for c in cookies))
+        self.assertEqual(self.knock("/api/state", cookie=self.got(), headers=inside)[1]["me"]["name"], "maple")
+        self.assertEqual(self.knock("/api/state", cookie=self.got())[0], 401)
+        def sign(headers, **more):
+            asked = self.knock("/api/passkey", {"do": "start"}, headers=headers)[1]
+            return self.knock("/api/passkey", {"do": "finish", **phone.sign(asked, self.ORIGIN, **more)}, headers=headers)[0]
+        self.assertEqual(sign(inside, crossOrigin=True, topOrigin=app), 200)
+        self.assertEqual(sign(inside, crossOrigin=True), 200)  # not every browser says which page is around it
+        self.assertEqual(sign(inside, crossOrigin=True, topOrigin="https://evil.example"), 403)
+        self.assertEqual(sign({}, crossOrigin=True, topOrigin=app), 403)
+        self.assertEqual(sign({}, topOrigin=app), 403)
 
     def test_a_passkey_only_works_the_way_it_should(self):
         code, ident = self.link()

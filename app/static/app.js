@@ -25,15 +25,24 @@ function notLately(what, wait) {
   return true;
 }
 
+// The phone app of another panel can show this one inside it, see pcs.js. Its address comes along, and then this page says so with every
+// request, because a page inside another one has a sign-in of its own. Only that app can show it: the panel told the browser so.
+const framedBy = parent === window ? '' : (new URLSearchParams(location.search).get('app') || '').match(/^(https:\/\/[a-z0-9.-]+(?::\d+)?)?$/)?.[0] || '';
+const HOME = framedBy ? '/?app=' + encodeURIComponent(framedBy) : '/', here = () => (framedBy ? HOME : location.pathname);
+const tellApp = (what, more) => { if (framedBy) parent.postMessage({ classypanel: what, ...more }, framedBy); };
+document.documentElement.classList.toggle('framed', Boolean(framedBy));
+let phoneApp = null, resting = false, unproven = false;  // what pcs.js does with more than one pc. another one is showing. and: signed in inside an app, but not yet seen that it lasts
+const asleep = () => document.hidden || resting;
+
 // A copy of the page stays on the device, so the app opens right away. It only runs on the panel itself, not in the preview.
 const pageBuild = document.documentElement.dataset.build;
-if (pageBuild && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
+if (pageBuild && !framedBy && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
 if (location.search === '?signin') history.replaceState(null, '', '/' + location.hash);
 // A link from a pairing code: it signs this device in. It's taken out of the address first, so it isn't kept anywhere.
 const pairing = (location.hash.match(/^#pair=([\w-]{16,64})$/) || [])[1];
 // The same goes for a friend's invite link. The code only leaves this page when they press something.
 const joining = (location.hash.match(/^#join=([\w-]{8,64})$/) || [])[1];
-if (pairing || joining) history.replaceState(null, '', '/');
+if (pairing || joining) history.replaceState(null, '', HOME);
 
 // Load the page again, after putting the newest one on the device. If that doesn't work, this one stays for now.
 function renew() {
@@ -63,9 +72,11 @@ const UNSURE = 'no answer came back. your connection may have dropped, so check 
 const UNREACHED = 'can\'t reach the panel. check your connection, then try again.';
 async function api(path, body) {
   const options = body ? { method: 'POST', headers: { 'X-Classypanel': '1', 'Content-Type': 'application/json' }, body: body instanceof File ? body : JSON.stringify(body) } : {};
+  if (framedBy) options.headers = { ...options.headers, 'X-Classypanel-App': framedBy };
   const wait = patienceFor(path, body);
   if (wait) options.signal = AbortSignal.timeout(wait * 1000);
   const response = await fetch(path, { ...options, redirect: 'manual' }).catch((error) => { throw new Error(error.name === 'TimeoutError' && wait > 15 ? UNSURE : UNREACHED); });
+  if (response.type === 'opaqueredirect' && framedBy) { tellApp('stuck', { why: 'login' }); throw new Error('signed out of cloudflare'); }  // its sign-in page doesn't open inside another one
   if (response.type === 'opaqueredirect') {  // the Cloudflare login ran out: opening the page from the server brings up its sign-in page
     if (notLately('reloaded', 30000)) { sessionStorage.setItem('keepPage', '1'); location.replace('/?signin' + location.hash); }  // "/" may come from this device, see sw.js
     throw new Error('signed out of cloudflare');
@@ -73,6 +84,7 @@ async function api(path, body) {
   const data = await response.json().catch(() => null);
   if (!response.ok) throw Object.assign(new Error(data && data.error || (response.status >= 500 ? 'the panel isn\'t answering. it may be restarting, so try again in a minute.' : 'something went wrong')), { status: response.status, data });
   if (!data) throw new Error(UNREACHED);
+  if (/^\/api\/(login|join|pair|setup|passkey)$/.test(path) && data.ok) unproven = Boolean(framedBy);
   return data;
 }
 
@@ -227,6 +239,7 @@ function showLogin() {
   showProblem('');
   $('panel').hidden = true;
   $('login').hidden = false;
+  lightPc();
   $('friendForm').hidden = true;
   $('password').focus();
   // A new panel shows its first-run form instead, until its owner has claimed it.
@@ -720,6 +733,7 @@ function draw(data) {
   current = data.id;
   localStorage.setItem('server', current);  // it opens on this one again, however long it was closed
   setText('host', data.host);
+  if (phoneApp) phoneApp.called(data.host, data.version);
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
   $('command').placeholder = 'try ' + (data.can?.includes('options') ? 'players' : 'list');
   ready();
@@ -817,22 +831,32 @@ let arrived = false;
 // Only a slow start gets movement. Starting it right away can nudge the logo.
 setTimeout(() => $('boot').classList.add('slow'), 900);
 
+const lightPc = (light) => { const signed = $('login').hidden; tellApp('light', { light, signed }); if (phoneApp) phoneApp.light(light, signed); };
 function poll() { if (sliding) timer = setTimeout(poll, 300); else refresh(); }
 let misses = 0;  // how many questions in a row got no good answer
 async function refresh() {
   clearTimeout(timer);
+  if (resting) return;
   const mine = ++turn, asked = Date.now();  // a newer refresh makes this one's answer out of date
   try {
     const data = await api('/api/state?' + new URLSearchParams({ server: current, cursor }));
     if (mine !== turn) return;
     draw(data);
     misses = 0;
+    unproven = false;
+    lightPc('on');
   } catch (error) {
     if (mine !== turn) return;
-    if (error.status === 401) return showLogin();
+    if (error.status === 401) {
+      lightPc('on');
+      if (unproven) tellApp('stuck', { why: 'forgets' });  // the browser didn't keep it, so signing in again won't help
+      unproven = false;
+      return showLogin();
+    }
     if (error.status === 404) current = '';  // that server isn't here any more
     // One miss is normal: a phone that wakes up, or the panel being updated. Saying so right away only makes the page jump.
-    if (++misses === 1 && Date.now() - asked < 5000) { if (!document.hidden) timer = setTimeout(poll, 1200); return; }
+    if (++misses === 1 && Date.now() - asked < 5000) { if (!asleep()) timer = setTimeout(poll, 1200); return; }
+    lightPc('off');
     $('offline').textContent = error.status ? error.message : local ? 'can\'t reach the panel. is the ssh tunnel still open?' : 'can\'t reach the panel right now. it keeps trying by itself.';
     $('offline').hidden = false;
     $('dot').className = 'dot off';  // the last answer may be wrong by now
@@ -841,7 +865,7 @@ async function refresh() {
     ready();
     if (!last) $('panel').hidden = false;
   }
-  if (!document.hidden) timer = setTimeout(poll, 2000);
+  if (!asleep()) timer = setTimeout(poll, 2000);
 }
 
 function pick(id) { leaveEditor(() => switchTo(id)); }
@@ -1179,7 +1203,7 @@ function serverRow(id) {
   };
   line.addEventListener('pointerdown', (event) => {  // a finger takes the handle, so that it can scroll everywhere else. a mouse can take any empty place on the line
     if (event.button || held || renaming || shelfRows.size < 2 || !(grip.contains(event.target) || (event.pointerType === 'mouse' && !event.target.closest('button, input')))) return;
-    take(id, event);
+    take(line, event, $('rowBox'), (to) => putAt(id, to), drawServers);
   });
   look.onclick = () => showServer(one(), one().hidden);  // an eye and not a switch, or it would look like it turns the server off
   away.onclick = () => removeServer(one());
@@ -1187,8 +1211,8 @@ function serverRow(id) {
 }
 // Dragging one: it follows the pointer, and the others make room. Nothing is moved in the page until it's let go.
 const shelfIds = () => [...$('serverList').children].map((line) => [...shelfRows].find(([, row]) => row.line === line)[0]);
-function take(id, event) {
-  const list = $('serverList'), box = $('rowBox'), { line } = shelfRows.get(id), lines = [...list.children], from = lines.indexOf(line), high = line.offsetHeight, places = lines.map((one) => [one.offsetTop, one.offsetHeight]);
+function take(line, event, box, put, draw) {
+  const list = line.parentNode, lines = [...list.children], from = lines.indexOf(line), high = line.offsetHeight, places = lines.map((one) => [one.offsetTop, one.offsetHeight]);
   const least = places[0][0] - places[from][0], last = places[lines.length - 1], most = last[0] + last[1] - places[from][0] - high, startY = event.clientY, startScroll = box.scrollTop;
   let y = startY, to = from, frame = 0, before = performance.now();
   const follow = () => {
@@ -1220,7 +1244,7 @@ function take(id, event) {
     for (const [name, what] of Object.entries(on)) line.removeEventListener(name, what);
     const { moved } = held;
     held = null;
-    if (moved) { if (keep && to !== from) putAt(id, to); else drawServers(); }
+    if (moved) { if (keep && to !== from) put(to); else draw(); }
     list.classList.remove('sorting');
     line.classList.remove('lifted');
   };
@@ -1837,7 +1861,7 @@ async function loadDoor() {
 }
 function watchDoor() {
   clearTimeout(doorTimer);
-  doorTimer = setTimeout(() => document.hidden || $('configPage').hidden ? watchDoor() : loadDoor(), 2000);
+  doorTimer = setTimeout(() => asleep() || $('configPage').hidden ? watchDoor() : loadDoor(), 2000);
 }
 function drawDoor(d) {
   doorNow = d;
@@ -2112,7 +2136,7 @@ $('notesNext').onclick = () => {
   drawNoteNext();
 };
 // Pressing beside a window closes it too. Not while you're typing a reason: then that press only puts the keyboard away.
-for (const box of [$('confirm'), $('notes')]) {
+for (const box of [$('confirm'), $('notes'), $('pcAdd')]) {
   let began = false;
   const beside = (event) => { const { left, right, top, bottom } = box.getBoundingClientRect(); return event.target === box && (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom); };
   box.addEventListener('pointerdown', (event) => { began = beside(event) && document.activeElement !== $('why'); });
@@ -2306,7 +2330,7 @@ function fresh() {
   localStorage.removeItem('away');
   if (spotIn(location.hash.slice(1))) return;  // a notification's part of the page comes first
   if (Object.values(NAMES).includes(String(away.page).split('-')[0])) {
-    try { history.replaceState(null, '', location.pathname + (away.page && '#' + away.page)); } catch (error) { /* not allowed here */ }
+    try { history.replaceState(null, '', here() + (away.page && '#' + away.page)); } catch (error) { /* not allowed here */ }
     return;
   }
   address('main', 'replace');
@@ -2651,7 +2675,7 @@ function showSpot(spot) {
   $(SPOTS[spot]).scrollIntoView({ block: 'center' });
 }
 function address(name, how, inside) {
-  try { history[how + 'State'](null, '', location.pathname + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (name === 'config' ? spotOf(inside) : encodeURIComponent(inside)) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
+  try { history[how + 'State'](null, '', here() + (NAMES[name] && '#' + NAMES[name] + (inside ? '-' + (name === 'config' ? spotOf(inside) : encodeURIComponent(inside)) : ''))); return true; } catch (error) { return false; }  // not allowed here, for example in a preview
 }
 function openPage(name) {
   if (name === view && name === 'config' && part && !wide.matches) return leavePart();  // and out of what's open in it
@@ -2682,6 +2706,7 @@ window.addEventListener('popstate', () => {
 });
 // A notification was pressed while the app was already open.
 if (pageBuild && navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (event) => {
+  if (phoneApp && event.data && typeof event.data.where === 'string') phoneApp.mine();  // it's about this panel, so back to it
   if (!event.data || typeof event.data.where !== 'string' || !last || !last.installed) return;
   if (event.data.where) history.pushState(null, '', '/#' + event.data.where);
   follow();
@@ -2816,7 +2841,7 @@ function tickPair() {
   if (!left) { pairUntil = 0; $('pairCard').hidden = true; setText('pairGo', 'show a code'); $('pairGo').classList.add('solid'); $('pairCancel').hidden = $('pairCopy').hidden = true; return; }
   $('pairTime').replaceChildren('works once, for ', make('b', '', m + ':' + String(s).padStart(2, '0')), ' more.');
   // Each few seconds, see if it was used, so this page can say so.
-  pairTimer = setTimeout(() => (Math.floor(left / 1000) % 3 ? tickPair() : $('pairRest').hidden || document.hidden ? tickPair() : loadPair()), 1000);
+  pairTimer = setTimeout(() => (Math.floor(left / 1000) % 3 ? tickPair() : $('pairRest').hidden || asleep() ? tickPair() : loadPair()), 1000);
 }
 $('pairGo').onclick = () => spin($('pairGo'), () => loadPair({ do: 'new' }), 'making one…');
 $('pairCancel').onclick = () => { pairUntil = 0; $('pairCard').hidden = true; loadPair({ do: 'cancel' }); };
@@ -3316,7 +3341,7 @@ async function loadLogs(opening) {
     if (id === current) drawLogs(events.reverse(), opening);
   } catch (error) { if (opening) failed(error); }  // later ones just try again
 }
-setInterval(() => { if (!sliding && view === 'main' && last && last.installed && !document.hidden && $('login').hidden) loadLogs(false); }, 15000);
+setInterval(() => { if (!sliding && view === 'main' && last && last.installed && !asleep() && $('login').hidden) loadLogs(false); }, 15000);
 
 let logged = [];
 function drawLogs(events, opening) {
@@ -3475,7 +3500,7 @@ $('lookFiles').onchange = () => {
 };
 // They change clothes now and then. The game writes that down every few minutes, so that's how often their pictures are looked at again.
 setInterval(() => {
-  if (document.hidden || !last || last.files) return;
+  if (asleep() || !last || last.files) return;
   faces.clear();
   for (const picture of document.querySelectorAll('img.whole')) {
     const next = new Image(), was = picture.src;
@@ -4039,7 +4064,7 @@ async function askFriend() {
 }
 const worked = async () => { try { await loadFar({ do: 'worked' }); guide('works'); } catch (error) { failed(error); } };
 // A new owner is asked once, on the overview, because it's what most people make a server for.
-function drawAskFar() { $('askFar').hidden = last.friends !== 'ask' || last.status !== 'online' || view !== 'main' || !$('nobody').hidden; }
+function drawAskFar() { $('askFar').hidden = !last || last.friends !== 'ask' || last.status !== 'online' || view !== 'main' || !$('nobody').hidden; }
 $('askFarYes').onclick = async () => {
   try { await api('/api/' + current + '/far', { do: 'home', on: false }); last.friends = 'no'; drawAskFar(); } catch (error) { return failed(error); }
   await showView('players');
@@ -4216,7 +4241,7 @@ const readingTime = (text) => Math.min(20, Math.round(7 + text.length / 15));
 const canPoint = matchMedia('(hover:hover)');  // on a phone, what you pressed last counts as pointed at
 function jobClock() {
   const box = $('job');
-  if (box.hidden || !job || !finished(job.step) || staysOpen(job) || document.hidden) return;
+  if (box.hidden || !job || !finished(job.step) || staysOpen(job) || asleep()) return;
   if ((canPoint.matches && box.matches(':hover')) || box.querySelector(':focus-visible')) { jobLeft = Math.max(jobLeft, 3); return; }  // you're still at it
   if (--jobLeft <= 0) closeJob();
 }
@@ -5482,7 +5507,7 @@ window.addEventListener('drop', (event) => {
 // ---------- notifications ----------
 
 // Notifications. Each device asks its maker for an address, and the panel keeps that. See push.py.
-const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const canPush = !framedBy && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const deviceName = () => (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Mac|Linux/) || ['device'])[0].toLowerCase().replace('windows', 'windows computer').replace('mac', 'mac computer').replace('linux', 'linux computer');
 const noPush = /iPhone|iPad/.test(navigator.userAgent) ? 'to get these on an iphone or ipad, add the panel to your home screen and open it from there.' : 'this browser can\'t show notifications from the panel.';
 let pushKey = '', mine = '';  // the panel's key, and which of the devices this is

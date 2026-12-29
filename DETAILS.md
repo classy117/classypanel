@@ -123,6 +123,21 @@ devices signed in to your own Tailscale account can reach it, and nothing is ope
   to add to the home screen. A code works once, for ten minutes, and "cancel" takes it back. Only the owner makes them.
 - Two-step sign-in shows its key as a code to scan too, on a computer.
 
+### more pcs in one phone app
+
+On a phone, the name at the top says which pc you're looking at, with a light (green is online, orange is connecting, red is offline).
+Press it for a menu with the version, "sign out" of that pc, and "add another pc": the panel of another computer of yours, or one a
+friend invited you to, by its address, an invite or a pairing link. Then you go from one to the other there, and rename, reorder or remove them. Both panels need version 2.8.0 or newer, and the phone has to be able to reach the other one by itself.
+
+- The other panel loads from its own address, in a frame (`app/static/pcs.js`). The two pages can't read or press anything in each other,
+  whoever runs them. They only tell each other things like "i'm online", and each checks who a message is from.
+- A panel can only be shown by an app that's named in the address it's opened with, and it tells the browser so (`frame-ancestors`).
+- You sign in there once, and that sign-in is kept apart by the browser and only works in that one app: its cookie is `Partitioned`,
+  and the panel checks which app it was made in. A browser that can't keep such a cookie can't stay signed in, and the app says so.
+- The list of pcs stays on the phone, without any passwords or keys. Removing one also signs the app out of it.
+- A panel behind a Cloudflare login only opens in the browser, because that login page can't be shown inside another page.
+- Notifications come from the panel the app belongs to. For another one, open it in the browser and put it on the home screen too.
+
 ## two-step sign-in
 
 Anyone can turn it on for their own account under "two-step sign-in" on the settings page: put the key in an

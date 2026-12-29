@@ -1,0 +1,9 @@
+[Unit]
+Description=Build another Minecraft server next to the first one, as asked in the panel (%i)
+
+[Service]
+Type=oneshot
+# %i is its id, like minecraft2. Reads the answers the panel left, checks them again, and runs deploy/minecraft/new-minecraft.sh with them.
+ExecStart=/opt/classypanel/build-minecraft.sh %i
+SyslogIdentifier=mc-build
+TimeoutStartSec=30min

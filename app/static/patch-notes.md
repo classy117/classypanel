@@ -1,5 +1,15 @@
 # Patch notes
 
+## 2.9.0: Room for more servers (2026-12-29)
+- Added: you can have several servers of one game, each with its own world, settings, mods and backups. Open the servers menu, press "add another server" and pick minecraft or zomboid. The panel says how much memory is left for it.
+- Added: a server you added can be deleted. Stop it, press its × and type its name. It goes in the trash first, so you can put it back until you empty the trash. The first server of each game can only be taken off the list.
+- Added: you choose which servers each person sees, when you invite them or later under "who has access". A new server stays hidden from the people who are there already, until you turn it on for them.
+- Added: passkeys. Sign in with your face, fingerprint or pin instead of typing your password. Add one in settings, under "your devices and sign-in". It works at the address you add it at, so if you open the panel at two, add one at each. Your password keeps working as the backup.
+- Changed: a small arrow right after your servers' names opens the servers menu. It takes the place of the icon at the top right.
+- Changed: the overview has more breathing room. On a computer, what fills the disk is behind the arrow on its card, like on a phone. The history's search and filter show once you make it bigger.
+- Improved: other computers can keep copies of every server's backups. Zomboid and minecraft servers you add need the newest copy script there: set it up once more, and the panel says so if that's left to do.
+- Fixed: a long world name no longer pushes "change" to the next line. It's cut short, and you see the whole name in the menu that "change" opens.
+
 ## 2.8.0: One app for every pc (2026-12-28)
 - Added: the phone app can show your other pcs too, and the panels of friends who invited you. Press the name at the top, then "add another pc", and paste an address or an invite. After that you switch with one press. Both panels need 2.8.0 or newer.
 - Added: a light next to each pc says if it's online. You can rename them, drag them into order and take them off the list.

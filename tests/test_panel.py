@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import html
 import fcntl
+import filecmp
 import gzip
 import http.client
 import http.server
@@ -4843,7 +4844,7 @@ class NewPanelUnitsTest(unittest.TestCase):
     def test_no_server_folder_needed(self):
         for name in ("classypanel-updates.service", "classypanel-router.service", "classypanel-lists@.service", "minecraft-doorman.service"):
             with open(f"{ROOT}/deploy/{name}") as f:
-                self.assertEqual(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), ["-@BASE@"], name)
+                self.assertIn(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), (["-@BASE@"], ["@BASES@"]), name)  # render.py puts a - before each of @BASES@
 
 
 # From a real server that a small made-up mod brought down.
@@ -5198,6 +5199,613 @@ class RenderTest(unittest.TestCase):
             self.assertNotEqual(files.returncode, 0, (key, value))
             self.assertNotEqual(env.returncode, 0, (key, value))
             self.assertFalse(os.path.exists(f"{d}/out"), (key, value))
+
+
+class OwnersOnlyTest(unittest.TestCase):
+    """Another server that the owner adds isn't for the helpers, who were invited for the one that was there."""
+    setUp = PanelTest.setUp
+    more_env = {}
+
+    def settings(self, config):
+        first = config["servers"][0]
+        config["servers"].append({**first, "id": "minecraft2", "tab": "secret", "name": "secretcraft", "unit": "minecraft2.service", "log_tags": ["mc-backup-minecraft2"]})
+        next(s for s in config["servers"] if s["id"] == "zomboid")["unit"] = "zomboid.service"
+        self.more_env = {"CLASSYPANEL_TRASH": f"{self.dir}/trash.json"}
+
+    def test_a_helper_never_finds_it(self):
+        self.sign_in()
+        self.assertEqual([s["id"] for s in self.ask("/api/state")[1]["servers"]], ["minecraft", "minecraft2", "zomboid"])
+        self.assertEqual(self.ask("/api/state?server=minecraft2")[1]["name"], "secretcraft")
+        for role, console in (("moderator", True), ("viewer", False)):
+            _, code = self.ask("/api/helpers", {"do": "add", "name": role, "role": role, "console": console})
+            owner, self.cookie = self.cookie, ""
+            self.ask("/api/join", {"code": code["code"], "password": "a long password"})
+            self.cookie = self.headers["Set-Cookie"].split(";")[0]
+            for path in ("/api/state", "/api/about", "/api/alerts", "/api/minecraft/events", "/api/state?server=minecraft"):
+                status, answer = self.ask(path)
+                self.assertEqual(status, 200, path)
+                self.assertNotRegex(json.dumps(answer), "minecraft2|secret", path)
+            for path in ("/api/state?server=minecraft2", "/api/minecraft2/events", "/api/minecraft2/history", "/api/minecraft2/search?q=joined", "/api/minecraft2/search?q=joined&in=chat",
+                         "/api/minecraft2/person?player=" + "0" * 32 + "&name=Someone", "/api/minecraft2/skin?player=" + "0" * 32):
+                self.assertEqual(self.ask(path)[0], 404, path)
+            self.assertEqual(self.ask("/api/minecraft2/files", {"op": "players"})[0], 404)
+            for action in panel.HELPER_ACTIONS["moderator"]:
+                self.assertIn(self.ask(f"/api/minecraft2/{action}", {"command": "list"})[0], (403, 404), action)
+            self.assertIn(self.ask("/api/minecraft/start", {"instead": ["minecraft2"]})[0], (403, 404))
+            if role == "moderator":  # starting theirs when it doesn't fit next to it
+                self.put("show-minecraft.service", f"Id=minecraft.service\nActiveState=inactive\nMemoryMax={2 ** 50}\n")
+                self.put("show-minecraft2.service", f"Id=minecraft2.service\nActiveState=active\nMemoryMax={2 ** 50}\n")
+                status, answer = self.ask("/api/minecraft/start", {})
+                self.assertEqual((status, list(answer)), (409, ["error"]))
+                self.assertIn("while another server is on", answer["error"])
+                for unit in ("minecraft", "minecraft2"):
+                    os.remove(f"{self.dir}/show-{unit}.service")
+            self.cookie = owner
+        self.assertEqual(self.ask("/api/state?server=minecraft2")[0], 200)  # and the owner still does
+        self.assertFalse([c for c in self.calls() if "minecraft2" in c])
+
+    def test_the_owner_chooses_what_each_one_sees(self):
+        self.sign_in()
+        owner = self.cookie
+        listed = lambda: {h["name"]: h["servers"] for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}  # noqa: E731
+        def kept():
+            with open(os.path.join(self.dir, "helpers.json")) as f:
+                return json.load(f)
+        def join(name, role="viewer", **more):
+            made = self.ask("/api/helpers", {"do": "add", "name": name, "role": role, **more})[1]
+            self.cookie = ""
+            self.ask("/api/join", {"code": made["code"], "password": "a long password"})
+            theirs, self.cookie = self.headers["Set-Cookie"].split(";")[0], owner
+            return made["id"], theirs
+        def seen(cookie):
+            self.cookie = cookie
+            tabs, about = self.ask("/api/state")[1], self.ask("/api/about")[1]["servers"]
+            self.cookie = owner
+            self.assertEqual([s["id"] for s in tabs["servers"]], [s["id"] for s in about])
+            return [s["id"] for s in about]
+        (old, first), (one, second) = join("old"), join("new", "moderator", servers=["minecraft2"])
+        answer = self.ask("/api/helpers", {"do": "list"})[1]
+        self.assertEqual(answer["all"], [{"id": "minecraft", "tab": "minecraft"}, {"id": "minecraft2", "tab": "secret"}, {"id": "zomboid", "tab": "zomboid"}])
+        self.assertEqual(listed(), {"old": ["minecraft", "zomboid"], "new": ["minecraft2"]})
+        self.assertNotIn("servers", kept()[old])
+        self.assertEqual((seen(first), seen(second)), (["minecraft", "zomboid"], ["minecraft2"]))
+        # The first one is as hidden as another one: not a word of it, and nothing to press.
+        self.cookie = second
+        for path in ("/api/state", "/api/state?server=minecraft2", "/api/about", "/api/alerts", "/api/minecraft2/events"):
+            status, answer = self.ask(path)
+            self.assertEqual(status, 200, path)
+            self.assertNotRegex(json.dumps(answer), '"(id|server)": "(minecraft|zomboid)"|knoxtown', path)
+        for path in ("/api/state?server=minecraft", "/api/zomboid/events", "/api/minecraft/history", "/api/minecraft/search?q=joined"):
+            self.assertEqual(self.ask(path)[0], 404, path)
+        for action in panel.HELPER_ACTIONS["moderator"]:
+            self.assertIn(self.ask(f"/api/minecraft/{action}", {"command": "say hi"})[0], (403, 404), action)
+        self.assertEqual(self.ask("/api/helpers", {"do": "servers", "id": one, "servers": ["minecraft"]})[0], 403)
+        self.put("show-minecraft2.service", f"Id=minecraft2.service\nActiveState=inactive\nMemoryMax={2 ** 50}\n")
+        self.put("show-minecraft.service", f"Id=minecraft.service\nActiveState=active\nMemoryMax={2 ** 50}\n")
+        status, answer = self.ask("/api/minecraft2/start", {})
+        self.assertEqual((status, list(answer)), (409, ["error"]))
+        self.assertIn("while another server is on", answer["error"])
+        for unit in ("minecraft", "minecraft2"):
+            os.remove(f"{self.dir}/show-{unit}.service")
+        self.cookie = owner
+        # A change counts right away, for someone who is looking at it too.
+        self.assertEqual(self.ask("/api/helpers", {"do": "servers", "id": old, "servers": ["zomboid", "minecraft2"]})[0], 200)
+        self.assertEqual((seen(first), kept()[old]["servers"]), (["minecraft2", "zomboid"], ["minecraft2", "zomboid"]))
+        for bad in ([], None, "minecraft", ["minecraft9"], [3], [["minecraft"]]):
+            self.assertEqual(self.ask("/api/helpers", {"do": "servers", "id": old, "servers": bad})[0], 400, bad)
+            self.assertEqual(self.ask("/api/helpers", {"do": "add", "name": "bad", "role": "viewer", "servers": bad})[0], 400, bad)
+        self.assertEqual(listed(), {"old": ["minecraft2", "zomboid"], "new": ["minecraft2"]})
+        # One that's off the list for a while is still theirs afterwards, whatever is chosen meanwhile.
+        self.assertEqual(self.ask("/api/servers", {"removed": ["zomboid"]})[0], 200)
+        answer = self.ask("/api/helpers", {"do": "servers", "id": old, "servers": ["minecraft"]})[1]
+        self.assertEqual(([s["id"] for s in answer["all"]], listed()["old"]), (["minecraft", "minecraft2"], ["minecraft"]))
+        # With one server there's nothing to choose, unless someone can't see it.
+        self.put("show-minecraft.service", "Id=minecraft.service\nActiveState=inactive\n")
+        self.assertEqual(self.ask("/api/servers", {"removed": ["zomboid", "minecraft"]})[0], 200)
+        self.assertEqual([s["id"] for s in self.ask("/api/helpers", {"do": "list"})[1]["all"]], ["minecraft2"])
+        self.assertEqual(listed(), {"old": [], "new": ["minecraft2"]})
+        late = self.ask("/api/helpers", {"do": "add", "name": "late", "role": "viewer"})[1]["id"]
+        self.assertEqual(kept()[late]["servers"], ["minecraft2"])
+        self.ask("/api/helpers", {"do": "servers", "id": old, "servers": ["minecraft2"]})
+        self.assertEqual(self.ask("/api/helpers", {"do": "list"})[1]["all"], [])
+        self.ask("/api/servers", {"removed": []})
+        self.assertEqual(listed(), {"late": ["minecraft2"], "new": ["minecraft2"], "old": ["minecraft", "minecraft2", "zomboid"]})
+        # Deleted for good, it's in nobody's list any more.
+        self.put("trash.json", json.dumps({"trash": [], "gone": ["minecraft2"]}))
+        self.ask("/api/servers", {})
+        self.assertEqual({h["name"]: h["servers"] for h in kept().values()}, {"late": [], "new": [], "old": ["minecraft", "zomboid"]})
+
+
+for name in ("launch", "stop", "put", "ask", "sign_in", "calls"):
+    setattr(OwnersOnlyTest, name, vars(PanelTest)[name])
+
+
+class SeveralServersTest(unittest.TestCase):
+    """More than one Minecraft server: each has everything of its own, and the first one's files stay what they were."""
+
+    def config(self, *more, **change):
+        sys.path.insert(0, f"{ROOT}/deploy")
+        import render
+        sys.path.pop(0)
+        with open(f"{ROOT}/deploy/servers.json") as f:
+            config = json.load(f)
+        for n in more:
+            config["servers"].append({**render.entry(config, f"minecraft{n}"), "game_port": 25564 + n, "rcon_port": 25574 + n, **change})
+        return config
+
+    def render(self, config):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        with open(f"{d}/servers.json", "w") as f:
+            json.dump(config, f)
+        ran = subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/render.py", f"{d}/servers.json", f"{ROOT}/deploy/servers.json", f"{d}/out"], capture_output=True, text=True)
+        files = {}
+        for folder, _, names in os.walk(f"{d}/out"):
+            for name in names:
+                with open(os.path.join(folder, name)) as f:
+                    files[os.path.relpath(os.path.join(folder, name), f"{d}/out")] = f.read()
+        return ran, files
+
+    def test_the_first_one_does_not_notice(self):
+        one, two = self.render(self.config())[1], self.render(self.config(2, 3))[1]
+        shared = {"50-classypanel.rules", "classypanel-lists@.service", "classypanel-router.service", "classypanel-updates.service"}
+        self.assertEqual({name for name in one if one[name] != two[name]}, shared)
+        self.assertNotRegex("".join(one.values()), r"(?<!like )minecraft2")
+
+    def test_the_other_one_has_its_own(self):
+        config = self.config(2)
+        _, files = self.render(config)
+        extra = {name: text for name, text in files.items() if "minecraft2" in name}
+        self.assertEqual(len(extra), 11 + 4 + 5 + 2)
+        for name, text in extra.items():
+            text = "\n".join(line for line in text.splitlines() if not line.startswith(("#", "SocketUser=minecraft")))
+            self.assertNotRegex(text, r"/opt/minecraft[/ ]|/opt/minecraft$|\bminecraft(-|\.service)|User=minecraft\n|=mc-[a-z]+\n|255[67]5|classypanel-(files|download)\.sock|@[A-Z]+@", name)
+        for key in ("backup_unit", "test_unit", "restore_unit", "delete_unit"):
+            self.assertIn(config["servers"][1][key], files)
+        self.assertIn("ListenStream=/run/classypanel-minecraft2-copies.sock\n", files["classypanel-minecraft2-copies.socket"])
+        self.assertIn("SocketUser=minecraft\n", files["classypanel-minecraft2-copies.socket"])  # who the copy keys sign in as
+        self.assertIn("MC_BASE=/opt/minecraft2 COPIES_SIDE=minecraft2\nUser=minecraft2\n", files["classypanel-minecraft2-copies@.service"])
+        for key in ("files_socket", "download_socket"):
+            self.assertIn(f"ListenStream={config['servers'][1][key]}\n", "".join(extra.values()))
+        self.assertIn(f"truncate:{config['servers'][1]['backup_list']}\n", files["minecraft2-backup-list.service"])
+        self.assertIn("SyslogIdentifier=mc-restore-minecraft2\n", files["minecraft2-restore@.service"])
+        rules = files["50-classypanel.rules"]
+        self.assertIn('(unit == "minecraft.service" || unit == "minecraft2.service") && (verb', rules)
+        self.assertIn("/^(minecraft|minecraft2)-(restore|delete)@", rules)
+
+    def test_two_never_share_anything(self):
+        for change in ({"game_port": 25565}, {"rcon_port": 25575}, {"rcon_port": 8090}, {"base": "/opt/minecraft"}, {"base": "/opt/minecraft/two"}, {"user": "minecraft"}, {"unit": "ssh.service"}):
+            ran, files = self.render(self.config(2, **change))
+            self.assertNotEqual(ran.returncode, 0, change)
+            self.assertFalse(files, change)
+
+    def install(self, root, source=ROOT, more=()):
+        """The real install.sh, with every folder it writes to somewhere else, and nothing real started."""
+        for folder in ("etc/polkit-1/rules.d", "etc/systemd/system", "etc/classypanel", "opt", "var/lib", "run", "bin"):
+            os.makedirs(f"{root}/{folder}", exist_ok=True)
+        config = self.config(*more)
+        for server in config["servers"]:
+            base = server["base"] = f"{root}/opt/{server['id']}"
+            if os.path.exists(base):
+                continue
+            for folder in ("tools/mcrcon", "backups", "server"):
+                os.makedirs(f"{base}/{folder}")
+            for name in ("tools/backup.sh", "tools/rcon.pass", "tools/mcrcon/mcrcon", "server/fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar"):
+                with open(f"{base}/{name}", "w") as f:
+                    f.write("KEEP=12\n")
+            with open(f"{root}/etc/systemd/system/{server['unit']}", "w") as f:
+                f.write(f"[Service]\nExecStart=/usr/bin/java -Xmx{4 if server['id'] == 'minecraft' else 2}G -jar fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar nogui\n")
+        if not os.path.exists(f"{root}/etc/classypanel/servers.json"):
+            with open(f"{root}/etc/classypanel/servers.json", "w") as f:
+                json.dump(config, f, indent=2)
+        for name, does in {"systemctl": f'echo "$*" >> {root}/calls; [ "$1" != is-active ]', "id": "echo 0", "chgrp": "", "chown": "", "ss": "", "crontab": "", "sshd": "", "curl": "", "hostname": "echo 127.0.0.1",
+                           "runuser": 'shift 3; exec "$@"', "install": 'a=(); while [ $# -gt 0 ]; do case $1 in -o|-g) shift;; *) a+=("$1");; esac; shift; done; exec /usr/bin/install "${a[@]}"'}.items():
+            with open(f"{root}/bin/{name}", "w") as f:
+                f.write(f"#!/bin/bash\n{does}\n")
+            os.chmod(f"{root}/bin/{name}", 0o755)
+        copy = f"{root}/source"
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(source, copy, ignore=shutil.ignore_patterns(".git", "desktop", "brand", "tests", "__pycache__"))
+        for name in ("install.sh", "deploy/copies.sh"):
+            with open(f"{copy}/{name}") as f:
+                text = re.sub(r"(?<![\w$}])/(etc|opt|var/lib|run)/", rf"{root}/\1/", f.read())
+            with open(f"{copy}/{name}", "w") as f:
+                f.write(text)
+        ran = subprocess.run(["bash", f"{copy}/install.sh"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={"PATH": f"{root}/bin:/usr/bin:/bin", "HOME": root})
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        return ran.stdout + ran.stderr
+
+    def test_the_installer(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        said = self.install(root, more=(2,))
+        self.assertNotRegex(said, "didn't|isn't one I know")
+        units = f"{root}/etc/systemd/system"
+        self.assertEqual(sorted(os.listdir(f"{units}/minecraft2.service.d")), ["classypanel-doorman.conf", "classypanel-mods.conf", "classypanel-room.conf", "classypanel-save.conf", "classypanel-start.conf"])
+        self.assertIn("classypanel-room.conf", os.listdir(f"{units}/minecraft.service.d"))
+        for name, memory in (("minecraft", "4G"), ("minecraft2", "2G")):
+            with open(f"{root}/opt/classypanel/{name}-command") as f:
+                self.assertIn(f"-Xmx{memory} ", f.read())
+            self.assertTrue(os.path.isdir(f"{root}/opt/{name}/panel-files"))
+        with open(f"{units}/classypanel.service.d/minecraft2.conf") as f:
+            self.assertIn(f"LoadCredential=minecraft2-rcon:{root}/opt/minecraft2/tools/rcon.pass\n", f.read())
+        with open(f"{root}/calls") as f:
+            calls = f.read()
+        self.assertIn("enable -q --now minecraft2-check.timer minecraft2-backup.timer\n", calls)
+        self.assertNotRegex(calls, r"(stop|start|restart) (.* )?minecraft2?(\.service)?( |\n)")  # the games themselves are left alone
+        # One whose password is gone doesn't take the panel or the first one along.
+        os.remove(f"{root}/opt/minecraft2/tools/rcon.pass")
+        self.assertIn("minecraft2 didn't update", self.install(root))
+        self.assertFalse(os.path.exists(f"{units}/classypanel.service.d/minecraft2.conf"))
+
+    def trash(self, root, what):
+        """The real trash.py on that made-up computer."""
+        path = f"{root}/source/deploy/trash.py"
+        with open(path) as f:
+            text = f.read()
+        if root not in text:
+            with open(path, "w") as f:
+                f.write(re.sub(r"(?<![\w$}])/(etc|opt|var/lib|run)/", rf"{root}/\1/", text))
+            for name, does in {"userdel": f'echo "userdel $*" >> {root}/calls', "ufw": f'echo "ufw $*" >> {root}/calls; echo Status: active'}.items():
+                with open(f"{root}/bin/{name}", "w") as f:
+                    f.write(f"#!/bin/bash\n{does}\n")
+                os.chmod(f"{root}/bin/{name}", 0o755)
+        return subprocess.run([sys.executable, "-I", path, what], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={"PATH": f"{root}/bin:/usr/bin:/bin", "HOME": root})
+
+    def everything(self, root):
+        """Every file on it and what it says, besides the panel's own that change whenever it's installed."""
+        found = {}
+        for at, _, names in os.walk(root):
+            for name in names:
+                path = os.path.join(at, name)
+                if not re.match(rf"{root}/(source|bin|calls|var/lib/classypanel/trash)", path):
+                    with open(path, "rb") as f:
+                        found[path[len(root):]] = f.read()
+        return found
+
+    def test_deleting_one(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        self.install(root, more=(2, 3))
+        units, settings = f"{root}/etc/systemd/system", f"{root}/etc/classypanel/servers.json"
+        for name in ("deploy/render.py", "install.sh"):
+            with open(f"{root}/source/{name}") as f:
+                text = f.read()
+            with open(f"{root}/source/{name}", "w") as f:
+                f.write(text if root in text else re.sub(r"(?<![\w$}])/(etc|opt|var/lib|run)/", rf"{root}/\1/", text))
+        os.makedirs(f"{units}/minecraft2-backup.timer.d")
+        with open(f"{units}/minecraft2-backup.timer.d/classypanel-times.conf", "w") as f:
+            f.write("[Timer]\nOnCalendar=\nOnCalendar=*-*-* 04:00:00\n")
+        self.trash(root, "")
+        self.install_again(root)
+        before = self.everything(root)
+        known = lambda: json.loads(self.everything_of(f"{root}/var/lib/classypanel/trash.json"))  # noqa: E731
+        ids = lambda: [s["id"] for s in json.loads(self.everything_of(settings))["servers"]]  # noqa: E731
+        for bad in ("delete-minecraft", "delete-../minecraft2", "delete-minecraft1", "restore-minecraft2", "delete-minecraft4", "empty-minecraft2", "purge", ""):
+            ran = self.trash(root, bad)
+            self.assertNotEqual(ran.returncode, 0, bad)
+            self.assertIn("ERROR: ", ran.stderr)
+        self.assertEqual(self.everything(root), before)
+        # While something else is going on, or while it's on, nothing happens.
+        os.makedirs(f"{root}/run/classypanel-notice", exist_ok=True)
+        with open(f"{root}/run/classypanel-notice/busy-minecraft", "w"):
+            pass
+        self.assertIn("in the middle of something", self.trash(root, "delete-minecraft2").stderr)
+        os.remove(f"{root}/run/classypanel-notice/busy-minecraft")
+        with open(f"{root}/bin/systemctl") as f:
+            fake = f.read()
+        with open(f"{root}/bin/systemctl", "a") as f:
+            f.write('\n[ "$1" = show ] && [ "$2" = minecraft2.service ] && echo active\n')
+        self.assertIn("stop it first", self.trash(root, "delete-minecraft2").stderr)
+        with open(f"{root}/bin/systemctl", "w") as f:
+            f.write(fake)
+        self.assertEqual(self.everything(root), before)
+        # Into the trash: nothing of it is left besides there, and the others are as they were.
+        os.remove(f"{root}/calls")
+        ran = self.trash(root, "delete-minecraft2")
+        self.assertEqual((ran.returncode, ran.stderr), (0, ""), ran.stdout)
+        self.assertEqual(ids(), ["minecraft", "minecraft3"])
+        after = self.everything(root)
+        self.assertFalse([path for path in after if "minecraft2" in path and not path.startswith("/opt/classypanel-trash/minecraft2/")])
+        self.assertEqual({path[len("/opt/minecraft2/"):]: text for path, text in before.items() if path.startswith("/opt/minecraft2/")},
+                         {path[len("/opt/classypanel-trash/minecraft2/files/"):]: text for path, text in after.items() if path.startswith("/opt/classypanel-trash/minecraft2/files/")})
+        self.assertEqual({path for path in before if "minecraft2" not in path and before[path] != after.get(path)},
+                         {"/etc/classypanel/servers.json", "/etc/polkit-1/rules.d/50-classypanel.rules", *(f"/etc/systemd/system/classypanel-{name}.service" for name in ("updates", "router", "lists@"))})
+        self.assertNotIn("minecraft2", after["/etc/polkit-1/rules.d/50-classypanel.rules"].decode())
+        self.assertIn("minecraft3", after["/etc/polkit-1/rules.d/50-classypanel.rules"].decode())
+        self.assertEqual(os.stat(f"{root}/opt/classypanel-trash").st_mode & 0o777, 0o700)
+        self.assertEqual([(one["id"], one["tab"], one["size"] > 0) for one in known()["trash"]], [("minecraft2", "minecraft 2", True)])
+        calls = self.everything_of(f"{root}/calls")
+        self.assertIn("ufw delete allow 25566/tcp\n", calls)
+        self.assertNotRegex(calls, r"(?m)^(stop|restart|disable)( .*)? minecraft3?(\.service|-)")
+        # Its ports and its number stay its own.
+        new = subprocess.run([sys.executable, "-I", f"{root}/source/deploy/render.py", "--new", settings, f"{root}/source/deploy/servers.json", "next"], capture_output=True, text=True,
+                             env={"PATH": f"{root}/bin:/usr/bin:/bin"}).stdout
+        self.assertIn("id=minecraft4\n", new)
+        self.assertNotRegex(new, "=(25566|25576)\n")
+        self.assertNotIn("minecraft2", self.install_again(root))  # an update of the panel leaves the trash alone
+        # Back as it was.
+        ran = self.trash(root, "restore-minecraft2")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual((sorted(ids()), known()), (["minecraft", "minecraft2", "minecraft3"], {"trash": [], "gone": []}))
+        back = self.everything(root)
+        order = lambda text: sorted(json.loads(text)["servers"], key=lambda s: s["id"])  # noqa: E731
+        self.assertEqual(order(back["/etc/classypanel/servers.json"]), order(before["/etc/classypanel/servers.json"]))
+        self.assertEqual({path for path in {*before, *back} if before.get(path) != back.get(path)} - {"/etc/classypanel/servers.json", "/etc/classypanel/servers.json.new", "/etc/polkit-1/rules.d/50-classypanel.rules",
+                         *(f"/etc/systemd/system/classypanel-{name}.service" for name in ("updates", "router", "lists@"))}, set())
+        # Cut off halfway, it's finished the next time. And one that can't come back stays in the trash.
+        self.assertEqual(self.trash(root, "delete-minecraft2").returncode, 0)
+        os.rename(f"{root}/opt/classypanel-trash/minecraft2/files", f"{root}/opt/minecraft2")
+        with open(f"{root}/source/install.sh") as f:
+            installer = f.read()
+        with open(f"{root}/source/install.sh", "w") as f:
+            f.write("exit 1\n")
+        ran = self.trash(root, "restore-minecraft2")
+        self.assertIn("it's still in the trash", ran.stderr)
+        self.assertTrue(os.path.isdir(f"{root}/opt/classypanel-trash/minecraft2/files"))
+        self.assertEqual((ids(), os.path.exists(f"{root}/opt/minecraft2"), [name for name in os.listdir(units) if "minecraft2" in name]), (["minecraft", "minecraft3"], False, []))
+        with open(f"{root}/source/install.sh", "w") as f:
+            f.write(installer)
+        # For good. The number never comes back, because other computers may still have copies in a folder called that.
+        self.assertEqual(self.trash(root, "empty").returncode, 0)
+        self.assertEqual((os.listdir(f"{root}/opt/classypanel-trash"), known()), ([], {"trash": [], "gone": ["minecraft2"]}))
+        self.assertIn("userdel minecraft2\n", self.everything_of(f"{root}/calls"))
+        self.assertTrue(os.path.isdir(f"{root}/opt/minecraft3/server"))
+        self.assertEqual(self.trash(root, "delete-minecraft3").returncode, 0)
+        self.assertFalse(os.path.exists(f"{units}/minecraft.service.d/classypanel-room.conf"))  # one server is left, so nothing to look at
+        self.assertIn("id=minecraft4\n", subprocess.run([sys.executable, "-I", f"{root}/source/deploy/render.py", "--new", settings, f"{root}/source/deploy/servers.json", "next"], capture_output=True, text=True,
+                                                        env={"PATH": f"{root}/bin:/usr/bin:/bin"}).stdout)
+
+    def everything_of(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def install_again(self, root):
+        ran = subprocess.run(["bash", f"{root}/source/install.sh"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={"PATH": f"{root}/bin:/usr/bin:/bin", "HOME": root})
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        return ran.stdout + ran.stderr
+
+    def test_building_another_one(self):
+        """The real new-minecraft.sh next to a server that's there, with a made-up download and nothing real started."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        self.install(root)
+        source, units = f"{root}/source", f"{root}/etc/systemd/system"
+        for name in ("deploy/minecraft/new-minecraft.sh", "deploy/render.py"):
+            with open(f"{source}/{name}") as f:
+                text = re.sub(r"(?<![\w$}])/(etc|opt|var/lib|run|usr/lib/jvm)/", rf"{root}/\1/", f.read())
+            with open(f"{source}/{name}", "w") as f:
+                f.write(text)
+        with open(f"{source}/deploy/minecraft/new_server.py", "w") as f:
+            f.write("""import os, sys
+if sys.argv[1] == "java":
+    sys.exit(print(25))
+_, base, version, mode, memory, java, game, rcon, name, user, unit = sys.argv[1:]
+for folder in ("server", "backups", "tools/mcrcon"):
+    os.makedirs(f"{base}/{folder}")
+for file in ("tools/backup.sh", "tools/rcon.pass", "tools/mcrcon/mcrcon", "server/fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar"):
+    open(f"{base}/{file}", "w").write(" ".join((name, game, rcon, user)))
+open(unit, "w").write(f"[Service]\\nExecStart={java} -Xmx{memory} -jar fabric-server-mc.26.4-loader.0.20.1-launcher.1.1.2.jar nogui\\n")
+if mode == "paper":
+    sys.exit("the download didn't work")
+""")
+        os.makedirs(f"{root}/usr/lib/jvm/java-25-openjdk-amd64/bin")
+        for path in (f"{root}/usr/lib/jvm/java-25-openjdk-amd64/bin/java", f"{root}/bin/ufw"):
+            with open(path, "w") as f:
+                f.write("#!/bin/bash\n")
+            os.chmod(path, 0o755)
+        os.remove(f"{root}/calls")
+        everything = lambda: {os.path.join(at, name): os.stat(os.path.join(at, name)).st_mtime_ns for at, _, names in os.walk(root) for name in names}  # noqa: E731
+        run = lambda *args: subprocess.run(["bash", f"{source}/deploy/minecraft/new-minecraft.sh", *args, "--memory", "2G", "--agree-eula", "--yes"], capture_output=True, text=True, stdin=subprocess.DEVNULL,  # noqa: E731
+                                           env={"PATH": f"{root}/bin:/usr/bin:/bin", "HOME": root, "CLASSYPANEL_CONFIG": f"{root}/etc/classypanel/servers.json", "MC_COMMAND": f"{root}/opt/classypanel/minecraft-command"})
+        before = everything()
+        ran = run()  # without --another it never touches the one that's there
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("use --another", ran.stdout)
+        ran = run("--id", "minecraft2", "--paper")
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn("taken away again", ran.stdout)
+        after = everything()
+        self.assertEqual({path for path in before if before[path] != after.get(path)}, set())
+        self.assertFalse(os.path.exists(f"{root}/opt/minecraft2"))
+        for bad in ("a;b", "x" * 25):
+            self.assertNotEqual(run("--another", "--name", bad).returncode, 0)
+        ran = run("--id", "minecraft2", "--name", "sam's café")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertNotRegex(ran.stdout + ran.stderr, "didn't|isn't one I know")
+        with open(f"{root}/etc/classypanel/servers.json") as f:
+            servers = json.load(f)["servers"]
+        self.assertEqual([(s["id"], s["name"], s["unit"]) for s in servers], [("minecraft", "minecraft", "minecraft.service"), ("minecraft2", "sam's café", "minecraft2.service")])
+        with open(f"{root}/opt/minecraft2/tools/backup.sh") as f:
+            self.assertEqual(f.read(), f"sam's café {servers[1]['game_port']} {servers[1]['rcon_port']} minecraft2")
+        self.assertTrue(os.path.exists(f"{units}/classypanel.service.d/minecraft2.conf"))
+        with open(f"{root}/calls") as f:
+            calls = f.read().splitlines()
+        self.assertIn("start minecraft2.service", calls)
+        self.assertFalse([call for call in calls if re.search(r"^(enable|stop|start|restart)\b.* minecraft(\.service)?( |$)", call)], calls)  # and the first one goes on
+        self.assertEqual(before[f"{units}/minecraft.service"], os.stat(f"{units}/minecraft.service").st_mtime_ns)
+
+    def test_another_zomboid_has_its_own(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        ran = subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/render.py", "--zomboid", "zomboid2", "27025", d], capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        names = os.listdir(d)
+        self.assertEqual(len(names), len([name for name in os.listdir(f"{ROOT}/deploy/zomboid") if re.search(r"\.(service|socket|timer|path|conf|rules)$", name)]) - 1)
+        for name in names:
+            self.assertIn("zomboid2", name)
+            with open(f"{d}/{name}") as f:
+                text = "\n".join(line for line in f.read().splitlines() if not line.startswith("#"))
+            rest = re.sub(r"/opt/classypanel/zomboid[-.]|COPIES_SIDE=zomboid\b", "", text)
+            self.assertNotRegex(rest, r"\bzomboid(?!2)|=pz-[a-z]+$|classypanel-workshop\.sock", name)
+            if name.endswith(".service"):
+                self.assertIn("Environment=PZ_ID=zomboid2 PZ_BASE=/opt/zomboid2 PZ_RCON_PORT=27025 PZ_TAG=-zomboid2\n", text)
+        for bad in ("zomboid", "zomboid1", "../zomboid2", "minecraft2"):
+            self.assertNotEqual(subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/render.py", "--zomboid", bad, "27025", d], capture_output=True).returncode, 0, bad)
+
+    def test_building_another_zomboid(self):
+        """The real install-zomboid.sh, units.sh and uninstall-zomboid.sh, with a made-up Steam and nothing real started."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        self.install(root)
+        source, units, settings = f"{root}/source", f"{root}/etc/systemd/system", f"{root}/etc/classypanel/servers.json"
+        for name in ("deploy/zomboid/install-zomboid.sh", "deploy/zomboid/units.sh", "deploy/zomboid/uninstall-zomboid.sh", "deploy/render.py"):
+            with open(f"{source}/{name}") as f:
+                text = re.sub(r"(?<![\w$}])/(etc|opt|var/lib|run|usr/games)/(?!classypanel/\))", rf"{root}/\1/", f.read())
+            with open(f"{source}/{name}", "w") as f:
+                f.write(text)
+        os.makedirs(f"{root}/usr/games")
+        for path, does in {"usr/games/steamcmd": f'[ ! -e {root}/no-steam ] || exit 8; mkdir -p "$2/java"; echo x > "$2/start-server.sh"; chmod +x "$2/start-server.sh"', "bin/df": "echo 100", "bin/sleep": "",
+                           "bin/ufw": f'echo "ufw $*" >> {root}/calls; echo Status: active', "bin/ss": "[ \"$1\" != -Htuln ] || echo 'udp UNCONN 0 0 *:16264 *:*'", "bin/uname": "echo x86_64"}.items():
+            with open(f"{root}/{path}", "w") as f:
+                f.write(f"#!/bin/bash\n{does}\n")
+            os.chmod(f"{root}/{path}", 0o755)
+        run = lambda what, *args: subprocess.run(["bash", f"{source}/deploy/zomboid/{what}.sh", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={"PATH": f"{root}/bin:/usr/bin:/bin", "HOME": root})  # noqa: E731
+        build = lambda *args: run("install-zomboid", *args, "--memory", "3", "--agree-steam", "--yes")  # noqa: E731
+
+        def servers():
+            with open(settings) as f:
+                return {s["id"]: s for s in json.load(f)["servers"]}
+        everything = lambda: {os.path.join(at, name): os.stat(os.path.join(at, name)).st_mtime_ns for at, _, names in os.walk(root) for name in names}  # noqa: E731
+        self.assertIn("no first Zomboid", (ran := build("--another")).stdout + ran.stderr)  # the first one comes first
+        ran = build()
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        for name in os.listdir(f"{ROOT}/deploy/zomboid"):  # its units are the files in deploy/zomboid, as they are
+            if re.search(r"\.(service|socket|timer|path)$", name) and "copies.socket" not in name:
+                self.assertTrue(filecmp.cmp(f"{ROOT}/deploy/zomboid/{name}", f"{units}/{name}", shallow=False), name)
+        first = servers()["zomboid"]
+        self.assertEqual((first["unit"], first["game_port"], first["rcon_port"], first["workshop_socket"].endswith("/run/classypanel-workshop.sock")), ("zomboid.service", 16261, 27015, True))
+        # A download that stops goes on with the same one the next time.
+        before = everything()
+        self.put_file(f"{root}/no-steam")
+        self.assertNotEqual(build("--id", "zomboid2", "--name", "sam's café").returncode, 0)
+        self.assertNotIn("zomboid2", servers())
+        self.assertFalse(os.path.exists(f"{units}/zomboid2.service"))
+        os.remove(f"{root}/no-steam")
+        ran = build("--another", "--name", "sam's café")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(ran.stderr, "")
+        two = servers()["zomboid2"]
+        self.assertEqual((two["name"], two["unit"], two["players"], two["game_port"], two["rcon_port"], two["rcon_credential"]), ("sam's café", "zomboid2.service", "zomboid", 16265, 27025, "zomboid2-rcon"))  # 16264 is taken
+        self.assertEqual(servers()["zomboid"], first)
+        self.assertFalse({key for key in ("options_socket", "workshop_socket", "download_socket", "backup_list", "backup_unit", "backup_tag", "check_tag") if first[key] == two[key]})
+        self.assertFalse(set(first["log_tags"]) & set(two["log_tags"]))
+        for key in ("unit", "backup_unit", "restore_unit", "delete_unit"):
+            self.assertTrue(os.path.exists(f"{units}/{two[key]}"), key)
+        with open(f"{root}/opt/zomboid2/data/Server/zomboid2.ini") as f:
+            ini = f.read()
+        self.assertIn("PublicName=sam's café\nPublic=false\nOpen=false\nMaxPlayers=8\nDefaultPort=16265\nUDPPort=16266\nUPnP=false\nRCONPort=27025\n", ini)
+        with open(f"{units}/zomboid2.service.d/classypanel-memory.conf") as f:
+            self.assertIn("MemoryMax=5G\n", f.read())
+        with open(f"{units}/classypanel.service.d/zomboid2.conf") as f:
+            self.assertIn("LoadCredential=zomboid2-rcon:/opt/zomboid2/rcon.pass\n", f.read())
+        self.assertFalse(os.path.exists(f"{root}/var/lib/classypanel/unfinished-zomboid2"))
+        with open(f"{root}/calls") as f:
+            calls = f.read()
+        self.assertIn("ufw allow 16265:16266/udp", calls)
+        self.assertEqual(two["copy_tag"], "pz-offsite-zomboid2")
+        with open(f"{units}/classypanel-zomboid2-copies.socket") as f:
+            self.assertIn("SocketUser=minecraft\n", f.read())
+        self.assertIn("restart classypanel-zomboid2-copies.socket\n", calls)
+        self.assertNotRegex(calls, r"(?m)^(stop|start|restart)( .*)? (minecraft|zomboid2?)(\.service)?( |$)")  # no game is started or stopped
+        # What the first one has is as it was, besides what every server shares.
+        shared = {settings, f"{root}/calls", f"{units}/minecraft.service.d/classypanel-room.conf"} | {f"{root}/opt/classypanel/{name}" for name in ("zomboid-start.sh", "zomboid-backup.sh", "zomboid-restore.sh", "zomboid-stop.py", "rcon.py")}
+        after = everything()
+        self.assertEqual({path for path in before if before[path] != after.get(path)} - shared, set())
+        # Into the trash and back again, it's the same.
+        before = self.everything(root)
+        ran = self.trash(root, "delete-zomboid2")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual((sorted(servers()), servers()["zomboid"]), (["minecraft", "zomboid"], first))
+        self.assertFalse({path for path in self.everything(root) if "zomboid2" in path and not path.startswith("/opt/classypanel-trash/zomboid2/")})
+        self.assertEqual(sum(call.startswith("restart classypanel.service") for call in self.everything_of(f"{root}/calls").splitlines()[-3:]), 1)
+        ran = self.trash(root, "restore-zomboid2")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(servers()["zomboid2"], two)
+        back = self.everything(root)
+        self.assertEqual({path for path in {*before, *back} if "zomboid" in path and before.get(path) != back.get(path)}, set())
+        self.assertIn("enable --now zomboid2-backup.timer zomboid2-backup-list.path\n", self.everything_of(f"{root}/calls"))
+        self.assertIn("ufw allow 16265:16266/udp comment Project Zomboid\n", self.everything_of(f"{root}/calls"))
+        # Taking one out leaves the other, and its folder.
+        self.assertNotEqual(build("--id", "zomboid2x").returncode, 0)
+        ran = run("uninstall-zomboid", "zomboid2")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual((sorted(servers()), servers()["zomboid"]), (["minecraft", "zomboid"], first))
+        left = {path for path in everything() if "zomboid2" in path}
+        self.assertTrue(left)
+        self.assertFalse({path for path in left if not path.startswith(f"{root}/opt/zomboid2/")})
+        self.assertTrue(os.path.exists(f"{root}/opt/classypanel/zomboid-start.sh"))
+        self.assertIn("server that was here before", build("--id", "zomboid2").stdout)  # so a new one never opens an old world
+        self.assertEqual(build("--another").returncode, 0)
+        self.assertEqual(run("uninstall-zomboid").returncode, 0)  # the first one, with another still here
+        self.assertEqual((servers()["zomboid"]["unit"], servers()["zomboid3"]["unit"]), (None, "zomboid3.service"))
+        self.assertTrue(os.path.exists(f"{root}/opt/classypanel/zomboid-start.sh"))
+        self.assertEqual(run("uninstall-zomboid", "zomboid3").returncode, 0)
+        self.assertFalse(os.path.exists(f"{root}/opt/classypanel/zomboid-start.sh"))
+
+    def put_file(self, path, text=""):
+        with open(path, "w") as f:
+            f.write(text)
+
+    def test_ports_for_another_one(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path, defaults = f"{d}/servers.json", f"{ROOT}/deploy/servers.json"
+        run = lambda *args: subprocess.run([sys.executable, "-I", f"{ROOT}/deploy/render.py", args[0], path, defaults, *args[1:]], capture_output=True, text=True, env={"PATH": f"{d}:/usr/bin:/bin"})  # noqa: E731
+        ports = lambda said: [int(port) for port in re.findall(r"MC_\w+_PORT=(\d+)", said)]  # noqa: E731
+        with open(f"{d}/ss", "w") as f:  # something else listens where the next one would go
+            f.write("#!/bin/bash\necho 'tcp LISTEN 0 4096 *:25566 *:*'\necho 'udp UNCONN 0 0 [::]:25576 [::]:*'\n")
+        os.chmod(f"{d}/ss", 0o755)
+        self.assertNotEqual(run("--new", "minecraft2").returncode, 0)  # there's no panel here yet
+        with open(path, "w") as f:
+            json.dump(self.config(), f)
+        os.chmod(path, 0o640)
+        said = run("--new", "minecraft2").stdout
+        self.assertIn("MC_BASE=/opt/minecraft2\nMC_USER=minecraft2\nMC_UNIT=minecraft2.service\n", said)
+        self.assertEqual(ports(said), [25567, 25577])
+        self.assertEqual(ports(run("--new", "minecraft2", "4000").stdout), [4000, 25577])  # the port that a server came with
+        for wish in ("25565", "25566", "99999", "x"):
+            self.assertEqual(ports(run("--new", "minecraft2", wish).stdout), [25567, 25577], wish)
+        for bad in ("minecraft", "minecraft1", "minecraft02", "../x", "zomboid"):
+            self.assertNotEqual(run("--new", bad).returncode, 0, bad)
+        self.assertEqual(run("--add", "minecraft2", "25567", "25577", "café").returncode, 0)
+        with open(path) as f:
+            added = json.load(f)["servers"][-1]
+        self.assertEqual((added["id"], added["tab"], added["game_port"], added["rcon_port"], os.stat(path).st_mode & 0o777), ("minecraft2", "café", 25567, 25577, 0o640))
+        self.assertNotEqual(run("--new", "minecraft2").returncode, 0)
+        self.assertNotEqual(run("--add", "minecraft3", "25567", "25578", "x").returncode, 0)  # never a port that's taken
+        with open(path) as f:
+            self.assertNotIn("minecraft3", f.read())
+        self.assertEqual(sorted(os.listdir(d)), ["servers.json", "ss"])
+
+    def test_the_log_names(self):
+        one, two = self.config(2)["servers"]
+        self.assertEqual((panel.games.mark(one), panel.games.mark(two), panel.games.mark({"id": "survival", "players": "minecraft"}), panel.games.mark({"id": "zomboid", "players": "zomboid"})), ("", "-minecraft2", "", ""))
+        line = lambda tag: json.dumps({"MESSAGE": "OK: server-2026-12-28-12-00.tar.gz (1.5G, 60s)", "__REALTIME_TIMESTAMP": "1000000", "SYSLOG_IDENTIFIER": tag})  # noqa: E731
+        self.assertEqual(panel.read_event(line("mc-backup-minecraft2"), two)["text"], "backup made, 1.5 gb")
+        self.assertIsNone(panel.read_event(line("mc-backup-minecraft2"), one))
+        said = lambda tag: json.dumps({"MESSAGE": "[Server] hello", "__REALTIME_TIMESTAMP": "1000000", "SYSLOG_IDENTIFIER": tag})  # noqa: E731
+        self.assertEqual(panel.read_line(said("mc-tell-minecraft2"), two)["chat"]["text"], "hello")
+        self.assertNotIn("chat", panel.read_line(said("mc-tell-minecraft2"), one))
+
+    def test_why_it_stopped_stays_with_its_own_players(self):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(panel, "NOTICE_FILE", f"{folder}/notice"):
+            one, two = self.config(2)["servers"]
+            for server in (one, two):
+                panel.Panel.notice(None, {**server, "name": server["id"] + "!"}, "stop")
+            with open(f"{folder}/notice") as f, open(f"{folder}/minecraft2/notice") as g:
+                self.assertEqual((f.read()[:10], g.read()[:11]), ("minecraft!", "minecraft2!"))
+
+    def test_what_it_may_use(self):
+        sys.path.insert(0, f"{ROOT}/app")
+        import room
+        sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(room, "COMMAND", f"{folder}/minecraft-command"):
+            for name, gb in (("minecraft", 5), ("minecraft2", 2)):
+                with open(f"{folder}/{name}-command", "w") as f:
+                    f.write(f"java -Xmx{gb}G -jar x.jar")
+            most = lambda unit: room.most({"Id": unit, "ExecStart": "python3 /opt/classypanel/start.py"}) / 2 ** 30  # noqa: E731
+            self.assertEqual([round(most(unit), 1) for unit in ("minecraft.service", "mc.service", "minecraft2.service")], [5.8, 5.8, 2.5])
 
 
 class NewServerTest(unittest.TestCase):
@@ -5585,6 +6193,22 @@ esac""")
         self.assertEqual(self.read("data/Saves/Multiplayer/zomboid/map_1.bin"), "first")
         self.assertFalse([n for n in os.listdir(self.base) if n.startswith((".restore-", "data-before-restore-"))])
 
+    def test_another_server_only_touches_its_own(self):
+        two = {"PZ_ID": "zomboid2", "PZ_TAG": "-zomboid2"}
+        self.write("name", "zomboid2\n")
+        self.write("data/Saves/Multiplayer/zomboid2/map_1.bin", "first")
+        self.write("data/db/zomboid2.db", "players")
+        self.tool("logger", f'echo "$*" >> {self.base}/logged')
+        self.assertEqual(self.run_script(f"{ROOT}/deploy/zomboid/zomboid-backup.sh", env=two).returncode, 0)
+        self.assertIn("-t pz-backup-zomboid2 OK: ", self.read("logged"))
+        name, = (n for n in os.listdir(f"{self.base}/backups") if n.endswith(".tar.gz"))
+        self.write("data/Saves/Multiplayer/zomboid2/map_1.bin", "later")
+        ran = self.run_script(f"{ROOT}/deploy/zomboid/zomboid-restore.sh", name[7:-7], env=two)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(self.read("data/Saves/Multiplayer/zomboid2/map_1.bin"), "first")
+        self.assertIn("stop zomboid2.service", self.read("ran"))
+        self.assertNotRegex(self.read("ran") + self.read("logged"), r"\bzomboid[.-]|pz-backup ")
+
     def test_delete_uses_minecrafts_script_and_keeps_the_last_one(self):
         name = self.backup()[0]
         delete = lambda: self.run_script(f"{ROOT}/deploy/mc-delete.sh", name[7:-7], env={"MC_BASE": self.base})
@@ -5611,7 +6235,7 @@ class FirstRunTest(unittest.TestCase):
         self.launch()
 
     def test_the_owner_claims_it_with_the_code(self):
-        self.assertEqual(self.ask("/api/setup"), (200, {"open": True}))
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": True, "passkey": False}))
         self.assertEqual(self.ask("/api/state")[0], 401)
         self.assertEqual(self.ask("/api/login", {"password": "correct horse"})[0], 409)  # nothing to sign in to yet
         self.assertEqual(self.ask("/api/setup", {"code": "abcd efgh jkmn", "password": "short"})[0], 400)
@@ -5621,7 +6245,7 @@ class FirstRunTest(unittest.TestCase):
         self.assertIn("HttpOnly; SameSite=Strict", self.headers["Set-Cookie"])
         self.assertEqual(self.ask("/api/state")[0], 200)  # signed in straight away
         self.assertEqual(os.stat(os.path.join(self.dir, "owner-password")).st_mode & 0o777, 0o600)
-        self.assertEqual(self.ask("/api/setup"), (200, {"open": False}))
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": False, "passkey": False}))
         # It can't be claimed again, not even with the right code.
         self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "someone else's password"})[0], 409)
         self.cookie = ""
@@ -5633,7 +6257,7 @@ class FirstRunTest(unittest.TestCase):
             self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMX", "password": "a long new password"})[0], 403)
         self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})[0], 429)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "owner-password")))
-        self.assertEqual(self.ask("/api/setup"), (200, {"open": True}))
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": True, "passkey": False}))
 
     def test_changing_it_here_after_that(self):
         self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})
@@ -5645,7 +6269,7 @@ class FirstRunTest(unittest.TestCase):
     def test_a_password_set_in_the_terminal_goes_first(self):
         salt = b"0" * 16
         self.put("password", f"{salt.hex()} {panel.hash_password('correct horse', salt).hex()}")
-        self.assertEqual(self.ask("/api/setup"), (200, {"open": False}))
+        self.assertEqual(self.ask("/api/setup"), (200, {"open": False, "passkey": False}))
         self.assertEqual(self.ask("/api/setup", {"code": "ABCD-EFGH-JKMN", "password": "a long new password"})[0], 409)
         self.sign_in()
 
@@ -5743,6 +6367,152 @@ class ServerRowTest(unittest.TestCase):
         self.ask("/api/servers", {"hidden": ["zomboid"]})
         self.assertEqual([s["id"] for s in HelpersTest.as_(self, helper, "/api/state")[1]["servers"]], ["minecraft"])
 
+    def test_another_one_next_to_the_first(self):
+        self.sign_in()
+        look = self.ask("/api/servers", {})[1]
+        self.assertEqual((look["another"], look["added"]), (["minecraft", "zomboid"], None))
+        for bad in ("terraria", "minecraft2", 5, None, ["minecraft"]):
+            self.assertEqual(self.ask("/api/servers", {"add": bad})[0], 400, bad)
+        status, answer = self.ask("/api/servers", {"add": "minecraft"})
+        self.assertEqual((status, answer["added"], answer["another"], [s["id"] for s in answer["servers"] if s["draft"]]), (200, "minecraft2", [], ["minecraft2"]))
+        self.assertEqual(self.ask("/api/servers", {"add": "minecraft"})[1]["added"], "minecraft2")  # one at a time
+        self.stop()
+        self.launch()
+        self.assertEqual(self.tabs(), ["minecraft", "zomboid", "minecraft2"])  # it's kept, at the end
+        state = self.ask("/api/state?server=minecraft2")[1]
+        self.assertEqual((state["installed"], state["name"], state["can"], state["building"]["draft"], state["building"]["game"]), (False, "minecraft 2", [], True, "minecraft"))
+        self.assertEqual(set(state["building"]["room"]), {"most", "fits", "others"})
+        self.assertIn("--id minecraft2 --adopt", state["building"]["adopt"])
+        # Building it: the answers say which one, and only its own service starts.
+        good = {"version": "latest", "mode": "paper", "memory": 1, "eula": True, "name": "friday  night"}
+        for bad in ({"name": "a\"b"}, {"name": 5}, {"memory": 64}, {"eula": False}):
+            self.assertEqual(self.ask("/api/minecraft2/build", {**good, **bad})[0], 400, bad)
+        self.assertEqual(self.ask("/api/minecraft2/build", {**good, "name": "Zomboid"})[0], 409)
+        self.assertFalse(os.path.exists(f"{self.dir}/build.json"))
+        self.assertEqual(self.ask("/api/minecraft2/build", good), (200, {"ok": True}))
+        with open(f"{self.dir}/build.json") as f:
+            self.assertEqual(json.load(f), {"version": "latest", "mode": "paper", "memory": "1G", "eula": True, "hours": "0,12", "id": "minecraft2", "name": "friday night"})
+        self.assertIn("start classypanel-build@minecraft2.service", self.calls()[-1])
+        self.assertEqual(self.ask("/api/state?server=minecraft2")[1]["name"], "friday night")
+        # Never mind: its page is gone, and nothing of it is left for the next one.
+        status, answer = self.ask("/api/servers", {"removed": ["minecraft2"]})
+        self.assertEqual((status, answer["another"], self.tabs()), (200, ["minecraft", "zomboid"], ["minecraft", "zomboid"]))
+        self.assertTrue(answer["sorted"])
+        self.assertEqual(self.ask("/api/state?server=minecraft2")[0], 404)
+        with open(f"{self.dir}/row.json") as f:
+            self.assertNotIn("minecraft2", f.read())
+        self.assertEqual(self.ask("/api/servers", {"add": "minecraft"})[1]["added"], "minecraft2")
+        self.assertEqual(self.ask("/api/state?server=minecraft2")[1]["name"], "minecraft 2")
+
+    def test_another_zomboid(self):
+        self.env.update({"CLASSYPANEL_SERVERS": f"{self.dir}/opt", "CLASSYPANEL_UNFINISHED": f"{self.dir}/unfinished-"})
+        self.stop()
+        self.launch()
+        self.sign_in()
+        os.makedirs(f"{self.dir}/opt/zomboid2")  # what an earlier one left behind
+        self.assertEqual(self.ask("/api/servers", {"add": "zomboid"})[1]["added"], "zomboid3")
+        self.assertEqual(self.ask("/api/servers", {"add": "minecraft"})[1]["added"], "zomboid3")  # one at a time
+        self.assertEqual(self.ask("/api/servers", {"removed": ["zomboid3"]})[0], 200)
+        self.put("unfinished-zomboid2", "")  # unless that was a download that stopped halfway
+        self.assertEqual(self.ask("/api/servers", {"add": "zomboid"})[1]["added"], "zomboid2")
+        state = self.ask("/api/state?server=zomboid2")[1]
+        self.assertEqual((state["name"], state["can"], state["building"]["draft"], state["building"]["game"], state["building"]["adopt"]), ("zomboid 2", [], True, "zomboid", None))
+        self.assertIn("steampowered.com", state["building"]["eula"])
+        self.assertLessEqual(state["building"]["room"]["fits"], state["building"]["room"]["most"])
+        good = {"memory": 2, "eula": True, "name": "knox  nights"}
+        for bad in ({"name": "a\"b"}, {"memory": 1}, {"memory": 64}, {"eula": False}):
+            self.assertEqual(self.ask("/api/zomboid2/build", {**good, **bad})[0], 400, bad)
+        self.assertEqual(self.ask("/api/zomboid2/build", good), (200, {"ok": True}))
+        with open(f"{self.dir}/build-zomboid.json") as f:
+            self.assertEqual(json.load(f), {"memory": "2", "terms": True, "hours": "0,12", "id": "zomboid2", "name": "knox nights"})
+        self.assertIn("start classypanel-build-zomboid@zomboid2.service", self.calls()[-1])
+
+    def test_one_that_was_built_and_taken_out_does_not_come_back(self):
+        self.sign_in()
+        self.ask("/api/servers", {"add": "minecraft"})
+        self.ask("/api/servers", {"id": "minecraft2", "name": "friday"})
+        self.stop()
+        with open(f"{self.dir}/config") as f:
+            before = f.read()
+        config = json.loads(before)
+        config["servers"].append({**config["servers"][1], "id": "minecraft2", "tab": "friday", "name": "friday", "unit": "minecraft2.service"})
+        for now, tabs in ((json.dumps(config), ["minecraft", "zomboid", "minecraft2"]), (before, ["minecraft", "zomboid"])):
+            self.put("config", now)
+            self.launch()
+            self.assertEqual(self.tabs(), tabs)
+            self.stop()
+        self.launch()
+        self.assertEqual(self.ask("/api/servers", {"add": "minecraft"})[1]["added"], "minecraft2")
+        self.assertEqual(self.ask("/api/state?server=minecraft2")[1]["name"], "minecraft 2")
+
+    def test_deleting_one(self):
+        self.env["CLASSYPANEL_TRASH"] = f"{self.dir}/trash.json"
+        self.stop()
+        with open(f"{self.dir}/config") as f:
+            without = f.read()
+        config = json.loads(without)
+        config["servers"].append({**config["servers"][1], "id": "minecraft2", "tab": "friday", "name": "friday", "unit": "minecraft2.service"})
+        self.put("config", json.dumps(config))
+        off = lambda name, state="inactive", more="": self.put(f"show-{name}.service", f"Id={name}.service\nActiveState={state}\n{more}")  # noqa: E731
+        self.launch()
+        self.sign_in()
+        look = self.ask("/api/servers", {})[1]
+        self.assertEqual(({s["id"]: s["deletes"] for s in look["servers"]}, look["trash"], look["busy"], look["trouble"]), ({"minecraft": False, "zomboid": False, "minecraft2": True}, [], None, {}))
+        self.ask("/api/servers", {"id": "minecraft2", "name": "Sky  Block"})
+        wish = {"delete": "minecraft2", "name": " sky block "}
+        for bad in ({"delete": "minecraft", "name": "minecraft"}, {"delete": "zomboid", "name": "zomboid"}, {"delete": "minecraft2"}, {**wish, "name": "sky"}, {**wish, "name": "friday"}, {"delete": ["minecraft2"], "name": "x"},
+                    {"restore": "minecraft2"}, {"empty": True}, {"delete": "minecraft3", "name": "minecraft 3"}):
+            self.assertEqual(self.ask("/api/servers", bad)[0], 400, bad)
+        off("minecraft2", "active")
+        self.assertEqual(self.ask("/api/servers", wish)[0], 409)
+        off("minecraft2")
+        self.put("show-classypanel-trash@delete-minecraft2.service", "Id=classypanel-trash@delete-minecraft2.service\nActiveState=activating\n")
+        status, answer = self.ask("/api/servers", wish)
+        self.assertEqual((status, "in the middle" in answer["error"]), (409, True))
+        self.assertEqual(self.ask("/api/servers", {})[1]["busy"], {"do": "delete", "id": "minecraft2"})
+        off("classypanel-trash@delete-minecraft2")
+        code, _ = HelpersTest.invite(self)
+        helper = HelpersTest.join(self, code)[1]
+        self.assertEqual(HelpersTest.as_(self, helper, "/api/servers", wish)[0], 403)
+        self.assertFalse([call for call in self.calls() if "trash" in call and "start" in call])
+        status, answer = self.ask("/api/servers", wish)
+        self.assertEqual((status, [call for call in self.calls() if " start " in call][-1].split()[-1]), (200, "classypanel-trash@delete-minecraft2.service"))
+        # It's gone from the panel, and in the trash by the name it had here.
+        self.stop()
+        self.put("config", without)
+        self.put("trash.json", json.dumps({"trash": [{"id": "minecraft2", "tab": "friday", "size": 5000, "deleted": 7}], "gone": []}))
+        with open(f"{self.dir}/visits.json", "w") as f:
+            json.dump({"minecraft2": {"until": 0, "people": {}}, "minecraft": {"until": 0, "people": {}}}, f)
+        self.launch()
+        look = self.ask("/api/servers", {})[1]
+        self.assertEqual(([s["id"] for s in look["servers"]], look["trash"]), (["minecraft", "zomboid"], [{"id": "minecraft2", "name": "Sky Block", "game": "minecraft", "size": 5000, "deleted": 7}]))
+        self.assertEqual(self.ask("/api/servers", {"add": "minecraft"})[1]["added"], "minecraft3")
+        self.ask("/api/servers", {"removed": ["minecraft3"]})
+        self.ask("/api/servers", {"id": "zomboid", "name": "sky block"})
+        self.assertEqual(self.ask("/api/servers", {"restore": "minecraft2"})[0], 409)  # two with one name
+        self.ask("/api/servers", {"id": "zomboid", "name": ""})
+        self.assertEqual(self.ask("/api/servers", {"restore": "minecraft2"})[0], 200)
+        off("classypanel-trash@restore-minecraft2", "failed", "Result=exit-code\nInvocationID=abc\n")
+        self.assertEqual(self.ask("/api/servers", {})[1]["trouble"], {"restore-minecraft2": "it stopped halfway. try again."})
+        self.assertEqual(self.ask("/api/servers", {"empty": "yes"})[0], 400)
+        self.assertEqual(self.ask("/api/servers", {"empty": True})[0], 200)
+        self.assertEqual([call.split()[-1] for call in self.calls() if " start " in call][-2:], ["classypanel-trash@restore-minecraft2.service", "classypanel-trash@empty.service"])
+        # Emptied: what the panel remembered about it goes too, and its number stays used.
+        self.put("trash.json", json.dumps({"trash": [], "gone": ["minecraft2"]}))
+        self.assertEqual(self.ask("/api/servers", {})[1]["trash"], [])
+        with open(f"{self.dir}/visits.json") as f:
+            self.assertEqual(list(json.load(f)), ["minecraft"])
+        self.assertEqual(self.ask("/api/servers", {"add": "minecraft"})[1]["added"], "minecraft3")
+
+    def test_a_helper_never_sees_the_one_being_added(self):
+        self.sign_in()
+        code, _ = HelpersTest.invite(self)
+        helper = HelpersTest.join(self, code)[1]
+        self.ask("/api/servers", {"add": "minecraft"})
+        self.assertEqual([s["id"] for s in HelpersTest.as_(self, helper, "/api/state")[1]["servers"]], ["minecraft", "zomboid"])
+        self.assertEqual(HelpersTest.as_(self, helper, "/api/state?server=minecraft2")[0], 404)
+        self.assertEqual(HelpersTest.as_(self, helper, "/api/servers", {"add": "minecraft"})[0], 403)
+
 
 for _name in ("setUp", "launch", "stop", "put", "calls", "ask", "sign_in"):
     setattr(ServerRowTest, _name, getattr(PanelTest, _name))
@@ -5822,8 +6592,8 @@ class BuildTest(unittest.TestCase):
         self.put("units/timers.target.wants/zomboid-backup.timer", "")
         with open(f"{d}/built.json", "w") as f:  # what units.sh makes of servers.json
             json.dump({"servers": [{"id": "zomboid", "backup_unit": "zomboid-backup.service"}]}, f)
-        run = lambda answers: (self.put("build-zomboid.json", json.dumps(answers)), subprocess.run(
-            ["bash", f"{ROOT}/deploy/build-zomboid.sh"], capture_output=True, text=True,
+        run = lambda answers, *which: (self.put("build-zomboid.json", json.dumps(answers)), subprocess.run(
+            ["bash", f"{ROOT}/deploy/build-zomboid.sh", *which], capture_output=True, text=True,
             env={"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "BUILD_ANSWERS": f"{d}/build-zomboid.json", "BUILD_SOURCE": f"{d}/source-path",
                  "CLASSYPANEL_CONFIG": f"{d}/built.json", "CLASSYPANEL_UNIT_DIR": f"{d}/units"}))[1]
         good = {"memory": "6", "terms": True, "hours": "6,18"}
@@ -5838,6 +6608,14 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn("asked:", ran.stdout, bad)
         self.put("units/zomboid.service", "")
         self.assertIn("already has", run(good).stdout)  # never over one that's there
+        # Another one next to it: only for the server that the service is for, with its name as one word for the shell.
+        self.put("units/timers.target.wants/zomboid2-backup.timer", "")
+        self.put("built.json", json.dumps({"servers": [{"id": "zomboid2", "backup_unit": "zomboid2-backup.service"}]}))
+        ran = run({**good, "id": "zomboid2", "name": "sam's (new)"}, "zomboid2")
+        self.assertIn("asked: --memory 6 --agree-steam --yes --id zomboid2 --name sam's (new)\n", ran.stdout, ran.stderr)
+        self.assertIn("zomboid2-backup.timer now runs at 6:00, 18:00", ran.stdout)
+        for answers, which in ((good, "zomboid2"), ({**good, "id": "zomboid3", "name": "x"}, "zomboid2"), ({**good, "id": "zomboid2", "name": "x; reboot"}, "zomboid2"), ({**good, "id": "x"}, "x")):
+            self.assertNotIn("asked:", run(answers, which).stdout, which)
 
     def test_nothing_else_works_before_it_is_built(self):
         self.sign_in()
@@ -5853,8 +6631,8 @@ class BuildTest(unittest.TestCase):
         self.put("source-path", f"{d}/source")
         os.makedirs(f"{d}/units/timers.target.wants")
         self.put("units/timers.target.wants/minecraft-backup.timer", "")
-        run = lambda answers: (self.put("build.json", json.dumps(answers)), subprocess.run(
-            ["bash", f"{ROOT}/deploy/build-minecraft.sh"], capture_output=True, text=True,
+        run = lambda answers, *which: (self.put("build.json", json.dumps(answers)), subprocess.run(
+            ["bash", f"{ROOT}/deploy/build-minecraft.sh", *which], capture_output=True, text=True,
             env={"PATH": f"{d}:/usr/bin:/bin", "FAKE": d, "BUILD_ANSWERS": f"{d}/build.json", "BUILD_SOURCE": f"{d}/source-path",
                  "CLASSYPANEL_CONFIG": f"{d}/config", "CLASSYPANEL_UNIT_DIR": f"{d}/units"}))[1]
         good = {"version": "latest", "mode": "modded", "memory": "4G", "eula": True}
@@ -5869,6 +6647,18 @@ class BuildTest(unittest.TestCase):
             self.assertIn("OnCalendar=\nOnCalendar=*-*-* 4:00:00\n", f.read())
         self.assertIn("--plain", run({**good, "mode": "datapacks"}).stdout)
         self.assertIn("asked: --version latest --memory 4G --agree-eula --yes --paper\n", run({**good, "mode": "paper"}).stdout)
+        # Another one next to it: only for the server that the service is for, with its name as one word for the shell.
+        ran = run({**good, "id": "minecraft2", "name": "sam's; reboot"}, "minecraft2")
+        self.assertNotIn("asked:", ran.stdout)
+        self.put("units/timers.target.wants/minecraft2-backup.timer", "")
+        with open(f"{d}/config") as f:
+            config = json.load(f)
+        self.put("config", json.dumps({**config, "servers": config["servers"] + [{"id": "minecraft2", "backup_unit": "minecraft2-backup.service"}]}))
+        ran = run({**good, "id": "minecraft2", "name": "sam's (new)"}, "minecraft2")
+        self.assertIn("asked: --version latest --memory 4G --agree-eula --yes --id minecraft2 --name sam's (new)\n", ran.stdout, ran.stderr)
+        self.assertIn("minecraft2-backup.timer now runs at 0:00, 12:00", ran.stdout)
+        for answers, which in ((good, "minecraft2"), ({**good, "id": "minecraft3", "name": "x"}, "minecraft2"), ({**good, "id": "minecraft2", "name": "x"}, "minecraft"), ({**good, "id": "x"}, "x")):
+            self.assertNotIn("asked:", run(answers, which).stdout, which)
         for bad in ({"eula": False}, {"version": "1 --plain"}, {"memory": "4G; reboot"}, {"memory": 4}, {"mode": "x"}, {"hours": "4; reboot"}, {"hours": "24"}):
             ran = run({**good, **bad})
             self.assertNotEqual(ran.returncode, 0, bad)
@@ -6118,6 +6908,11 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(text("elsewhere"), "not yours\n")
         self.assertEqual(run({"unit": "zomboid.service", "gb": 3}).returncode, 0)
         self.assertEqual((text("heap"), "MemoryMax=5G" in text("units/zomboid.service.d/classypanel-memory.conf")), ("3g\n", True))
+        os.makedirs(f"{d}/pz/zomboid2")  # another one has its own, next to the first one's
+        env["PZ_BASE"] = f"{d}/pz/zomboid"
+        self.put("config", json.dumps({"servers": [*config["servers"], {"id": "zomboid2", "unit": "zomboid2.service", "players": "zomboid"}]}))
+        self.assertEqual(run({"unit": "zomboid2.service", "gb": 2}).returncode, 0)
+        self.assertEqual((text("pz/zomboid2/heap"), "MemoryMax=4G" in text("units/zomboid2.service.d/classypanel-memory.conf"), text("heap")), ("2g\n", True, "3g\n"))
 
 
 class CopiesTest(unittest.TestCase):
@@ -6307,19 +7102,19 @@ class CopiesTest(unittest.TestCase):
         self.assertIn("DAMAGED: server-2026-01-09-12-00.tar.gz in weekly", copy().stdout)
         self.assertEqual(held()["weekly"], [])
 
-    def zomboid_side(self, base):
+    def other_side(self, base, ident="zomboid"):
         """What classypanel-zomboid-copies@.service does: the same script as the zomboid user, one run for each connection."""
         class Side(socketserver.StreamRequestHandler):
             def handle(self):
                 subprocess.run(["bash", f"{ROOT}/deploy/send-backup.sh"], stdin=self.request, stdout=self.request, stderr=subprocess.DEVNULL,
-                               env={"PATH": "/usr/bin:/bin", "MC_BASE": base, "COPIES_SIDE": "zomboid"})
-        side = socketserver.ThreadingUnixStreamServer(f"{self.dir}/zside.sock", Side)
+                               env={"PATH": "/usr/bin:/bin", "MC_BASE": base, "COPIES_SIDE": ident})
+        side = socketserver.ThreadingUnixStreamServer(f"{self.dir}/classypanel-{ident}-copies.sock", Side)
         threading.Thread(target=side.serve_forever, daemon=True).start()
         self.addCleanup(side.server_close)
         self.addCleanup(side.shutdown)
 
     def test_copies_of_both_games(self):
-        d, home, bases = self.dir, f"{self.dir}/home", {"mc": f"{self.dir}/mc", "pz": f"{self.dir}/pz"}
+        d, home, bases = self.dir, f"{self.dir}/home", {"mc": f"{self.dir}/mc", "pz": f"{self.dir}/pz", "mc2": f"{self.dir}/mc2"}
         for base in bases.values():
             os.makedirs(f"{base}/backups")
         os.makedirs(f"{home}/.classypanel-copies")
@@ -6327,7 +7122,7 @@ class CopiesTest(unittest.TestCase):
         self.put("copy-keys", f"restrict {' '.join(key.split()[:2])} laptop\n")
         self.put("auth", f"publickey {' '.join(key.split()[:2])}\n")
         self.put("logger", f'#!/bin/bash\necho "$*" >> {d}/logged')
-        self.put("ssh", f'#!/bin/bash\nexport SSH_ORIGINAL_COMMAND="${{@: -1}}" SSH_USER_AUTH={d}/auth MC_BASE={bases["mc"]} COPIES_KEYS={d}/copy-keys COPIES_ZOMBOID={d}/zside.sock\n'
+        self.put("ssh", f'#!/bin/bash\nexport SSH_ORIGINAL_COMMAND="${{@: -1}}" SSH_USER_AUTH={d}/auth MC_BASE={bases["mc"]} COPIES_KEYS={d}/copy-keys COPIES_SOCKETS={d}\n'
                         f'exec bash {ROOT}/deploy/send-backup.sh')
         for tool in ("logger", "ssh"):
             os.chmod(f"{d}/{tool}", 0o755)
@@ -6354,7 +7149,7 @@ class CopiesTest(unittest.TestCase):
             return subprocess.run([f"{d}/ssh", command], capture_output=True, env=env)
         backup("mc", "2026-01-01-12-00")
         self.assertEqual(ssh("games").stdout, b"minecraft\n")
-        self.zomboid_side(bases["pz"])
+        self.other_side(bases["pz"])
         self.assertEqual(ssh("games").stdout, b"minecraft\nzomboid\n")
         ran, logged = copy()  # a zomboid world that was never played
         self.assertEqual((ran.returncode, logged), (0, ["-t mc-offsite OK: laptop has a verified copy of server-2026-01-01-12-00.tar.gz (1 kept)"]), ran.stdout + ran.stderr)
@@ -6377,9 +7172,29 @@ class CopiesTest(unittest.TestCase):
             self.assertNotEqual(ssh(bad).returncode, 0, bad)
             self.assertEqual(ssh(bad).stdout, b"", bad)
         with socket.socket(socket.AF_UNIX) as s:
-            s.connect(f"{d}/zside.sock")
+            s.connect(f"{d}/classypanel-zomboid-copies.sock")
             s.sendall(b"done server-2026-01-01-12-00.tar.gz 3\n")
             self.assertEqual(s.recv(100), b"")
+        # Another server of a game that's here has its own copies too.
+        self.other_side(bases["mc2"], "minecraft2")
+        self.assertEqual(ssh("games").stdout, b"minecraft\nminecraft2\nzomboid\n")
+        made = backup("mc2", "2026-01-02-12-00")
+        os.remove(f"{bases['mc']}/backups/server-2026-01-02-12-00.tar.gz.sha256")
+        ran, logged = copy()
+        self.assertEqual((ran.returncode, logged[1]), (0, "-t mc-offsite-minecraft2 OK: laptop has a verified copy of server-2026-01-02-12-00.tar.gz (1 kept)"), ran.stdout + ran.stderr)
+        with open(f"{home}/copies/minecraft2/daily/server-2026-01-02-12-00.tar.gz", "rb") as f:
+            self.assertEqual(f.read(), made)
+        self.assertEqual(ssh("newest minecraft3").stdout, b"")
+        self.assertEqual(ssh("newest minecraft22x").stdout, b"")
+
+    def test_a_new_server_has_no_copies_yet(self):
+        """That's no reason to say the script is too old, or to warn, until a computer copied something after its first backup."""
+        with unittest.mock.patch.object(panel, "last_copies", lambda server: [{"name": "deskpc", "time": server["copied"], "failed": False}]):
+            servers = {"minecraft": {"id": "minecraft", "players": "minecraft", "copy_tag": "a", "copied": 5000}, "minecraft2": {"id": "minecraft2", "players": "minecraft", "copy_tag": "b", "copied": None}}
+            for made, said in (([], (False, True)), ([9000, 6000], (False, True)), ([9000, 4000], (True, False))):
+                fake = types.SimpleNamespace(servers=servers, backups=lambda server: {"items": [{"time": at} for at in made]})  # noqa: B023
+                copy, = panel.Panel.copies(fake, servers["minecraft2"])
+                self.assertEqual((copy["again"], copy["soon"]), said, made)
 
     def test_both_games_have_the_same_computers(self):
         self.stop()
@@ -7025,7 +7840,7 @@ class InstallerHiccupTest(unittest.TestCase):
             tries = tempfile.NamedTemporaryFile("w+")
             self.addCleanup(tries.close)
             status, said = self.run_part("deploy/zomboid/install-zomboid.sh", "for left in", "[ -x ",
-                                         f'HOME_DIR=/x STEAMCMD=x STEAM_PAUSE=0; runuser() {{ echo x >> {tries.name}; [ "$(wc -l < {tries.name})" -gt {fails} ]; }}')
+                                         f'id=zomboid HOME_DIR=/x STEAMCMD=x STEAM_PAUSE=0; runuser() {{ echo x >> {tries.name}; [ "$(wc -l < {tries.name})" -gt {fails} ]; }}')
             self.assertEqual((status, said.count("Trying again"), "went on" in said), (code, min(fails, 3), code == 0))
             self.assertEqual(len(tries.read().split()), min(fails + 1, 4))
 
@@ -7419,7 +8234,7 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(self.knock("/api/minecraft/stop", {}, cookie=self.cookie)[0], 401)  # there for helpers, but the owner isn't signed in here
         self.assertEqual(self.knock("/api/minecraft/copies/windows")[0], 404)
         self.assertEqual(self.knock("/api/setup"), (200, {"open": False, "door": True}))
-        self.assertEqual(self.ask("/api/passkey", {"do": "start"})[0], 404)  # and none of this at home
+        self.assertEqual(self.ask("/api/passkey", {"do": "join", "code": "x"}, {"Cookie": ""})[0], 401)  # and none of this at home
 
     def test_the_panel_refuses_it_by_itself_too(self):
         """If someone took over door.py, they could send the panel anything over its socket. That has to get them nothing more."""
@@ -7657,6 +8472,154 @@ class DoorTest(unittest.TestCase):
         self.put("helpers.json", json.dumps({"aa": {"name": "old", "role": "moderator"}, "bb": {"name": "watcher", "role": "viewer"}}))
         self.launch()
         self.assertEqual({h["name"]: h["console"] for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}, {"old": True, "watcher": False})
+
+
+class OwnerPasskeyTest(DoorTest):
+    """The owner's own passkeys: made while signed in, with the password, each for one address, and never for the friends' door."""
+    PUBLIC = "panel.example.net"
+    AT_HOME, AWAY = {"Host": DoorTest.NAME}, {"Host": PUBLIC, "Cf-Access-Jwt-Assertion": "x"}
+
+    def add(self, phone, at=None, password="correct horse", **more):
+        at = at or self.AT_HOME
+        status, asked = self.ask("/api/passkey", {"do": "new", "password": password}, at)
+        if status != 200:
+            return status, asked
+        return self.ask("/api/passkey", {"do": "add", "name": "iphone", **phone.make(asked, **{"origin": "https://" + at["Host"], **more})}, at)
+
+    def enter(self, phone, at=None, origin=None, **more):
+        """Signs in with it, as somebody who isn't signed in."""
+        at = {**(at or self.AT_HOME), "Cookie": ""}
+        status, asked = self.ask("/api/passkey", {"do": "start"}, at)
+        if status != 200:
+            return status, asked
+        return self.ask("/api/passkey", {"do": "finish", **phone.sign(asked, origin or "https://" + at["Host"], **more)}, at)
+
+    def test_adding_one_and_signing_in_with_it(self):
+        self.assertEqual(self.ask("/api/setup", headers=self.AT_HOME)[1], {"open": False, "passkey": False})
+        self.assertEqual(self.enter(FakePhone())[0], 409)
+        for kind in ("ec", "ed", "rsa"):
+            phone = FakePhone(kind)
+            status, now = self.add(phone)
+            self.assertEqual((status, now["here"], now["others"], now["passkeys"][-1]["host"], now["passkeys"][-1]["name"]), (200, self.NAME, [self.PUBLIC], self.NAME, "iphone"), now)
+            self.assertNotIn("key", now["passkeys"][-1])
+            self.assertEqual(self.enter(phone), (200, {"ok": True}))
+            self.assertIn("HttpOnly; SameSite=Strict; Secure", self.headers["Set-Cookie"])
+            cookie = self.headers["Set-Cookie"].split(";")[0]
+            self.assertEqual(self.ask("/api/state", headers={**self.AT_HOME, "Cookie": cookie})[1]["me"]["role"], "owner")
+        self.assertTrue(self.ask("/api/setup", headers=self.AT_HOME)[1]["passkey"])
+        path = os.path.join(self.dir, "passkeys.json")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.stop()
+        self.launch()
+        self.assertEqual(self.enter(phone)[0], 200)
+        self.assertEqual(self.ask("/api/login", {"password": "correct horse"}, {"Cookie": ""})[0], 200)  # the backup
+
+    def test_it_belongs_to_one_address(self):
+        phone, other = FakePhone(), FakePhone()
+        self.assertEqual(self.add(phone)[0], 200)
+        self.assertFalse(self.ask("/api/setup", headers=self.AWAY)[1]["passkey"])
+        self.assertEqual(self.enter(phone, self.AWAY)[0], 409)
+        self.assertEqual(self.add(other, self.AWAY)[0], 200)
+        self.assertEqual((self.enter(phone)[0], self.enter(other, self.AWAY)[0]), (200, 200))
+        self.assertEqual((self.enter(other)[0], self.enter(phone, self.AWAY)[0]), (403, 403))
+        self.assertEqual(self.enter(phone, origin="https://" + self.PUBLIC)[0], 403)
+        self.assertEqual(self.enter(phone, origin=self.ORIGIN)[0], 403)  # the friends' door has the same name, but isn't the same page
+        self.assertEqual(self.enter(phone, host=self.PUBLIC)[0], 403)
+        numbers = {"Host": f"127.0.0.1:{self.port}"}
+        self.assertEqual(self.ask("/api/passkey", {"do": "status"}, numbers)[1]["here"], "")
+        self.assertEqual(self.ask("/api/passkey", {"do": "new", "password": "correct horse"}, numbers)[0], 409)
+        local = {"Host": f"localhost:{self.port}"}
+        mine = FakePhone()
+        self.assertEqual(self.add(mine, local, origin="http://" + local["Host"])[0], 200)
+        self.assertEqual(self.enter(mine, local, origin="http://" + local["Host"])[0], 200)
+
+    def test_what_must_not_work(self):
+        phone = FakePhone()
+        self.assertEqual(self.add(phone, password="wrong")[0], 403)
+        for do in ("status", "new", "add", "remove", "", None):
+            self.assertEqual(self.ask("/api/passkey", {"do": do, "password": "correct horse"}, {**self.AT_HOME, "Cookie": ""})[0], 401, do)
+        self.assertEqual(self.ask("/api/passkey", {"do": "nope"}, self.AT_HOME)[0], 400)
+        self.assertEqual(self.add(phone, origin="https://evil.example")[0], 403)
+        self.assertEqual(self.add(phone, flags=0x41)[0], 403)  # nobody checked who it was
+        self.assertEqual(self.add(FakePhone("p384"))[0], 403)
+        self.assertEqual(self.add(phone)[0], 200)
+        self.assertEqual(self.add(phone)[0], 409)
+        _, asked = self.ask("/api/passkey", {"do": "start"}, self.AT_HOME)
+        self.assertEqual(self.ask("/api/passkey", {"do": "add", **FakePhone().make(asked, "https://" + self.NAME)}, self.AT_HOME)[0], 403)  # a challenge for something else
+        answer = {"do": "finish", **phone.sign(asked, "https://" + self.NAME)}
+        self.assertEqual([self.ask("/api/passkey", answer, {**self.AT_HOME, "Cookie": ""})[0] for _ in range(2)], [200, 403])  # it works once
+        self.assertEqual(self.enter(phone, flags=0x01)[0], 403)
+        self.assertEqual(self.enter(phone, crossOrigin=True, topOrigin="https://evil.example")[0], 403)
+        thief = FakePhone()
+        thief.ident = phone.ident
+        self.assertEqual(self.enter(thief)[0], 403)
+        phone.count = 5
+        self.assertEqual(self.enter(phone)[0], 200)
+        status, answer = self.enter(phone)  # the same count again: there are two of them
+        self.assertEqual(status, 403)
+        self.assertIn("copied", answer["error"])
+        for bad in ({}, {"id": 5}, {"id": passkey.text(phone.ident)}, {"id": passkey.text(phone.ident), "client": "%", "auth": [], "signature": 1}):
+            self.assertEqual(self.ask("/api/passkey", {"do": "finish", **bad}, {**self.AT_HOME, "Cookie": ""})[0], 403, bad)
+        for _ in range(4):
+            self.add(phone, password="wrong")
+        self.assertEqual(self.add(phone, password="wrong")[0], 403)
+        self.assertEqual(self.add(FakePhone())[0], 429)
+
+    def test_not_at_the_door_and_not_for_helpers(self):
+        phone = FakePhone()
+        self.assertEqual(self.add(phone)[0], 200)
+        self.assertEqual(self.sign_with(phone)[0], 403)
+        for do in ("new", "status", "add", "remove"):
+            self.assertEqual(self.knock("/api/passkey", {"do": do, "password": "correct horse"}, cookie=self.cookie)[0], 400, do)
+        self.assertNotIn("passkey", self.knock("/api/setup")[1])
+        code, _ = self.link()
+        friend = FakePhone()
+        self.assertEqual(self.join_with(friend, code)[0], 200)
+        token = self.got().split(";")[0].split("=", 1)[1]
+        self.assertEqual(self.enter(friend)[0], 403)  # a friend's doesn't work at home
+        for do in ("new", "status", "add", "remove"):
+            self.assertEqual(self.ask("/api/passkey", {"do": do, "password": "correct horse"}, {**self.AT_HOME, "Cookie": "classypanel=" + token})[0], 403, do)
+
+    def test_two_step_and_a_new_password(self):
+        self.put("two-step.json", json.dumps({"owner": {"secret": "JBSWY3DPEHPK3PXP", "last": 0}}))
+        phone = FakePhone()
+        self.assertEqual(self.add(phone)[0], 200)
+        self.assertEqual(self.enter(phone)[0], 200)  # the device checked who it is, so there's no code to type
+        cookie = self.headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.ask("/api/password", {"old": "correct horse", "new": "battery staple"})[0], 200)
+        self.assertEqual(self.ask("/api/state", headers={**self.AT_HOME, "Cookie": cookie})[0], 401)
+        self.assertEqual(self.enter(phone)[0], 200)
+
+    def test_removing_them(self):
+        phone, other = FakePhone(), FakePhone()
+        self.add(phone)
+        _, now = self.add(other)
+        remove = {"do": "remove", "id": now["passkeys"][0]["id"]}
+        status, now = self.ask("/api/passkey", remove, self.AT_HOME)
+        self.assertEqual((status, [k["id"] for k in now["passkeys"]]), (200, [passkey.text(other.ident)]))
+        self.assertEqual(self.ask("/api/passkey", remove, self.AT_HOME)[0], 409)
+        self.assertEqual((self.enter(phone)[0], self.enter(other)[0]), (403, 200))
+        off = lambda: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "app", "panel.py"), "passkeys-off"], capture_output=True, text=True,  # noqa: E731
+                                     env={"PATH": "/usr/bin:/bin", "STATE_DIRECTORY": self.dir})
+        self.assertIn("are removed", off().stdout)
+        self.assertEqual(self.enter(other)[0], 409)
+        self.assertEqual(self.ask("/api/passkey", {"do": "status"}, self.AT_HOME)[1]["passkeys"], [])
+        os.remove(os.path.join(self.dir, "passkeys.json"))
+        self.assertIn("no passkeys", off().stdout)
+
+    def test_inside_another_ones_phone_app(self):
+        phone, app = FakePhone(), "https://maple.example.net"
+        inside = {**self.AT_HOME, "X-Classypanel-App": app}
+        self.assertEqual(self.add(phone)[0], 200)
+        framed = {"crossOrigin": True, "topOrigin": app}
+        self.assertEqual(self.enter(phone, **framed)[0], 403)
+        self.assertEqual(self.enter(phone, inside, **framed)[0], 200)
+        self.assertIn("Partitioned", self.headers["Set-Cookie"])
+        self.assertEqual(self.enter(phone, inside, crossOrigin=True, topOrigin="https://evil.example")[0], 403)
+
+
+for name in [n for n in vars(DoorTest) if n.startswith("test_")]:
+    setattr(OwnerPasskeyTest, name, None)  # those ran already
 
 
 class DoorScriptTest(unittest.TestCase):

@@ -6,7 +6,7 @@ StartLimitIntervalSec=0
 Type=oneshot
 User=@USER@
 ExecStart=/opt/classypanel/list-backups.sh @BASE@/backups @BASE@/kept-backups
-StandardOutput=truncate:/var/lib/classypanel/minecraft-backups
+StandardOutput=truncate:/var/lib/classypanel/@ID@-backups
 
 [Install]
 WantedBy=multi-user.target

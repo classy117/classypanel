@@ -1,0 +1,23 @@
+# Builds two real Minecraft servers and two real Zomboid servers on a computer of GitHub's, and tries everything that has to stay apart. See tests/real_servers.py.
+name: several servers
+on:
+  push:
+    branches: [several-servers]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: several-servers
+  cancel-in-progress: true
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make room
+        run: sudo rm -rf /opt/hostedtoolcache /opt/az /opt/google /opt/microsoft /usr/local/lib/android /usr/share/dotnet /usr/share/swift; df -h /opt
+      - name: two of each
+        run: sudo --preserve-env=GITHUB_ACTIONS python3 tests/real_servers.py

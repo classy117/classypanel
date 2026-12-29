@@ -2,8 +2,8 @@
 Description=Restore the Minecraft backup from %i
 
 [Service]
-Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@@MORE@
 Type=oneshot
 ExecStart=/opt/classypanel/mc-restore.sh %i
-SyslogIdentifier=mc-restore
+SyslogIdentifier=mc-restore@TAG@
 TimeoutStartSec=30min

@@ -2,7 +2,7 @@
 Description=Socket for downloading a Minecraft backup in the panel
 
 [Socket]
-ListenStream=/run/classypanel-download.sock
+ListenStream=/run/classypanel-download@TAG@.sock
 # Only the panel can connect. Each download gets its own classypanel-download@.service.
 SocketUser=classypanel
 SocketMode=0600

@@ -1,0 +1,13 @@
+[Unit]
+Description=Delete a server that was added in the panel, put it back, or empty the trash (%i)
+
+[Service]
+Type=oneshot
+# The top of trash.py says what %i can be. A deleted server is in /opt/classypanel-trash until that's emptied.
+ExecStart=/usr/bin/python3 -I /opt/classypanel/trash.py %i
+SyslogIdentifier=classypanel-trash
+TimeoutStartSec=30min
+# Someone may be playing on another one.
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle

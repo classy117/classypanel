@@ -5,6 +5,7 @@ Any number of them can be on together, as long as each can get what it may use. 
 on the page. The services ask too, with ExecStartPre, for a start from SSH or at boot:
 
   room.py zomboid.service     ends with 75 and says why if it doesn't fit, and with 0 if it does or if that can't be told
+  room.py --all minecraft2.service    the same, as if every other server is on
 """
 import json
 import os
@@ -13,7 +14,7 @@ import subprocess
 import sys
 
 CONFIG = os.environ.get("CLASSYPANEL_CONFIG", "/etc/classypanel/servers.json")
-COMMAND = os.environ.get("MC_COMMAND", "/opt/classypanel/minecraft-command")
+COMMAND = os.environ.get("MC_COMMAND", "/opt/classypanel/minecraft-command")  # another server's is next to it: minecraft2-command
 CGROUPS = "/sys/fs/cgroup"
 GB = 2 ** 30
 FULL = 75
@@ -33,12 +34,18 @@ def ask(units):
     return {one["Id"]: one for one in found if "Id" in one}
 
 
+def command(info):
+    """The start command that start.py goes by, for this server."""
+    ident = info.get("Id", "").removesuffix(".service")
+    return text(os.path.join(os.path.dirname(COMMAND), ident + "-command") if re.fullmatch(r"minecraft([2-9]|[1-9][0-9])", ident) else COMMAND)
+
+
 def most(info):
     """The most this server may use, in bytes, or 0 if nothing says so. Java needs some on top of what the game gets."""
     if info.get("MemoryMax", "").isdigit():
         return int(info["MemoryMax"])
     start = info.get("ExecStart", "")
-    heap = re.search(r"-Xmx(\d+)([GgMm])", text(COMMAND) if "/start.py" in start else start)
+    heap = re.search(r"-Xmx(\d+)([GgMm])", command(info) if "/start.py" in start else start)
     return int(int(heap[1]) * (GB if heap[2] in "Gg" else 2 ** 20) * 1.1) + 300 * 2 ** 20 if heap else 0
 
 
@@ -62,6 +69,12 @@ def look(units, spare=0):
     return {"total": total, "free": free, "system": max(0, total - free - sum(one["used"] for one in each.values())) + spare, "each": each}
 
 
+def beside(units, spare=0):
+    """What's left for one more server, in bytes, when all of these are on and take what they may."""
+    now = look(units, spare)
+    return max(0, now["total"] - now["system"] - sum(one["most"] for one in now["each"].values()))
+
+
 def short(unit, others, spare=0):
     """None if the server fits next to the others that are on. Otherwise what it may use, what's left for it, and which are on.
     With nothing else on, it always may start: then it's up to whoever chose its memory."""
@@ -73,9 +86,12 @@ def short(unit, others, spare=0):
     return None if wants <= left else (wants, max(0, left), on)
 
 
-def main(unit):
+def main(unit, every=False):
     servers = {one["unit"]: one["name"] for one in json.loads(text(CONFIG))["servers"] if one.get("unit")}
-    lack = short(unit, [one for one in servers if one != unit])
+    others = [one for one in servers if one != unit]
+    if every:
+        return FULL if most(ask([unit]).get(unit, {})) > beside(others) else 0
+    lack = short(unit, others)
     if not lack:
         return 0
     print(f"Not enough memory: this server may use {lack[0] / GB:.1f} GB, and {lack[1] / GB:.1f} GB is left next to {' and '.join(servers[one] for one in lack[2])}. "
@@ -85,6 +101,6 @@ def main(unit):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1]))
+        sys.exit(main(sys.argv[-1], sys.argv[1] == "--all"))
     except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as problem:
         print(f"Couldn't tell how much memory is left, so it starts: {problem}")

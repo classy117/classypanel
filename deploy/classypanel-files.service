@@ -1,9 +1,9 @@
 [Unit]
 Description=classypanel file helper, for Minecraft configs, mods and datapacks
-Requires=classypanel-files.socket
+Requires=classypanel-files@TAG@.socket
 
 [Service]
-Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@@MORE@
 User=@USER@
 ExecStart=/usr/bin/python3 -I /opt/classypanel/files.py
 UMask=0027

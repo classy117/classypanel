@@ -1,4 +1,4 @@
-"""Passkeys, for helpers who sign in at the friends' door: the part of WebAuthn the panel needs, and no more.
+"""Passkeys, for the owner at home and for helpers who sign in at the friends' door: the part of WebAuthn the panel needs, and no more.
 
 A passkey is a key that lives on someone's phone or computer, opened with a face, a fingerprint or a PIN. The panel keeps
 only the public half. To sign in, the device signs a challenge, together with the address of the page that asked for it, so
@@ -21,11 +21,17 @@ CHALLENGE_SECONDS = 300
 PRESENT, VERIFIED, NEW_KEY = 0x01, 0x04, 0x40  # flags: someone touched it, the device checked it's them, there's a new key in it
 KINDS = [-7, -8, -257]  # ES256, EdDSA and RS256, in the order the panel likes them
 
+MISSING = "passkeys don't work here until the owner runs this on the server: sudo apt install python3-cryptography"
+
 secret = secrets.token_bytes(32)  # new each time the panel starts, which only ends the challenges that are out
 used, used_lock = {}, threading.Lock()
 
 
 class Refused(Exception):
+    pass
+
+
+class Copied(Refused):
     pass
 
 
@@ -88,13 +94,21 @@ def look(auth, host):
     return flags, count
 
 
+def ready():
+    """Can this computer check a passkey at all? Better to say so before someone makes one."""
+    try:
+        import cryptography  # noqa: F401
+    except ImportError:
+        raise Refused(MISSING)
+
+
 def load_key(der):
     try:
         from cryptography.exceptions import UnsupportedAlgorithm
         from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
         from cryptography.hazmat.primitives.serialization import load_der_public_key
     except ImportError:
-        raise Refused("passkeys don't work here until the owner runs this on the server: sudo apt install python3-cryptography")
+        raise Refused(MISSING)
     try:
         key = load_der_public_key(der)
     except (ValueError, TypeError, UnsupportedAlgorithm):
@@ -145,6 +159,6 @@ def check(answer, kept, purpose, host, origin, app=""):
         raise Refused("that passkey didn't work here")
     # A device that counts goes up each time. One that doesn't, was copied. Passkeys that sync between devices stay at 0.
     if (count or kept.get("count")) and count <= kept.get("count", 0):
-        raise Refused("that passkey may have been copied, so it doesn't work any more. ask the owner for a new link.")
+        raise Copied("that passkey may have been copied, so it doesn't work any more.")
     spend(wanted, purpose)
     return count

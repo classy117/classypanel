@@ -1,0 +1,14 @@
+[Unit]
+Description=Build another Project Zomboid server next to the first one, as asked in the panel (%i)
+
+[Service]
+Type=oneshot
+# %i is its id, like zomboid2. Reads the answers the panel left, checks them again, and runs deploy/zomboid/install-zomboid.sh with them.
+ExecStart=/opt/classypanel/build-zomboid.sh %i
+SyslogIdentifier=pz-build
+# The game is a few GB, which takes a while on a slow line.
+TimeoutStartSec=3h
+# Someone may be playing on the first one.
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle

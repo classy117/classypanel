@@ -13,5 +13,5 @@ here=$(timeout 3 "$BASE/tools/mcrcon/mcrcon" "list" 2>/dev/null)
 text=${1//\\/}
 text=${text//\"/\'}
 timeout 3 "$BASE/tools/mcrcon/mcrcon" "tellraw @a [{\"text\":\"[Server]\",\"color\":\"red\"},{\"text\":\" $text\",\"color\":\"white\"}]" >/dev/null 2>&1 || exit 1
-logger -t mc-tell -- "[Server] $text"
+logger -t "mc-tell${MC_TAG:-}" -- "[Server] $text"
 exit 0

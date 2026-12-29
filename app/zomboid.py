@@ -1517,7 +1517,7 @@ def handle(request):
     if op == "memory":  # how much of its memory the game uses
         return heap.look(request.get("pid"))
     if op == "room":  # how much of the disk the saves take
-        return {"worlds": sum(folder_size(place) for place in [save_folder(), *(os.path.join(WORLDS, ident, "save") for ident in parked_worlds())]), "version": game_version()}
+        return {"worlds": sum(folder_size(place) for place in [save_folder(), *(os.path.join(WORLDS, ident, "save") for ident in parked_worlds())]), "version": game_version(), **({"all": folder_size(BASE)} if request.get("all") else {})}
     if op == "players":
         return players()
     if op == "person":

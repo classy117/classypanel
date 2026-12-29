@@ -4,7 +4,10 @@
 // something was. What you press really happens, but only on this page: nothing leaves it, and loading it again starts over.
 (() => {
   const base = new URL('.', document.currentScript.src), real = window.fetch.bind(window);
-  const later = (seconds, work) => setTimeout(work, seconds * 1000), pick = (list) => list[Math.floor(Math.random() * list.length)];
+  // Each minecraft server has its own mods, worlds and settings. What happens later happens to the one that it was for.
+  let using = {};
+  const isZ = (server) => /^zomboid/.test(server.id);
+  const later = (seconds, work) => { const whose = { ...using }; return setTimeout(() => { const now = { ...using }; use(whose.minecraft); use(whose.zomboid); work(); use(now.minecraft); use(now.zomboid); }, seconds * 1000); }, pick = (list) => list[Math.floor(Math.random() * list.length)];
   const refuse = (error, status = 409) => { throw Object.assign(new Error(error), { status }); };
   const NOT_HERE = 'this is a demo, so that isn\'t in here. everything else you press works, and nothing can break.';
   window.classypanelDemo = true;  // so pcs.js stays out of the way
@@ -40,8 +43,9 @@
   });
 
   // How the memory of this made-up computer is used, counted the way app/room.py does.
-  const PC = 15.4, ON_ITS_OWN = 1.9;
-  const may = (server) => { const gb = server.gb || server.state.memory.limit / 2 ** 30; return (server.id === 'zomboid' ? gb + 2 : gb * 1.1 + .3) * 2 ** 30; };
+  const ON_ITS_OWN = 1.9;
+  let PC = 15.4;
+  const may = (server) => { const gb = server.gb || server.state.memory.limit / 2 ** 30; return (isZ(server) ? gb + 2 : gb * 1.1 + .3) * 2 ** 30; };
   function space() {
     const all = Object.values(servers).map((server) => ({ id: server.id, name: server.state.name, on: server.status !== 'offline', used: server.status !== 'offline' ? server.memory : 0, set: server.gb || server.state.memory.limit / 2 ** 30, most: may(server) }));
     return { total: PC * 2 ** 30, free: (PC - ON_ITS_OWN + .5) * 2 ** 30 - all.reduce((sum, one) => sum + one.used, 0), system: ON_ITS_OWN * 2 ** 30, servers: all };
@@ -49,10 +53,10 @@
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
     const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
-    return { ...s, game_version: server.id === 'zomboid' ? '42.19' : '26.4.1', servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', server.id === 'minecraft' ? 'updates' : 'workshop'],
+    return { ...s, game_version: isZ(server) ? '42.19' : '26.4.1', servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', isZ(server) ? 'workshop' : 'updates'],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
-      memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: server.id === 'zomboid' ? 2 : 1, most: Math.floor(server.id === 'zomboid' ? PC - ON_ITS_OWN - 2 : (PC - ON_ITS_OWN - .3) / 1.1), total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
+      memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: isZ(server) ? 2 : 1, most: Math.floor(isZ(server) ? PC - ON_ITS_OWN - 2 : (PC - ON_ITS_OWN - .3) / 1.1), total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
       log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       disk: { ...s.disk, worlds: 9.4e9, backups: Object.values(servers).reduce((all, one) => all + one.state.backups.items.reduce((sum, b) => sum + b.size, 0), 0) },
       job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
@@ -88,8 +92,8 @@
     const told = [];
     const next = () => later(20 + Math.random() * 30, () => {
       if (server.status === 'online' && server.here.length && !document.hidden) {
-        if (told.length === CHATTER[server.id].length) told.length = 0;
-        const line = pick(CHATTER[server.id].filter((one) => !told.includes(one)));
+        if (told.length === CHATTER[isZ(server) ? 'zomboid' : 'minecraft'].length) told.length = 0;
+        const line = pick(CHATTER[isZ(server) ? 'zomboid' : 'minecraft'].filter((one) => !told.includes(one)));
         told.push(line);
         talk(server, pick(server.here), line);
       }
@@ -174,7 +178,7 @@
     return {
       allow: () => { one.listed = true; return n + ' is on the whitelist'; },
       disallow: () => { one.listed = false; return n + ' is off the whitelist'; },
-      op: () => { one.op = true; one.role = 'admin'; return 'made ' + n + (server.id === 'zomboid' ? ' an admin' : ' an operator'); },
+      op: () => { one.op = true; one.role = 'admin'; return 'made ' + n + (isZ(server) ? ' an admin' : ' an operator'); },
       deop: () => { one.op = false; one.role = 'user'; return n + ' is a normal player now'; },
       kick: () => { leave(server, n); note(server, 'kicked ' + n); later(25, () => { if (!one.banned && list.players.includes(one)) join(server, n); }); return 'kicked ' + n; },
       ban: () => { leave(server, n); one.banned = true; note(server, 'banned ' + n); return 'banned ' + n; },
@@ -201,7 +205,7 @@
     if (word === 'time' && rest[0] === 'set' && ['day', 'noon', 'night', 'midnight'].includes(rest[1])) return 'Set the time to ' + rest[1];
     const does = { startrain: 'Rain started', stoprain: 'Rain stopped', startstorm: 'Thunderstorm started', stopweather: 'Weather stopped', chopper: 'Chopper launched', gunshot: 'Gunshot fired', lightning: 'Lightning triggered',
       createhorde: 'Horde spawned.', additem: 'Item added.', addvehicle: 'Vehicle spawned.' }[word];
-    if (server.id === 'zomboid' && does) return does;
+    if (isZ(server) && does) return does;
     if (word === 'seed') return 'Seed: [20261224]';
     return 'in this demo the console only knows a few commands, like list, say, weather, time, kick and ban. on your own server it\'s the game\'s real console.';
   }
@@ -209,7 +213,7 @@
   // ---------- mods and worlds ----------
 
   const item = (file, name, version, made) => ({ file, on: true, size: 900000, info: { name, version, sha512: file, ...made } }), game = '26.4.1';
-  const addons = { pending: [], undo: false, mark: 'demo', test: null, setup: { version: game, mode: 'modded', loader: '0.20.1', launcher: 'demo' }, next: null, problems: [], plugins: [], trash: [], upgrade: null, build: null, behind: null,
+  let addons = { pending: [], undo: false, mark: 'demo', test: null, setup: { version: game, mode: 'modded', loader: '0.20.1', launcher: 'demo' }, next: null, problems: [], plugins: [], trash: [], upgrade: null, build: null, behind: null,
     updates: { time: Date.now() - 7 * 3600000, game, files: {} },
     mods: [['fabric-api', 'Fabric API', '0.170.0'], ['ferritecore', 'FerriteCore', '8.2.0'], ['krypton', 'Krypton', '0.2.10'], ['lithium', 'Lithium', '0.27.1'], ['scalablelux', 'ScalableLux', '0.3.0'], ['spark', 'spark', '1.10.170']]
       .map(([file, name, version]) => item(file + '-' + version + '.jar', name, version, { game: '26.4' })),
@@ -279,7 +283,7 @@
   const PACKS = [['cobblemon-fabric', 'Cobblemon Official Modpack [Fabric]', 'The official modpack of the Cobblemon mod, for Fabric!', 11800000, '1.21.1', '1.8.4'], ['better-mc-fabric-bmc2', 'Better MC [FABRIC] - BMC2', 'A Proper Vanilla+ Modpack', 3800000, '1.20.1', 'v40'],
     ['vanilla-perfected', 'Vanilla Perfected', 'A compilation of Vanilla Plus mods & packs to perfect the Minecraft experience.', 2800000, '26.3', '1.0.0+26.3'], ['create-plus', 'Create+', 'A simple, optimized, Vanilla+ pack, with the special exception of Create.', 1600000, '1.19.2', '1.0.2'],
     ['better-mc-forge-bmc4', 'Better MC [FORGE] - BMC4', 'Better MC on Forge, with new bosses, dimensions and quests.', 1500000, '1.20.1', 'v59', 'forge', '47.4.10']];
-  const packPage = (id) => 'https://modrinth.com/modpack/' + id, sets = {};
+  let packPage = (id) => 'https://modrinth.com/modpack/' + id, sets = {};
   // One that was played before, so there's something to enable.
   const COBBLEMON = { id: 'cobblemon', name: PACKS[0][1], version: PACKS[0][5], page: packPage(PACKS[0][0]) };
   sets.cobblemon = { mods: ['Architectury', 'Cobblemon', 'Fabric API', 'FerriteCore', 'JEI', 'Lithium'].map((name) => item('cobblemon ' + name + '.jar', name, '', { game: PACKS[0][4] })), datapacks: [], configs: [], setup: { version: PACKS[0][4], mode: 'modded', launcher: 'demo', pack: COBBLEMON } };
@@ -361,10 +365,11 @@
 
   // Real mods from the Workshop, so their pages open. "now" is what the server runs with, "on" is after the restart.
   const mod = (id, name, size, now = true, made = {}) => ({ id, name, size, now, on: now, here: true, mods: [{ id: 'mod-' + id, name, old: false, java: false, least: '', version: '' }], ...made });
-  const LIBRARY = '3171167894', shop = { trash: [], world: null, checked: Date.now() - 7 * 3600000, ways: ['modded', 'plain'], mode: 'modded', to: 'modded',
+  const LIBRARY = '3171167894', START = { trash: [], world: null, checked: Date.now() - 7 * 3600000, ways: ['modded', 'plain'], mode: 'modded', to: 'modded',
     items: [mod('2875848298', 'Common Sense', 3046026), mod('2503622437', 'Skill Recovery Journal', 4473275, true, { newer: true }), mod('3073430075', '\'93 Ford F-Series', 56053596, true, { needs: LIBRARY }),
       mod(LIBRARY, 'that DAMN Library', 44271495), mod('2313387159', 'Better Sorting', 1823379, false)],
     worlds: [{ id: '', name: 'knoxtown', now: true, size: 402000000, played: Date.now(), without: [] }, { id: 'first', name: 'first winter', now: false, size: 188000000, played: Date.now() - 33 * 86400000, without: [] }] };
+  let shop = START;
   const MORE = [mod('2847184718', 'Proximity Inventory', 702341), mod('2366717227', 'Swap It', 209856)];
   const waitsFor = (one) => (one.gone ? 'remove' : one.on && !one.now ? (one.here ? 'on' : 'add') : one.now && !one.on ? 'off' : one.on && one.got ? 'update' : null);
   function workshop() {
@@ -427,7 +432,7 @@
   function swapMods() {
     const { problems } = workshop();
     if (problems.length) refuse('not yet: ' + problems.map((one) => one.text).join('. ') + '.', 422);
-    const server = servers.zomboid, names = server.here.length ? [...server.here] : server.told, was = server.status === 'online';
+    const server = using.zomboid || servers.zomboid, names = server.here.length ? [...server.here] : server.told, was = server.status === 'online';
     begin(server, [['backup', 'back up the world', 8], ...(server.here.length ? [['warning', 'warn the players', 8]] : []), ['stop', 'save and stop the server', 3], ['swap', 'put the changes in', 2], ['starting', 'wait until it\'s online', 5]]);
     const swap = () => {
       server.told = names;
@@ -477,11 +482,19 @@
     rules.keep_inventory = true;
     started = lines(properties);
   }
+  function use(server) {
+    const game = server && (isZ(server) ? 'zomboid' : 'minecraft'), before = using[game];
+    if (!server || server === before) return;
+    using[game] = server;
+    if (isZ(server)) { if (before) before.own = { shop }; shop = server.own ? server.own.shop : START; return; }
+    if (before) before.own = { addons, sets, properties, started, rules, mark };
+    if (server.own) ({ addons, sets, properties, started, rules, mark } = server.own);
+  }
   const lines = (text) => Object.fromEntries(text.split('\n').filter((line) => line.includes('=')).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
   function files(server, body) {
     const { op, kind, file } = body;
-    if (op === 'players') return { ...server.list, join: { address: '192.168.1.20', port: server.id === 'zomboid' ? '16261' : 25565, password: false } };
-    if (server.id === 'zomboid') return changeShop(body);
+    if (op === 'players') return { ...server.list, join: { address: '192.168.1.20', port: isZ(server) ? String(server.port || 16261) : server.port || 25565, password: false } };
+    if (isZ(server)) return changeShop(body);
     if (body.path && configs[body.path] !== undefined) {
       if (op === 'write') configs[body.path] = body.text;
       return { path: body.path, mark: 'demo', text: configs[body.path], versions: [], locked: false };
@@ -548,7 +561,7 @@
     return 'SandboxVars = {\n' + own.map((one) => '    ' + one + '\n').join('') + Object.entries(rest).map(([name, all]) => '    ' + name + ' = {\n' + all.map((one) => '        ' + one + '\n').join('') + '    },\n').join('') + '}\n';
   }
   function zomboidOptions(server, { op, which, set, name }) {
-    if (server.id !== 'zomboid') refuse(NOT_HERE, 403);
+    if (!isZ(server)) refuse(NOT_HERE, 403);
     if (op === 'read') return { ...options, presets: Object.keys(PRESET) };
     if (op === 'things') return server.things;
     if (op === 'text') return { text: asText(which) };
@@ -575,53 +588,128 @@
   }
   function access(body) {
     const one = helpers.find((helper) => helper.id === body.id), invite = { joined: null, invited: true, expired: false, invite_until: Date.now() + ((one || body).role === 'viewer' ? 7 : 1) * 86400000 };
+    const all = allTabs.filter((tab) => servers[tab.id] && !removed.includes(tab.id)).map(({ id, tab }) => ({ id, tab })), said = () => ({ all: all.length > 1 ? all : [], helpers: helpers.map((helper) => ({ ...helper, servers: (helper.servers || ['minecraft', 'zomboid']).filter((id) => servers[id]) })) });
     const code = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => pick([...'ABCDEFGHJKMNPQRSTUVWXYZ23456789'])).join('')).join('-');
-    const invited = (id) => { const made = code(); return { code: made, link: entry.host && 'https://' + entry.host + '/#join=' + made, id, helpers }; };
+    const invited = (id) => { const made = code(); return { code: made, link: entry.host && 'https://' + entry.host + '/#join=' + made, id, ...said() }; };
     if (body.do === 'add') {
       const name = String(body.name || '').trim();
       if (!/^[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}$/.test(name)) refuse('a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores', 400);
       if (helpers.some((helper) => helper.name.toLowerCase() === name.toLowerCase())) refuse('there\'s already a helper with that name');
       const id = 'h' + Date.now();
-      helpers.push({ id, name, role: body.role, console: false, ...invite });
+      helpers.push({ id, name, role: body.role, console: false, servers: body.servers, ...invite });
       return invited(id);
     }
     if (one && body.do === 'role') one.role = body.role;
+    if (one && body.do === 'servers') one.servers = body.servers;
     if (one && body.do === 'console') one.console = body.on;
     if (one && body.do === 'invite') { Object.assign(one, invite); return invited(one.id); }
     if (one && body.do === 'remove') helpers = helpers.filter((helper) => helper !== one);
     if (body.do === 'remove' && !helpers.length) entry = { ...CLOSED };
-    return { helpers, roles: ['moderator', 'viewer'] };
+    return { ...said(), roles: ['moderator', 'viewer'] };
   }
 
   // ---------- friends outside this home ----------
 
   function anywhere(server, body) {
-    const far = server.far ||= { on: true, address: null, outside: '203.0.113.7', works: null, failed: null, by: null, trouble: null, home: false }, tries = server.id === 'minecraft';
+    const far = server.far ||= { on: true, address: null, outside: '203.0.113.7', works: null, failed: null, by: null, trouble: null, home: false }, tries = !isZ(server);
     if (body.do === 'on' || body.do === 'off') Object.assign(far, { on: body.do === 'on', works: null, failed: null, by: null, home: false });
     if (body.do === 'address') Object.assign(far, { address: String(body.address || '').trim().toLowerCase() || null, works: null, failed: null, by: null });
     if (body.do === 'home') far.home = body.on;
     if (body.do === 'worked') Object.assign(far, { works: body.on === false ? null : Date.now(), failed: body.on === false ? Date.now() : null, by: 'friend' });
     if (body.do === 'check' && tries && server.status !== 'online') refuse('start the server first. it can only be tried while it\'s on.');
     if (body.do === 'check' && tries) Object.assign(far, { works: far.on ? Date.now() : null, failed: far.on ? null : Date.now(), by: null });
-    return { ...far, tries, ports: tries ? [[25565, 'TCP']] : [[16261, 'UDP'], [16262, 'UDP']], router: { router: '192.0.2.1', me: '192.168.1.20', can: true, name: '', shared: false, open: far.on },
+    return { ...far, tries, ports: tries ? [[server.port || 25565, 'TCP']] : [[server.port || 16261, 'UDP'], [(server.port || 16261) + 1, 'UDP']], router: { router: '192.0.2.1', me: '192.168.1.20', can: true, name: '', shared: false, open: far.on },
       ...(body.do === 'check' && tries && { answers: far.on, again: 0 }) };
   }
 
   // ---------- the page asks ----------
 
-  const QUIET = { 'two-step': { on: false }, notifications: { key: '', you: '', devices: [] }, pairing: { host: null, setup: '', until: null },
+  const QUIET = { 'two-step': { on: false }, passkey: { here: '', others: [], passkeys: [] }, notifications: { key: '', you: '', devices: [] }, pairing: { host: null, setup: '', until: null },
     'panel-update': { current: 'demo', newest: null, checked: null, why: null, error: null, running: false, failed: false, lines: [] } };
-  let hidden = [], removed = [], order = null;
+  let hidden = [], removed = [], order = null, adding = null, trash = [];
+  // Another server of a game that's here: first its page, with what it should be like, and then it's built.
+  const called = (id) => id.replace(/\d+$/, ' $&');
+  function addAnother(kind) {
+    if (adding) return adding.id;
+    let n = 2;
+    while (servers[kind + n] || trash.some((one) => one.id === kind + n)) n++;
+    adding = { id: kind + n, game: kind, port: kind === 'zomboid' ? 16261 + (n - 1) * 2 : 25564 + n, running: false, lines: [] };
+    allTabs = [...allTabs, { id: adding.id, tab: called(adding.id) }];
+    order = [...inOrder().map((one) => one.id).filter((id) => id !== adding.id), adding.id];
+    return adding.id;
+  }
+  function forget() {
+    if (adding.running) refuse('it\'s being set up right now. wait until that\'s done.');
+    const { id } = adding, others = (all) => all && all.filter((one) => one !== id);
+    adding = null;
+    [hidden, removed, order] = [others(hidden), others(removed), others(order)];
+    allTabs = allTabs.filter((one) => one.id !== id);
+    const kept = order;
+    order = null;
+    if (inOrder().some((one, i) => one.id !== kept[i])) order = kept;
+    delete names[id];
+  }
+  function room() {
+    const now = space(), left = (now.total - now.system - now.servers.reduce((sum, one) => sum + one.most, 0)) / 2 ** 30, most = Math.floor(adding.game === 'zomboid' ? PC - ON_ITS_OWN - 2 : (PC - ON_ITS_OWN - .3) / 1.1);
+    return { most, fits: Math.max(0, Math.min(most, Math.floor(adding.game === 'zomboid' ? left - 2 : (left - .3) / 1.1))), others: now.servers.map((one) => one.name) };
+  }
+  function notBuilt() {
+    const { id, running, lines: said, game: kind } = adding, name = names[id] || called(id);
+    return { servers: tabs, id, name, me: OWNER, installed: false, now: Date.now(), build: servers.minecraft.state.build, version: servers.minecraft.state.version, host: 'demo', can: [],
+      building: { running, failed: false, lines: said, game: kind, memory: Math.round(PC), eula: kind === 'zomboid' ? 'https://store.steampowered.com/subscriber_agreement/' : 'https://aka.ms/MinecraftEULA', adopt: kind === 'zomboid' ? null : 'sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --id ' + id + ' --adopt /path/to/your/server', draft: true, room: room() } };
+  }
+  function buildIt(body) {
+    const one = adding, { fits, most } = room();
+    if (body.memory > most) refuse('that\'s more than this pc has. it can give this server up to ' + most + ' gb.', 400);
+    shelf({ id: one.id, name: body.name || '' });
+    one.running = true;
+    const zomboid = one.game === 'zomboid', steam = (percent) => ' Update state (0x61) downloading, progress: ' + percent + ' (1 / 1)';
+    (zomboid ? [steam('12.40'), steam('48.10'), steam('91.75'), 'The server is ready. Now the panel.'] : ['Downloading Minecraft ' + game + ' from Mojang.', ...(body.mode === 'modded' ? ['Downloading Fabric 0.20.1.'] : []), 'The server is ready. Now the panel.']).forEach((line, i) => later(1 + i * (zomboid ? 1.9 : 2.5), () => one.lines.push(line)));
+    later(9, () => {
+      const { state: s } = servers[one.game], name = names[one.id] || called(one.id);
+      const made = { ...s, id: one.id, name, players: { online: 0, max: 20, names: [], ids: {} }, chat: [], problems: [], log: { lines: [] }, backups: { ...s.backups, items: [], hours: body.hours, copies: [] }, first: undefined };
+      const server = servers[one.id] = { id: one.id, port: one.port, state: made, list: { players: [], banned: [], whitelist: true }, people: {}, events: [], history: { ...servers[one.game].history, points: [] }, things: servers[one.game].things, told: [], here: [], lines: made.log.lines,
+        max: 20, gb: body.memory, memory: body.memory * .45 * 2 ** 30, status: 'offline', since: Date.now(), job: null, waits: null, plan: null, unapplied: [],
+        own: zomboid ? { shop: { ...START, trash: [], world: null, items: [], worlds: [{ id: '', name, now: true, size: 9000000, played: Date.now(), without: [] }] } } : { addons: { ...addons, pending: [], undo: false, next: null, mods: [], datapacks: [], plugins: [], trash: [], configs: [], updates: { time: Date.now(), game, files: {} }, setup: { version: game, mode: body.mode, loader: body.mode === 'modded' ? '0.20.1' : null, launcher: 'demo' },
+          worlds: [{ name: 'world', now: true, size: 12000000, played: Date.now(), version: game, hardcore: false }] }, sets: {}, properties: '', started: {}, rules: {}, mark: 1 } };
+      note(server, 'you built this server');
+      adding = null;
+      if (body.memory <= fits) { Object.assign(server, { status: 'starting', since: Date.now() }); later(5, () => goOn(server, [])); }
+      shelf({});
+    });
+    return { ok: true };
+  }
   const names = {}, inOrder = () => [...allTabs].sort((a, b) => (order ? order.indexOf(a.id) - order.indexOf(b.id) : 0) || a.tab.localeCompare(b.tab));
+  const weighs = ({ state }) => state.backups.items.reduce((sum, item) => sum + item.size, isZ(state) ? 7.4e9 : 1.3e9);
   function shelf(body) {
+    const added = body.add ? addAnother(body.add) : null;
+    if (adding && body.removed && body.removed.includes(adding.id)) { forget(); body.removed = body.removed.filter((id) => servers[id]); }
+    if (body.delete) {
+      const server = servers[body.delete], one = allTabs.find(({ id }) => id === body.delete);
+      if (server.status !== 'offline') refuse('stop it first, then delete it.');
+      trash = [...trash, { id: one.id, name: one.tab, size: weighs(server), deleted: Date.now(), server }];
+      delete servers[one.id];
+      allTabs = allTabs.filter((other) => other !== one);
+      [hidden, removed, order] = [hidden, removed, order].map((all) => all && all.filter((id) => id !== one.id));
+    }
+    if (body.restore) {
+      const one = trash.find(({ id }) => id === body.restore);
+      trash = trash.filter((other) => other !== one);
+      servers[one.id] = one.server;
+      allTabs = [...allTabs, { id: one.id, tab: one.name }];
+      if (order) order = [...order, one.id];
+    }
+    if (body.empty) trash = [];
     if (body.hidden) hidden = body.hidden;
     if (body.removed) removed = body.removed;
     if ('order' in body) order = body.order;
     if ('name' in body) names[body.id] = body.name.trim();
-    allTabs = allTabs.map((one) => ({ id: one.id, game: one.id, tab: names[one.id] || one.id }));
-    for (const one of allTabs) { const { state } = servers[one.id]; state.first ||= state.name; state.name = names[one.id] || state.first; }
+    const given = (id) => (/\d$/.test(id) ? called(id) : id);
+    allTabs = allTabs.map(({ id }) => ({ id, game: id.replace(/\d+$/, ''), tab: names[id] || given(id) }));
+    for (const one of allTabs) if (servers[one.id]) { const { state } = servers[one.id]; state.first ||= state.name; state.name = names[one.id] || state.first; }
     tabs = inOrder().filter((one) => !hidden.includes(one.id) && !removed.includes(one.id));
-    return { sorted: !order, servers: inOrder().map((one) => ({ ...one, name: servers[one.id].state.name, given: one.id, installed: true, hidden: hidden.includes(one.id), removed: removed.includes(one.id), on: servers[one.id].status !== 'offline' })) };
+    return { trash: trash.map(({ server, ...one }) => one), sorted: !order, added, another: adding ? [] : ['minecraft', 'zomboid'], servers: inOrder().map((one) => ({ ...one, name: servers[one.id] ? servers[one.id].state.name : one.tab, given: given(one.id), installed: Boolean(servers[one.id]), draft: !servers[one.id], deletes: Boolean(servers[one.id]) && /\d$/.test(one.id), size: servers[one.id] ? weighs(servers[one.id]) : 0,
+      hidden: hidden.includes(one.id), removed: removed.includes(one.id), on: Boolean(servers[one.id]) && servers[one.id].status !== 'offline' })) };
   }
   function answer(url, body) {
     const path = url.pathname.split('/api/')[1].split('/'), what = path.pop(), asked = (key) => url.searchParams.get(key) || '';
@@ -634,7 +722,10 @@
       if (body && body.do && !['status', 'list'].includes(body.do)) refuse(NOT_HERE, 403);
       return QUIET[what] || refuse('not found', 404);
     }
-    const server = servers[path[0] || asked('server') || 'minecraft'] || refuse('not found', 404), { backups } = server.state;
+    const wanted = path[0] || asked('server') || 'minecraft';
+    if (adding && adding.id === wanted) return what === 'state' ? notBuilt() : what === 'build' ? buildIt(body) : refuse('this server isn\'t installed yet');
+    const server = servers[wanted] || refuse('not found', 404), { backups } = server.state;
+    use(server);
     if (!body) {
       if (what === 'state') return state(server, asked('cursor'));
       if (what === 'events') return { events: server.events };
@@ -671,7 +762,7 @@
     }
     if (working(server) || ['starting', 'stopping', 'restoring'].includes(server.status)) refuse('the server is busy with something else. try again when that\'s done.');
     if (server.saving) refuse('a backup is running. try again when it\'s done.');
-    if (what === 'updates') return server.id === 'zomboid' ? steam(server, body) : updates(server, body);
+    if (what === 'updates') return isZ(server) ? steam(server, body) : updates(server, body);
     if (what === 'start') {
       const now = space(), others = now.servers.filter((one) => one.on && one.id !== server.id), short = now.system + may(server) + others.reduce((sum, one) => sum + one.most, 0) - now.total;
       if (body.instead) {
@@ -691,7 +782,7 @@
       for (const name of names) leave(server, name);
       server.status = 'restoring';
       later(6, () => { Object.assign(server, { status: 'starting', since: Date.now() }); note(server, 'a backup was restored'); later(5, () => goOn(server, names)); });
-    } else if (what === 'apply') { if (server.id === 'zomboid') swapMods(); else apply(server); }
+    } else if (what === 'apply') { if (isZ(server)) swapMods(); else apply(server); }
     else refuse(NOT_HERE, 403);
     return {};
   }

@@ -180,6 +180,13 @@ KINDS = {game.kind: game for game in (Minecraft(), Zomboid())}
 NONE = Game()
 
 
+def mark(server):
+    """What a server's own files, sockets and names in the journal end with. The first server of a game has nothing there, and another
+    one has its id: "-minecraft2". deploy/render.py makes them."""
+    game, ident = str(server.get("players")), str(server.get("id"))
+    return "-" + ident if game in KINDS and re.fullmatch(re.escape(game) + r"([2-9]|[1-9][0-9])", ident) else ""
+
+
 def of(server):
     """The game a server in servers.json runs."""
     return KINDS.get(server.get("players"), NONE)

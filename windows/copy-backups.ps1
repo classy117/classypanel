@@ -7,8 +7,8 @@
 #   monthly  replaced by the outgoing weekly copy once it is 30 days old
 # So right after a swap the monthly copy is already about a week old, and never brand new.
 #
-# With more than one game on the server, each has its own copies: Minecraft's are right in the folder,
-# Zomboid's in "zomboid".
+# With more than one server there, each has its own copies: the first Minecraft server's are right in the folder,
+# Zomboid's in "zomboid", and another one's in a folder like "minecraft2".
 #
 # An old copy is deleted only after a new one has been downloaded and checked, and a copy is
 # checked again before it moves up. Files outside those three folders are never touched.
@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $App = $PSScriptRoot
 $Settings = Get-Content -LiteralPath "$App\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $Main = [string]$Settings.folder
-$Label = ''  # what goes before each line in the log, for a game that isn't Minecraft
+$Label = ''  # what goes before each line in the log, for a server that isn't the first Minecraft one
 $Folder = $Main  # where the copies of the game it's busy with go
 $User = if ($Settings.user) { [string]$Settings.user } else { 'minecraft' }  # who Minecraft runs as on the server
 $WeeklyDays = 7
@@ -164,13 +164,13 @@ function Copy-Game([string]$Suffix, [bool]$Several) {
     Invoke-Server ('done ' + $name + ' ' + $count + $Suffix) | Out-Null
 }
 
-# Every game the server has backups of. A server from before 1.51.0 doesn't know the question, and only has Minecraft's.
+# Every server that computer has backups of. A server from before 1.51.0 doesn't know the question, and only has Minecraft's.
 try { $games = @((Invoke-Server 'games') -split '\s+' | Where-Object { $_ }) } catch { $games = @('minecraft') }
 if (-not $games) { $games = @('minecraft') }
 $code = 0
 foreach ($game in $games) {
     if ($game -eq 'minecraft') { $suffix = ''; $Label = ''; $Folder = $Main }
-    elseif ($game -eq 'zomboid') { $suffix = ' zomboid'; $Label = 'zomboid: '; $Folder = Join-Path $Main 'zomboid' }
+    elseif ($game -cmatch '^[a-z]{1,20}[0-9]{0,2}$' -and $game -notin 'daily', 'weekly', 'monthly') { $suffix = ' ' + $game; $Label = $game + ': '; $Folder = Join-Path $Main $game }
     else { continue }
     try {
         Copy-Game $suffix ($games.Count -gt 1)

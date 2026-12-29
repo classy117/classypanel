@@ -15,6 +15,10 @@
 #   --version 26.4.1  --plain (or --paper, or --neoforge)  --memory 4G  --agree-eula  --yes (get Java if it's missing)
 # The panel's first page does that, through classypanel-build.service.
 #
+# For another server next to the one you have, add --another (and --name "friday" if you like). It gets a folder, a user, a service, ports and
+# backups of its own, with a number: /opt/minecraft2 and minecraft2.service. The one you have isn't stopped or changed. The panel does
+# that with "add another server" in the menu at the top right, through classypanel-build@.service, which gives its number: --id minecraft2.
+#
 # It adds: a limited "minecraft" user, /opt/minecraft with the server, its backup script and console password,
 # minecraft.service (started now, and at every boot), Java if it's missing, and Minecraft's port in ufw if ufw is on.
 # Then it runs install.sh, which adds the panel. Every file from Mojang and Paper is checked against its fingerprint.
@@ -24,10 +28,8 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo."; exit 1; }
 cd "$(dirname "$(readlink -f "$0")")/../.."
-settings=$(python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.json) || { echo "Nothing was changed."; exit 1; }
-eval "$settings"
 
-version=latest mode=modded memory="" eula=no yes=no adopt="" picked=no
+version=latest mode=modded memory="" eula=no yes=no adopt="" picked=no id=minecraft called=""
 while [ $# -gt 0 ]; do
   case $1 in
     --version) version=${2:?}; shift ;;
@@ -39,14 +41,26 @@ while [ $# -gt 0 ]; do
     --memory) memory=${2:?}; shift ;;
     --agree-eula) eula=yes ;;
     --yes) yes=yes ;;
+    --another) id=next ;;
+    --id) id=${2:?}; shift ;;
+    --name) called=${2:?}; shift ;;
     *) echo "I don't know $1. See the top of this file. Nothing was changed."; exit 1 ;;
   esac
   shift
 done
 
+if [ "$id" = minecraft ]; then
+  settings=$(python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.json) || { echo "Nothing was changed."; exit 1; }
+else
+  wish=""
+  [ -z "$adopt" ] || wish=$(sed -n 's/^server-port=\([0-9]*\)[[:space:]]*$/\1/p' "$adopt/server.properties" 2>/dev/null | tail -n 1)
+  settings=$(python3 -I deploy/render.py --new /etc/classypanel/servers.json deploy/servers.json "$id" $wish) || { echo "Nothing was changed."; exit 1; }
+fi
+eval "$settings"
+[ -z "$called" ] || python3 -I -c 'import re, sys; sys.exit(not re.fullmatch(r"\w[\w .&!()\x27-]{0,23}", sys.argv[1]))' "$called" || { echo "A name can have letters, numbers and spaces, at most 24. Nothing was changed."; exit 1; }
 if [ -e "/etc/systemd/system/$MC_UNIT" ] || [ -e "$MC_BASE/server" ]; then
   echo "This computer already has a Minecraft server ($MC_UNIT, $MC_BASE/server)."
-  echo "To run it from the panel: sudo bash $PWD/install.sh. Nothing was changed."; exit 1
+  echo "To run it from the panel: sudo bash $PWD/install.sh. To add one next to it, use --another. Nothing was changed."; exit 1
 fi
 command -v curl >/dev/null || { echo "Missing curl: sudo apt install curl. Nothing was changed."; exit 1; }
 ask() { local answer; read -r -p "$1 " answer </dev/tty || true; printf '%s' "$answer"; }
@@ -87,6 +101,10 @@ if [ -n "$adopt" ]; then
   [ -n "$memory" ] || memory=$(field memory)
   [ "$(field eula)" = true ] && eula=yes
   port=$(field port)
+  if [ "$id" != minecraft ] && [ "$port" != "$MC_GAME_PORT" ]; then
+    echo "Port $port is taken by something else here, so this server gets port $MC_GAME_PORT. Tell your players."
+    port=$MC_GAME_PORT
+  fi
   if ss -Htln "sport = :$port" | grep -q .; then
     echo "Something is using port $port, the port this server plays on. Stop it first. Nothing was changed."; exit 1
   fi
@@ -125,9 +143,13 @@ if [ -z "$java" ]; then
   if [ "$yes" = no ] && [ "$(ask "Install it now (openjdk-$java_needed-jre-headless)? y/N:")" != y ]; then
     echo "To do it yourself: sudo apt install openjdk-$java_needed-jre-headless. Nothing was changed."; exit 1
   fi
+  if [ "$id" != minecraft ]; then
+    bash deploy/java.sh "$java_needed" || { echo "Nothing else was changed."; exit 1; }  # it never restarts the server that's on
+  else
   # A new computer's list of packages can be missing or old, and it may be busy with its own first updates: wait for those.
   apt-get -q -o DPkg::Lock::Timeout=300 update || echo "NOTE: the list of packages couldn't be refreshed. Trying with the one that's here."
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -q "openjdk-$java_needed-jre-headless"
+  fi
   java=$(ls -d /usr/lib/jvm/java-"$java_needed"-openjdk-*/bin/java 2>/dev/null | head -n 1 || true)
   [ -n "$java" ] || { echo "Java $java_needed didn't install. Nothing else was changed."; exit 1; }
 fi
@@ -143,6 +165,7 @@ try: n=json.load(open(sys.argv[1])).get("name")
 except OSError: n=""
 print((n or "").strip())' /etc/classypanel/servers.json 2>/dev/null || true)
 name="A classypanel server${name:+ on $name}"
+[ -z "$called" ] || name=$called
 
 id "$MC_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$MC_BASE" --shell /usr/sbin/nologin "$MC_USER"
 made_base=no
@@ -162,6 +185,7 @@ undo() {
   rm -rf "$work"
   if [ "${done:-no}" != yes ]; then  # only what this run made, so the next run starts clean
     rm -rf "$MC_BASE/server" "$MC_BASE/server.part" "$MC_BASE/tools" "$MC_BASE/backups"
+    [ "$id" = minecraft ] || rm -f "/etc/systemd/system/$MC_UNIT"
     [ "$made_base" = no ] || rmdir "$MC_BASE" 2>/dev/null || true
     echo "Stopped. What this made was taken away again, so it's safe to run again."
   fi
@@ -180,6 +204,8 @@ runuser -u "$MC_USER" -- env HOME="$MC_BASE" python3 -I "$work/deploy/minecraft/
 fi
 install -m 644 "$work/unit" "/etc/systemd/system/$MC_UNIT"
 systemctl daemon-reload
+# From here on the panel's settings know it. It's the last thing that can go wrong, and then all of it is taken away again.
+[ "$id" = minecraft ] || python3 -I deploy/render.py --add /etc/classypanel/servers.json deploy/servers.json "$id" "$MC_GAME_PORT" "$MC_RCON_PORT" "$called"
 if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
   ufw allow "${port:-$MC_GAME_PORT}/tcp" comment Minecraft >/dev/null
   echo "Opened port ${port:-$MC_GAME_PORT} in ufw, so you can join from home."
@@ -193,7 +219,7 @@ if [ -n "$adopt" ] && [ "$port" != "$MC_GAME_PORT" ] && [ ! -e /etc/classypanel/
   install -m 640 -g classypanel deploy/servers.json /etc/classypanel/servers.json
 fi
 # If the panel came first, its Minecraft tab waits for this unit. From now on it runs the server.
-if [ -e /etc/classypanel/servers.json ]; then
+if [ "$id" = minecraft ] && [ -e /etc/classypanel/servers.json ]; then
   python3 -I - /etc/classypanel/servers.json "$MC_UNIT" "${port:-}" <<'PY'
 import json, sys
 path, unit, port = sys.argv[1:]
@@ -224,8 +250,22 @@ if [ -n "$adopt" ]; then
   fi
 fi
 echo; echo "The server is ready. Now the panel."
+# The first server may be in the middle of an update or a restart with a countdown. install.sh waits for no one, so wait here.
+for _ in $(seq 120); do
+  [ "$id" != minecraft ] && compgen -G '/run/classypanel-notice/busy-*' >/dev/null || break
+  sleep 5
+done
 bash install.sh || { echo "The panel didn't finish. Fix what it says, then: sudo bash $PWD/install.sh"; }
+if [ "$id" != minecraft ]; then
+  # It only starts at boot if all of them fit together. And not now if it doesn't fit next to what's on: nobody who's playing should notice.
+  if python3 -I /opt/classypanel/room.py --all "$MC_UNIT"; then systemctl enable -q "$MC_UNIT"; else echo "It doesn't start by itself at boot: there isn't enough memory for all your servers at once."; fi
+  if ! python3 -I /opt/classypanel/room.py "$MC_UNIT"; then
+    echo "It's built, and off until you start it in the panel."
+    exit 0
+  fi
+else
 systemctl enable -q "$MC_UNIT"
+fi
 if systemctl start "$MC_UNIT"; then
   here=$(hostname -I 2>/dev/null | awk '{print $1}')
   if [ -n "$adopt" ]; then

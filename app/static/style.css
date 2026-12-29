@@ -97,11 +97,13 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .menu{position:fixed;z-index:25;min-width:190px;max-width:calc(100% - 24px);padding:6px;border-radius:24px}
 .choice{display:block;width:100%;min-height:44px;padding:0 16px;border-radius:18px;color:var(--ink);text-align:left}
 .choice.danger{color:#ff8a8d}
+#addBack .choice{padding-block:8px;overflow-wrap:anywhere}
+#addBack small{display:block;margin-top:2px;font-size:14px;color:var(--soft)}
 .choice:focus-visible{outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,.login input,.setting input[type=number],.setting .secret input,.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input[type=number],.setting .secret input,.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -138,16 +140,21 @@ header{position:sticky;top:calc(14px + var(--in-top));z-index:10;display:flex;fl
 .turns .film{position:absolute;top:-8px;left:-8px;width:236px;height:36px;pointer-events:none}
 .names .turns svg{visibility:hidden}
 header.names{overflow:clip}
-.names :is(#host,#tabs){will-change:translate}
+.names :is(#host,#tabs,#rowOpen){will-change:translate}
 .login h1 img{height:34px}
 nav{display:flex}
 /* the servers belong with the logo. signing out is something else, so it stands apart on the right */
-#tabs{position:relative;flex:1 1 0;min-width:0;touch-action:pan-y}
+/* as wide as its names, so the arrow comes right after them. when they don't all fit, the arrow keeps its place at the end */
+#tabs{position:relative;flex:1 1 0;min-width:0;max-width:max-content;touch-action:pan-y}
 #tabs .plain{position:relative;min-width:0;padding:0 17px;border-radius:999px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tabs .slider{top:5px;bottom:5px}
+/* three or more keep their whole names, and roll sideways where they don't fit, like on a phone. an end with more behind it fades */
+#tabs.many .plain{flex:none}
+#tabs.rolls{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x pan-y;mask-image:linear-gradient(to right,transparent,#000 var(--before,0px),#000 calc(100% - var(--after,0px)),transparent)}
+#tabs.rolls::-webkit-scrollbar{display:none}
 nav [aria-pressed=true],nav .under{color:var(--ink)}
 
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;padding:24px 0 16px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;padding:30px 0 20px}
 .top>div:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;min-width:0}
 .top h1,.missing h1{font-size:44px;line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
 .missing h1{margin-bottom:14px}
@@ -167,7 +174,7 @@ nav [aria-pressed=true],nav .under{color:var(--ink)}
 #offline{margin-top:24px}
 
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px 32px;margin-bottom:32px;padding:20px var(--pad)}
-.activity{margin-bottom:24px}
+.activity{margin-bottom:40px}
 .pace{display:flex;align-items:baseline;gap:10px}
 /* a number, and next to it a strip for now or a graph for the last day, in one line. the dot is the moment the words are about: the peak, or where you point */
 .trend{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;column-gap:16px}
@@ -260,7 +267,7 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 .activity.day #dayFlip span:first-child{color:var(--faint);text-decoration-color:transparent}
 .graph i{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #111;pointer-events:none}
 .activity .trend small{grid-area:1/2;justify-self:end;font-size:14px;text-transform:lowercase}
-/* the disk has a strip where the others have their line, with what's in it under both. what's free is at the top already */
+/* the disk has a strip where the others have their line, and what's in it is under the cards, without what's free: that's on the card already */
 .room-of :is(#paceBar,#playersBar,#memoryBar,#diskBar):not([hidden]),.room-of .roombar{display:contents}
 .room-of .strip{grid-area:2/2;align-self:center;margin-top:4px}
 .activity .room-of ul{grid-area:3/1/auto/-1;gap:2px 10px;margin-top:0;letter-spacing:-.01em}
@@ -268,34 +275,33 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 .activity .room-of ul,.activity .room-of li{font-size:13px}
 .room-of .long{grid-area:3/1/auto/-1;max-width:34ch;text-wrap:balance}
 .disk li:has(.free){display:none}
-.room-of small.low{color:var(--brand)}
+.room-of small.low,#buildMemoryNote.low{color:var(--brand)}
 .disk .long{grid-row:4;margin-top:2px}
-/* on a computer each number has a card of its own, as wide as the others: its name, the number, and its picture under that, all the way across */
+/* on a computer each number has a card of its own, as wide as the others. every line in it says one thing: the name, the number, its picture, and what's
+   good to know. what's in the disk is under the cards, like who's online, so all four are the same and none has an empty end */
 @media(min-width:641px){
 .activity{position:relative}
 .activity.glass{border:0;border-radius:0;background:none;box-shadow:none}
-.activity .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0;padding:0}
-.activity .trend{column-gap:0;padding:18px 20px;border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35)}
+.activity .stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin:0;padding:0}
+.activity .trend{grid-template-rows:auto auto 50px minmax(21px,auto);column-gap:0;padding:20px 22px 18px;border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35)}
 .activity .trend>dd:first-of-type{grid-area:2/1/3/3;margin-top:4px;font-size:25px}
 :is(#whoMore,#splitMore){margin-block:-6px}
-.activity .room-of .strip{grid-area:3/1/4/3;align-self:start;margin-top:22px}
-.activity .graph .plot{grid-area:3/1/4/3;align-self:start;margin-top:10px;margin-bottom:0}
-.activity .disk .strip{margin-top:25px}
-.activity .room-of ul{grid-area:4/1/5/3;margin-top:9px;gap:2px 6px}
-.activity .room-of li{font-size:12.5px}
-.activity .room-of .long{grid-area:5/1/6/3;margin-top:10px}
+.activity .room-of .strip{grid-area:3/1/4/3;align-self:start;margin-top:20px}
+.activity .graph .plot{grid-area:3/1/4/3;align-self:start;margin-top:12px;margin-bottom:0}
+.activity .disk .strip{margin-top:23px}
+.activity .trend small,.activity .trend .graph small{grid-area:4/1/5/3;justify-self:start}
+.activity .room-of .long{grid-area:5/1/6/3;margin-top:4px}
 .activity .names-fold{order:1}
-.activity.who-open #namesFold{margin-top:14px}
+:is(.who-open #namesFold,.split-open #splitFold){margin-top:14px}
 .activity #names{padding:0 10px;border:0}
+.activity #split ul{justify-content:flex-end;gap:4px 28px;padding:4px 22px}
 .activity .day-row{order:2;flex:1 0 100%;margin:4px 0 0}
 }
 /* there's no room for four next to each other */
-@media(min-width:641px) and (max-width:1240px){.activity .stats{grid-template-columns:1fr 1fr}.activity .room-of ul{column-gap:16px}}
-/* and with four, what's in the disk doesn't fit in one line, so each amount is under its name */
-@media(min-width:1241px){.activity .room-of ul{justify-content:space-between}.activity .room-of li span{display:block}}
+@media(min-width:641px) and (max-width:1240px){.activity .stats{grid-template-columns:1fr 1fr}}
 /* the switch for the last day is above the cards, at the end of the row with the pages */
 @media(min-width:961px){
-.activity .day-row{position:absolute;top:-69px;right:0;margin:0;padding:0}
+.activity .day-row{position:absolute;top:-77px;right:0;margin:0;padding:0}
 }
 dt{font-size:14px;color:var(--dim)}
 dd{margin-top:2px;font:500 24px/1.3 var(--head);letter-spacing:-.02em}
@@ -308,7 +314,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .halves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(400px,100%),1fr));gap:32px;align-items:start}
 .stack{display:grid;gap:32px}
 /* next to the console, the logs take the room that's left, so both sides end on the same line */
-@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:134px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
+@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:112px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
 .side{flex:1 1 320px;display:grid;gap:32px}
 .dark{overflow:hidden;background:rgb(8 8 8/.5);text-transform:none}
 :is(#log,#foundLines){height:380px;overflow-y:auto;padding:18px 20px;font:400 13px/1.75 var(--mono);color:var(--soft)}
@@ -332,6 +338,16 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .sift svg{width:32px;height:32px;padding:4px;border-radius:50%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .sift[aria-pressed=true] svg{background:var(--ink);color:#000}
 .frame{overflow:hidden}
+/* what's in the disk is only under the cards, folded: see drawSplit */
+.disk ul{display:none!important}
+#split li:has(.free){display:none}
+#split ul{display:flex;justify-content:space-between;gap:4px 12px;padding:4px 8px;font-size:14px;color:var(--dim)}
+/* what scrolls out at the top fades, so no line is cut in half there */
+:is(#log,#chat,#logs):not(:focus-visible){-webkit-mask:linear-gradient(transparent,#000 18px);mask:linear-gradient(transparent,#000 18px)}
+/* the history is short here, so its search and filter come with the bigger one. one that's on stays */
+#logsBox:not(.big) :is(#logsSearch,#logsBad)[aria-pressed=false]{display:none}
+#mainPage :is(.columns,.side){gap:40px}
+@media(min-width:961px){#mainPage .side{gap:36px}}
 #logsPlace{flex:none}
 .shade{display:none}
 .tools{display:flex;flex:none}
@@ -536,7 +552,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 @keyframes spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,#glance::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
 /* one control with the current page filled in, so it's clear these belong together and where you are. it stays up under the header */
-.views{position:sticky;top:calc(80px + var(--in-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 24px;padding:4px;border-radius:999px;touch-action:pan-y}
+.views{position:sticky;top:calc(80px + var(--in-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 32px;padding:4px;border-radius:999px;touch-action:pan-y}
 .views button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:0 20px;border-radius:999px}
 .views svg{display:none;width:25px;height:25px;fill:currentColor}
 .views b,.switch b{min-width:20px;padding:0 6px;border-radius:999px;background:var(--ink);color:#000;font-size:13px;font-weight:600;line-height:20px;text-align:center}
@@ -592,7 +608,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* what's running is what people come here to see, so it's the biggest thing in the box */
 .running{display:flex;flex-wrap:wrap;gap:20px 56px;padding:20px var(--pad)}
 .running>div{flex:1 1 260px}
-.running dd:not(.names){display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:44px;font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.03em}
+.running dd:not(.names){display:flex;align-items:center;gap:16px;min-height:44px;font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.03em}
 .box p.wait{color:var(--brand)}
 .alert{display:inline-flex;align-items:center;gap:8px;padding:0;color:var(--dim);font-size:14px;text-align:left}
 .running>.flap{flex:1 1 100%;margin:-2px calc(16px - var(--pad)) 0}  /* under the line its button is in. app.js moves it after the world when that's in the same line */
@@ -625,12 +641,12 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .views b{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;font-size:12px;line-height:18px}
 .views .under{color:#fff}
 .stats{grid-template-columns:1fr 1fr;gap:16px 20px}
-/* two by two, each a card like on a computer. there's no room next to the name, so what's good to know comes last. who's online is under the cards */
-.activity{position:relative;flex-direction:column;flex-wrap:nowrap;align-items:stretch}
+/* two by two, each a card like on a computer, and who's online and what's in the disk are under them */
+.activity{position:relative;margin-bottom:28px;flex-direction:column;flex-wrap:nowrap;align-items:stretch}
 .activity :is(.stats,.names-fold){flex:none}
 .activity .names-fold{order:1}
 .activity.glass{border:0;border-radius:0;background:none;box-shadow:none}
-.activity .stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:0;padding:0}
+.activity .stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:0;padding:0}
 .activity .trend{grid-template-rows:auto auto 44px minmax(20px,auto);column-gap:0;padding:13px 14px 12px;border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 12px 32px rgb(0 0 0/.35)}
 .activity .trend>dd:first-of-type{grid-area:2/1/3/3;height:30px;line-height:30px;margin-top:2px;white-space:nowrap}
 .activity .pace{gap:8px}
@@ -640,7 +656,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .activity .trend small,.activity .trend .graph small{grid-area:4/1/5/3;justify-self:start;top:0;font-size:13px}
 .activity .room-of ul{grid-area:5/1/6/3;margin-top:6px;gap:0 8px;color:var(--dim)}
 .activity .room-of .long{grid-area:5/1/6/3;margin-top:4px;font-size:13px;line-height:1.35}
-.activity .day-row{order:2;min-height:44px;margin:2px 0 -14px;padding:0 4px}
+.activity .day-row{order:2;min-height:44px;margin:4px 0 0;padding:0 4px}
 #dayFlip{flex:none}
 #daySays{margin:-12px 0;font-size:13px}
 :is(.who-open #namesFold,.split-open #splitFold){margin-top:10px}
@@ -650,11 +666,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 :is(#whoMore,#splitMore)::before{content:"";position:absolute;inset:0;border-radius:20px}
 :is(#whoMore,#splitMore):disabled::before{display:none}
 :is(#whoMore,#splitMore):not(:disabled)::after{position:absolute;top:17px;right:18px;margin:0}
-.disk ul{display:none!important}
-#split li:has(.free){display:none}
 .activity dt{white-space:nowrap}
 @media(max-width:359px){.activity dt svg{display:none}}
-#split ul{display:flex;justify-content:space-between;gap:4px 12px;padding:4px 8px;font-size:14px;color:var(--dim)}
 .activity #names{margin:0;padding:0 8px;border:0;gap:0 4px}
 .activity #names .who{gap:6px;padding:4px 6px}
 .stats dd:not(.names){font-size:20px}
@@ -666,8 +679,14 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* a phone on its side is too low for bars that stay in view */
 @media(min-width:641px) and (max-height:500px){header,.views{position:relative;top:auto}}
 /* the console, with the box you type in, fits on the screen under what's above it */
-@media(min-width:961px) and (min-height:501px){:root{--above:600px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(300px,calc(100dvh - var(--above)),640px)}}
-@media(min-width:961px) and (max-width:1240px){:root{--above:758px}}
+@media(min-width:961px) and (min-height:501px){:root{--above:632px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(280px,calc(100dvh - var(--above)),640px)}}
+@media(min-width:961px) and (max-width:1240px){:root{--above:820px}}
+/* the console goes down to where the history ends, so both sides of the page end on the same line. not with the older backups open, or it would get very long */
+@media(min-width:961px) and (min-height:501px){
+#mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) :is(#place,#console,#stage,#logBox,#chatBox,.feed:has(>:is(#log,#chat))){display:flex;flex-direction:column}
+#mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) :is(#console,#stage,#logBox,#chatBox,.feed:has(>:is(#log,#chat))){flex-grow:1}
+#mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) .feed>:is(#log,#chat){flex:1 0 clamp(280px,calc(100dvh - var(--above)),640px);height:0}
+}
 /* the bigger console. on a phone it fills the screen, above everything but messages */
 @media(min-width:641px) and (min-height:501px){.room{scroll-margin-top:150px}.big :is(#log,#chat,#logs){height:max(380px,calc(100dvh - 300px));max-height:none}}
 /* next to the console there's no room to grow, so the logs go below it, as wide as the page */
@@ -750,6 +769,8 @@ dialog>.actions .btn{flex:1 1 auto}
 #listed.off .title{color:var(--faint)}
 #listed.off .face{opacity:.45}
 #why{width:100%;margin:0 0 24px}
+#sureBox label{display:block;margin-bottom:8px;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+#sure{width:100%;min-height:44px;margin:0 0 24px;padding:0 16px}
 #whys{margin:8px 0 12px}
 #whys .btn{padding:0 16px}
 #whyBox label{font-size:14px;color:var(--dim)}
@@ -858,7 +879,10 @@ footer>:not(#whoami){white-space:nowrap}
 #worlds .item{border-bottom:1px solid var(--line)}
 #worldStart .buttons{margin-right:0}
 #worldForm{margin:18px 8px 8px}
-#worldNow{min-width:0;overflow-wrap:anywhere}
+/* a long name is cut short, so its button stays next to it. the whole name is in the list the button opens */
+#versionMode{min-width:0}
+#worldNow{min-width:0;padding-block:.08em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.running dd>.btn{flex:none}
 #worldsMore{overflow-wrap:anywhere}
 #worldsMore.wait{color:var(--brand)}
 .fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad)}
@@ -1041,23 +1065,30 @@ select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;widt
 .missing #choose{margin-top:0}
 #chooseFrom{margin-top:22px}
 #notThis{margin-top:24px}
-/* the icon at the end of the row: two tabs above a page. they trade places when you open its box, and back when it closes. nothing like the disk's icon */
-#rowOpen{margin-left:auto;margin-right:-14px;border-color:transparent;background-color:transparent;box-shadow:none;color:var(--dim);transition:color .2s}
-#rowOpen svg{width:32px;height:32px;padding:5px;border-radius:50%;stroke-width:1.8;stroke-linejoin:round;transition:color .12s,background-color .12s}
-#rowOpen path{stroke-width:2.5;transition:transform .28s var(--out)}
-#rowOpen[aria-expanded=true] svg{background:var(--ink);color:#000}  /* like search and the filter above the console */
-#rowOpen[aria-expanded=true] path:first-child{transform:translateX(7.4px)}
-#rowOpen[aria-expanded=true] path+path{transform:translateX(-10.4px)}
-@media(hover:hover){#rowOpen:hover{color:var(--ink)}#rowOpen[aria-expanded=false]:hover path{transform:translateY(-1.2px)}}
-@media(prefers-reduced-motion:reduce){#rowOpen path{transition:none}}
+/* the arrow right after the names in the row. it turns up while its box is open */
+#rowOpen{margin-left:-24px;border-color:transparent;background-color:transparent;box-shadow:none;color:var(--dim);transition:color .2s,scale .14s var(--out),--glow .14s}
+#rowOpen svg{width:16px;height:16px;stroke-width:2.6;stroke-linejoin:round;transition:rotate .16s var(--out)}
+#rowOpen[aria-expanded=true]{color:var(--ink)}
+#rowOpen[aria-expanded=true] svg{rotate:180deg}
+@media(hover:hover){#rowOpen:hover{color:var(--ink)}}
+@media(prefers-reduced-motion:reduce){#rowOpen svg{transition:none}}
+#logout{margin-left:auto}
 :is(#rowBox,#pcBox){--pad:14px;width:min(360px,calc(100% - 24px));max-width:none;max-height:calc(100% - 180px);overflow-y:auto;outline:none}
+/* "add another server" unfolds: first the games, then what was taken off the list */
+#addOpen{display:flex;align-items:center;justify-content:space-between}
+#addOpen::after{content:"";flex:none;width:8px;height:8px;margin:0 4px 4px 12px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .16s var(--out)}
+#addOpen[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
+@media(prefers-reduced-motion:reduce){#addOpen::after{transition:none}}
+#addGames{display:flex;flex-wrap:wrap;gap:8px;padding:4px 14px 10px}
+#addGames .btn{flex:1}
+#addGames:empty{display:none}
 #rowMore,#pcMore{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 #rowMore:not(:has(>:not([hidden]))){display:none}
 /* the windows app has it in its own menu, across from its version. an older version of the app doesn't, and says nothing */
 :is(.app-signs-out,.pcs,.framed) :is(#logout,#outRow){display:none!important}
 /* an older windows app in a narrow window has no room for "sign out" in the bar, so there it is at the end of the settings, or of the page of a server that isn't set up */
 #outRow{display:none;margin:28px 0 0;text-align:center}
-@media(max-width:640px){body[data-role=owner] #logout{display:none}#rowOpen{margin-right:-8px}body[data-role=owner]:is(:has(#configPage:not([hidden])>#configHome:not([hidden])),:has(#missing:not([hidden]))) #outRow{display:block}}
+@media(max-width:640px){body[data-role=owner] #logout{display:none}#rowOpen{margin-left:-6px;margin-right:-8px}body[data-role=owner]:is(:has(#configPage:not([hidden])>#configHome:not([hidden])),:has(#missing:not([hidden]))) #outRow{display:block}}
 :is(#serverList,#pcList) .item{border:0}
 :is(#serverList,#pcList) .item{position:relative;border-radius:18px;user-select:none;-webkit-user-select:none}
 :is(#serverList,#pcList) .item::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line);transition:opacity .16s}
@@ -1143,7 +1174,9 @@ select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;widt
 .framed #alertsLine{display:none!important}
 .missing :is(form,section){margin-top:32px}
 .missing small a{color:var(--soft);text-underline-offset:3px}
-.missing #buildVersion{min-height:44px;width:140px;padding:9px 16px;border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;font-size:16px;text-align:right;caret-color:var(--brand)}
+.missing :is(#buildVersion,#buildName){min-height:44px;width:140px;padding:9px 16px;border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;font-size:16px;text-align:right;caret-color:var(--brand)}
+.missing #buildName{width:200px;text-transform:none}
+@media(max-width:400px){.missing #buildName{width:170px}}
 #adoptCommand{display:block;padding:12px 16px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.4);color:var(--ink);font:13px/1.6 var(--mono);text-transform:none;overflow-wrap:anywhere;user-select:all}
 .missing p.bad{margin-top:12px}
 .missing p.bad:empty{display:none}
@@ -1176,7 +1209,7 @@ select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;widt
 @media(max-width:640px){#toast{top:calc(84px + var(--in-top))}.wrap{padding:calc(10px + var(--in-top)) 14px calc(28px + var(--bar) + var(--in-bottom))}header{padding:4px 18px;gap:0 10px}#host{position:absolute;clip-path:inset(50%)}:is(#log,#foundLines){height:320px;padding:14px}#chat{height:320px}#logs .entry{grid-template-columns:66px minmax(0,1fr)}#log div{gap:10px}}
 /* room for "sign out" on the first line, on the smaller phones */
 @media(max-width:640px){
-.top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;padding:16px 0 18px}
+.top{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;padding:20px 0 22px}
 .top>div:first-child{display:contents}
 .top h1{margin:0;font-size:clamp(26px,8.7vw,34px);line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
 .top .status{order:1;grid-column:1/-1;font-size:14px}
@@ -1188,7 +1221,7 @@ select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;widt
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 @media(max-width:640px){.no-tabs #host{position:static;clip-path:none}}  /* without tabs there's room for the name */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
@@ -1280,6 +1313,20 @@ dialog[open]::backdrop{opacity:0}
 #helperNew{flex:1;min-width:0;min-height:44px;padding:0 16px}
 #helperForm .pop{flex:none}
 #helperForm[hidden]{display:none}
+.sees{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sees[hidden]{display:none}
+.sees span{margin-right:4px;font-size:14px;color:var(--soft);text-transform:none}
+.sees .btn{max-width:100%;overflow:hidden;text-transform:none}
+/* a filled circle with a check is on, an empty one is off. pointing at one never makes it look like the other */
+.sees .btn{display:flex;align-items:center;gap:10px;padding:0 18px 0 12px;color:var(--ink)}
+.sees .btn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.sees i{display:flex;flex:none;width:22px;height:22px;border-radius:50%;background:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.sees svg{width:100%;fill:none;stroke:#111;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.sees .btn[aria-pressed=false]{border-color:rgb(255 255 255/.12);background-color:transparent;box-shadow:none;color:var(--dim)}
+.sees .btn[aria-pressed=false] i{background:none;box-shadow:inset 0 0 0 2px var(--faint)}
+.sees .btn[aria-pressed=false] svg{visibility:hidden}
+#helperList .sees{padding:0 var(--pad) 16px}
+#helperSees{margin-top:14px}
 .invite{padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
 .invite p{margin:0 0 10px;font-size:14px;color:var(--soft)}
 .invite .code{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -1308,7 +1355,7 @@ p.small:empty{display:none}
 .invite #doorSetup code{letter-spacing:0;color:var(--soft);font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
 :is([data-console=no],[data-role=viewer]) #stop,[data-console=no] #commandForm{display:none!important}
 #whoami{color:var(--dim)}
-@media(max-width:560px){#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
+@media(max-width:560px){.sees span{flex:1 1 100%}#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
 /* what a helper may not press is not there. the panel refuses it too */
 [data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
 :is([data-role=moderator],[data-role=viewer]) :is(#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
@@ -1393,9 +1440,9 @@ p.small:empty{display:none}
 .two-step .add{display:flex;gap:10px}
 .passes{display:grid;gap:10px;max-width:420px;margin-bottom:14px}
 .passes input{min-width:0;min-height:44px;padding:0 54px 0 16px}
-#passwordForm .btn{flex:none}
-#passwordChange::after{transform:rotate(45deg)}
-#passwordChange[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
+:is(#passwordForm,#passkeyForm) .btn{flex:none}
+:is(#passwordChange,#passkeyShow)::after{transform:rotate(45deg)}
+:is(#passwordChange,#passkeyShow)[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
 #twoStepCode{flex:1;min-width:0;min-height:44px;padding:0 16px;letter-spacing:.12em}
 .two-step p.bad:empty{display:none}
 .two-step p.bad{margin:12px 0 0;color:#ff8a8d}

@@ -26,6 +26,8 @@ fi
 # Where things are on this computer: the Minecraft entry and "port" in servers.json. See deploy/render.py.
 settings=$(python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.json) || { echo "Nothing was changed."; exit 1; }
 eval "$settings"
+# The other Minecraft servers, like minecraft2, if there are any.
+more=$(python3 -I deploy/render.py --more /etc/classypanel/servers.json deploy/servers.json) || { echo "Nothing was changed."; exit 1; }
 
 # polkit is what lets the panel start and stop the game. A small Debian comes without it, and Ubuntu 22.04 has one that's too old for the
 # rule below.
@@ -50,7 +52,7 @@ done
 if ! systemctl is-active --quiet classypanel && ss -Htln "sport = :$PANEL_PORT" | grep -q .; then
   echo "Something else is using port $PANEL_PORT. Nothing was changed."; exit 1
 fi
-for unit in minecraft-test minecraft-test-files; do
+for unit in $(for id in minecraft $more; do echo "$id-test" "$id-test-files"; done); do
   if [ "$(systemctl show "$unit" -p ActiveState --value)" = activating ]; then
     echo "A test start is running. Try again when it's done. Nothing was changed."; exit 1
   fi
@@ -86,6 +88,7 @@ for file in /opt/classypanel/static/*.js; do  # and scripts an older version had
 done
 install -m 755 deploy/mc-restore.sh deploy/mc-delete.sh deploy/list-backups.sh deploy/mc-save.sh deploy/mc-tell.sh deploy/send-backup.sh deploy/download-backup.sh \
   deploy/build-minecraft.sh deploy/build-zomboid.sh deploy/backup-times.sh deploy/memory.sh deploy/java.sh deploy/copies.sh deploy/allow-copies.sh deploy/self-update.sh deploy/door.sh /opt/classypanel/
+install -m 644 deploy/trash.py /opt/classypanel/trash.py
 install -m 644 deploy/release-signers /opt/classypanel/release-signers  # the key releases from GitHub must be signed with
 install -d -m 755 /opt/classypanel/copies  # what the panel hands out to computers that keep backup copies
 rm -f /opt/classypanel/copies/install-copies.ps1  # what it was until 1.55.0
@@ -113,6 +116,7 @@ if json.dumps(mine) != before:
     text = open(sys.argv[2]).read() if mine == default else json.dumps(mine, indent=2) + "\n"
     open(sys.argv[1], "w").write(text)
 PY
+  python3 -I deploy/render.py --fill /etc/classypanel/servers.json deploy/servers.json
   cmp -s deploy/servers.json /etc/classypanel/servers.json || {
     install -m 640 -g classypanel deploy/servers.json /etc/classypanel/servers.json.new
     echo "Kept your servers.json. The newer default is in /etc/classypanel/servers.json.new"; }
@@ -145,12 +149,15 @@ if [ "$fresh" = yes ]; then
   # Only the panel itself, without Minecraft's console password, which doesn't exist yet.
   sed -i '/^LoadCredential=minecraft-rcon:/d' "$out/classypanel.service"
   install -m 644 "$out/classypanel.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" "$out/classypanel-router.service" "$out/classypanel-router.socket" \
-    "$out/classypanel-build.service" "$out/classypanel-build-zomboid.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" \
-    "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" "$out/classypanel-memory.service" "$out/classypanel-java@.service" /etc/systemd/system/
+    "$out/classypanel-build.service" "$out/classypanel-build-zomboid.service" "$out/classypanel-build-zomboid@.service" "$out/classypanel-backup-times.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" \
+    "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" "$out/classypanel-memory.service" "$out/classypanel-java@.service" "$out/classypanel-trash@.service" /etc/systemd/system/
 else
 install -m 644 "$out"/*.service "$out"/*.path "$out"/*.socket "$out"/*.timer /etc/systemd/system/
+# What goes with one server's own unit, and its folders. $1 is where its drop-ins are, $2 the file with its start command. MC_* says which server.
+own_side() {
+local folder wanted now
 install -d -m 755 "/etc/systemd/system/$MC_UNIT.d"
-install -m 644 "$out/classypanel-save.conf" "$out/classypanel-mods.conf" "$out/classypanel-doorman.conf" "/etc/systemd/system/$MC_UNIT.d/"
+install -m 644 "$1/classypanel-save.conf" "$1/classypanel-mods.conf" "$1/classypanel-doorman.conf" "/etc/systemd/system/$MC_UNIT.d/"
 # Made as the server's own user, because that user can change what's in $MC_BASE. Root only makes them if that user can't.
 for folder in "$MC_BASE/panel-files" "$MC_BASE/kept-backups" "$MC_BASE/panel-test"; do
   if runuser -u "$MC_USER" -- test -w "$MC_BASE"; then
@@ -161,21 +168,49 @@ for folder in "$MC_BASE/panel-files" "$MC_BASE/kept-backups" "$MC_BASE/panel-tes
 done
 # The panel picks the version from now on. Until you choose another one, this is the same command as before.
 wanted=$(sed -n 's/^ExecStart=//p' "/etc/systemd/system/$MC_UNIT" | tail -n 1)
-echo "$wanted" > /opt/classypanel/minecraft-command.new
-if now=$(runuser -u "$MC_USER" -- env MC_BASE="$MC_BASE" MC_COMMAND=/opt/classypanel/minecraft-command.new python3 -I /opt/classypanel/start.py --print) &&
+echo "$wanted" > "$2.new"
+if now=$(runuser -u "$MC_USER" -- env MC_BASE="$MC_BASE" MC_COMMAND="$2.new" python3 -I /opt/classypanel/start.py --print) &&
    { [ "$now" = "$wanted" ] || [ -e "$MC_BASE/server/.classypanel.json" ]; }; then
-  mv /opt/classypanel/minecraft-command.new /opt/classypanel/minecraft-command
-  install -m 644 "$out/classypanel-start.conf" "/etc/systemd/system/$MC_UNIT.d/"
+  mv "$2.new" "$2"
+  install -m 644 "$1/classypanel-start.conf" "/etc/systemd/system/$MC_UNIT.d/"
   rm -f "/etc/systemd/system/$MC_UNIT.d/version.conf"  # left by uninstall.sh
 else
   echo "NOTE: the start command in $MC_UNIT isn't one I know, so I left it alone. Version and mode switching won't work."
 fi
+}
+own_side "$out" /opt/classypanel/minecraft-command
+for id in $more; do
+  # In a shell of its own, so MC_* stay the first server's out here, and one that doesn't work leaves the others alone. Not with "||" after it:
+  # then bash would go on after an error in there.
+  set +e
+  (
+    set -e
+    settings=$(python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.json "$id")
+    eval "$settings"
+    # Without its password file, systemd wouldn't start the panel at all.
+    if [ ! -s "$MC_BASE/tools/rcon.pass" ] || [ ! -e "/etc/systemd/system/$MC_UNIT" ]; then
+      rm -f "/etc/systemd/system/classypanel.service.d/$id.conf"
+      echo "$MC_BASE isn't complete"; exit 1
+    fi
+    own_side "$out/$id.d" "/opt/classypanel/$id-command"
+    install -m 644 deploy/zomboid/minecraft-room.conf "/etc/systemd/system/$MC_UNIT.d/classypanel-room.conf"
+    install -d -m 755 /etc/systemd/system/classypanel.service.d
+    install -m 644 "$out/$id.d/panel-console.conf" "/etc/systemd/system/classypanel.service.d/$id.conf"
+  )
+  worked=$?
+  set -e
+  [ $worked = 0 ] || echo "NOTE: $id didn't update. The others did. To try again: sudo bash $PWD/install.sh"
+done
+# With more than one, the first one also checks if there's enough memory before it starts.
+[ -z "$more" ] || install -m 644 deploy/zomboid/minecraft-room.conf "/etc/systemd/system/$MC_UNIT.d/classypanel-room.conf"
 fi
 install -m 644 "$out/50-classypanel.rules" /etc/polkit-1/rules.d/
 # Zomboid's side, if it's here. Neither it nor its game is stopped.
-if [ -e /etc/systemd/system/zomboid.service ] && [ -s /opt/zomboid/name ]; then
-  bash deploy/zomboid/units.sh || echo "NOTE: Zomboid's side didn't update. It works as before. To try again: sudo bash $PWD/deploy/zomboid/units.sh"
-fi
+for id in zomboid $(python3 -I deploy/render.py --more /etc/classypanel/servers.json deploy/servers.json zomboid); do
+  if [ -e "/etc/systemd/system/$id.service" ] && [ -s "/opt/$id/name" ]; then
+    bash deploy/zomboid/units.sh "$id" || echo "NOTE: $([ "$id" = zomboid ] && echo Zomboid || echo "$id")'s side didn't update. It works as before. To try again: sudo bash $PWD/deploy/zomboid/units.sh $id"
+  fi
+done
 # Computers that keep backup copies: their SSH settings in this version's shape. Nothing happens if there are none.
 if [ "$fresh" = no ]; then
   /opt/classypanel/copies.sh refresh || echo "NOTE: the settings for backup copies didn't change. Copies work as before."
@@ -201,6 +236,12 @@ else
 systemctl enable -q classypanel-download.socket classypanel-files.socket classypanel-updates.socket classypanel-router.socket minecraft-backup-list.path minecraft-backup-list.service classypanel.service
 systemctl start minecraft-backup-list.service
 systemctl enable -q --now minecraft-check.timer
+for id in $more; do
+  { systemctl enable -q "classypanel-download-$id.socket" "classypanel-files-$id.socket" "classypanel-$id-copies.socket" "$id-backup-list.path" "$id-backup-list.service" &&
+    systemctl start "$id-backup-list.service" && systemctl enable -q --now "$id-check.timer" "$id-backup.timer" &&
+    systemctl stop "classypanel-files-$id.service" && systemctl restart "classypanel-download-$id.socket" "classypanel-files-$id.socket" "classypanel-$id-copies.socket" "$id-backup-list.path"; } ||
+    echo "NOTE: something of $id didn't start. See: systemctl --failed"
+done
 
 # The scheduled backups: same script, same times, but started by systemd.
 cron=$(crontab -u "$MC_USER" -l 2>/dev/null || true)

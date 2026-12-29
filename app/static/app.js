@@ -247,7 +247,7 @@ function showLogin() {
     $('loginForm').hidden = data.open;
     $('setupForm').hidden = !data.open;
     if (data.open) $('setupCode').focus();
-    if (data.door) friendsDoor();
+    if (data.door) friendsDoor(); else ownKey(data.passkey);
   }).catch(() => { /* the sign-in form stays */ });
 }
 
@@ -504,9 +504,9 @@ function ask(text, label, action, forGood, why, other) {
   $('confirmText').textContent = text.slice(cut).trim();
   $('confirmText').hidden = !$('confirmText').textContent;
   $('whyBox').hidden = !why;
-  $('confirmBar').hidden = true;
-  $('confirmYes').hidden = false;
-  $('why').value = '';
+  $('confirmBar').hidden = $('sureBox').hidden = true;
+  $('confirmYes').hidden = $('confirmYes').disabled = false;
+  $('why').value = $('sure').value = '';
   pickWhy();
   $('confirmYes').className = forGood ? 'btn danger' : label === 'yes' ? 'btn fills' : 'btn solid';
   $('confirmYes').textContent = label;
@@ -522,7 +522,19 @@ $('why').oninput = pickWhy;
 for (const button of $('whys').children) button.onclick = () => { $('why').value = $('why').value === button.dataset.why ? '' : button.dataset.why; pickWhy(); };
 $('why').onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); $('confirmYes').focus(); } };
 function closeAsk() { asking = null; $('confirm').close(); }
-$('confirm').onclose = () => { asking = null; };  // also when it's closed with escape or the back button
+$('confirm').onclose = () => { if (!$('confirm').open) asking = null; };  // also when it's closed with escape or the back button. it comes a moment later, and by then the next question can be open
+
+// For what throws a whole server away: the button only works once its name is typed.
+function askSure(text, name, label, action) {
+  ask(text, label, action, true);
+  const right = () => $('sure').value.trim().replace(/\s+/g, ' ').toLowerCase() === name.toLowerCase();
+  $('sureBox').children[0].textContent = 'type "' + name + '" to delete it';
+  $('sureBox').hidden = false;
+  $('confirmYes').disabled = true;
+  $('sure').oninput = () => { $('confirmYes').disabled = !right(); };
+  $('sureBox').onsubmit = (event) => { event.preventDefault(); if (right()) $('confirmYes').click(); };
+  $('sure').focus();
+}
 
 async function act(action, body) {
   showProblem('');
@@ -655,7 +667,7 @@ function drawBackups(data) {
   setText('backupProblem', data.problem ? 'the last backup failed. ' + data.problem : '');
   $('backupTest').hidden = !data.untested || (data.items.length > 0 && data.items[0].id > data.untested);  // a newer one takes its place
   // Each computer that keeps copies, and when it last made one. Panels before 1.29.0 only say "copy".
-  const copies = (data.copies || (data.copy ? [{ name: data.copy_to, ...data.copy }] : [])).filter((c) => !c.again), late = (c) => !c.time || Date.now() - c.time > 3 * 86400000;
+  const copies = (data.copies || (data.copy ? [{ name: data.copy_to, ...data.copy }] : [])).filter((c) => !c.again && !c.soon), late = (c) => !c.time || Date.now() - c.time > 3 * 86400000;
   $('copy').hidden = !copies.length;
   $('copy').className = copies.some((c) => late(c) || c.failed) ? 'bad' : '';
   // One computer reads as a sentence. More read as a list: "last copies: laptop today, 3:57 am; macbook yesterday, 4:02 am."
@@ -745,6 +757,7 @@ function draw(data) {
     if (tabRow) moves($('tabs'), [{ opacity: 0 }, { opacity: 1 }], 220);
     tabRow = row;
     $('tabs').hidden = data.servers.length < 2;  // with one game there's nothing to choose
+    $('tabs').classList.toggle('many', data.servers.length > 2);
 
     const slider = make('i', 'slider');
     slider.hidden = true;
@@ -997,7 +1010,7 @@ const MEMORY_GOOD = {
 const goodFor = (id, gb) => (MEMORY_GOOD[id] || MEMORY_GOOD.minecraft).findLast(([from]) => gb >= from)[1];
 let space = null;  // this computer's memory, with every server in it: see memory_room() in panel.py
 const GB = 2 ** 30;
-const extra = (id, gb) => (id === 'zomboid' ? 2 : gb * .1 + 300 / 1024);  // what running the game takes besides, in gb, as room.py counts it
+const extra = (id, gb) => (/^zomboid/.test(id) ? 2 : gb * .1 + 300 / 1024);  // what running the game takes besides, in gb, as room.py counts it
 // This computer's memory in blocks of 1 gb, like on the overview: each server has its own line, and so do this computer and what's free.
 // "set" is what someone chose for a server. The bit that Java takes on top is counted with the computer, so 8 gb is always 8 blocks.
 function roomOf(now, about, set, here = () => true) {
@@ -1162,7 +1175,7 @@ $('planDay').onchange = $('planHour').onchange = async () => {
 
 // ---------- the servers in the row at the top ----------
 // The icon at the end of the row opens a box where the owner hides, renames and orders them. Every line stays the same one while it changes, so its eye opens and it glides to its new place.
-let shelf = null, renaming = '', held = null;
+let shelf = null, renaming = '', held = null, adding = false, addsShown = '';
 const shelfRows = new Map();
 async function arrange(body) {
   try {
@@ -1171,6 +1184,19 @@ async function arrange(body) {
     if (body) refresh();
     return true;
   } catch (error) { failed(error); drawServers(); return false; }
+}
+// What the trash is asked to do takes a moment, and the panel itself restarts on the way. So this asks until it's done, and says if it worked.
+async function trashed(body, key, worked) {
+  if (!(await arrange(body))) return false;
+  for (let left = 900; left && shelf.busy; left--) {
+    await new Promise((done) => setTimeout(done, 1000));
+    try { shelf = await api('/api/servers', {}); } catch (error) { if (error.status === 401) { failed(error); return false; } }  // otherwise it's restarting
+  }
+  drawServers();
+  refresh();
+  if (worked()) return true;
+  failed(new Error((shelf.trouble || {})[key] || 'that didn\'t work. nothing was deleted.'));
+  return false;
 }
 function serverRow(id) {
   const line = make('div', 'item'), text = make('div'), name = make('button', 'plain title name'), small = make('small'), grip = make('button', 'plain grip'), look = anEye(), away = make('button', 'away');
@@ -1280,13 +1306,25 @@ function drawServers() {
   if (!shelf) return;
   const all = shelf.servers.filter((one) => !one.removed && (one.installed || !one.hidden)), others = shelf.servers.filter((one) => !all.includes(one)), seen = all.filter((one) => !one.hidden), here = seen.filter((one) => one.installed), list = $('serverList');
   $('serversSort').hidden = shelf.sorted || all.length < 2;
-  $('serverAdd').hidden = !others.length;
-  $('serverAdd').replaceChildren(...others.map((one) => {
-    const add = make('button', 'plain choice', one.installed ? 'add ' + one.tab + ' back' : 'add a ' + one.game + ' server');
-    add.type = 'button';
-    add.onclick = () => addServer(one);
-    return add;
-  }));
+  // One button for every game. What was taken off the list is in there too.
+  const games = [...others.filter((one) => !one.installed).map((one) => [one.game, () => addServer(one)]), ...(shelf.another || []).map((game) => [game, () => addAnother(game)])].sort(([a], [b]) => a.localeCompare(b));
+  const press = (kind, text, work) => { const one = make('button', kind, text); one.type = 'button'; one.onclick = work; return one; }, back = others.filter((one) => one.installed), trash = shelf.trash || [];
+  $('addOpen').hidden = !games.length && !back.length && !trash.length;
+  if ($('addOpen').hidden) adding = false;
+  $('addOpen').setAttribute('aria-expanded', String(adding));
+  $('serverAdd').hidden = !adding;
+  const choices = games.map(([game]) => game).join() + '|' + back.map((one) => one.id + one.tab).join() + '|' + trash.map((one) => one.id + one.name + one.size).join();
+  if (choices !== addsShown) {  // drawn again only when they change, so a press or a focus isn't lost
+    addsShown = choices;
+    $('addGames').replaceChildren(...games.map(([game, work]) => press('btn', game, work)));
+    $('addBack').replaceChildren(...back.map((one) => press('plain choice', 'put ' + one.tab + ' back', () => addServer(shelf.servers.find((now) => now.id === one.id)))), ...trash.map((one) => {
+      const line = press('plain choice', 'put ' + one.name + ' back', () => spin(line, async () => { if (await trashed({ restore: one.id }, 'restore-' + one.id, () => shelf.servers.some((now) => now.id === one.id))) setText('rowSays', one.name + ' is back, and off'); }));
+      line.append(make('small', '', 'deleted ' + day(one.deleted) + ', ' + big(one.size)));
+      return line;
+    }));
+    $('addEmpty').hidden = !trash.length;
+    setText('addEmpty', trash.length ? 'empty the trash, ' + big(trash.reduce((sum, one) => sum + one.size, 0)) : '');
+  }
   const focus = document.activeElement, topOf = (row) => row.line.getBoundingClientRect().top, was = new Map([...shelfRows].map(([id, row]) => [id, row.line.isConnected ? topOf(row) : null]));
   for (const [id, row] of shelfRows) if (!all.some((one) => one.id === id)) { row.line.remove(); shelfRows.delete(id); }
   all.forEach((one, i) => {
@@ -1326,6 +1364,13 @@ async function showServer(one, on) {
   if (!(await arrange({ hidden: shelf.servers.filter((other) => other.hidden).map((other) => other.id) }))) { shelf = before; drawServers(); }
 }
 $('serversSort').onclick = () => arrange({ order: null });
+$('addOpen').onclick = () => {
+  adding = !adding;
+  drawServers();
+  if (!adding) return;
+  moves($('serverAdd'), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 200);
+  $('serverAdd').scrollIntoView({ block: 'nearest' });
+};
 // Off the list. Nothing of the server itself is deleted, and "add" brings it back.
 const idsOf = (kind, but) => shelf.servers.filter((one) => one[kind] && one.id !== but.id).map((one) => one.id);
 let stopFirst = '', stopFirstFor = 0;
@@ -1342,25 +1387,52 @@ async function removeServer(one) {
     stopFirstFor = setTimeout(() => { stopFirst = ''; drawServers(); }, 4000);
     return;
   }
-  const go = async () => { if (await arrange({ removed: [...idsOf('removed', one), one.id] })) $('rowBox').focus({ preventScroll: true }); };
+  const go = async () => {
+    if (!(await arrange({ removed: [...idsOf('removed', one), one.id] }))) return;
+    if (!$('rowBox').hidden) $('rowBox').focus({ preventScroll: true });
+    if (one.draft && current === one.id) switchTo(shelf.servers.find((other) => !other.hidden && !other.removed).id);  // its page is gone
+  };
   if (!one.installed) return go();
-  ask('remove ' + one.tab + ' from the list? its files, worlds and backups all stay, and you can add it back any time.', 'remove', go);
+  ask('remove ' + one.tab + ' from the list? its files, worlds and backups all stay, and you can add it back any time.', 'remove', go, false, false,
+    one.deletes && { label: 'delete it', action: () => deleteServer(one) });
 }
+// Its whole folder goes in the trash, where it can be put back from until the owner empties that.
+function deleteServer(one) {
+  askSure('delete ' + one.tab + '? its worlds, mods, settings and backups go in the trash' + (one.size ? ', ' + big(one.size) : '') + '. until you empty that, you can put it back.', one.tab, 'delete', () => spin($('addOpen'), async () => {
+    const elsewhere = () => shelf.servers.find((other) => other.id !== one.id && !other.hidden && !other.removed);
+    if (current === one.id && elsewhere()) switchTo(elsewhere().id);  // its page goes away
+    if (!(await trashed({ delete: one.id, name: one.tab }, 'delete-' + one.id, () => !shelf.servers.some((other) => other.id === one.id)))) return;
+    adding = true;  // unfolded, so it shows where it went and how to put it back
+    drawServers();
+    setText('rowSays', one.tab + ' is in the trash');
+    if (!$('rowBox').hidden) $('rowBox').focus({ preventScroll: true });
+  }));
+}
+$('addEmpty').onclick = () => {
+  const names = shelf.trash.map((one) => one.name), all = together(names);
+  ask('empty the trash? this deletes ' + all + ' for good, with ' + (names.length > 1 ? 'their' : 'its') + ' worlds and backups. copies on other computers stay there.', 'empty trash', () => spin($('addEmpty'), async () => { if (await trashed({ empty: true }, 'empty', () => !shelf.trash.length)) setText('rowSays', 'the trash is empty'); }), true);
+};
 async function addServer(one) {
   if (!(await arrange({ hidden: idsOf('hidden', one), removed: idsOf('removed', one) }))) return;
   if (one.installed) return $('rowBox').focus({ preventScroll: true });
   closeRow();
   switchTo(one.id);  // it isn't set up yet, and its page has the steps
 }
+async function addAnother(game) {  // nothing is made yet: its page asks how it should be
+  if (!(await arrange({ add: game }))) return;
+  closeRow();
+  switchTo(shelf.added);
+}
 async function openRow() {
   if (!$('rowBox').hidden) return closeRow();
   closeMenu();
   renaming = '';
+  adding = false;
   if (!(await arrange())) return;
   const from = $('rowOpen').getBoundingClientRect(), { clientWidth } = document.documentElement;
   $('rowBox').hidden = false;
   $('rowOpen').setAttribute('aria-expanded', 'true');
-  const wide = $('rowBox').offsetWidth, left = Math.max(12, Math.min(clientWidth - wide - 12, from.right - wide));
+  const wide = $('rowBox').offsetWidth, left = Math.max(12, Math.min(clientWidth - wide - 12, from.left + from.width / 2 - wide / 2));
   $('rowBox').style.left = left + 'px';
   $('rowBox').style.top = from.bottom + 10 + 'px';
   $('rowBox').style.transformOrigin = from.left + from.width / 2 - left + 'px 0';
@@ -1391,8 +1463,9 @@ function drawChoose(data) {
   $('rowOpen').hidden = ask1;
   if ($('tabs').hidden !== ask1) { $('tabs').hidden = ask1; if (!ask1) tabs.place(); }
   if (ask1 && !$('chooseFrom').children.length) pickGames();
-  $('notThis').hidden = !owner() || busyHere || !(data.choose || data.servers.length > 1);
-  setText('notThisGo', data.choose ? 'choose another game' : 'don\'t need this? hide ' + (data.servers.find((s) => s.id === data.id) || {}).tab);
+  const another = Boolean(data.building && data.building.draft);
+  $('notThis').hidden = !owner() || (another ? data.building.running : busyHere) || !(data.choose || data.servers.length > 1);
+  setText('notThisGo', another ? 'never mind, don\'t add it' : data.choose ? 'choose another game' : 'don\'t need this? hide ' + (data.servers.find((s) => s.id === data.id) || {}).tab);
 }
 async function pickGames() {
   try { shelf = await api('/api/servers', {}); } catch (error) { return failed(error); }
@@ -1411,8 +1484,9 @@ $('notThisGo').onclick = async () => {
   if (last.choose) { choosing = true; drawChoose(last); return $('chooseTitle').focus(); }
   const id = current;
   try { shelf = await api('/api/servers', {}); } catch (error) { return failed(error); }
+  if (last.building && last.building.draft) return removeServer(shelf.servers.find((one) => one.id === id));
   await showServer(shelf.servers.find((one) => one.id === id), false);
-  toast('hidden. the icon at the top right brings it back');
+  toast('hidden. the arrow at the top brings it back');
 };
 
 let buildFilled = '';
@@ -1422,11 +1496,28 @@ const BUILD_WORDS = {
   zomboid: { none: 'no zomboid server on this computer yet. the panel gets it from steam, about 7 gb, and sets it up with checked backups, the whitelist on, and a console. mods, maps and all of its settings come after that.', memory: ' 4 is fine for a few friends.',
     terms: 'i agree to steam\'s subscriber agreement', why: 'the server comes from steam, without an account.', first: 'steam only gives the server to people who agree to its terms.' },
 };
-const buildWords = () => BUILD_WORDS[last && last.building && last.building.game] || BUILD_WORDS.minecraft;
+// What's different when it's another one, next to what's here.
+const ANOTHER = {
+  minecraft: { none: 'another minecraft server, next to what you have. it gets its own world, mods, settings and backups.', name: 'players see it in their list of servers.' },
+  zomboid: { none: 'another zomboid server, next to what you have. it gets its own saves, mods, settings and backups. the panel gets it from steam, about 7 gb.', name: 'what it\'s called here.' },
+};
+const buildWords = () => {
+  const { building } = last || {}, game = building && BUILD_WORDS[building.game] ? building.game : 'minecraft';
+  return { ...BUILD_WORDS[game], ...(building && building.draft && ANOTHER[game]) };
+};
+// Whether another server can be on together with the ones that are here. If not, it can still be built, and they take turns.
+function sayFits() {
+  const { room } = last.building || {}, gb = Number($('buildMemory').value), one = room && room.others.length === 1, names = room && room.others.join(' and ');
+  if (!room) return;
+  $('buildMemoryNote').classList.toggle('low', gb > room.fits);
+  setText('buildMemoryNote', gb > room.most ? 'this pc can give it up to ' + room.most + ' gb.' : gb <= room.fits ? 'up to ' + room.fits + ' gb fits while ' + names + (one ? ' is' : ' are') + ' on.'
+    : 'too much while ' + names + (one ? ' is' : ' are') + ' on, so they take turns. ' + (room.fits ? room.fits + ' gb would fit.' : 'giving ' + (one ? names : 'one of them') + ' less memory makes room.'));
+}
+$('buildMemory').oninput = sayFits;
 function drawBuilding(building) {
   const going = Boolean(building && (building.running || building.lines.length));
-  const words = buildWords(), zomboid = words === BUILD_WORDS.zomboid;
-  $('missingText').textContent = building ? words.none
+  const words = buildWords(), zomboid = Boolean(building && building.game === 'zomboid');
+  $('missingText').textContent = building ? words.none + (building.helpers ? ' your helpers don\'t see it until you choose that in the settings.' : '')
     : 'not installed yet. once this server exists, this page gets the same controls: start and stop, console, players and backups.';
   $('buildForm').hidden = !building || building.running;
   $('adoptBox').hidden = !building || !building.adopt || going;
@@ -1435,16 +1526,22 @@ function drawBuilding(building) {
   setText('adoptCommand', building.adopt || '');
   if (buildFilled !== current) {
     buildFilled = current;
+    $('buildNameRow').hidden = !building.draft;
+    $('buildNameNote').textContent = words.name || '';
+    $('buildName').value = (last.servers.find((one) => one.id === current) || {}).tab || last.name;
+    $('buildMemoryNote').classList.remove('low');
     for (const row of $('buildForm').querySelectorAll('[data-build]')) row.hidden = zomboid;
     $('buildTerms').textContent = words.terms;
     $('buildWhy').textContent = words.why;
     $('buildEula').href = building.eula;
     $('buildAgree').checked = false;
     $('buildError').textContent = '';
-    const suggest = zomboid ? Math.max(2, Math.min(4, building.memory - 3)) : building.memory > 14 ? 12 : building.memory > 3 ? building.memory - 2 : 1;
+    const suggest = building.room ? Math.max(zomboid ? 2 : 1, Math.min(4, building.room.fits || building.room.most)) : zomboid ? Math.max(2, Math.min(4, building.memory - 3)) : building.memory > 14 ? 12 : building.memory > 3 ? building.memory - 2 : 1;
     $('buildMemory').min = zomboid ? 2 : 1;
     $('buildMemory').value = suggest;
     $('buildMemoryNote').textContent = 'this computer has ' + building.memory + ' gb. what\'s left is for the computer itself.' + words.memory;
+    $('buildMemory').max = building.room ? building.room.most : 64;
+    sayFits();
     fillTimes($('buildTimes'), [0, 12]);
     $('buildTimes').onchange();
   }
@@ -1498,11 +1595,11 @@ function drawDisk(d) {
     old.parentNode.before(words);
     old.parentNode.after(...more);
   } else { $('diskBar').replaceChildren(words, box, ...more); fitted(now); }
-  $('split').replaceChildren(...(parts.length ? [roomBar(parts, d.total, 'what fills the disk', big).lastElementChild] : []));  // on a phone it's under the cards, and folded
+  $('split').replaceChildren(...(parts.length ? [roomBar(parts, d.total, 'what fills the disk', big).lastElementChild] : []));  // it's under the cards, and folded
   drawSplit();
 }
 function drawSplit() {
-  const some = small.matches && $('split').childElementCount > 0, open = some && localStorage.getItem('splitOpen') === 'yes';
+  const some = $('split').childElementCount > 0, open = some && localStorage.getItem('splitOpen') === 'yes';
   $('splitMore').disabled = !some;
   $('splitMore').setAttribute('aria-expanded', String(open));
   $('activity').classList.toggle('split-open', open);
@@ -1525,7 +1622,7 @@ $('buildForm').onsubmit = async (event) => {
   const memory = Number($('buildMemory').value);
   await spin($('buildGo'), async () => {
     try {
-      await api('/api/' + current + '/build', { version: $('buildVersion').value.trim() || 'latest', mode: $('buildKind').value, memory, hours: pickedHours($('buildTimes')), eula: true });
+      await api('/api/' + current + '/build', { name: $('buildNameRow').hidden ? undefined : $('buildName').value, version: $('buildVersion').value.trim() || 'latest', mode: $('buildKind').value, memory, hours: pickedHours($('buildTimes')), eula: true });
       $('buildForm').hidden = true;
       refresh();
     } catch (error) { if (error.status === 401) return showLogin(); $('buildError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
@@ -1577,6 +1674,7 @@ $('asHelper').onclick = () => {
   $('helperName').required = on;
   $('asHelper').textContent = on ? 'i\'m the owner' : 'i\'m not the owner';
   $('ownerName').disabled = on;  // so a password manager keeps the helper's name, not the panel's
+  drawKey();
   (on ? $('helperName') : $('password')).focus();
 };
 $('haveInvite').onclick = () => { $('loginForm').hidden = true; $('joinForm').hidden = false; $('inviteCode').focus(); };
@@ -1674,6 +1772,68 @@ $('passwordForm').onsubmit = async (event) => {
 };
 folded.push(() => showPasswordForm(false));
 
+// The owner's passkeys. Each belongs to the address it was made at, so this says what happens at the others.
+async function loadPasskeys() {
+  try { drawPasskeys(await api('/api/passkey', { do: 'status' })); } catch { /* the line above them stays as it was */ }
+}
+function drawPasskeys(data) {
+  const list = data.passkeys, many = list.length, without = data.others.filter((place) => !list.some((one) => one.host === place));
+  setText('passkeySum', many ? (many === 1 ? 'one passkey' : many + ' passkeys') + '. your password works too.' : 'sign in with your face, fingerprint or pin.');
+  $('passwordKeys').hidden = !many;
+  $('passkeyList').replaceChildren(...list.map((one) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
+    text.append(make('div', 'title name', one.name), make('small', '', 'at ' + one.host + (one.host === data.here ? ', where you are now' : '') + '. added ' + day(one.added) + '.'));
+    const more = dots('Options for the passkey of ' + one.name, () => [link('remove', 'Remove the passkey of ' + one.name, () => ask('remove the ' + one.name + ' passkey? at ' + one.host + ' that device signs in with your password again. where you\'re signed in now, you stay signed in.', 'remove', async () => {
+      if (await spin(more, async () => { try { drawPasskeys(await api('/api/passkey', { do: 'remove', id: one.id })); return true; } catch (error) { failed(error); } })) toast('passkey removed');
+    }, true), ' danger')]);
+    buttons.append(more);
+    row.append(text, buttons);
+    return row;
+  }));
+  const can = Boolean(data.here && passkeys), away = without.length ? 'at ' + without.join(' and ') + ', use your password, or open the panel there and add one too.' : '';
+  setText('passkeyText', can ? (list.some((one) => one.host === data.here) ? away : many ? 'there\'s none yet for ' + data.here + ', where you are now. add one here, or use your password.' : 'a passkey only works at the address you add it at. here that\'s ' + data.here + '. ' + away)
+    : data.here ? 'this browser can\'t make passkeys here. open the panel in another browser, or on your phone.'
+      : data.others.length ? 'a passkey belongs to one address, and the one you\'re at now can\'t have any. open the panel at ' + data.others.join(' or ') + ', and add it there.'
+        : 'a passkey needs a private address for this panel. set up tailscale first, under "add your phone or a computer".');
+  $('passkeyText').hidden = !$('passkeyText').textContent;
+  passkeysNow = { can, many };
+  askPasskey(!many);
+}
+let passkeysNow = { can: false, many: 0 };
+// The first one can be added right away. With some in the list, the password is only asked for after a press.
+function askPasskey(on) {
+  const { can, many } = passkeysNow;
+  $('passkeyNew').hidden = !can || !on;
+  $('passkeyWord').disabled = !can || !on;
+  $('passkeyMore').hidden = !can || on;
+  $('passkeyCancel').hidden = !many;
+  $('passkeyError').textContent = $('passkeyWord').value = '';
+}
+function showPasskeys(on) {
+  $('passkeyRest').hidden = !on;
+  $('passkeyShow').setAttribute('aria-expanded', String(on));
+  askPasskey(!passkeysNow.many);
+}
+$('passkeyShow').onclick = () => showPasskeys($('passkeyRest').hidden);
+$('passkeyAnother').onclick = () => { askPasskey(true); $('passkeyWord').focus(); };
+$('passkeyCancel').onclick = () => { askPasskey(false); $('passkeyAnother').focus(); };
+$('passkeyForm').onsubmit = async (event) => {
+  event.preventDefault();
+  $('passkeyError').textContent = '';
+  await spin($('passkeyAdd'), async () => {
+    try {
+      const made = await newPasskey(await api('/api/passkey', { do: 'new', password: $('passkeyWord').value }));
+      if (!made) { $('passkeyError').textContent = 'this passkey doesn\'t work with the panel. try another browser or device.'; return; }
+      drawPasskeys(await api('/api/passkey', { do: 'add', name: deviceName(), ...made }));
+      toast('passkey added');
+    } catch (error) {
+      if (error.status === 401) return showLogin();
+      $('passkeyError').textContent = error.name === 'InvalidStateError' ? 'this device already has a passkey for this address.' : passkeyProblem(error, 'no passkey was saved. try again when you\'re ready.');
+    }
+  });
+};
+folded.push(() => showPasskeys(false));
+
 // The computers that keep backup copies, and the way to add one: its script comes from here, with this computer's address in it.
 async function loadCopies() {
   try { drawCopies(await api('/api/' + current + '/copies', { do: 'list' })); } catch (error) { failed(error); }
@@ -1732,20 +1892,41 @@ $('copyForm').onsubmit = async (event) => {
 
 // Only helpers sign in there, so the page asks for their name, or better, their passkey.
 const passkeys = Boolean(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+let keyHere = false;  // a passkey can sign someone in at this address: a friend's, or the owner's at home
+function drawKey() {
+  const on = keyHere && ($('loginOthers').hidden || $('helperName').hidden);  // at home it's only the owner's
+  $('passkeyGo').hidden = !on;
+  $('loginGo').textContent = on ? 'sign in with a password' : 'sign in';
+  $('loginGo').className = on ? 'btn' : 'btn solid';
+}
+function ownKey(there) {
+  keyHere = Boolean(there && passkeys);
+  drawKey();
+  if (!$('passkeyGo').hidden && !$('loginForm').hidden && !$('password').value) $('passkeyGo').focus();
+}
 function friendsDoor() {
   for (const el of document.querySelectorAll('#loginForm .helper')) el.hidden = false;
   $('helperName').required = true;
   $('ownerName').disabled = true;
   $('loginOthers').hidden = true;
-  $('passkeyGo').hidden = !passkeys;
-  $('loginGo').textContent = passkeys ? 'sign in with a password' : 'sign in';
-  $('loginGo').className = passkeys ? 'btn' : 'btn solid';
+  keyHere = passkeys;
+  drawKey();
   (passkeys ? $('passkeyGo') : $('helperName')).focus();
 }
 const fromText = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const toText = (data) => btoa(String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 // What a passkey window can come back with, in words. A closed window and a passkey that isn't there look the same on purpose.
 function passkeyProblem(error, otherwise) { return error.status ? error.message : error instanceof DOMException ? otherwise : 'can\'t reach the panel.'; }
+const keyList = (ids) => (ids || []).map((id) => ({ type: 'public-key', id: fromText(id) }));
+// A new passkey, made by this device. Gives what the panel wants to know of it, or nothing if the panel can't use that kind.
+async function newPasskey(asked) {
+  const made = await navigator.credentials.create({ publicKey: {
+    challenge: fromText(asked.challenge), rp: { id: asked.host, name: asked.panel }, user: { id: fromText(asked.id), name: asked.name, displayName: asked.name },
+    pubKeyCredParams: asked.kinds.map((alg) => ({ type: 'public-key', alg })), excludeCredentials: keyList(asked.ids), attestation: 'none', timeout: 120000,
+    authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' } } });
+  const key = made.response.getPublicKey && made.response.getPublicKey();
+  return key && { client: toText(made.response.clientDataJSON), auth: toText(made.response.getAuthenticatorData()), key: toText(key) };
+}
 async function welcomeIn() {
   for (const id of ['friendWord', 'friendCode', 'password', 'loginCode']) $(id).value = '';
   $('friendForm').hidden = true;
@@ -1757,7 +1938,7 @@ $('passkeyGo').onclick = () => spin($('passkeyGo'), async () => {
   $('loginError').textContent = '';
   try {
     const asked = await api('/api/passkey', { do: 'start' });
-    const found = await navigator.credentials.get({ publicKey: { challenge: fromText(asked.challenge), rpId: asked.host, userVerification: 'required', timeout: 120000 } });
+    const found = await navigator.credentials.get({ publicKey: { challenge: fromText(asked.challenge), rpId: asked.host, allowCredentials: keyList(asked.ids), userVerification: 'required', timeout: 120000 } });
     await api('/api/passkey', { do: 'finish', id: toText(found.rawId), client: toText(found.response.clientDataJSON), auth: toText(found.response.authenticatorData), signature: toText(found.response.signature) });
     await welcomeIn();
   } catch (error) { $('loginError').textContent = passkeyProblem(error, 'that didn\'t sign you in. try again, or use your password.'); }
@@ -1805,13 +1986,9 @@ $('friendGo').onclick = () => spin($('friendGo'), async () => {
   $('friendError').textContent = '';
   try {
     const asked = await api('/api/passkey', { do: 'join', code: joining });
-    const made = await navigator.credentials.create({ publicKey: {
-      challenge: fromText(asked.challenge), rp: { id: asked.host, name: asked.panel }, user: { id: fromText(asked.id), name: asked.name, displayName: asked.name },
-      pubKeyCredParams: asked.kinds.map((alg) => ({ type: 'public-key', alg })), attestation: 'none', timeout: 120000,
-      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' } } });
-    const key = made.response.getPublicKey && made.response.getPublicKey();
-    if (!key) { friendWay(true); $('friendError').textContent = 'this passkey doesn\'t work with the panel. choose a password instead.'; return; }
-    await api('/api/passkey', { do: 'joined', code: joining, client: toText(made.response.clientDataJSON), auth: toText(made.response.getAuthenticatorData()), key: toText(key) });
+    const made = await newPasskey(asked);
+    if (!made) { friendWay(true); $('friendError').textContent = 'this passkey doesn\'t work with the panel. choose a password instead.'; return; }
+    await api('/api/passkey', { do: 'joined', code: joining, ...made });
     await welcomeIn();
   } catch (error) { $('friendError').textContent = passkeyProblem(error, 'no passkey was saved. try again, or use a password instead.'); }
 });
@@ -1899,6 +2076,7 @@ async function loadHelpers() {
 }
 function drawHelpers(data) {
   const list = people = data.helpers;
+  seesShown = JSON.stringify(data);
   setText('helpersSum', list.length ? 'you, ' + list.map((h) => h.name).join(', ') + '.' : 'only you.');
   const helpers = (request, button) => spin(button, async () => {
     try {
@@ -1907,23 +2085,62 @@ function drawHelpers(data) {
       return answer;
     } catch (error) { failed(error); }
   });
-  $('helperList').replaceChildren(...list.map((h) => {
+  const all = data.all || [];  // the servers, if there's more than one
+  if (all.map((one) => one.id).join() !== invitedTo.all) { invitedTo.all = all.map((one) => one.id).join(); invitedTo.ids = all.map((one) => one.id); }
+  const drawSees = () => $('helperSees').replaceChildren(...sees(all, 'they', invitedTo.ids, (ids, id) => { invitedTo.ids = ids; drawSees(); popped($('helperSees'), id); }));
+  drawSees();
+  if (!list.some((h) => h.id === seeing)) seeing = '';
+  const focus = document.activeElement, on = $('helperList').contains(focus) && focus.dataset.server;
+  $('helperList').replaceChildren(...list.flatMap((h) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
-    text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console and stop the server' : '') + ', ' + state));
+    text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ', can use the console and stop the server' : '') + (all.length > (h.servers || []).length ? h.servers.length ? ', only for ' + together(all.filter((one) => h.servers.includes(one.id)).map((one) => one.tab)) : ', sees no server' : '') + ', ' + state));
     const other = h.role === 'moderator' ? 'viewer' : 'moderator';
     const more = dots('Options for ' + h.name, () => [
       link('make ' + other, 'Make ' + h.name + ' a ' + other, () => helpers({ do: 'role', id: h.id, role: other }, more)),
       h.role === 'moderator' && (h.console ? link('no console', 'Take the console from ' + h.name, () => helpers({ do: 'console', id: h.id, on: false }, more))
         : link('allow the console', 'Allow ' + h.name + ' to use the console', () => ask('let ' + h.name + ' use the console? they can then type any command in the game: give items, change or destroy the world, make anyone ' + (last.files ? 'an operator' : 'an admin') + '. they get the stop button too. it isn\'t your pc\'s terminal, but a mod or plugin can add commands of its own. only do this for someone you fully trust.', 'allow it', () => helpers({ do: 'console', id: h.id, on: true }, more)))),
+      all.length && link('choose servers', 'Choose which servers ' + h.name + ' can see', () => { seeing = h.id; drawHelpers(data); moves($('helperList').querySelector('.sees'), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 200); }),
       link(h.joined ? 'new invite' : 'new link', 'A new invite for ' + h.name, () => spin(more, () => invite(h.name, { do: 'invite', id: h.id }, h.joined))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
     row.append(text, buttons);
-    return row;
+    if (seeing !== h.id || !all.length) return [row];
+    const box = make('div', 'sees');
+    // It shows right away. If it didn't work, it's as it was.
+    box.append(...sees(all, h.name, h.servers, (ids, id) => {
+      drawHelpers({ ...data, helpers: list.map((one) => (one === h ? { ...h, servers: ids } : one)) });
+      popped($('helperList'), id);
+      const mine = ++seesAsked;
+      seesSaved = seesSaved.then(async () => {  // one after the other, so quick presses all count
+        let answer;
+        try { answer = await api('/api/helpers', { do: 'servers', id: h.id, servers: ids }); } catch (error) { failed(error); }
+        if (mine === seesAsked && JSON.stringify(answer) !== seesShown) await (answer ? drawHelpers(answer) : loadHelpers());
+      });
+    }));
+    return [row, box];
   }));
+  if (on) for (const button of $('helperList').querySelectorAll('.sees .btn')) if (button.dataset.server === on) button.focus({ preventScroll: true });
   if (inviting && !inviting.all && !list.some((h) => h.id === inviting.id && !h.joined)) { inviting = null; doorWanted = false; }  // it was used, or cancelled
   drawInvite();
+}
+// Which servers someone can see: one button for each, and the last one that's on stays on.
+let seeing = '', seesShown = '', seesAsked = 0, seesSaved = Promise.resolve();  // whose are unfolded in the list, and the changes on their way
+const invitedTo = { all: '', ids: [] };
+function sees(all, who, ids, change) {
+  return [make('span', '', who + ' can see'), ...all.map((one) => {
+    const on = ids.includes(one.id), button = make('button', 'btn small'), tick = make('i');
+    tick.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.8 3.8 7.4-8"/></svg>';
+    button.append(tick, make('b', '', one.tab));
+    button.type = 'button';
+    button.dataset.server = one.id;
+    button.setAttribute('aria-pressed', String(on));
+    button.onclick = () => on && ids.length === 1 ? toast('at least one has to stay on', 'wait') : change(on ? ids.filter((id) => id !== one.id) : all.map((other) => other.id).filter((id) => id === one.id || ids.includes(id)), one.id);
+    return button;
+  })];
+}
+function popped(box, id) {  // the one you pressed, drawn again
+  for (const button of box.querySelectorAll('.btn')) if (button.dataset.server === id) moves(button.children[0], [{ transform: 'scale(.6)' }, { transform: 'scale(1.12)', offset: .6 }, { transform: 'none' }], 220);
 }
 let inviting = null, people = [];  // the invite that's shown: its code, its link once there is one, or "all" when the address opens for everyone in the list
 // An invite is a link that works from anywhere. If the address isn't open yet, that's asked first.
@@ -1950,6 +2167,7 @@ function drawInvite() {
   const now = inviting, d = doorNow || { ready: true, state: 'busy' }, going = doorWanted || doorGoing(), ready = Boolean(now && (now.link || now.home));
   $('inviteBox').hidden = !now;
   for (const id of ['helperForm', 'roleNote']) $(id).hidden = Boolean(now);  // one thing at a time
+  $('helperSees').hidden = Boolean(now) || $('helperSees').children.length < 3;
   $('inviteDone').hidden = !ready;
   if (now) {
     const who = now.all ? 'the people you invited' : now.name, comes = now.all ? 'it goes on by itself.' : 'the link shows up here by itself.', stuck = !ready && d.ready && !going;
@@ -1990,7 +2208,7 @@ $('inviteCancel').onclick = () => spin($('inviteCancel'), async () => {
 $('helperForm').onsubmit = async (event) => {
   event.preventDefault();
   const name = $('helperNew').value.trim().replace(/\s+/g, ' ');
-  await spin($('helperAdd'), () => invite(name, { do: 'add', name, role: $('helperRole').value }), 'inviting…');
+  await spin($('helperAdd'), () => invite(name, { do: 'add', name, role: $('helperRole').value, ...(!$('helperSees').hidden && { servers: invitedTo.ids }) }), 'inviting…');
 };
 $('inviteDone').onclick = () => { inviting = null; drawInvite(); };
 $('inviteCopy').onclick = async () => {
@@ -2410,9 +2628,17 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia(
 function glassBar(bar, choose) {
   const names = [...bar.querySelectorAll('button')], slider = bar.querySelector('.slider');
   let on = null, held = null, letGo = 0, later = 0;
+  const rolls = () => bar.classList.contains('rolls');  // more servers than fit: a finger rolls the row, instead of taking the highlight along
+  const ends = () => {
+    const over = bar.scrollWidth - bar.clientWidth, at = bar.scrollLeft;
+    bar.classList.toggle('rolls', over > 1);
+    bar.style.setProperty('--before', Math.min(28, Math.max(0, at)) + 'px');
+    bar.style.setProperty('--after', Math.min(28, Math.max(0, over - at)) + 'px');
+  };
   const place = (to) => {
     const button = to || names.find((b) => b.getAttribute('aria-pressed') === 'true');
     if (!button?.offsetWidth) return;
+    if (rolls() && !held && on !== button) bar.scrollTo({ left: button.offsetLeft - (bar.clientWidth - button.offsetWidth) / 2, behavior: slider.hidden || calm.matches ? 'auto' : 'smooth' });
     slider.style.translate = button.offsetLeft + 'px';
     slider.style.width = button.offsetWidth + 'px';
     if (slider.hidden) {  // the first time it's just there, with nothing to slide from
@@ -2432,7 +2658,7 @@ function glassBar(bar, choose) {
     bar.setPointerCapture(event.pointerId);
     bar.classList.add('held');
     under(nearest(event.clientX));
-    place(nearest(event.clientX));
+    if (!rolls()) place(nearest(event.clientX));
   };
   bar.onpointermove = (event) => {
     if (!held || held.id !== event.pointerId) return;
@@ -2440,6 +2666,7 @@ function glassBar(bar, choose) {
       const dx = Math.abs(event.clientX - held.x), dy = Math.abs(event.clientY - held.y);
       if (dy > 8 && dy > dx) return letBe();  // up or down is the page scrolling: the bar lets go and stays as it was
       if (dx <= 6 || dx < dy) return;
+      if (rolls()) return letBe();
       // Measure once, because measuring while it moves costs frames.
       const spots = names.filter((b) => b.offsetWidth).map((b) => ({ b, left: b.offsetLeft, width: b.offsetWidth })), first = spots[0], end = spots[spots.length - 1];
       const width = spots.find((spot) => spot.b === nearest(held.x)).width, at = parseFloat(getComputedStyle(slider).translate) || 0;
@@ -2498,7 +2725,8 @@ function glassBar(bar, choose) {
     on = names.find((b) => b.getAttribute('aria-pressed') === 'true');  // it slides back without the stretch
     place();
   };
-  const resized = new ResizeObserver(() => { if (!held) place(); });
+  const resized = new ResizeObserver(() => { if (bar.id === 'tabs') ends(); if (!held) place(); });
+  if (bar.id === 'tabs') { bar.onscroll = ends; resized.observe(bar); ends(); }
   for (const button of names) {
     button.onclick = () => {
       if (!later && Date.now() - letGo <= 400) return;  // a finger was handled above
@@ -2887,7 +3115,7 @@ function showPart(name) {
   if (partShown === 'text') { setText('setTitle', 'edit as text'); openText(); } else if (isSection(partShown)) drawSection(partShown);
   const back = $(was + 'More') || $('setList').querySelector('[data-part="' + was + '"]') || $('editRaw');
   if (!wide.matches) (partShown ? $(isSection(partShown) ? 'setTitle' : partShown + 'Title') : back).focus({ preventScroll: true });  // next to each other, you stay in the list
-  if (partShown === 'pair' && owner()) loadPair();
+  if (partShown === 'pair' && owner()) { loadPair(); loadPasskeys(); }
   if (partShown === 'memory') { space = null; drawMemory(last.memory); lookSpace(); }
 }
 wide.addEventListener('change', () => { if (view === 'config') { showPart(part); drawSearch(); } });
@@ -3327,7 +3555,7 @@ function drawPace(data) {
   const load = pace ? pace.load : null;
   const slow = pace && pace.word === 'slow', near = Boolean(pace && (slow || pace.close));
   drawNow('pace', load, text === 'unknown' ? 0 : 1, load === null ? '' : 'at ' + share(load) + ' of its limit', !near ? '' :
-    (slow ? 'the game can\'t keep up, so it may lag. ' : 'any busier and it may lag. ') + (data.id === 'zomboid' ? 'fewer zombies often help.' : 'a lower view distance often helps.'), near);
+    (slow ? 'the game can\'t keep up, so it may lag. ' : 'any busier and it may lag. ') + (/^zomboid/.test(data.id) ? 'fewer zombies often help.' : 'a lower view distance often helps.'), near);
 }
 
 // ---------- the logs on the settings page ----------
@@ -4757,6 +4985,7 @@ function drawWorlds(data, steam) {
   $('worldsBox').hidden = !data.worlds;
   setText('worldsTitle', word);
   setText('worldNow', playing ? playing.name : 'none yet');
+  $('worldNow').title = playing ? playing.name : '';
   $('worldsOpen').dataset.word = $('worldNew').dataset.word = word;
   nameWorldButtons();
   setText('worldsPick', 'choose a ' + word);

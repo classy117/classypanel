@@ -8,7 +8,7 @@ DynamicUser=yes
 ExecStart=/usr/bin/python3 -I /opt/classypanel/router.py
 # So it knows which ports must never open: the panel's own, and the games' consoles.
 LoadCredential=servers.json:/etc/classypanel/servers.json
-InaccessiblePaths=-@BASE@
+InaccessiblePaths=@BASES@
 MemoryMax=100M
 CapabilityBoundingSet=
 NoNewPrivileges=true

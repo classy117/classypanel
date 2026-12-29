@@ -2,7 +2,7 @@
 Description=Minecraft backup, started from the panel
 
 [Service]
-Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@@MORE@
 Type=oneshot
 User=@USER@
 # The same script the timer starts on schedule. It logs to: journalctl -t mc-backup

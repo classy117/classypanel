@@ -3,8 +3,8 @@
 # as root; the panel itself can only start that unit, so the answer it wrote is checked again here. The game gets it the
 # next time it starts: this restarts nothing.
 #   By hand: sudo /opt/classypanel/memory.sh minecraft.service 6
-# Minecraft: -Xmx in its unit, where it always was, and in classypanel's copy of that command.
-# Zomboid: /opt/zomboid/heap, and 2 GB more for the whole server in zomboid.service.d/classypanel-memory.conf.
+# Minecraft: -Xmx in its unit, where it always was, and in classypanel's copy of that command (minecraft-command, or minecraft2-command for that one).
+# Zomboid: /opt/zomboid/heap, and 2 GB more for the whole server in zomboid.service.d/classypanel-memory.conf. Another one has its own, like /opt/zomboid2/heap.
 # What it did: journalctl -t classypanel-memory
 set -euo pipefail
 config=${CLASSYPANEL_CONFIG:-/etc/classypanel/servers.json}  # the tests point these elsewhere
@@ -30,6 +30,10 @@ with open(config) as f:
 if not server or not re.fullmatch(r"[A-Za-z0-9:_.-]+\.service", unit):
     sys.exit(f"ERROR: {unit!r} isn't one of the servers in servers.json")
 is_zomboid = server.get("players") == "zomboid"
+if re.fullmatch(r"minecraft([2-9]|[1-9][0-9])", str(server.get("id"))):
+    command = os.path.join(os.path.dirname(command), server["id"] + "-command")
+if is_zomboid and re.fullmatch(r"zomboid([2-9]|[1-9][0-9])", str(server.get("id"))):
+    zomboid = os.path.join(os.path.dirname(zomboid), server["id"])
 if not re.fullmatch(r"[1-9][0-9]{0,2}", gb) or int(gb) < (2 if is_zomboid else 1):
     sys.exit(f"ERROR: {gb!r} isn't an amount of memory")
 gb = int(gb)
@@ -74,7 +78,7 @@ if is_zomboid:
     who = {"user": owner.st_uid, "group": owner.st_gid, "extra_groups": []} if os.geteuid() == 0 else {}
     subprocess.run(["sh", "-c", 'umask 027; rm -f heap.new; echo "$1" > heap.new && mv -fT heap.new heap', "sh", f"{gb}g"], cwd=zomboid, check=True, **who)
     os.makedirs(os.path.dirname(drop_in), exist_ok=True)
-    write(drop_in, f"# How much memory Zomboid may use, chosen on the panel: /opt/zomboid/heap and 2 GB.\n[Service]\nMemoryMax={gb + 2}G\n")
+    write(drop_in, f"# How much memory Zomboid may use, chosen on the panel: {zomboid}/heap and 2 GB.\n[Service]\nMemoryMax={gb + 2}G\n")
 else:
     path = os.path.join(units, unit)
     with open(path) as f:

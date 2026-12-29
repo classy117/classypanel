@@ -1,10 +1,11 @@
 #!/bin/bash
 # The only thing a backup copy key can run (see copies.sh). It runs as the minecraft user and can say which games have
 # backups here, list the newest checked backup, send a checked backup, and report the result. Which computer is asking
-# comes from its key's name. A command that ends with "zomboid" is about Zomboid's backups. The minecraft user can't read
-# those, so classypanel-zomboid-copies@.service runs this same script as the zomboid user and hands them over.
-sock=${COPIES_ZOMBOID:-/run/classypanel-zomboid-copies.sock}
-if [ "${COPIES_SIDE:-}" = zomboid ]; then
+# comes from its key's name. A command that ends with another server's id, like "zomboid" or "minecraft2", is about that one's backups. The
+# minecraft user can't read those, so classypanel-zomboid-copies@.service runs this same script as the zomboid user and hands them over, and so
+# does each other server's.
+sockets=${COPIES_SOCKETS:-/run} sock=""
+if [ -n "${COPIES_SIDE:-}" ]; then
   read -r -t 10 SSH_ORIGINAL_COMMAND || exit 0  # that service: the command comes in over its socket, and it only reads
   case "$SSH_ORIGINAL_COMMAND" in newest | "get "*) ;; *) exit 0 ;; esac
 fi
@@ -12,10 +13,15 @@ fi
 DIR=${MC_BASE:-/opt/minecraft}/backups
 name_ok='^server-[0-9]{4}(-[0-9]{2}){4}\.tar\.gz$'
 command=${SSH_ORIGINAL_COMMAND:-} tag=mc-offsite game=minecraft
-if [[ $command == *" zomboid" ]] && [ "${COPIES_SIDE:-}" != zomboid ]; then command=${command% zomboid} tag=pz-offsite game=zomboid; fi
+if [ -z "${COPIES_SIDE:-}" ] && [[ $command =~ ^(.*)\ (zomboid|(minecraft|zomboid)([2-9]|[1-9][0-9]))$ ]]; then
+  command=${BASH_REMATCH[1]} game=${BASH_REMATCH[2]}
+  case $game in zomboid*) tag=pz-offsite ;; esac
+  [ "$game" = zomboid ] || tag=$tag-$game
+  sock=$sockets/classypanel-$game-copies.sock
+fi
 read -r verb name count extra <<<"$command"
 refuse() { echo "$1" >&2; exit 1; }
-# Ask the zomboid user's side, and pass on what it sends. Nothing at all means no.
+# Ask the other user's side, and pass on what it sends. Nothing at all means no.
 over_there() {
   python3 -I -c '
 import shutil, socket, sys
@@ -40,11 +46,14 @@ case "$verb" in
   games)
     [ -z "$name" ] || refuse "not allowed"
     [ ! -d "$DIR" ] || echo minecraft
-    [ ! -S "$sock" ] || echo zomboid
+    for sock in "$sockets"/classypanel-*-copies.sock; do
+      game=${sock##*/classypanel-} game=${game%-copies.sock}
+      [ ! -S "$sock" ] || [[ ! $game =~ ^(zomboid|(minecraft|zomboid)([2-9]|[1-9][0-9]))$ ]] || echo "$game"
+    done
     ;;
   newest)
     [ -z "$name" ] || refuse "not allowed"
-    if [ "$game" = zomboid ]; then over_there newest || refuse "no checked backup yet"; exit; fi
+    if [ "$game" != minecraft ]; then over_there newest || refuse "no checked backup yet"; exit; fi
     shopt -s nullglob
     best=
     for sum in server-*.tar.gz.sha256; do  # names sort by date
@@ -55,7 +64,7 @@ case "$verb" in
     ;;
   get)
     [[ $name =~ $name_ok ]] && [ -z "$count" ] || refuse "no such backup"
-    if [ "$game" = zomboid ]; then over_there "get $name" || refuse "no such backup"; exit; fi
+    if [ "$game" != minecraft ]; then over_there "get $name" || refuse "no such backup"; exit; fi
     [ -s "$name.sha256" ] && [ -f "$name" ] || refuse "no such backup"
     exec nice -n 10 cat -- "$name"
     ;;

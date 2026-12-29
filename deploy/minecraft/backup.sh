@@ -3,16 +3,16 @@
 # and started by minecraft-backup.timer, at 00:00 and 12:00 unless other times are set on the panel.
 # - A backup only counts once it has been read back in full (gzip -t).
 # - Old backups are removed only after a new one passes; the newest $KEEP are kept.
-# - Every run is logged: journalctl -t mc-backup
+# - Every run is logged: journalctl -t mc-backup@TAG@
 set -u
 DIR=@BASE@/backups
 KEEP=12
 MCRCON=@BASE@/tools/mcrcon/mcrcon
 export MCRCON_HOST=127.0.0.1 MCRCON_PORT=@RCON_PORT@
-MCRCON_PASS=$(cat @BASE@/tools/rcon.pass) || { logger -t mc-backup "ERROR: cannot read rcon.pass"; exit 1; }
+MCRCON_PASS=$(cat @BASE@/tools/rcon.pass) || { logger -t mc-backup@TAG@ "ERROR: cannot read rcon.pass"; exit 1; }
 export MCRCON_PASS
 
-log()  { logger -t mc-backup "$*"; echo "$*"; }
+log()  { logger -t mc-backup@TAG@ "$*"; echo "$*"; }
 rcon() { "$MCRCON" "$1" >/dev/null 2>&1; }
 
 mkdir -p "$DIR"

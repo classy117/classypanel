@@ -2,12 +2,12 @@
 Description=Prepare a copy of the Minecraft server for a test start
 
 [Service]
-Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@@MORE@
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /opt/classypanel/trial.py prepare
 TimeoutStartSec=30min
 User=@USER@
-SyslogIdentifier=mc-test
+SyslogIdentifier=mc-test@TAG@
 UMask=0027
 # The real server comes first: for the processor, the disk, and when memory runs out.
 Nice=10

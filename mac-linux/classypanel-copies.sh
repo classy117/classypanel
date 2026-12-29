@@ -9,7 +9,8 @@
 # is deleted only after a new one has been downloaded and matches the server's SHA-256, and a copy is checked again
 # before it moves up, and once a week. Files outside those three folders are never touched.
 #
-# With more than one game on the server, each has its own copies: Minecraft's are right in the folder, Zomboid's in "zomboid".
+# With more than one server there, each has its own copies: the first Minecraft server's are right in the folder, Zomboid's in "zomboid",
+# and another one's in a folder like "minecraft2".
 #
 # Its own files are in ~/.classypanel-copies: settings, the key, and log.txt, which says what each run did.
 # Get this script from the panel (settings, backups), so the server's address is filled in.
@@ -38,7 +39,7 @@ load() {
   . "$APP/settings"
 }
 save() { printf 'SERVER=%q\nSERVER_USER=%q\nFOLDER=%q\nNAME=%q\n' "$SERVER" "$SERVER_USER" "$FOLDER" "$NAME" > "$APP/settings"; }
-# One command on the server. The key can only do these: games, newest, get NAME, done NAME COUNT, failed. A game's name can follow.
+# One command on the server. The key can only do these: games, newest, get NAME, done NAME COUNT, failed. A server's id can follow.
 server() {
   ssh -n -i "$APP/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
     -o UserKnownHostsFile="$APP/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
@@ -64,7 +65,7 @@ move_up() {
   say "$(basename "$1") is now the $2 copy"
 }
 
-# Every game the server has backups of. A server from before 1.51.0 doesn't know the question, and only has Minecraft's.
+# Every server that computer has backups of. A server from before 1.51.0 doesn't know the question, and only has Minecraft's.
 copy() {
   load
   local games game bad=0
@@ -72,7 +73,8 @@ copy() {
   for game in ${games:-minecraft}; do
     case "$game" in
       minecraft) (copy_game "" "$games") || bad=1 ;;
-      zomboid) (FOLDER="$FOLDER/zomboid"; copy_game " zomboid" "$games") || bad=1 ;;
+      daily | weekly | monthly) ;;
+      *) [[ ! $game =~ ^[a-z]{1,20}[0-9]{0,2}$ ]] || (FOLDER="$FOLDER/$game"; copy_game " $game" "$games") || bad=1 ;;
     esac
   done
   return $bad

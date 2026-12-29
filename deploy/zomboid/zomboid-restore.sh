@@ -4,14 +4,14 @@
 # Progress: journalctl -t pz-restore
 # To only test a backup, without stopping or changing anything:
 #   sudo /opt/classypanel/zomboid-restore.sh --check 2026-12-21-12-00
-# zomboid-check.timer does that every month with "newest".
+# zomboid-check.timer does that every month with "newest". For another server, like zomboid2: sudo PZ_ID=zomboid2 PZ_BASE=/opt/zomboid2 and then the same.
 #
 # The backup is checked and unpacked before the server is stopped. The current world is
 # renamed to data-before-restore-<time>, never deleted. If the swap fails, it is put back.
 set -euo pipefail
-BASE=${PZ_BASE:-/opt/zomboid} UNIT=zomboid.service RUNAS=zomboid  # the tests point these elsewhere
+BASE=${PZ_BASE:-/opt/zomboid} UNIT=${PZ_ID:-zomboid}.service RUNAS=${PZ_ID:-zomboid}  # another server's units and the tests point these elsewhere
 RCON=${PZ_RCON:-/opt/classypanel/rcon.py}
-# Everything that reads the archive runs as the zomboid user, not as root.
+# Everything that reads the archive runs as the server's own user, not as root.
 as_zomboid() { if [ "$(id -u)" = 0 ]; then runuser -u "$RUNAS" -- "$@"; else "$@"; fi; }
 check=no
 if [ "${1:-}" = --check ]; then check=yes; shift; fi

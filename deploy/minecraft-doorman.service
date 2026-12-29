@@ -2,7 +2,7 @@
 Description=Tells players that Minecraft is off, on its port
 
 [Service]
-Environment=DOORMAN_PORT=@GAME_PORT@
+Environment=DOORMAN_PORT=@GAME_PORT@@MORE@
 # A throwaway user that owns nothing.
 DynamicUser=yes
 ExecStart=/usr/bin/python3 -I /opt/classypanel/doorman.py

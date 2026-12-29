@@ -15,7 +15,7 @@ classypanel. To put it on your computer, start with the [guide](BETA.md).
 - On a computer with no Minecraft server, `sudo bash install.sh` puts in only the panel. Its first page, after the setup
   code, builds the server: choose the version, Fabric or NeoForge for mods, Paper for plugins or vanilla, and memory, and agree to Mojang's EULA. It runs the same
   installer as below, as root through `classypanel-build.service`, and shows its progress. The zomboid tab does the same for
-  [Project Zomboid](#zomboid). A new panel asks which of the two it's for. Later, the icon at the top right hides, shows, renames and orders them. That only changes what you see: a hidden server keeps running if it's on. The × there takes a server that's off out of the list. Its files, worlds and backups stay, its planned backups go on, and "add" in the same menu brings it back.
+  [Project Zomboid](#zomboid). A new panel asks which of the two it's for. Later, the arrow after their names at the top hides, shows, renames and orders them. That only changes what you see: a hidden server keeps running if it's on. The × there takes a server that's off out of the list. Its files, worlds and backups stay, its planned backups go on, and "add" in the same menu brings it back.
 - New Minecraft server and the panel from the terminal instead: `sudo bash deploy/minecraft/new-minecraft.sh`.
   It asks for the version, Fabric, NeoForge, Paper or neither, memory, and your yes to [Mojang's EULA](https://aka.ms/MinecraftEULA), and
   gets Java if it's missing. Every file from Mojang and Paper is checked against its fingerprint. It never touches a server that's there.
@@ -29,6 +29,22 @@ classypanel. To put it on your computer, start with the [guide](BETA.md).
     and gives it the panel's backups. A service that started the old copy at boot is turned off if you say yes.
   - Forge and Quilt servers aren't supported. Say `--version`, `--fabric`, `--neoforge`, `--paper` or `--plain` if
     it guesses wrong, and `--memory 6G` for the memory.
+- Another Minecraft server next to the one you have: "add another server" in the menu behind the arrow after your servers' names, or
+  `sudo bash deploy/minecraft/new-minecraft.sh --another`, which can also `--adopt` one. It gets a number, and everything of its own is called after
+  that: `/opt/minecraft2`, the user `minecraft2`, `minecraft2.service`, its backups and their times, and its lines in the logs (`mc-backup-minecraft2`).
+  - Its port is the first free one from 25566, so friends type it after the address, like `203.0.113.7:25566`. "invite friends" has it filled in. Its console
+    port is the first free one from 25576, on this computer only.
+  - The panel builds it as root through `classypanel-build@.service`, which checks the answers again. The first server isn't stopped or changed. If something goes
+    wrong, what was made is taken away again.
+  - To delete it: stop it, press the × next to it in that menu, then "delete it", and type its name. Its whole folder goes in the trash, `/opt/classypanel-trash`,
+    with what its services were. "add another server" in the menu then has "put it back" and "empty the trash", which is for good. Until then its ports stay
+    reserved, and it takes up as much of the disk as before. Its number is never used again, because other computers may still have copies of its backups in
+    a folder called after it. Those copies stay. The first server of each game can't be deleted there, because the panel's own setup counts on it.
+    `trash.py` does this as root, through `classypanel-trash@.service`. In the terminal: `sudo python3 -I /opt/classypanel/trash.py delete-minecraft2`,
+    or `restore-minecraft2`, or `empty`. The same goes for another Zomboid server.
+  - The page says how much memory fits while your other servers are on. With more than that, they take turns: it's built and stays off until you start it, and it
+    doesn't start at boot.
+  - Helpers don't see it until you [choose that](#who-has-access). Its backups go to the computers that keep copies too, see [there](#copies-on-another-computer).
 - Install or update the panel for a server you already have: `sudo bash install.sh`
 - Remove: `sudo bash uninstall.sh`
 - Open: on a new panel, `install.sh` offers to set up Tailscale and ends with the address. Without it, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your own computer, then go to http://localhost:8090
@@ -138,6 +154,22 @@ friend invited you to, by its address, an invite or a pairing link. Then you go 
 - A panel behind a Cloudflare login only opens in the browser, because that login page can't be shown inside another page.
 - Notifications come from the panel the app belongs to. For another one, open it in the browser and put it on the home screen too.
 
+## passkeys
+
+The owner can sign in with a face, a fingerprint or a PIN instead of the password: "your devices and sign-in" on the settings page,
+then "passkeys". It asks for your password once, and your phone or computer makes a key that never leaves it, or that it shares with your
+other devices by itself, like an iPhone does. The panel only keeps the public half, in `/var/lib/classypanel-sessions/passkeys.json`.
+
+- **Each belongs to one address**, because that's what stops a fake copy of the page from using it. If you open the panel at a Tailscale
+  address and at a name of your own, add one at each. Where you have none, the sign-in page only asks for the password. An address that's a
+  number, like `127.0.0.1`, can't have one. Behind Cloudflare Access, that login still comes first.
+- **The password always keeps working**, as the backup. A passkey takes the place of the two-step code too, because the device checks that it's you.
+- **Changing your password signs everyone out, but keeps your passkeys.** Remove the ones you don't know on the same page.
+- **A lost phone:** remove its passkey in settings, and change your password so it's signed out as well. Can't get in?
+  `sudo python3 /opt/classypanel/panel.py passkeys-off` removes all of the owner's.
+- They don't work at [the friends' address](#friends-from-anywhere), where the owner can't sign in at all. Friends have their own there.
+- It needs `python3-cryptography` on the server.
+
 ## two-step sign-in
 
 Anyone can turn it on for their own account under "two-step sign-in" on the settings page: put the key in an
@@ -157,6 +189,10 @@ can be a code instead: they press "i have an invite code" on the sign-in page, t
 - **viewer:** sees the overview, console, players and history, and can't press anything.
 - **only the owner:** files, mods, datapacks, versions, backups and restores, settings, notifications and who
   has access.
+
+With more than one server, you choose which ones each person can see: with the invite, or later with "choose servers" behind the ⋯ next to their name. For
+the others the panel answers as if they aren't there. If you never chose, they see the first server of each game. One that you add later stays out
+of sight until you turn it on for them. Where a hidden server matters to them, like when there isn't enough memory left, it's only called "another server".
 
 Helpers don't see players' internet addresses, which Minecraft writes in its log.
 The panel refuses everything a role may not do, not only the page. The history names the helper who did something.
@@ -473,6 +509,8 @@ rechecked weekly, and before they move up. Put a copy you want to keep forever i
   are the same for both games. One that was added before 1.51.0 only copies Minecraft's until you download the script again
   and run it there; its key and its copies stay. On the server, `classypanel-zomboid-copies.socket` hands Zomboid's backups
   to the key's user, who can't read them otherwise.
+- Another server, like `minecraft2` or `zomboid2`, has a folder called that, with the same three in it. The computers are the same ones. One that was added
+  before the version with "add another server" needs the script once more, like above: the panel says so on that server's settings page.
 - Remove a computer: "remove" next to it on the panel stops the server letting it in. Then on the computer,
   delete the "classypanel backup copy" task in Task Scheduler and that folder, or run
   `bash classypanel-copies.sh remove` on a Mac or Linux.
@@ -543,7 +581,11 @@ tab does this for you, as root through `classypanel-build-zomboid.service`: it a
   maps from the Workshop. What was on is remembered in `/opt/zomboid/panel-files/mods.json`.
 - Update Zomboid: on the game page. The new version is made ready in `/opt/zomboid/steam/next`, next to the running one, and they
   trade places at the restart. Running the installer again, with Zomboid stopped, works too.
-- Remove: `sudo bash deploy/zomboid/uninstall-zomboid.sh` (the world and its backups stay in `/opt/zomboid`).
+- Another Zomboid server next to the one you have: "add another server" in the menu behind the arrow after your servers' names, or
+  `sudo bash deploy/zomboid/install-zomboid.sh --another`. It gets a number, and everything of its own is called after that: `/opt/zomboid2`, the user
+  `zomboid2`, `zomboid2.service`, its backups and their times, and its lines in the logs (`pz-backup-zomboid2`). Its ports are the next two that are free,
+  like 16263 and 16264 (UDP). The game itself is downloaded again, about 7 GB, so each can have its own mods and version. If that stops halfway, building it again goes on where it was.
+- Remove: `sudo bash deploy/zomboid/uninstall-zomboid.sh` (the world and its backups stay in `/opt/zomboid`). For another one, add which: `zomboid2`.
 
 ## the windows app
 

@@ -1,15 +1,15 @@
 [Unit]
 Description=Test start of a copy of the Minecraft server
-Requires=minecraft-test-files.service
-After=minecraft-test-files.service
+Requires=@ID@-test-files.service
+After=@ID@-test-files.service
 
 [Service]
-Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@
+Environment=MC_BASE=@BASE@ MC_USER=@USER@ MC_UNIT=@UNIT@ MC_RCON_PORT=@RCON_PORT@@MORE@
 Type=oneshot
 ExecStart=/usr/bin/python3 -I /opt/classypanel/trial.py run
 TimeoutStartSec=30min
 User=@USER@
-SyslogIdentifier=mc-test
+SyslogIdentifier=mc-test@TAG@
 UMask=0027
 # The real server comes first: for the processor, the disk, and when memory runs out.
 Nice=10

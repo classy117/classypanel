@@ -85,6 +85,11 @@ def write(path, text, mode=0o640):
         f.write(text)
 
 
+def tag(user):
+    """The end of its name in the logs. Another server than the first has a number, and a user that's called after it: see deploy/render.py."""
+    return "-" + user if re.fullmatch(r"minecraft([2-9]|[1-9][0-9])", user) else ""
+
+
 def fill(name, values):
     with open(os.path.join(HERE, name)) as f:
         text = f.read()
@@ -154,11 +159,12 @@ def surroundings(base, server, start, memory, java, game_port, rcon_port, name, 
     write(os.path.join(server, "eula.txt"), "# Agreed to by the owner of this computer when new-minecraft.sh asked.\n"
                                             "# https://aka.ms/MinecraftEULA\neula=true\n")
     # The rest of server.properties Minecraft fills in itself on its first start, and keeps these.
-    motd = name.replace("\\", "")
+    motd = json.dumps(name.replace("\\", ""))[1:-1]  # \u00e9 for é, which every version reads
     write(os.path.join(server, "server.properties"), "\n".join([
         f"motd={motd}", f"server-port={game_port}", "enable-rcon=true", f"rcon.port={rcon_port}",
-        f"rcon.password={password}", "broadcast-rcon-to-ops=false", "white-list=true", "enforce-whitelist=true", ""]))
-    write(os.path.join(base, "tools", "backup.sh"), fill("backup.sh", {"BASE": base, "RCON_PORT": rcon_port}), 0o750)
+        f"rcon.password={password}", "broadcast-rcon-to-ops=false", "white-list=true", "enforce-whitelist=true",
+        *([f"query.port={game_port}"] if tag(user) else []), ""]))  # off, but it would be the first server's
+    write(os.path.join(base, "tools", "backup.sh"), fill("backup.sh", {"BASE": base, "RCON_PORT": rcon_port, "TAG": tag(user)}), 0o750)
     write(os.path.join(base, "tools", "mcrcon", "mcrcon"), fill("rcon.py", {}), 0o750)
     # The panel's start.py swaps the jar for the version and mode in .classypanel.json.
     write(unit_out, fill("minecraft.service", {"BASE": base, "USER": user, "JAVA": java, "MEMORY": memory, "JAR": start}), 0o644)
@@ -375,7 +381,7 @@ def adopt(base, version, mode, memory, java, game_port, rcon_port, user, unit_ou
     # The panel talks to it through its console, on this computer only. Everything else in it stays.
     set_properties(os.path.join(server, "server.properties"), {"enable-rcon": "true", "rcon.port": rcon_port, "rcon.password": password,
                                                                "broadcast-rcon-to-ops": "false", "server-port": game_port})
-    write(os.path.join(base, "tools", "backup.sh"), fill("backup.sh", {"BASE": base, "RCON_PORT": rcon_port}), 0o750)
+    write(os.path.join(base, "tools", "backup.sh"), fill("backup.sh", {"BASE": base, "RCON_PORT": rcon_port, "TAG": tag(user)}), 0o750)
     write(os.path.join(base, "tools", "mcrcon", "mcrcon"), fill("rcon.py", {}), 0o750)
     write(unit_out, fill("minecraft.service", {"BASE": base, "USER": user, "JAVA": java, "MEMORY": memory, "JAR": start}), 0o644)
     print(json.dumps({"version": version, "java": info["java"], "mode": mode}))

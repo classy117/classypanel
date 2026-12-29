@@ -53,6 +53,11 @@ SETUP_FILE = os.environ.get("CLASSYPANEL_SETUP", "/etc/classypanel/setup-code")
 # The games the first page can build: what the unit logs as, the file its answers go in, and what has to be agreed to.
 BUILDS = {"minecraft": ("mc-build", "build.json", "https://aka.ms/MinecraftEULA"),
           "zomboid": ("pz-build", "build-zomboid.json", "https://store.steampowered.com/subscriber_agreement/")}
+ANOTHER = re.compile(r"(minecraft|zomboid)([2-9]|[1-9][0-9])")  # the id of another server. deploy/render.py knows this shape too
+TRASH_UNIT, TRASH_TAG = "classypanel-trash@{}.service", "classypanel-trash"  # deletes another server, puts it back, or empties the trash
+TRASH_LIST = os.environ.get("CLASSYPANEL_TRASH", "/var/lib/classypanel/trash.json")  # what trash.py says is in there, and which numbers are used up
+UNFINISHED = os.environ.get("CLASSYPANEL_UNFINISHED", "/var/lib/classypanel/unfinished-")  # with an id: its folder is there, and its download stopped halfway
+SERVERS = os.environ.get("CLASSYPANEL_SERVERS", "/opt")  # where each has its folder, called after its id
 # When backups run: a drop-in next to each backup timer, which classypanel-backup-times.service writes as root.
 UNIT_DIR = os.environ.get("CLASSYPANEL_UNIT_DIR", "/etc/systemd/system")
 TIMES_UNIT = "classypanel-backup-times.service"
@@ -287,6 +292,15 @@ def unit_info(unit):
     return units(unit).get(unit, {})
 
 
+def notice_file(server, name="notice"):
+    """What the panel leaves for this server's scripts. Another server than the first has a folder of its own, so its players never read why the first one stopped."""
+    folder = os.path.dirname(NOTICE_FILE)
+    if own := games.mark(server)[1:]:
+        folder = os.path.join(folder, own)
+        os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, name)
+
+
 def is_running(info):
     return info.get("ActiveState") in ("activating", "active", "deactivating")
 
@@ -403,7 +417,7 @@ def chat_line(one):
 def older_chat(server):
     """The last of the chat, also from before the log that's shown, because the rest of the log can push it out."""
     out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", CHAT_SEARCH + rf"|^said {server['id']}: |^\[Server\] ",
-              f"_SYSTEMD_UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}").stdout
+              f"_SYSTEMD_UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}{games.mark(server)}").stdout
     return [line for line in (read_line(raw, server) for raw in reversed(out.splitlines())) if line and "chat" in line]
 
 
@@ -424,8 +438,8 @@ def read_line(raw, server):
     if isinstance(text, list):  # journald sends non-UTF-8 text as a list of bytes
         text = bytes(text).decode("utf-8", "replace")
     line, match = {"time": int(item.get("__REALTIME_TIMESTAMP", 0)) // 1000, "level": "INFO", "cursor": item.get("__CURSOR")}, MC_LINE.match(text)
-    if item.get("_SYSTEMD_UNIT") == PANEL_UNIT or item.get("SYSLOG_IDENTIFIER") == TELL_TAG:
-        said = text.removeprefix("[Server] " if item.get("SYSLOG_IDENTIFIER") == TELL_TAG else f"said {server['id']}: ")
+    if item.get("_SYSTEMD_UNIT") == PANEL_UNIT or item.get("SYSLOG_IDENTIFIER") == TELL_TAG + games.mark(server):
+        said = text.removeprefix("[Server] " if item.get("SYSLOG_IDENTIFIER") == TELL_TAG + games.mark(server) else f"said {server['id']}: ")
         if said == text:
             return {**line, "text": None}  # the panel's own business
         line["chat"], text = {"who": "", "text": said, "kind": "server"}, "[Server] " + said
@@ -465,13 +479,14 @@ def read_event(raw, server):
         text, when = str(item.get("MESSAGE")), int(item["__REALTIME_TIMESTAMP"]) // 1000
     except (ValueError, KeyError):
         return None
-    bad, tag = False, item.get("SYSLOG_IDENTIFIER")
+    bad, tag = False, str(item.get("SYSLOG_IDENTIFIER"))
+    what = tag.removesuffix(games.mark(server))
     if item.get("_SYSTEMD_UNIT") == PANEL_UNIT:
         match = re.fullmatch(rf"(did|failed) (?:{server['id']}|all): (.+)", text)
         if not match:
             return None
         bad, text = match[1] == "failed", match[2]
-    elif tag in SCRIPTS:
+    elif what in SCRIPTS:
         bad = text.startswith("ERROR")
         if not bad and not text.startswith("OK"):
             return None
@@ -481,7 +496,7 @@ def read_event(raw, server):
         there = copy_name(there[2], server) if there else server.get("copy_to", "the other computer")
         if bad and tag == server.get("copy_tag"):
             more = "see log.txt there"
-        text = SCRIPTS[tag][bad].replace("{there}", there) + (f": {more}" if bad and more else f", {more}" if more else "")
+        text = SCRIPTS[what][bad].replace("{there}", there) + (f": {more}" if bad and more else f", {more}" if more else "")
     elif text.startswith("Started "):
         text = "the server started"
     elif text.startswith("Stopped "):
@@ -498,7 +513,8 @@ def read_events(server):
     # With --grep and -n, journalctl gives the newest first anyway. --reverse says so.
     args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "1000", "--since=-90d",
             "--grep", r"^(OK|ERROR|Started |Stopped |(did|failed) \w+: )|: Failed with result", "_PID=1", f"UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}"]
-    for tag in SCRIPTS:
+    for what in SCRIPTS:
+        tag = what + games.mark(server)
         if tag in server.get("log_tags", SCRIPTS):  # each server's own, so Zomboid's backups don't show up under Minecraft
             args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
     return [event for event in (read_event(raw, server) for raw in run(*args).stdout.splitlines()) if event]
@@ -510,7 +526,7 @@ def read_log(server, cursor=None, lines=200):
     args += [f"--after-cursor={cursor}"] if cursor else ["-n", str(lines)]
     args += [f"_SYSTEMD_UNIT={unit}", "+", f"UNIT={unit}"]
     if "chat" in games.of(server).can:
-        args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}"]
+        args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}{games.mark(server)}"]
     for tag in server.get("log_tags", []):
         args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
     hide = re.compile(server["hide_lines"]) if server.get("hide_lines") else None
@@ -535,7 +551,7 @@ def search_log(server, wanted, seen=lambda text: text, chat=False):
     args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "20000" if chat else "2000", "--since=-90d", "--case-sensitive=false", "--grep", re.escape(wanted),
             f"_SYSTEMD_UNIT={server['unit']}", "+", f"UNIT={server['unit']}"]
     if "chat" in games.of(server).can:
-        args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}"]
+        args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}{games.mark(server)}"]
     for tag in server.get("log_tags", []):
         args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
     hide = re.compile(server["hide_lines"]) if server.get("hide_lines") else None
@@ -926,6 +942,7 @@ class Panel:
         self.versions = {}  # what each game said it is
         self.meters, self.paces, self.peaks, self.tops, self.loads = {}, {}, {}, {}, {}  # how busy each game is, and the most players, memory and load since the last point in its history
         self.own, self.owns, self.recent, self.shortages = {}, {}, {}, {}  # the game's own part of the memory: now and the most of it. the last loads, and who has too little memory
+        self.rooms_for = {}  # and the same for room_for
         self.most_known = {}  # by server, when it was worked out and the answer: see most_memory
         self.history = load_state("history.json")  # for each server, a [time, memory, players, load] for every five minutes of the last day. the load is new in 2.4.1
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
@@ -946,12 +963,24 @@ class Panel:
         self.murmured, self.joining, self.door_seen = {}, {}, (None, {})  # the last is what DOOR_FILE said
         for helper in self.helpers.values():  # before 1.34.0 every moderator had the full console, so those keep it
             helper.setdefault("console", helper["role"] == "moderator")
-        self.row = load_state("row.json")  # which servers the panel shows, in what order and by what name, once the owner chose: {"hidden", "removed", "order", "names"}
+        # Which servers the panel shows, in what order and by what name, once the owner chose: {"hidden", "removed", "order", "names", "adding"}.
+        # "adding" is another server that the owner is adding: its page is there, and it isn't built yet. Once it is, servers.json has it.
+        self.row = load_state("row.json")
+        if (adding := self.row.pop("adding", None)) and ANOTHER.fullmatch(str(adding)) and adding not in self.servers:
+            self.servers[adding] = draft(adding)
+        # What was said about a server that's gone doesn't go to the next one with its number.
+        # One in the trash keeps its name, for when it's put back.
+        kept = {*self.servers, *(one["id"] for one in in_trash()[0])}
+        self.row = {key: [i for i in value if i in self.servers] if isinstance(value, list) else {i: name for i, name in value.items() if i in kept} if isinstance(value, dict) else value
+                    for key, value in self.row.items()}
+        if adding in self.servers and not self.servers[adding].get("draft"):
+            self.save_row()  # it's built, so it isn't being added any more. Otherwise it would come back as a page once it's taken out
         self.given = {i: (s["tab"], s["name"]) for i, s in self.servers.items()}  # what servers.json calls them
         self.name_servers()
         self.far = load_state("far.json")  # for each server, how friends outside this home get in, see from_anywhere()
         self.far_lock, self.far_renewed = threading.Lock(), {}
-        self.rooms, self.measured = {}, {}
+        self.rooms, self.wholes, self.measured = {}, {}, {}  # what the worlds take, and for another server its whole folder, without its backups
+        self.forget_servers(in_trash()[1])
         self.known = load_state("known.json")  # devices someone signed in on before: [whose, last used], by fingerprint
         self.release = load_state("release.json")  # the newest signed classypanel on GitHub, when it was last asked
         threading.Thread(target=self.watch, daemon=True).start()
@@ -1214,12 +1243,101 @@ class Panel:
                 else:
                     raise Problem("bad request", 400)
             except passkey.Refused as no:
-                raise Problem(str(no), 403)
+                raise Problem(str(no) + (" ask the owner for a new link." if isinstance(no, passkey.Copied) else ""), 403)
         return {"ok": True}, self.new_session(who)
 
     def passkey_owner(self, ident):
         with self.lock:
             return next(((i, k) for i, h in self.helpers.items() for k in h.get("passkeys", []) if k["id"] == ident), ("", None))
+
+    # The owner's own passkeys, for everywhere but the friends' door. A passkey belongs to the name in the address it was made at: that's
+    # what keeps a fake copy of the page from using it. So each address has its own, and at the others the password works as ever.
+
+    def passkey_place(self, host):
+        """The name a passkey made at this address belongs to, and what the browser calls the page. An address that's a number can't have any."""
+        name = host.partition(":")[0]
+        if host in self.tailnet_hosts | self.public_hosts:
+            return name, "https://" + host.removesuffix(":443")
+        return (name, "http://" + host) if name == "localhost" else ("", "")
+
+    def owner_passkeys(self, place=None):
+        """All of them, or the ones for one place. Read each time, so the terminal can remove them: see passkeys_off()."""
+        kept = load_state(PASSKEY_FILE).get(OWNER_KEY)
+        return [k for k in kept if place is None or k["host"] == place] if isinstance(kept, list) else []
+
+    def owner_passkey(self, body, host, app=""):
+        """Signing in with one: "start", then "finish". Gives an answer for the page, or the new session's token."""
+        what, (place, origin) = body.get("do"), self.passkey_place(host)
+        if what not in ("start", "finish"):
+            raise Problem("sign in first", 401)
+        gone = "this panel doesn't know that passkey any more. sign in with your password."
+        with self.login_lock:
+            kept = self.owner_passkeys()
+            here = [k for k in kept if place and k["host"] == place]
+            if not here or not password_file():
+                raise Problem("there's no passkey for this address yet. sign in with your password.", 409)
+            if what == "start":
+                return {"challenge": passkey.challenge("owner"), "host": place, "ids": [k["id"] for k in here]}, None
+            one = next((k for k in here if k["id"] == body.get("id")), None)
+            if not one:
+                raise Problem(gone, 403)
+            try:
+                count = passkey.check(body, one, "owner", place, origin, app)
+            except passkey.Refused as no:
+                note(None, "someone tried a passkey that didn't work", True)
+                raise Problem(str(no) + (" sign in with your password, remove it in settings and add a new one." if isinstance(no, passkey.Copied) else ""), 403)
+            if one["count"] != count:
+                one["count"] = count
+                save_state(PASSKEY_FILE, {OWNER_KEY: kept})
+            return {"ok": True}, self.new_session()
+
+    def own_passkeys(self, body, host, app=""):
+        """The owner's list of them: "status", "new" (with the password) then "add", or "remove"."""
+        what, (place, origin) = body.get("do"), self.passkey_place(host)
+        if what not in ("status", "new", "add", "remove"):
+            raise Problem("bad request", 400)
+        with self.login_lock:
+            kept = self.owner_passkeys()
+            if what in ("new", "add"):
+                if not place:
+                    raise Problem("this address can't have a passkey. open the panel at its https address.", 409)
+                if len(kept) >= MAX_PASSKEYS:
+                    raise Problem("that's as many passkeys as fit. remove one first.", 409)
+            if what == "new":
+                try:
+                    passkey.ready()
+                except passkey.Refused as no:
+                    raise Problem(str(no), 409)
+                # Being signed in isn't enough: someone with your unlocked phone would have a way in that stays.
+                tries = "account " + OWNER_KEY
+                self.not_too_fast(tries)
+                if not check_password(str(body.get("password", ""))[:1000]):
+                    self.wrong(tries)
+                    note(None, "someone typed a wrong password, to add a passkey", True)
+                    raise Problem("that isn't your password", 403)
+                self.right(tries)
+                return {"challenge": passkey.challenge("new for the owner"), "host": place, "panel": self.name, "name": "owner", "id": passkey.text(OWNER_KEY.encode()),
+                        "kinds": passkey.KINDS, "ids": [k["id"] for k in kept if k["host"] == place]}
+            if what == "add":
+                try:
+                    made = passkey.new(body, "new for the owner", place, origin, app)
+                except passkey.Refused as no:
+                    raise Problem(str(no), 403)
+                if any(k["id"] == made["id"] for k in kept):
+                    raise Problem("that passkey is here already", 409)
+                name = re.sub(r"[^a-z ]", "", str(body.get("name")))[:30] or "device"
+                kept.append({**made, "host": place, "name": name, "added": int(time.time() * 1000)})
+                save_state(PASSKEY_FILE, {OWNER_KEY: kept})
+                note(None, f"added a passkey ({name})")
+            if what == "remove":
+                left = [k for k in kept if k["id"] != body.get("id")]
+                if len(left) == len(kept):
+                    raise Problem("that passkey is gone already", 409)
+                kept = left
+                save_state(PASSKEY_FILE, {OWNER_KEY: kept})
+                note(None, "removed a passkey")
+        return {"here": place, "others": sorted({h.partition(":")[0] for h in self.tailnet_hosts | self.public_hosts} - {place}),
+                "passkeys": [{k: one[k] for k in ("id", "host", "name", "added")} for one in kept]}
 
     def setup_open(self):
         """A new panel waits for its owner: nobody has chosen a password, and install.sh left a code."""
@@ -1249,6 +1367,8 @@ class Panel:
                     f.write(f"{salt.hex()} {hash_password(password, salt).hex()}\n")
             except FileExistsError:
                 raise Problem("this panel already has an owner. sign in instead.", 409)
+            if self.owner_passkeys():  # of an owner from before
+                save_state(PASSKEY_FILE, {})
         note(None, "the owner set up the panel")
         return self.new_session()
 
@@ -1332,9 +1452,29 @@ class Panel:
 
     # helpers
 
+    def choices(self):
+        """The servers someone can be invited for: what's built and on the owner's list."""
+        return [s for s in self.in_order() if s.get("unit") and s["id"] not in self.row.get("removed", [])]
+
+    def helpers_now(self):
+        """What the owner's page shows. "all" is empty as long as there's nothing to choose."""
+        with self.lock:
+            here, people = self.choices(), list(self.helpers.values())
+        choose = len(here) > 1 or any(not self.sees(h, s) for h in people for s in here)
+        return {"helpers": self.helper_list(), "all": [{"id": s["id"], "tab": s["tab"]} for s in here] if choose else []}
+
+    def chosen_servers(self, wanted, helper):
+        """What the owner picked for someone, checked. One that's off the list or in the trash right now isn't on the page, so it stays the way it was."""
+        here = [s["id"] for s in self.choices()]
+        if not isinstance(wanted, list) or not wanted or any(not isinstance(one, str) or one not in here for one in wanted):
+            raise Problem("bad request", 400)
+        before = helper.get("servers")
+        before = before if isinstance(before, list) else [s["id"] for s in self.servers.values() if self.sees(helper, s)] if helper else []
+        return [one for one in here if one in wanted] + [one for one in before if one not in here]
+
     def helper_list(self):
-        now = time.time()
-        return sorted(({"id": i, "name": h["name"], "role": h["role"], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"),
+        now, here = time.time(), self.choices()
+        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"),
                         "console": h["role"] == "moderator" and h.get("console") is True,
                         "invited": bool(h.get("invite")) and h.get("invite_until", 0) > now, "expired": bool(h.get("invite")) and h.get("invite_until", 0) <= now,
                         "invite_until": int(h.get("invite_until", 0) * 1000) or None}
@@ -1344,7 +1484,7 @@ class Panel:
         """The owner's list of helpers: add one (with an invite code), give one a new code, change a role, or remove one."""
         what, ident, role = body.get("do"), str(body.get("id", "")), body.get("role")
         if what == "list":
-            return {"helpers": self.helper_list(), "roles": sorted(HELPER_ACTIONS), "door": self.door_host()}
+            return {**self.helpers_now(), "roles": sorted(HELPER_ACTIONS), "door": self.door_host()}
         if what == "add":
             name = " ".join(str(body.get("name", "")).split())
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}", name) or role not in HELPER_ACTIONS:
@@ -1354,12 +1494,16 @@ class Panel:
                     raise Problem("there's already someone with that name", 409)
                 if len(self.helpers) >= MAX_HELPERS:
                     raise Problem(f"that's {MAX_HELPERS} people already. remove one first.", 409)
+                servers = {"servers": self.chosen_servers(body["servers"], {})} if "servers" in body else {}
+                here = self.choices()
+                if not servers and here and not any(self.sees({}, s) for s in here):  # only another one is left, so that's what they're invited for
+                    servers = {"servers": [s["id"] for s in here]}
                 ident, code = secrets.token_hex(6), invite_code()
-                self.helpers[ident] = {"name": name, "role": role, "added": int(time.time() * 1000), "console": False,
+                self.helpers[ident] = {**servers, "name": name, "role": role, "added": int(time.time() * 1000), "console": False,
                                        "invite": invite_digest(code), "invite_until": time.time() + invite_seconds(role)}
                 save_state("helpers.json", self.helpers)
             note(None, f"added {name} as a {role}")
-            return {"code": code, "link": self.invite_link(code), "id": ident, "helpers": self.helper_list()}
+            return {"code": code, "link": self.invite_link(code), "id": ident, **self.helpers_now()}
         with self.lock:
             helper = self.helpers.get(ident)
         if not helper:
@@ -1374,7 +1518,7 @@ class Panel:
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
             note(None, f"made a new invite code for {helper['name']}")
-            return {"code": code, "link": self.invite_link(code), "id": ident, "helpers": self.helper_list()}
+            return {"code": code, "link": self.invite_link(code), "id": ident, **self.helpers_now()}
         if what == "console":
             on = body.get("on")
             if not isinstance(on, bool) or helper["role"] != "moderator":
@@ -1383,7 +1527,14 @@ class Panel:
                 helper["console"] = on
                 save_state("helpers.json", self.helpers)
             note(None, f"gave {helper['name']} the console" if on else f"took the console from {helper['name']}")
-            return {"helpers": self.helper_list()}
+            return self.helpers_now()
+        if what == "servers":
+            with self.lock:
+                helper["servers"] = self.chosen_servers(body.get("servers"), helper)
+                save_state("helpers.json", self.helpers)
+                names = [s["tab"] for s in self.choices() if self.sees(helper, s)]
+            note(None, f"{helper['name']} can see {' and '.join(names)} now")
+            return self.helpers_now()
         if what == "role":
             if role not in HELPER_ACTIONS:
                 raise Problem("bad request", 400)
@@ -1394,7 +1545,7 @@ class Panel:
                         helper["invite_until"] = min(helper.get("invite_until", 0), time.time() + invite_seconds(role))
                 save_state("helpers.json", self.helpers)
             note(None, f"made {helper['name']} a {role}")
-            return {"helpers": self.helper_list()}
+            return self.helpers_now()
         if what == "remove":
             with self.lock:
                 self.helpers.pop(ident, None)
@@ -1403,7 +1554,7 @@ class Panel:
                 save_state("helpers.json", self.helpers)
             note(None, f"removed {helper['name']}")
             self.shut_if_empty()
-            return {"helpers": self.helper_list()}
+            return self.helpers_now()
         raise Problem("bad request", 400)
 
     def invite_link(self, code):
@@ -1483,14 +1634,31 @@ class Panel:
 
     def server(self, ident):
         server = self.servers.get(ident)
-        if not server:
+        if not server or not self.shown_now(server):
             raise Problem("no such server", 404)
         return server
+
+    def sees(self, helper, server):
+        """Is this server for this helper? The owner chooses that. Until then it's the first one of each game, and never another one that was added."""
+        chosen = helper.get("servers")
+        return server["id"] in chosen if isinstance(chosen, list) else not games.mark(server)
+
+    def may_see(self, me, server):
+        return (me or {}).get("role") == "owner" or self.sees(self.helpers.get((me or {}).get("id")) or {}, server)
+
+    def shown_now(self, server):
+        """Whether the one who's asking may know about this server. The panel's own work may."""
+        me = getattr(WHO, "me", None)
+        return not me or self.may_see(me, server)
+
+    def called(self, server):
+        """Its name, in what everyone reads who can see some other server."""
+        return server["name"] if all(self.sees(helper, server) for helper in list(self.helpers.values())) else "another server"
 
     def about(self, me=None):
         """What this panel is and what its servers can do. API.md says what an app can count on."""
         return {"api": API, "version": self.version, "name": self.name, "me": me, "servers": [
-            {"id": s["id"], "tab": s["tab"], "name": s["name"], "game": s.get("players") or s["id"], "installed": bool(s.get("unit")), "hidden": self.is_hidden(s), "can": abilities(s)} for s in self.in_order()]}
+            {"id": s["id"], "tab": s["tab"], "name": s["name"], "game": s.get("players") or s["id"], "installed": bool(s.get("unit")), "hidden": self.is_hidden(s), "can": abilities(s)} for s in self.in_order() if self.may_see(me, s)]}
 
     def is_hidden(self, server):
         return any(server["id"] in self.row.get(why, []) for why in ("hidden", "removed"))
@@ -1508,8 +1676,13 @@ class Panel:
 
     def arrange(self, body):
         """The owner's: look, or change which servers the panel shows, their order and their names. Hiding one only takes it out of view.
+        "add" makes a page for another server of a game that's here already, and removing that one before it's built throws the page away.
         Removing one takes it off the owner's list too, and it has to be off for that. Nothing is deleted: its files, its timers and
         its warnings go on, so the answer says which are on."""
+        for do in ("delete", "restore", "empty"):
+            if do in body:
+                return self.use_trash(do, body)
+        added = self.add_another(body["add"]) if "add" in body else None
         hidden, removed, order, names = *(body.get(key, self.row.get(key, [])) for key in ("hidden", "removed")), body.get("order", self.row.get("order")), dict(self.row.get("names", {}))
         for listed in (hidden, removed, order or []):
             if not isinstance(listed, list) or any(not isinstance(one, str) or one not in self.servers for one in listed) or len(set(listed)) != len(listed):
@@ -1519,15 +1692,7 @@ class Panel:
             ident, name = body.get("id"), body["name"]
             if not isinstance(ident, str) or ident not in self.servers or not isinstance(name, str):
                 raise Problem("bad request", 400)
-            name = " ".join(name.split())
-            names.pop(ident, None)
-            if name and name not in self.given[ident]:
-                if not SERVER_NAME.fullmatch(name):
-                    raise Problem("use letters, numbers and spaces, at most 24.", 400)
-                names[ident] = name
-            called = name or self.given[ident][0]
-            if any(called.lower() == s["tab"].lower() for s in self.servers.values() if s["id"] != ident):
-                raise Problem("another server is called that already.", 409)
+            names = self.new_name(ident, name)
         info = units(*(s["unit"] for s in here)) if here else {}
         on = {s["id"] for s in here if is_running(info.get(s["unit"], {}))}
         if body:
@@ -1538,10 +1703,15 @@ class Panel:
                 raise Problem(f"{running['tab']} is on. stop it first, then remove it.", 409)
             if any(s["id"] in removed and s.get("build_unit") and not s.get("unit") and self.building(s)["running"] for s in self.servers.values()):
                 raise Problem("it's being set up right now. wait until that's done.", 409)
+            dropped = {ident for ident in removed if self.servers[ident].get("draft")}
             with self.lock:
                 before, gone, called = set(self.row.get("hidden", [])), set(self.row.get("removed", [])), {i: s["tab"] for i, s in self.servers.items()}
-                self.row = {"hidden": hidden, "removed": removed, "order": order or None, "names": names}
-                save_state("row.json", self.row)
+                hidden, removed, order = ([ident for ident in listed or [] if ident not in dropped] for listed in (hidden, removed, order))
+                self.servers = {ident: s for ident, s in self.servers.items() if ident not in dropped}  # a new one, because others are reading the old one
+                if dropped and order == [s["id"] for s in sorted(self.servers.values(), key=lambda s: s["tab"].lower())]:
+                    order = None  # by name again, which it was before that one came
+                self.row = {"hidden": hidden, "removed": removed, "order": order or None, "names": {ident: name for ident, name in names.items() if ident not in dropped}}
+                self.save_row()
                 self.name_servers()
             for ident, server in self.servers.items():
                 if (ident in removed) != (ident in gone):
@@ -1550,14 +1720,140 @@ class Panel:
                     note(server, "hid this server from the panel" if ident in hidden else "showed this server in the panel again")
                 if server["tab"] != called[ident]:
                     note(server, f"renamed {called[ident]} to {server['tab']}")
-        return {"sorted": not self.row.get("order"), "servers": [{**self.in_row(s), "name": s["name"], "given": self.given[s["id"]][0], "installed": bool(s.get("unit")),
-                "hidden": s["id"] in hidden, "removed": s["id"] in removed, "on": s["id"] in on} for s in self.in_order()]}
+        trash, gone = in_trash()
+        self.forget_servers(gone)
+        for server in here:
+            if games.mark(server):  # so its size is known by the time someone wants to delete it
+                self.measure(server)
+        return {"sorted": not self.row.get("order"), "added": added, **self.trash_now(trash), "another": [] if any(s.get("draft") for s in self.servers.values()) else [game for game in BUILDS if self.servers.get(game, {}).get("unit")],
+                "servers": [{**self.in_row(s), "name": s["name"], "given": self.given[s["id"]][0], "installed": bool(s.get("unit")),
+                "draft": bool(s.get("draft")), "hidden": s["id"] in hidden, "removed": s["id"] in removed, "on": s["id"] in on, "deletes": bool(s.get("unit") and games.mark(s)), "size": self.whole_size(s)} for s in self.in_order()]}
+
+    def whole_size(self, server):
+        """What another server takes on the disk, once that's counted: its folder and its backups."""
+        size = self.wholes.get(server["id"])
+        return size and size + sum(b["size"] for b in self.backups(server)["items"])
+
+    def trash_now(self, trash):
+        """What's in the trash, what's being done with it right now, and why the last try didn't work, if it didn't."""
+        ids = [ident for ident in {*self.servers, *(one["id"] for one in trash)} if ANOTHER.fullmatch(ident) and not self.servers.get(ident, {}).get("draft")]
+        names = {TRASH_UNIT.format(f"{do}-{ident}"): (do, ident) for ident in ids for do in ("delete", "restore")} | {TRASH_UNIT.format("empty"): ("empty", None)}
+        known, busy, trouble = units(*names) if ids else {}, None, {}
+        for unit, (do, ident) in names.items():
+            info = known.get(unit, {})
+            if info.get("ActiveState") in ("activating", "active"):
+                busy = {"do": do, "id": ident}
+            elif info.get("Result") not in (None, "", "success") and info.get("InvocationID"):
+                said = run("journalctl", "-t", TRASH_TAG, "-n", "20", "-o", "cat", "--no-pager", "-q", f"_SYSTEMD_INVOCATION_ID={info['InvocationID']}").stdout
+                trouble[do + (f"-{ident}" if ident else "")] = next((line[7:300] for line in reversed(said.splitlines()) if line.startswith("ERROR: ")), "it stopped halfway. try again.")
+        return {"trash": [{"id": one["id"], "name": self.trashed_name(one), "game": ANOTHER.fullmatch(one["id"])[1], "size": one.get("size"), "deleted": one.get("deleted")}
+                          for one in trash if one["id"] not in self.servers], "busy": busy, "trouble": trouble}
+
+    def trashed_name(self, one):
+        return self.row.get("names", {}).get(one["id"]) or one.get("tab") or one["id"]
+
+    def use_trash(self, do, body):
+        """Delete another server, put it back, or empty the trash. trash.py does it as root, and checks all of it again. The panel restarts on the way,
+        so this only starts it: "busy" in the answers says when it's done."""
+        trash, ident = {one["id"]: one for one in in_trash()[0] if one["id"] not in self.servers}, body.get("restore" if do == "restore" else "delete")
+        server = self.servers.get(ident) if isinstance(ident, str) else None
+        if do == "delete":
+            if not server or not server.get("unit") or not ANOTHER.fullmatch(ident):
+                raise Problem("bad request", 400)
+            if not isinstance(body.get("name"), str) or " ".join(body["name"].split()).casefold() != " ".join(server["tab"].split()).casefold():
+                raise Problem("that isn't its name", 400)
+            if is_running(unit_info(server["unit"])):
+                raise Problem(f"{server['tab']} is on. stop it first, then delete it.", 409)
+            if not any(not self.is_hidden(s) for s in self.servers.values() if s is not server and s.get("unit")):
+                raise Problem("one server has to stay, or there's nothing left to look at.", 409)
+        elif do == "restore":
+            if not isinstance(ident, str) or ident not in trash:
+                raise Problem("bad request", 400)
+            called = self.trashed_name(trash[ident])
+            if any(called.lower() == s["tab"].lower() for s in self.servers.values()):
+                raise Problem(f"another server is called {called} now. rename that one first.", 409)
+        elif body["empty"] is not True or not trash:
+            raise Problem("bad request", 400)
+        # It changes the panel's own files, so nothing else may be doing that, or be in the middle of something.
+        now = self.trash_now(list(trash.values()))
+        if now["busy"] or any(s.get("build_unit") and not s.get("unit") and self.building(s)["running"] for s in self.servers.values()) or unit_info(SELF_UPDATE_UNIT).get("ActiveState") == "activating" or \
+                any(self.busy(s) for s in self.servers.values()) or server and (self.backing_up(server) or restore_running(server)):
+            raise Problem("the panel is in the middle of something else. try again when that's done.", 409)
+        unit_action("start", TRASH_UNIT.format(do if do == "empty" else f"{do}-{ident}"))
+        if do == "delete":
+            note(server, "deleted this server. it's in the trash until that's emptied")
+            far = self.far.get(ident, {})
+            if far.get("on") and far.get("ports"):  # the way in from outside too. it opens again if this one is put back
+                def close():
+                    with contextlib.suppress(Problem):
+                        ask_helper(ROUTER_SOCKET, {"op": "close", "ports": far["ports"]}, patience=45)
+                threading.Thread(target=close, daemon=True).start()
+        elif do == "restore":
+            note({"id": ident}, "put this server back from the trash")
+        else:
+            note(None, "emptied the trash")
+        time.sleep(0.3)
+        return self.arrange({})
+
+    def forget_servers(self, idents):
+        """What was kept about servers that are deleted for good."""
+        for name, kept in (("updates.json", self.updates), ("unapplied.json", self.unapplied), ("when-empty.json", self.wishes), ("restarts.json", self.planned), ("visits.json", self.visits),
+                           ("history.json", self.history), ("forgotten.json", self.forgotten), ("fell.json", self.fell), ("why.json", self.why), ("far.json", self.far)):
+            gone = [ident for ident in idents if ident in kept]
+            for ident in gone:
+                del kept[ident]
+            if gone:
+                save_state(name, kept)
+        with self.lock:
+            theirs = [h for h in self.helpers.values() if isinstance(h.get("servers"), list) and set(h["servers"]) & set(idents)]
+            for helper in theirs:
+                helper["servers"] = [ident for ident in helper["servers"] if ident not in idents]
+            if theirs:
+                save_state("helpers.json", self.helpers)
+
+    def save_row(self):
+        save_state("row.json", {**self.row, "adding": next((s["id"] for s in self.servers.values() if s.get("draft")), None)})
+
+    def add_another(self, game):
+        """A page for another server of a game, where the owner says how it should be. Nothing is made yet. One at a time. A number that was used never comes
+        back: other computers may still have copies of that server's backups, in a folder that's called after it."""
+        if game not in list(BUILDS) or not self.servers.get(game, {}).get("unit"):
+            raise Problem("bad request", 400)
+        with self.lock:
+            ident = next((s["id"] for s in self.servers.values() if s.get("draft")), None)
+            if not ident:
+                trash, gone = in_trash()
+                ident = next((one for one in (f"{game}{n}" for n in range(2, 100)) if one not in self.servers and one not in gone and not any(one == other["id"] for other in trash) and (not os.path.exists(os.path.join(SERVERS, one)) or os.path.exists(UNFINISHED + one))
+                              and not os.path.exists(os.path.join(UNIT_DIR, one + ".service"))), None)
+                if not ident:
+                    raise Problem("there's no room for another one", 409)
+                server = draft(ident)
+                self.given = {**self.given, ident: (server["tab"], server["name"])}
+                self.servers = {**self.servers, ident: server}
+                self.row["order"] = [*(s["id"] for s in self.in_order() if s["id"] != ident), ident]  # at the end, whatever it's going to be called
+                self.save_row()
+        return ident
+
+    def new_name(self, ident, name):
+        """Everyone's names, with this one for that server. An empty one is its first name again."""
+        names, name = dict(self.row.get("names", {})), " ".join(name.split())
+        names.pop(ident, None)
+        if name and name not in self.given[ident]:
+            if not SERVER_NAME.fullmatch(name):
+                raise Problem("use letters, numbers and spaces, at most 24.", 400)
+            names[ident] = name
+        called = name or self.given[ident][0]
+        if any(called.lower() == s["tab"].lower() for s in self.servers.values() if s["id"] != ident):
+            raise Problem("another server is called that already.", 409)
+        return names
 
     def in_row(self, server):
         return {"id": server["id"], "tab": server["tab"], "game": server.get("players") or server["id"]}
 
     def state(self, ident, cursor, me=None):
-        tabs = [self.in_row(s) for s in self.in_order() if not self.is_hidden(s)]
+        tabs = [self.in_row(s) for s in self.in_order() if not self.is_hidden(s) and self.may_see(me, s)]
+        if not tabs:
+            raise Problem("there's no server here for you right now. ask the owner of the panel.", 404)
         server = self.server(ident or tabs[0]["id"])
         result = {"servers": tabs, "id": server["id"], "name": server["name"], "me": me,
                   "installed": bool(server.get("unit")), "now": int(time.time() * 1000), "build": self.build(), "version": self.version, "host": self.name, "can": abilities(server)}
@@ -1667,7 +1963,7 @@ class Panel:
         if not old or old[0] != key or time.monotonic() - old[1] >= server.get("log_seconds", 30):
             copies = self.copies(server)
             # "copy" and "copy_to": the one that's furthest behind, for apps from before there could be more than one.
-            worst = min([c for c in copies if not c["again"]], key=lambda c: (not c["failed"], c["time"] or 0), default=None)
+            worst = min([c for c in copies if not c["again"] and not c["soon"]], key=lambda c: (not c["failed"], c["time"] or 0), default=None)
             old = key, time.monotonic(), {"problem": last_problem(server.get("backup_tag")), "copies": copies,
                                           "copy": worst and {"time": worst["time"], "failed": worst["failed"]}, "copy_to": worst["name"] if worst else
                                           server.get("copy_to", "the other computer"), "untested": failed_test(server.get("check_tag"))}
@@ -1683,7 +1979,19 @@ class Panel:
             if info.get("InvocationID") else ""
         lines = [line[:300] for line in lines.splitlines() if line.strip() and not line.startswith("{")]  # not the installer's own notes for itself
         return {"running": info.get("ActiveState") in ("activating", "active"), "failed": info.get("Result") not in (None, "", "success"),
-                "lines": lines, "game": server.get("players") or server["id"], "memory": memory_total(), "eula": terms, "adopt": adopt_command() if tag == "mc-build" else None}
+                "lines": lines, "game": server.get("players") or server["id"], "memory": memory_total(), "eula": terms, "adopt": adopt_command(server) if tag == "mc-build" else None,
+                **({"draft": True, "helpers": bool(self.helpers), "room": self.room_for(server)} if server.get("draft") else {})}
+
+    def room_for(self, server):
+        """How much memory another server can get, in whole GB: at most, and so that it can be on together with every server that's here."""
+        at, known = self.rooms_for.get(server["id"], (0, None))
+        if not known or time.monotonic() - at >= 30:
+            others = [one for one in self.servers.values() if one.get("unit") and one["id"] not in self.row.get("removed", [])]
+            left = room.beside([one["unit"] for one in others], SPARE) / 2 ** 30
+            zomboid = server.get("players") == "zomboid"  # it takes 2 GB on top of what the game gets
+            known = {"most": (most := self.most_memory(server)), "fits": max(0, min(most, int(left - 2 if zomboid else (left - 300 / 1024) / 1.1))), "others": [one["name"] for one in others]}
+            self.rooms_for[server["id"]] = time.monotonic(), known
+        return known
 
     def build_server(self, server, body):
         """The first page's "build it": the answers go to a file that classypanel-build.service, or Zomboid's, reads as root, and checks again."""
@@ -1701,15 +2009,35 @@ class Panel:
         if version != "latest" and not re.fullmatch(r"[0-9][0-9A-Za-z.-]{0,39}", version) or mode not in ("modded", "neoforge", "datapacks", "paper") or \
                 not isinstance(memory, int) or isinstance(memory, bool) or not (2 if zomboid else 1) <= memory <= 64 or not good_hours(hours):
             raise Problem("bad request", 400)
+        another = server.get("draft")
+        if another and memory > (most := self.most_memory(server, 0)):
+            raise Problem(f"that's more than this pc has. it can give this server up to {most} gb.", 400)
         if self.building(server)["running"]:
             raise Problem("it's already being built", 409)
+        if self.trash_now(in_trash()[0])["busy"]:
+            raise Problem("a server is being deleted or put back right now. wait until that's done.", 409)
+        if any(self.building(one)["running"] for one in self.servers.values() if one is not server and one.get("build_unit") and not one.get("unit")):
+            raise Problem("another server is being built right now. wait until that's done.", 409)
+        if another:
+            name = body.get("name", server["tab"])
+            if not isinstance(name, str):
+                raise Problem("bad request", 400)
+            names = self.new_name(server["id"], name)
+            with self.lock:
+                self.row["names"] = names
+                self.save_row()
+                self.name_servers()
         path = os.path.join(os.path.dirname(SESSION_FILE), BUILDS[server.get("players") or server["id"]][1])
         every = ",".join(map(str, sorted(hours)))
         with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump({"memory": str(memory), "terms": True, "hours": every} if zomboid else
-                      {"version": version, "mode": mode, "memory": f"{memory}G", "eula": True, "hours": every}, f)
+            json.dump({**({"memory": str(memory), "terms": True, "hours": every} if zomboid else
+                          {"version": version, "mode": mode, "memory": f"{memory}G", "eula": True, "hours": every}),
+                       **({"id": server["id"], "name": server["tab"]} if another else {})}, f)
         os.replace(path + ".new", path)
         unit_action("start", server["build_unit"])
+        if another:
+            note(server, f"pressed build, for another {'project zomboid' if zomboid else 'minecraft'} server, {memory} gb")
+            return {"ok": True}
         if zomboid:
             note(server, f"pressed build, for project zomboid, {memory} gb")
             return {"ok": True}
@@ -1718,9 +2046,18 @@ class Panel:
         return {"ok": True}
 
     def copies(self, server):
-        """The computers that keep copies of this server's backups. "again" is one that only has another game's: its script is from before this one's went along."""
-        others = {c["name"] for s in self.servers.values() if s is not server and s.get("copy_tag") for c in last_copies(s) if c["time"]}
-        return [{**c, "again": not c["time"] and not c["failed"] and c["name"] in others} for c in last_copies(server)]
+        """The computers that keep copies of this server's backups. "again" is one that only has another server's: its script is from before this one's went along.
+        "soon" is one that had no chance yet, because it copied nothing since this server's first backup."""
+        others, result = {}, []
+        for one in self.servers.values():
+            for c in last_copies(one) if one is not server and one.get("copy_tag") else []:
+                others[c["name"]] = max(others.get(c["name"], 0), c["time"] or 0)
+        for c in last_copies(server):
+            never, other = not c["time"] and not c["failed"], others.get(c["name"], 0)
+            made = [item["time"] for item in self.backups(server)["items"]] if never and other else []
+            soon = bool(never and other and games.mark(server) and (not made or other < min(made)))
+            result.append({**c, "again": bool(never and other) and not soon, "soon": soon})
+        return result
 
     def manage_copies(self, server, body):
         """The computers that keep backup copies. Adding or removing one goes to classypanel-copies.service, which checks it again as root."""
@@ -1802,7 +2139,7 @@ class Panel:
         """What the page needs to draw this computer's memory: with the servers in the order of the tabs. "set" is what was chosen for one, in GB."""
         here = [one for one in self.servers.values() if one.get("unit")]
         now = room.look([one["unit"] for one in here], SPARE)
-        servers = [{"id": one["id"], "name": one["name"], "set": chosen_memory(one), **now["each"][one["unit"]]} for one in here
+        servers = [{"id": one["id"] if self.shown_now(one) else "", "name": one["name"] if self.shown_now(one) else "another server", "set": chosen_memory(one), **now["each"][one["unit"]]} for one in here
                    if now["each"][one["unit"]]["on"] or one["id"] not in self.row.get("removed", [])]  # one that was taken off the list can't be started here
         return {"total": now["total"], "free": now["free"], "system": now["system"], "servers": servers}
 
@@ -1912,7 +2249,7 @@ class Panel:
             elif action in ("start", "stop", "restart"):
                 if action == "start" and body.get("instead"):
                     self.start_instead(server, body["instead"])
-                    note(server, "pressed start, and turned off " + " and ".join(self.servers[one]["name"] for one in body["instead"]) + " for it")
+                    note(server, "pressed start, and turned off " + " and ".join(self.called(self.servers[one]) for one in body["instead"]) + " for it")
                     return {"ok": True}
                 if action == "start":
                     self.need_room(server)
@@ -2264,7 +2601,7 @@ class Panel:
     def wrong_for(self, me):
         """Everything that's wrong for the owner. A helper only hears about a server that's down. Asking tells no other device."""
         self.asked_alerts = time.monotonic()
-        return {"alerts": [a for a in self.wrong_now.values() if me["role"] == "owner" or a["id"].startswith("down-")]}
+        return {"alerts": [a for a in self.wrong_now.values() if me["role"] == "owner" or a["id"].startswith("down-") and self.may_see(me, self.servers.get(a["server"], {}))]}
 
     def troubles(self):
         """What's wrong right now: a title and a text for each kind, False if it's fine, or None to wait and see."""
@@ -2318,7 +2655,7 @@ class Panel:
             for copy in news["copies"]:
                 ago, there = (time.time() - copy["time"] / 1000) / 86400 if copy["time"] else None, copy["name"]
                 # One that never made a copy gets a few days from when it was let in.
-                late = ago > days if ago is not None else not copy["again"] and bool(copy["since"]) and time.time() - copy["since"] / 1000 > days * 86400
+                late = ago > days if ago is not None else not copy["again"] and not copy["soon"] and bool(copy["since"]) and time.time() - copy["since"] / 1000 > days * 86400
                 found["copy" + ("" if copy["first"] else "-" + there)] = (f"{there} hasn't copied a backup", (f"The last copy is from {ago:.0f} days ago. " if ago else
                                                                            "None of its tries worked yet. ") + f"Is {there} off or asleep when it should copy?") if late else False
             found["test"] = ("A backup didn't pass its test", f"{name}: the newest backup may not be usable. Make a new one with \"back up now\".") if bad else False
@@ -2691,8 +3028,10 @@ class Panel:
 
         def count():
             try:
-                said = ask_helper(place, {"op": "room"})
+                said = ask_helper(place, {"op": "room", **({"all": True} if games.mark(server) else {})})
                 self.rooms[ident] = int(said["worlds"])
+                if said.get("all"):
+                    self.wholes[ident] = int(said["all"])
                 if said.get("version"):
                     self.versions[ident] = str(said["version"])
             except (Problem, KeyError, TypeError, ValueError) as problem:
@@ -2836,6 +3175,8 @@ class Panel:
                 raise Problem("the update is already going", 409)
             if not info["newest"] or body.get("version") != info["newest"]:
                 raise Problem("there's no newer classypanel to install. check again.", 409)
+            if self.trash_now(in_trash()[0])["busy"]:
+                raise Problem("a server is being deleted or put back right now. wait until that's done.", 409)
             path = os.path.join(os.path.dirname(SESSION_FILE), "self-update.json")
             with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
                 json.dump({"version": info["newest"]}, f)
@@ -3306,9 +3647,10 @@ class Panel:
         names = {other["unit"]: other["name"] for other in self.servers.values() if other is not server and other.get("unit")}
         lack = room.short(server["unit"], list(names), SPARE)
         if lack:
-            on = " and ".join(names[unit] for unit in lack[2])
+            private = any(not self.shown_now(one) for one in self.servers.values() if one.get("unit") in lack[2])
+            on = "another server" if private else " and ".join(names[unit] for unit in lack[2])
             raise Problem(f"there isn't enough memory for {server['name']} right now. it may use {lack[0] / 2 ** 30:.1f} gb, and {lack[1] / 2 ** 30:.1f} gb is left while {on} is on. "
-                          "turn something off first, or give a game less memory.", room=self.memory_room(), instead=self.in_the_way(server, lack))
+                          "turn something off first, or give a game less memory.", **({} if private else {"room": self.memory_room(), "instead": self.in_the_way(server, lack)}))
 
     def in_the_way(self, server, lack):
         """Which servers have to be off for this one, as few as it takes, and who is playing on them."""
@@ -3326,7 +3668,7 @@ class Panel:
         """Turn the other servers off the way the stop button does, with its countdown if someone is on, and then start this one."""
         if not isinstance(others, list) or not others or len(others) > 20 or any(not isinstance(one, str) or one == server["id"] or not self.servers.get(one, {}).get("unit") for one in others):
             raise Problem("bad request", 400)
-        others = [self.servers[one] for one in others]
+        others = [self.server(one) for one in others]
         for other in others:
             self.need_quiet(other)
             if self.backing_up(other):
@@ -3335,7 +3677,7 @@ class Panel:
 
     def run_instead(self, server, job, others):
         self.plan(server, job, "other", "starting")
-        job["steps"][0]["label"] = "turn off " + " and ".join(other["name"] for other in others)
+        job["steps"][0]["label"] = "turn off " + " and ".join(self.called(other) for other in others)
         self.go(job, "other")
         for other in others:
             with self.action_lock:
@@ -3347,13 +3689,13 @@ class Panel:
                 else:
                     self.notice(other, "stop")
                     unit_action("stop", other["unit"])
-            note(other, f"stopped, to make room for {server['name']}")
+            note(other, f"stopped, to make room for {self.called(server)}")
         end = time.time() + 300
         while waiting := [other for other in others if unit_info(other["unit"]).get("ActiveState") in ("active", "activating", "reloading", "deactivating")]:
             if stays := next((other for other in waiting if (self.jobs.get(other["id"]) or {}).get("cancelled") or (self.jobs.get(other["id"]) or {}).get("step") == "failed"), None):
-                raise CalledOff(f"{stays['name']} stays on, so {server['name']} didn't start.")
+                raise CalledOff(f"{self.called(stays)} stays on, so {server['name']} didn't start.")
             if time.time() > end:
-                raise Problem(f"{waiting[0]['name']} didn't turn off, so {server['name']} didn't start.")
+                raise Problem(f"{self.called(waiting[0])} didn't turn off, so {server['name']} didn't start.")
             time.sleep(server.get("poll_seconds", 2))
         with self.action_lock:
             self.need_room(server)
@@ -3671,9 +4013,10 @@ class Panel:
         if "notice" not in games.of(server).can or not text:
             return
         try:
-            with open(NOTICE_FILE + ".new", "w") as f:
+            path = notice_file(server)
+            with open(path + ".new", "w") as f:
                 f.write(text.replace("{}", server["name"], 1) + "\n")
-            os.replace(NOTICE_FILE + ".new", NOTICE_FILE)
+            os.replace(path + ".new", path)
         except OSError as error:
             print(f"notice: {error}", file=sys.stderr, flush=True)
 
@@ -3697,7 +4040,7 @@ class Panel:
             self.announce(server, f"Never mind, {server['name']} stays online.")
             raise CalledOff("the server stayed online, and players were told.")
         try:
-            with open(os.path.join(os.path.dirname(NOTICE_FILE), "warned"), "w"):  # so mc-save.sh doesn't count down again
+            with open(notice_file(server, "warned"), "w"):  # so mc-save.sh doesn't count down again
                 pass
         except OSError as error:
             print(f"warned: {error}", file=sys.stderr, flush=True)
@@ -4238,9 +4581,26 @@ def last_copies(server):
     return list(found.values())
 
 
-def adopt_command():
+def in_trash():
+    """The servers in the trash, as trash.py left them there, and the ids of the ones that are gone for good."""
+    try:
+        with open(TRASH_LIST) as f:
+            said = json.load(f)
+        return [one for one in said["trash"] if ANOTHER.fullmatch(str(one["id"]))], [str(ident) for ident in said["gone"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], []
+
+
+def draft(ident):
+    """Another server that isn't built yet. classypanel-build@.service makes it, or Zomboid's, and puts it in servers.json."""
+    game, number = ANOTHER.fullmatch(ident).groups()
+    return {"id": ident, "tab": f"{game} {number}", "name": f"{game} {number}", "unit": None, "players": game, "draft": True,
+            "build_unit": f"classypanel-build{'-zomboid' if game == 'zomboid' else ''}@{ident}.service"}
+
+
+def adopt_command(server):
     """The line that brings in a server this computer already has. Only root can, so the page shows it to paste."""
-    return f"sudo bash {shlex.quote(source_folder() + '/deploy/minecraft/new-minecraft.sh')} --adopt /path/to/your/server"
+    return f"sudo bash {shlex.quote(source_folder() + '/deploy/minecraft/new-minecraft.sh')}{' --id ' + server['id'] if server.get('draft') else ''} --adopt /path/to/your/server"
 
 
 def source_folder():
@@ -4325,7 +4685,9 @@ def load_sessions():
 
 
 TWO_STEP_FILE = "two-step.json"  # for each account that has it on, the authenticator secret and the last code used
-OWNER_KEY = "owner"  # the owner's entry in it. Helpers' ids are hex, so they can't clash
+PASSKEY_FILE = "passkeys.json"  # the owner's passkeys. Those of helpers are in helpers.json
+MAX_PASSKEYS = 20
+OWNER_KEY = "owner"  # the owner's entry in both. Helpers' ids are hex, so they can't clash
 
 
 def totp(secret, step):
@@ -4342,6 +4704,18 @@ def code_step(secret, code, last):
     if not re.fullmatch(r"[0-9]{6}", code):
         return None
     return next((step for step in (now - 1, now, now + 1) if step > last and hmac.compare_digest(totp(secret, step), code)), None)
+
+
+def passkeys_off():
+    """For a lost phone: sudo python3 /opt/classypanel/panel.py passkeys-off. Removes every passkey of the owner."""
+    folder = os.environ.get("STATE_DIRECTORY") or "/var/lib/classypanel-sessions"
+    try:
+        with open(os.path.join(folder, PASSKEY_FILE), "r+") as f:  # the same file, so it keeps its owner
+            f.truncate(0)
+            f.write("{}")
+    except FileNotFoundError:
+        return print("The owner has no passkeys.")
+    print("The owner's passkeys are removed. Sign in with the password, then add a new one in settings.")
 
 
 def two_step_off():
@@ -4521,7 +4895,7 @@ class Handler(BaseHTTPRequestHandler):
         return ("Set-Cookie", f"{self.COOKIES[which]}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
 
     def guarded(self, work):
-        WHO.name, WHO.app = None, ""  # each request starts as nobody
+        WHO.name, WHO.me, WHO.app = None, None, ""  # each request starts as nobody
         try:
             app = self.headers.get(APP_HEADER)  # another website can't send this one: its browser asks first, and gets no yes
             if app is not None:
@@ -4567,6 +4941,7 @@ class Handler(BaseHTTPRequestHandler):
         me = self.panel.me(self.token(), self.door)
         if not me:
             raise Problem("sign in first", 401)
+        WHO.me = me
         WHO.name = me["name"] if me["role"] != "owner" else None
         if owner and me["role"] != "owner":
             raise Problem(f"only the owner can do that. a {me['role']} can't.", 403)
@@ -4595,7 +4970,8 @@ class Handler(BaseHTTPRequestHandler):
             same = tag in self.headers.get("If-None-Match", "")  # Cloudflare may put W/ in front
             return self.reply(304 if same else 200, b"" if same else data, kind, [("ETag", f'"{tag}"')], "private, no-cache", packed)
         if url.path == "/api/setup":  # before signing in, so the page knows which form to show
-            return self.reply(200, {"open": False, "door": True} if self.door else {"open": self.panel.setup_open()})
+            return self.reply(200, {"open": False, "door": True} if self.door else
+                              {"open": self.panel.setup_open(), "passkey": bool(self.panel.owner_passkeys(self.panel.passkey_place(self.headers["Host"])[0]))})
         if url.path == "/api/about":
             return self.reply(200, self.panel.about(self.need_session()))
         if url.path == "/api/alerts":
@@ -4733,6 +5109,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/passkey" and self.door:
             answer, token = self.panel.passkey(body, self.headers["Host"], WHO.app)
             return self.reply(200, answer, extra=self.cookies(token) if token else [])
+        if path == "/api/passkey" and (body.get("do") in ("start", "finish") or not self.panel.me(self.token())):
+            answer, token = self.panel.owner_passkey(body, self.headers["Host"], WHO.app)
+            return self.reply(200, answer, extra=self.cookies(token) if token else [])
         if path == "/api/pair":
             token = self.panel.pair(str(body.get("code", ""))[:100])
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
@@ -4752,6 +5131,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/password" and not self.door:
             token = self.panel.change_password(str(body.get("old", ""))[:1000], str(body.get("new", ""))[:1000])
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
+        if path == "/api/passkey":
+            return self.reply(200, self.panel.own_passkeys(body, self.headers["Host"], WHO.app))
         if path == "/api/door":
             return self.reply(200, self.panel.door(body))
         if path == "/api/helpers":
@@ -4839,6 +5220,8 @@ def main():
         return set_password()
     if sys.argv[1:] == ["two-step-off"]:
         return two_step_off()
+    if sys.argv[1:] == ["passkeys-off"]:
+        return passkeys_off()
     with open(CONFIG) as f:
         Handler.panel = Panel(json.load(f))
     if not password_file() and not os.path.exists(SETUP_FILE):

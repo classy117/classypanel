@@ -7,15 +7,16 @@
 # - At the scheduled times, while Zomboid is off and nothing changed since the last backup, it makes no new one.
 # - Every run is logged: journalctl -t pz-backup
 set -u
-BASE=${PZ_BASE:-/opt/zomboid}  # the tests point these elsewhere
+BASE=${PZ_BASE:-/opt/zomboid}  # another server's units and the tests point these elsewhere
+ID=${PZ_ID:-zomboid} TAG=pz-backup${PZ_TAG:-}
 RCON=${PZ_RCON:-/opt/classypanel/rcon.py}
 DIR=$BASE/backups
 KEEP=12
 export MCRCON_HOST=127.0.0.1 MCRCON_PORT=${PZ_RCON_PORT:-27015}
-MCRCON_PASS=$(cat "$BASE/rcon.pass") || { logger -t pz-backup "ERROR: cannot read rcon.pass"; exit 1; }
+MCRCON_PASS=$(cat "$BASE/rcon.pass") || { logger -t "$TAG" "ERROR: cannot read rcon.pass"; exit 1; }
 export MCRCON_PASS
 
-log()  { logger -t pz-backup "$*"; echo "$*"; }
+log()  { logger -t "$TAG" "$*"; echo "$*"; }
 rcon() { timeout 120 python3 -I "$RCON" "$@" >/dev/null 2>&1; }
 
 mkdir -p "$DIR"
@@ -23,9 +24,9 @@ exec 9>"$DIR/.lock"
 flock -n 9 || { log "ERROR: another backup or a restore is already running"; exit 1; }
 
 # Only the scheduled ones skip. "Back up now" always makes one.
-fired=$(date -d "$(systemctl show -P LastTriggerUSec zomboid-backup.timer 2>/dev/null)" +%s 2>/dev/null || echo 0)
+fired=$(date -d "$(systemctl show -P LastTriggerUSec "$ID-backup.timer" 2>/dev/null)" +%s 2>/dev/null || echo 0)
 newest=$(ls -1t "$DIR"/server-*.tar.gz.sha256 2>/dev/null | head -n 1)
-if [ $(( $(date +%s) - fired )) -lt 120 ] && ! systemctl is-active -q zomboid.service && [ -n "$newest" ] &&
+if [ $(( $(date +%s) - fired )) -lt 120 ] && ! systemctl is-active -q "$ID.service" && [ -n "$newest" ] &&
    [ -z "$(find "$BASE/data" -newer "$newest" -not -path "$BASE/data/Logs*" -print -quit)" ]; then
   log "Skipped: Zomboid was off, and nothing changed since the last backup"
   exit 0
@@ -36,7 +37,7 @@ tmp="$DIR/.incomplete-$name"
 trap 'rm -f "$tmp"' EXIT
 
 # If the server is running, tell everyone, and have it write everything to disk first.
-if systemctl is-active -q zomboid.service && rcon "servermsg \"The world is being backed up.\"" "save"; then
+if systemctl is-active -q "$ID.service" && rcon "servermsg \"The world is being backed up.\"" "save"; then
   sleep 5
 fi
 

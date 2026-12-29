@@ -112,15 +112,16 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   if it counts whole things, like players (`hourly`). Those are thin, with a bit more space than bar, and every bar and gap is a whole number of the
   screen's own pixels: anything else makes some look wider than others. Gray is what was, off-white is now: that goes for the
   peak in a graph too.
-- On the overview every number looks the same: its icon, its name and one thing to know above it, then the number and its picture, and what the
-  grays in the picture are under it. Each has a shape of its own, so you know which is which without reading: small lines for performance, a
+- There's clearly more space between the parts of a page than inside them: 40 pixels between the parts of the overview (28 under the cards on a phone), 20 between its cards
+  (12 on a phone), and less in a card. That's how you see what belongs together, so don't make them the same.
+- On the overview every number looks the same, one thing on a line: its icon and name, the number, its picture, and one thing to know. Each has a shape of its own, so you know which is which without reading: small lines for performance, a
   block for every gb of memory, a pill for every seat, and a strip for the disk (`marksOf`). They're in that order: what the game asks of the computer, then who's on. They all start and end at the same place (`evenBars`, `sizeUp`).
   Each has a card of its own, with the picture under the number, as wide as the card: four in one line on a computer, two by two on a phone. Four in one
-  line without cards ran into one another. On a phone there's no room next to the name, so the thing to know comes last, "running smoothly" is "smooth", and
-  a press on the card of players or disk shows who's on or what's in it, under the cards.
+  line without cards ran into one another. Who's on and what's in the disk are folded under the cards, with an arrow on the card of players and of the disk. So all four are as
+  tall, and none has an empty end. On a phone "running smoothly" is "smooth", and a press anywhere on those two cards unfolds them.
   When a value changes, the strip stays and only the marks between the old and the new value change, one after the other, in half a second: filling from the left,
   emptying from the right. Not when the page opens, for another server, or with reduced motion.
-  Say a thing once: what's free is next to the name, so not in the list as well. Who's online is folded under the arrow next to how many.
+  Say a thing once: what's free is on the card, so not in the list as well.
   The console has to stay on the first screen, so a new number has to fit there without pushing it down. Try it with nobody on, a full house,
   long names, the server off and a full disk.
 - "last 24 hours" switches performance, memory and players to that day at once, and "back to now" switches back. The disk has no day, so it doesn't move at all. The number at the left stays the one of now. A day has a small scale at its left (`scaleOf`): the top, the peak
@@ -129,7 +130,9 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   A picture only changes if there's a graph to show. On a new server the switch is dimmer for the first two hours, and pressing it moves nothing and says next
   to it how long it still takes. After that the graphs show the hours there are, over their whole width, and the switch says how many. Never an empty box.
 - Something long that you read from one end, like the console, the chat, the history and the patch notes, has a round glass arrow at the bottom, in the
-  middle (`.jump`). It goes to the newest line or the next version, and it's gone when there's nothing further.
+  middle (`.jump`). It goes to the newest line or the next version, and it's gone when there's nothing further. In the console, the chat and the history, what scrolls out
+  at the top fades, so no line is cut in half.
+- The history is short on the overview, so its search and filter come with the bigger one. One that's on stays.
 - Icons only where there's no room for words, next to a word in the phone's menu, or next to the names of the overview's numbers: simple and one color. An icon without a word has a label
   for screen readers.
 

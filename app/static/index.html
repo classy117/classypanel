@@ -117,13 +117,14 @@
   <header class="glass">
     <button id="logo" class="logo" type="button"><!-- mark.svg, with the "c" as one line, so it can grow. 218 of its 266 degrees are the "c" --><span class="turns" aria-hidden="true"><svg viewBox="10.7704 14.4715 42.4696 35.0585"><path class="arc" pathLength="266" d="M28.3 44.54A12.54 12.54 0 1 1 40.81 31.125"/></svg><svg class="stem" viewBox="2.0058 5.7069 59.9989 52.5878"><path d="M41.78 44.54h11.47"/></svg></span><span id="host">@NAME@</span></button>
     <nav id="tabs" aria-label="Servers"></nav>
-    <button id="rowOpen" class="plain round owner-only" type="button" aria-label="Manage servers" title="manage servers" aria-haspopup="dialog" aria-expanded="false" aria-controls="rowBox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 5.7h6.2"/><path d="M15.6 5.7h3.2"/><rect x="3.8" y="10" width="16.4" height="9.8" rx="2.8"/></svg></button>
+    <button id="rowOpen" class="plain round owner-only" type="button" aria-label="Manage servers" title="manage servers" aria-haspopup="dialog" aria-expanded="false" aria-controls="rowBox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <button id="logout" class="plain">sign out</button>
   </header>
   <div id="rowBox" class="menu glass" role="dialog" aria-label="Servers" tabindex="-1" hidden>
     <div id="serverList"></div>
     <span id="rowSays" role="status"></span>
-    <div id="rowMore"><div id="serverAdd" hidden></div><button id="serversSort" class="plain choice" type="button" hidden>sort by name</button></div>
+    <div id="rowMore"><button id="addOpen" class="plain choice" type="button" aria-expanded="false" aria-controls="serverAdd" hidden>add another server</button>
+      <div id="serverAdd" hidden><div id="addGames" role="group" aria-label="Which game"></div><div id="addBack"></div><button id="addEmpty" class="plain choice danger" type="button" hidden></button></div><button id="serversSort" class="plain choice" type="button" hidden>sort by name</button></div>
   </div>
   <p id="offline" class="notice glass" role="alert" hidden></p>
 
@@ -611,6 +612,7 @@
               <span class="pop"><select id="helperRole" aria-label="Role" aria-describedby="roleNote"><option value="moderator">moderator</option><option value="viewer">viewer</option></select></span>
               <button id="helperAdd" class="btn small" type="submit">invite</button>
             </form>
+            <div id="helperSees" class="sees" hidden></div>
             <p id="roleNote" class="small"></p>
             <div id="inviteBox" class="invite" hidden>
               <p id="inviteText" role="status"></p>
@@ -684,7 +686,7 @@
         <section id="passwordBox" class="part owner-only">
         <h3><button id="passwordChange" class="folder" type="button" aria-expanded="false" aria-controls="passwordForm"><span>your password<small>pick another one for this panel.</small></span></button></h3>
         <form id="passwordForm" class="two-step" hidden>
-          <p>every other device and everyone you gave access is signed out, and signs in again.</p>
+          <p>every other device and everyone you gave access is signed out, and signs in again.<span id="passwordKeys" hidden> your passkeys keep working, so first remove any you don't know.</span></p>
           <input id="passwordUser" type="text" autocomplete="username" value="owner" hidden>
           <div class="passes"><input id="passwordOld" type="password" aria-label="your password now" placeholder="your password now" autocomplete="current-password" maxlength="200" required>
             <input id="passwordNew" type="password" aria-label="new password" placeholder="new password, 10+ letters" autocomplete="new-password" minlength="10" maxlength="200" required>
@@ -692,6 +694,22 @@
           <div class="add"><button id="passwordSave" class="btn small solid" type="submit">change password</button><button id="passwordCancel" class="btn small" type="button">cancel</button></div>
           <p id="passwordError" class="bad" role="alert"></p>
         </form>
+      </section>
+        <section id="passkeyBox" class="part owner-only">
+        <h3><button id="passkeyShow" class="folder" type="button" aria-expanded="false" aria-controls="passkeyRest"><span>passkeys<small id="passkeySum">sign in with your face, fingerprint or pin.</small></span></button></h3>
+        <div id="passkeyRest" hidden>
+          <div id="passkeyList"></div>
+          <form id="passkeyForm" class="two-step">
+            <p id="passkeyText"></p>
+            <div id="passkeyNew">
+              <input type="text" autocomplete="username" value="owner" hidden>
+              <div class="passes"><input id="passkeyWord" type="password" aria-label="your password" placeholder="your password" autocomplete="current-password" maxlength="200" required></div>
+              <div class="add"><button id="passkeyAdd" class="btn small solid" type="submit">add a passkey</button><button id="passkeyCancel" class="btn small" type="button">cancel</button></div>
+            </div>
+            <div id="passkeyMore" class="add" hidden><button id="passkeyAnother" class="btn small" type="button">add another passkey</button></div>
+            <p id="passkeyError" class="bad" role="alert"></p>
+          </form>
+        </div>
       </section>
         <section id="twoStepBox" class="part">
         <h3><label class="folder plainly"><span>two-step sign-in<small id="twoStepSum">a code from an app as well.</small></span><input id="twoStepOn" type="checkbox" role="switch" class="switch-box" aria-label="two-step sign-in" aria-describedby="twoStepSum"></label></h3>
@@ -734,7 +752,7 @@
   <main id="missing" class="missing" hidden>
     <section id="choose" aria-labelledby="chooseTitle" hidden>
       <h1 id="chooseTitle" tabindex="-1">which game do you want?</h1>
-      <p>you can add the other one any time, with the icon at the top right.</p>
+      <p>you can add the other one any time, with the arrow at the top.</p>
       <div id="chooseFrom" class="actions"></div>
     </section>
     <div id="missingRest">
@@ -743,6 +761,8 @@
     <form id="buildForm" hidden>
       <div class="row"><h2>build it here</h2></div>
       <div class="glass box">
+      <label class="setting" id="buildNameRow" hidden><span><span>name</span><small id="buildNameNote"></small></span>
+        <input id="buildName" class="short" autocomplete="off" spellcheck="false" maxlength="24"></label>
       <label class="setting picks" data-build="minecraft"><span><span>kind of server</span><small id="buildKindNote"></small></span>
         <span class="pop"><select id="buildKind" aria-label="Kind of server" aria-describedby="buildKindNote">
           <option value="modded" selected>fabric, for mods</option><option value="neoforge">neoforge, for mods</option><option value="paper">paper, for plugins</option><option value="datapacks">vanilla</option></select></span></label>
@@ -789,6 +809,7 @@
   <div id="confirmBar" hidden></div>
   <p id="confirmText"></p>
   <div id="whyBox" hidden><label for="why">tell players why (optional)</label><div id="whys" class="actions"><button type="button" class="btn small" data-why="Updating server…" aria-pressed="false">update</button><button type="button" class="btn small" data-why="Configuring server files…" aria-pressed="false">settings</button><button type="button" class="btn small" data-why="Performing server maintenance…" aria-pressed="false">maintenance</button></div><input id="why" placeholder="or type your own" autocomplete="off" enterkeyhint="done" maxlength="100"></div>
+  <form id="sureBox" hidden><label for="sure"></label><input id="sure" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="40"></form>
   <div class="actions"><button id="confirmYes" class="btn solid"></button><button id="confirmLater" class="btn" hidden></button><button id="confirmNo" class="btn">cancel</button></div>
 </dialog>
 <!-- on a phone: which pc this is, and the menu with the others: see pcs.js -->

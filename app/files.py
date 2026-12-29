@@ -1613,7 +1613,7 @@ def handle(request, stream):
     if op == "memory":  # how much of its memory the game uses
         return heap.look(request.get("pid"))
     if op == "room":  # how much of the disk the worlds take
-        return {"worlds": sum(one["size"] for one in worlds())}
+        return {"worlds": sum(one["size"] for one in worlds()), **({"all": folder_size(BASE)} if request.get("all") else {})}  # "all" without the backups, which this can't read
     if op == "players":
         return players()
     if op == "crash":

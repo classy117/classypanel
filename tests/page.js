@@ -370,6 +370,16 @@ async function morePcs($) {
   asked.length = 0; doorSays = { ...door, unsafe: '9.0.0' }; await invite('sam', { do: 'add' }); assert.equal($('confirm').open, false, 'an urgent update goes first'); $('problem').hidden = true;
   drawDoor(door); doorSays = door; await invite('sam', { do: 'add' }); $('confirmLater').onclick(); await wait();
   assert.deepEqual([$('inviteCodeShown').textContent, asked.includes('on')], ['ABCD-EFGH-JKMN', false]);
+  // Which servers someone can see: only there with more than one, quick presses all count, and the last one stays on.
+  { const mo = (servers) => ({ helpers: [{ id: 'm', name: 'Mo', role: 'viewer', joined: 1, servers }], all: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'nights' }, { id: 'minecraft2', tab: 'sky' }] }), sent = [];
+    const pills = (box) => $(box).querySelectorAll('.sees .btn'), line = () => $('helperList').querySelector('small').textContent;
+    drawHelpers({ helpers: [{ id: 'm', name: 'Mo', role: 'viewer', joined: 1 }] }); assert.equal($('helperSees').hidden, true);
+    api = async (path, body) => { sent.push(body.servers.join()); return mo(body.servers); };
+    drawHelpers(mo(['minecraft', 'zomboid', 'minecraft2'])); assert.equal($('helperSees').hidden, false); assert.doesNotMatch(line(), /only for/);
+    seeing = 'm'; drawHelpers(mo(['minecraft', 'zomboid', 'minecraft2'])); pills('helperList')[0].onclick(); pills('helperList')[2].onclick(); assert.match(line(), /only for nights,/);
+    await seesSaved; assert.deepEqual([sent, pills('helperList').map((one) => one.getAttribute('aria-pressed'))], [['zomboid,minecraft2', 'zomboid'], ['false', 'true', 'false']]);
+    pills('helperList')[1].onclick(); assert.equal(sent.length, 2); assert.match($('toastText').textContent, /at least one/);
+    api = async (path, body) => { if (body.do === 'list') return mo(['zomboid']); throw new Error('no luck'); }; pills('helperList')[0].onclick(); await seesSaved; assert.match(line(), /only for nights,/); showProblem(''); seeing = ''; }
   clearTimeout(doorTimer); api = real; drawHelpers({ helpers: [] });
   }
 
@@ -519,7 +529,7 @@ async function morePcs($) {
 
   // The eye shows the password and hides it again, and sending the form always hides it.
   const eyes = document.querySelectorAll('.eye'), look = $('password').parentNode.querySelector('.eye');
-  assert.equal(eyes.length, document.querySelectorAll('.secret').length); assert.equal(eyes.length, 9);
+  assert.equal(eyes.length, document.querySelectorAll('.secret').length); assert.equal(eyes.length, 10);
   look.click(); assert.deepEqual([$('password').type, look.getAttribute('aria-pressed')], ['text', 'true']);
   look.click(); assert.equal($('password').type, 'password');
   look.click(); $('loginForm').fire('submit'); assert.deepEqual([$('password').type, look.getAttribute('aria-pressed')], ['password', 'false']); await settle();
@@ -571,17 +581,40 @@ async function morePcs($) {
   assert.deepEqual([dirty(), $('saveBar').hidden], [false, true]); leavePart();
   // The row at the top: the last one that's shown stays, a hidden one that's still on says so, and a name of your own.
   { const one = (id, more) => ({ id, tab: id, game: id, name: id + ' one', given: id, installed: true, hidden: false, on: true, ...more }), rows = () => $('serverList').querySelectorAll('small').map((line) => line.textContent), flips = () => $('serverList').querySelectorAll('.eye');
-    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { tab: 'nights', name: 'nights' })] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled), $('serversSort').hidden, $('serverAdd').hidden], [['minecraft one, on', 'zomboid, on'], [false, false], true, true]);
+    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { tab: 'nights', name: 'nights' })] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled), $('serversSort').hidden, $('addOpen').hidden], [['minecraft one, on', 'zomboid, on'], [false, false], true, true]);
     { const grips = $('serverList').querySelectorAll('.grip'), key = (at, name) => { let kept = false; grips[at].onkeydown({ key: name, preventDefault() { kept = true; } }); return kept; };
       assert.deepEqual([grips.map((grip) => [grip.hidden, grip.getAttribute('aria-label')]), key(0, 'ArrowUp'), key(0, 'Tab')], [[[false, 'Move minecraft, 1 of 2. use the arrow keys'], [false, 'Move nights, 2 of 2. use the arrow keys']], true, false]); assert.deepEqual(shelfIds(), ['minecraft', 'zomboid']); }
     flips()[1].onclick(); assert.deepEqual([$('confirm').open, rows()[1], flips()[1].getAttribute('aria-pressed')], [false, 'hidden, still on', 'false']);  // no question, and it's there at once
     shelf = { sorted: false, servers: [one('minecraft', { hidden: true }), one('zomboid')] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled)], [['hidden, still on', 'the only one, so it stays'], [false, true]]);
-    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { installed: false, hidden: true })] }; drawServers(); assert.deepEqual([rows().length, $('serverAdd').hidden, $('serverAdd').textContent], [1, false, 'add a zomboid server']);
+    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { installed: false, hidden: true })] }; drawServers(); assert.deepEqual([rows().length, $('addOpen').hidden, $('serverAdd').hidden, $('serverAdd').textContent], [1, false, true, 'zomboid']);
+    // One button for every game, which unfolds. While one is being added, there's nothing more to add.
+    shelf = { sorted: true, another: ['minecraft', 'zomboid'], servers: [one('minecraft'), one('zomboid')] }; drawServers(); $('addOpen').onclick(); assert.deepEqual([$('serverAdd').hidden, $('addOpen').getAttribute('aria-expanded'), $('addGames').children.map((game) => game.textContent)], [false, 'true', ['minecraft', 'zomboid']]);
+    shelf = { sorted: true, another: [], servers: [one('minecraft'), one('minecraft2', { installed: false, draft: true })] }; drawServers(); assert.deepEqual([rows()[1], $('addOpen').hidden, $('serverAdd').hidden], ['not set up yet', true, true]);
     // The x: not while it's on, one question that says what stays, and "add" brings it back.
     { const off = () => $('serverList').querySelectorAll('.away'); shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false })] }; drawServers();
       const real = arrange; arrange = async () => true; await off()[0].onclick(); arrange = real; assert.deepEqual([$('confirm').open, rows()[0]], [false, 'stop it first, then remove it']); stopFirst = ''; clearTimeout(stopFirstFor); drawServers();
       off()[1].onclick(); assert.deepEqual([$('confirm').open, $('confirmTitle').textContent], [true, 'remove zomboid from the list?']); assert.match($('confirmText').textContent, /files, worlds and backups all stay/); closeAsk();
-      shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false, removed: true })] }; drawServers(); assert.deepEqual([rows(), off().map((x) => x.disabled), $('serverAdd').textContent], [['the only one, so it stays'], [true], 'add zomboid back']); }
+      shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false, removed: true })] }; drawServers(); assert.deepEqual([rows(), off().map((x) => x.disabled), $('serverAdd').textContent], [['the only one, so it stays'], [true], 'put zomboid back']); }
+    // Deleting: only for the ones added in the panel, only with the name typed, and it can be put back until the trash is emptied.
+    { const real = arrange, sent = [], sure = (text) => { $('sure').value = text; $('sure').oninput(); return $('confirmYes').disabled; }; arrange = async (body) => { sent.push(body); return true; };
+      shelf = { sorted: true, servers: [one('minecraft', { on: false }), one('minecraft2', { on: false, tab: 'Sky  Block'.replace('  ', ' '), deletes: true, size: 2e9 })] }; drawServers();
+      const off = $('serverList').querySelectorAll('.away'); off[0].onclick(); assert.equal($('confirmLater').hidden, true); closeAsk();
+      off[1].onclick(); assert.equal($('confirmLater').textContent, 'delete it'); $('confirmLater').onclick(); $('confirm').onclose();  // a browser says it's closed after the next question is open
+      assert.deepEqual([$('confirmTitle').textContent, $('sureBox').hidden, $('confirmYes').disabled, sure('sky'), sure('')], ['delete Sky Block?', false, true, true, true]);
+      $('sureBox').onsubmit({ preventDefault() {} }); assert.deepEqual([$('confirm').open, sent, sure(' sky block ')], [true, [], false]);
+      $('confirmYes').onclick(); await new Promise((done) => setTimeout(done, 20)); assert.deepEqual(sent, [{ delete: 'minecraft2', name: 'Sky Block' }]);
+      ask('go?', 'yes', () => {}); assert.deepEqual([$('sureBox').hidden, $('confirmYes').disabled, $('sure').value], [true, false, '']); closeAsk();
+      shelf = { sorted: true, another: [], servers: [one('minecraft')], trash: [{ id: 'minecraft2', name: 'Sky Block', size: 2e9, deleted: Date.now() }] }; drawServers();
+      assert.deepEqual([$('addOpen').hidden, $('addEmpty').hidden], [false, false]); assert.match($('addBack').textContent, /^put Sky Block back/);
+      $('addEmpty').onclick(); assert.match($('confirmText').textContent, /deletes Sky Block for good, with its worlds/); closeAsk(); arrange = real; }
+    // The panel restarts on the way, so the page keeps asking until it's done. If it didn't work, it says why.
+    { const real = [arrange, api]; let left = 2; const one2 = one('minecraft2', { on: false }), end = (more) => ({ sorted: true, servers: [one('minecraft')], trash: [], ...more });
+      arrange = async () => { shelf = end({ servers: [one('minecraft'), one2], busy: { do: 'delete', id: 'minecraft2' } }); return true; };
+      const gone = () => !shelf.servers.some((now) => now.id === 'minecraft2');
+      api = async (path) => { if (path !== '/api/servers') return real[1](path); if (left-- > 1) throw new Error('restarting'); return end(); };
+      assert.equal(await trashed({ delete: 'minecraft2' }, 'delete-minecraft2', gone), true); assert.equal(rows().length, 1);
+      api = async (path) => (path === '/api/servers' ? end({ servers: [one('minecraft'), one2], trouble: { 'delete-minecraft2': 'it has a backup going' } }) : real[1](path));
+      assert.equal(await trashed({ delete: 'minecraft2' }, 'delete-minecraft2', gone), false); assert.match($('problem').textContent, /backup going/); showProblem(''); [arrange, api] = real; }
     // One left still has its tab. Without it, hiding one looked like hiding both.
     drawChoose({ id: 'minecraft', servers: [{ id: 'minecraft', tab: 'minecraft' }] }); assert.equal($('tabs').hidden, false);
     drawChoose({ id: 'zomboid', choose: 'again', servers: [{ id: 'zomboid', tab: 'zomboid' }] }); assert.deepEqual([$('choose').hidden, $('notThisGo').textContent], [true, 'choose another game']);
@@ -647,6 +680,13 @@ async function morePcs($) {
   $('editSave').click(); await new Promise((done) => setTimeout(done, 2600));
   assert.equal(properties.text, 'motd=hi\nmax-players=30\nwhite-list=true\nlevel-name=world\nmymod.speed=3\npvp-mod=1\n', 'only those lines');
   assert.deepEqual([asked.filter(([end]) => end === 'rule').map(([, r]) => r), dirty()], [[{ rule: 'keep_inventory', value: true }], false]);
+  // The owner's passkeys: which address each is for, what to do at the others, and no form where there can't be one.
+  { const one = { id: 'k1', host: 'a.ts.net', name: 'iphone', added: Date.now() };
+    drawPasskeys({ here: '', others: ['a.ts.net', 'b.example'], passkeys: [] });
+    assert.match($('passkeyText').textContent, /open the panel at a\.ts\.net or b\.example/); assert.equal($('passkeyNew').hidden && $('passkeyMore').hidden && $('passwordKeys').hidden, true);
+    drawPasskeys({ here: 'a.ts.net', others: ['b.example'], passkeys: [one] });
+    assert.match($('passkeyList').textContent, /iphone.*a\.ts\.net, where you are now/); assert.match($('passkeySum').textContent, /^one passkey/); assert.equal($('passwordKeys').hidden, false);
+    drawPasskeys({ here: 'a.ts.net', others: [], passkeys: [] }); }
   { $('passwordChange').click(); assert.equal($('passwordForm').hidden, false); $('passwordOld').value = 'the old one'; $('passwordNew').value = 'a new password'; $('passwordAgain').value = 'another one'; asked.length = 0; $('passwordForm').requestSubmit(); await settle();
     assert.deepEqual([asked.length, $('passwordError').textContent], [0, 'the two new passwords aren\'t the same.']); $('passwordAgain').value = 'a new password'; $('passwordForm').requestSubmit(); await until(() => $('passwordForm').hidden);
     assert.deepEqual([asked.find(([end]) => end === 'password')?.[1], $('passwordForm').hidden, $('passwordOld').value], [{ old: 'the old one', new: 'a new password' }, true, '']); }

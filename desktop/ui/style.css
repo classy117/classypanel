@@ -35,22 +35,58 @@ p,h1{margin:0}
 
 /* the list of panels. the page is exactly as big as the menu, so what's outside its corners is black. that's why they're small */
 .menu{padding:8px;border:1px solid rgb(255 255 255/.2);border-radius:14px;background:#222221;box-shadow:inset 0 1px 0 rgb(255 255 255/.2)}
-#list{max-height:400px;overflow-y:auto}
-.one{display:flex;align-items:center;border-radius:8px}
+#list{position:relative;max-height:400px;overflow-y:auto}
+.one{position:relative;display:flex;align-items:center;min-height:52px;border-radius:8px;transition:background-color .2s,box-shadow .2s,z-index 0s .24s}
 .one:hover,.one.on,.menu>button:hover{background:rgb(255 255 255/.1)}
-.one>button:first-child{flex:1;min-height:52px;padding:6px 14px;border:0;border-radius:8px;background:none;text-align:left;line-height:1.3}
+.sorting .one:hover:not(.on){background:none}
+/* the same as the servers in the panel's own menu: dots to drag it by, and a pencil next to the name */
+.one button{border:0;background:none}
+.one .grip{display:grid;place-items:center;flex:none;width:30px;height:44px;padding:0;color:#8e8d88;cursor:grab;touch-action:none;transition:color .15s}
+.one svg{display:block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.grip svg{width:20px;height:20px;stroke-width:2.8}
+.one :is(.grip,.pencil):is(:hover,:focus-visible),.lifted .grip{color:var(--ink)}
+.who{position:relative;flex:1;padding:6px 0 6px 2px;line-height:1.3}
+.one .grip[hidden]+.who{padding-left:14px}
+.who .go{position:absolute;inset:0;width:100%;border-radius:8px}
+.who>:not(.go){position:relative;pointer-events:none}
+.who span{display:flex;align-items:center;gap:2px}
+.who .pencil{flex:none;padding:4px 6px;border-radius:6px;color:#8e8d88;pointer-events:auto;transition:color .15s}
+.pencil svg{width:14px;height:14px;stroke-width:1.8}
+.sorting .one{transition:transform .2s cubic-bezier(.2,.8,.3,1)}
+.one.lifted{z-index:1;background:#4a4a48;box-shadow:inset 0 1px 0 rgb(255 255 255/.16),0 8px 22px rgb(0 0 0/.4);transition:none}
+.lifted,.lifted *{cursor:grabbing}
+.renaming>:not(form){display:none!important}
+.one form{flex:1;display:flex;gap:8px;padding:4px 6px}
+.one input{flex:1;height:40px;padding:0 14px;border:1px solid rgb(255 255 255/.2);border-radius:20px;background:rgb(0 0 0/.4);user-select:text;text-transform:none}
+.one form button{flex:none;height:40px;padding:0 16px;border:1px solid rgb(255 255 255/.16);border-radius:999px;background:rgb(255 255 255/.09)}
+.one form button:hover{background:rgb(255 255 255/.14)}
+#says{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .one b,.one small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .one b{font-weight:450}
 .one small{color:var(--dim);font-size:13px}
+/* the light of a pc: it answers, it's coming, or it's away */
+.lamp{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;vertical-align:1px;transition:background-color .3s}
+.lamp.on{background:#30a46c}
+.lamp.wait{background:#ff8a2a;animation:breathe 1.6s ease-in-out infinite}
+.lamp.away{background:#e5484d}
+.lamp.login{border:1.5px solid var(--dim)}
+.who .says{display:inline;color:var(--soft)}
+.who .says:not(:empty){margin-right:9px}
+@keyframes breathe{50%{opacity:.4}}
+@media(prefers-reduced-motion:reduce){.lamp{transition:none;animation:none!important}}
 .one .off{flex:none;min-width:36px;height:36px;margin-right:8px;padding:0 10px;border:1px solid transparent;border-radius:999px;background:none;color:var(--dim);font-size:14px;opacity:0}
 .one:is(:hover,:focus-within) .off,.one .off.sure{opacity:1}
-.one .off svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.one .off svg{width:14px;height:14px;stroke-width:2}
 .one .off:hover{background:rgb(255 255 255/.12);color:var(--ink)}
 .one .off.sure{border-color:rgb(229 72 77/.5);background:rgb(229 72 77/.16);color:#ffa5a7}
 .one .off.sure:hover{border-color:#dd5257;background:#cd2b31;color:#fff}
 .menu hr{height:1px;margin:6px 14px;border:0;background:rgb(255 255 255/.12)}
 .menu>button{width:100%;min-height:46px;padding:0 14px;border:0;border-radius:8px;background:none;text-align:left}
-#version{padding:4px 14px 8px;color:var(--dim);font-size:13px}
+/* the version, and across from it "sign out" of the pc that's showing */
+.end{display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:0 4px 0 14px}
+#version{position:relative;top:1px;color:var(--dim);font-size:13px}  /* on one line with "sign out", which is a bit bigger */
+#out{height:36px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--soft);font-size:14px}
+#out:hover{background:rgb(255 255 255/.12);color:var(--ink)}
 .menu :focus-visible{outline-offset:-2px}
 
 /* the first page */
@@ -81,4 +117,4 @@ p,h1{margin:0}
 #opening .mark{width:96px;height:79px}
 #opening p{position:absolute;bottom:64px;color:var(--dim);visibility:hidden;animation:late 0s 1.5s forwards}
 @keyframes late{to{visibility:visible}}
-@media(prefers-reduced-motion:reduce){#name svg{transition:none}}
+@media(prefers-reduced-motion:reduce){#name svg,.one,.sorting .one{transition:none}}

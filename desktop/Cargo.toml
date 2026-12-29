@@ -1,6 +1,6 @@
 [package]
 name = "classypanel"
-version = "2.4.0"
+version = "2.5.0"
 description = "classypanel"
 authors = ["classy117"]
 license = "AGPL-3.0-only"

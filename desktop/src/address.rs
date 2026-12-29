@@ -80,6 +80,24 @@ pub fn ask(panel: &str) -> Result<Option<String>, String> {
     Ok(name(&page))
 }
 
+/// If a panel answers, for the light next to it in the menu. "wait" is when only what's in front of it does, like while it restarts.
+/// A cloudflare login answers also when the panel is off, so without the cookies of someone who's signed in there's no telling.
+pub fn light(panel: &str, cookies: &str) -> &'static str {
+    let mut asked = agent().get(format!("{panel}/"));
+    if !cookies.is_empty() {
+        asked = asked.header("Cookie", cookies);
+    }
+    match asked.config().timeout_global(Some(Duration::from_secs(5))).build().call() {
+        Ok(answer) if matches!(answer.status().as_u16(), 502..=504) => "wait",
+        Ok(answer) if answer.status().is_server_error() => "off",
+        Ok(answer) => {
+            let to = answer.headers().get("location").and_then(|to| to.to_str().ok()).and_then(|to| Url::parse(to).ok());
+            if to.is_some_and(|to| to.host_str().is_some_and(|to| to.ends_with(CLOUDFLARE))) { "login" } else { "on" }
+        }
+        Err(_) => "off",
+    }
+}
+
 /// What a panel is called until it says so itself: the first part of its address.
 pub fn short(panel: &str) -> String {
     panel.split("://").last().unwrap_or(panel).split(['.', ':']).next().unwrap_or(panel).to_string()

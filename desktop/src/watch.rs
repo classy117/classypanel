@@ -120,14 +120,17 @@ fn seconds() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
+/// The cookies of whoever is signed in on the panel's page here.
+pub fn cookies(app: &AppHandle, panel: &str) -> Option<String> {
+    let cookies = app.get_webview("bar")?.cookies_for_url(Url::parse(panel).ok()?).ok()?;
+    let cookies: Vec<String> = cookies.iter().map(|cookie| format!("{}={}", cookie.name(), cookie.value())).collect();
+    (!cookies.is_empty()).then(|| cookies.join("; "))
+}
+
 /// Asks as whoever is signed in on the panel's page here.
 fn ask(app: &AppHandle, panel: &str) -> Option<Vec<Alert>> {
-    let cookies = app.get_webview("bar")?.cookies_for_url(Url::parse(panel).ok()?).ok()?;
-    if cookies.is_empty() {
-        return None;
-    }
-    let cookies: Vec<String> = cookies.iter().map(|cookie| format!("{}={}", cookie.name(), cookie.value())).collect();
-    let mut answer = address::agent().get(format!("{panel}/api/alerts")).header("Cookie", cookies.join("; ")).call().ok()?;
+    let cookies = cookies(app, panel)?;
+    let mut answer = address::agent().get(format!("{panel}/api/alerts")).header("Cookie", cookies).call().ok()?;
     if answer.status() != 200 {
         return None;
     }
@@ -142,7 +145,7 @@ pub fn test(app: &AppHandle, panel: &str) {
         return;
     }
     let Some(panel) = app.state::<App>().0.lock().unwrap().kept.panels.iter().find(|kept| kept.url == panel).cloned() else { return };
-    let text = format!("Nothing is wrong. When something is, {} tells you like this.", panel.name);
+    let text = format!("Nothing is wrong. When something is, {} tells you like this.", panel.shown());
     show(app, &panel, &Alert { id: "test".into(), title: "It works".into(), text, open: String::new(), server: String::new() }, false);
 }
 
@@ -166,7 +169,7 @@ fn show(app: &AppHandle, panel: &Panel, alert: &Alert, several: bool) {
         let short: String = text.chars().filter(|c| !c.is_control()).take(300).collect();
         short.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
     };
-    let whose = if several { format!("<text placement=\"attribution\">{}</text>", text(&panel.name)) } else { String::new() };
+    let whose = if several { format!("<text placement=\"attribution\">{}</text>", text(panel.shown())) } else { String::new() };
     let toast = format!("<toast activationType=\"protocol\" launch=\"{}\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{whose}</binding></visual></toast>",
         text(&address::link(&panel.url, &alert.part())), text(&alert.title), text(&alert.text));
     let shown = (|| {

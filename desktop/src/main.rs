@@ -22,6 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
 const BAR: f64 = 32.0;  // Microsoft's own height for a title bar
+const MENU: f64 = 380.0;  // how wide the list of panels is
 const BLACK: Color = Color(0, 0, 0, 255);
 const DEMO: &str = "http://demo.localhost";  // see demo.rs
 const PAGE: &str = "https://classy117.github.io/classypanel/";
@@ -34,6 +35,15 @@ struct Panel {
     /// no notifications from this one on this pc
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     quiet: bool,
+    /// what it's called in this app only, if someone picked a name in the menu. "name" is what the panel calls itself
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    called: Option<String>,
+}
+
+impl Panel {
+    fn shown(&self) -> &str {
+        self.called.as_deref().unwrap_or(&self.name)
+    }
 }
 
 /// What's kept on this pc: which panels there are, and the one that was open. Signing in is up to each panel's own page.
@@ -66,6 +76,14 @@ struct Now {
     menu_open: bool,
     menu_height: f64,
     menu_closed: Option<Instant>,
+    /// when the menu showed, and nothing until then
+    menu_shown: Option<Instant>,
+    /// someone is signed in to the panel that's showing, so the menu can sign them out
+    signed_in: bool,
+    /// goes up every time the menu opens, so that whoever keeps the lights of an earlier one stops
+    menu_turn: u64,
+    /// the light of each panel in the menu, and when it was seen
+    lights: HashMap<String, (&'static str, Instant)>,
     /// a version of the app that's newer than this one
     newer: Option<String>,
     /// panels that have a page already
@@ -130,7 +148,7 @@ fn arrange(app: &AppHandle) {
     for page in window.webviews() {
         let (x, y, w, h) = match page.label() {
             "bar" => (0, 0, size.width, bar),
-            "menu" if menu_open => (px(34.0), bar + px(6.0), px(300.0).min(size.width.saturating_sub(px(42.0))), px(menu_height.max(1.0))),
+            "menu" if menu_open => (px(34.0), bar + px(6.0), px(MENU).min(size.width.saturating_sub(px(42.0))), px(menu_height.max(1.0))),
             name if name == showing => (0, bar, size.width, size.height.saturating_sub(bar)),
             _ => continue,
         };
@@ -189,7 +207,7 @@ fn need_menu(app: &AppHandle) -> tauri::Result<()> {
         if let Some(window) = app.get_window("main") {
             // its real width before it measures its height, or every word gets a line of its own
             let scale = window.scale_factor().unwrap_or(1.0);
-            let _ = menu.set_size(PhysicalSize::new((300.0 * scale).round() as u32, (100.0 * scale).round() as u32));
+            let _ = menu.set_size(PhysicalSize::new((MENU * scale).round() as u32, (100.0 * scale).round() as u32));
             edges(&window);
         }
     }
@@ -284,7 +302,7 @@ fn open(app: &AppHandle, to: address::Address, turn: u64) -> Result<(), String> 
         now.kept.last = Some(to.panel.clone());
         match now.kept.panels.iter_mut().find(|panel| panel.url == to.panel) {
             Some(panel) => panel.name = name.unwrap_or_else(|| panel.name.clone()),
-            None => now.kept.panels.push(Panel { name: name.unwrap_or_else(|| address::short(&to.panel)), url: to.panel, quiet: false }),
+            None => now.kept.panels.push(Panel { name: name.unwrap_or_else(|| address::short(&to.panel)), url: to.panel, quiet: false, called: None }),
         }
         keep(app, &now.kept);
         now.kept.stays()
@@ -323,7 +341,7 @@ fn about_notifications(app: &AppHandle, panel: &str) -> Option<String> {
         let now = state.0.lock().unwrap();
         (!now.kept.panels.iter().find(|kept| kept.url == panel)?.quiet, now.kept.watch)
     };
-    let said = serde_json::json!({"notifications": notifications, "closed": closed, "starts": true, "allowed": watch::allowed(app)});
+    let said = serde_json::json!({"notifications": notifications, "closed": closed, "starts": true, "signs_out": true, "allowed": watch::allowed(app)});
     Some(format!("if (location.origin === {}) {{ window.classypanelApp = {said}; dispatchEvent(new Event('classypanel-app')); }}", serde_json::to_string(panel).ok()?))
 }
 
@@ -537,13 +555,24 @@ fn by_the_clock(app: &AppHandle, on: bool) -> tauri::Result<()> {
 // What the app's own pages can ask for. They're async, because a page can't be made on the thread that draws the window.
 
 #[derive(Serialize)]
+struct Listed {
+    name: String,
+    /// what the panel calls itself
+    given: String,
+    url: String,
+    /// "on", "wait", "off" or "login", and nothing for the demo
+    light: &'static str,
+}
+
+#[derive(Serialize)]
 struct Bar {
     name: String,
     big: bool,
     focused: bool,
     menu: bool,
     open: Option<String>,
-    panels: Vec<Panel>,
+    signed_in: bool,
+    panels: Vec<Listed>,
     newer: Option<String>,
     loading: Option<String>,
     version: &'static str,
@@ -556,12 +585,13 @@ async fn bar(window: Window, state: State<'_, App>) -> Result<Bar, String> {
     let now = state.0.lock().unwrap();
     let open = now.kept.panels.iter().find(|panel| label(&panel.url) == now.showing);
     Ok(Bar {
-        name: open.map_or("classypanel".into(), |panel| panel.name.clone()),
+        name: open.map_or("classypanel".into(), |panel| panel.shown().to_string()),
         big,
         focused,
         menu: now.menu_open,
         open: open.map(|panel| panel.url.clone()),
-        panels: now.kept.panels.clone(),
+        signed_in: now.signed_in,
+        panels: now.kept.panels.iter().map(|panel| Listed { name: panel.shown().into(), given: panel.name.clone(), url: panel.url.clone(), light: if panel.url == DEMO { "" } else { now.lights.get(&panel.url).map_or("wait", |light| light.0) } }).collect(),
         newer: now.newer.clone(),
         loading: now.loading.clone(),
         version: env!("CARGO_PKG_VERSION"),
@@ -585,8 +615,21 @@ async fn stop_downloads(app: AppHandle) {
 }
 
 #[tauri::command]
-async fn menu(app: AppHandle, open: bool) {
+async fn menu(app: AppHandle, open: bool, lost: Option<bool>) {
     if !open {
+        // The press that opens the menu also gives the bar the focus, and windows can be late with that: then it takes it from the
+        // menu again, and the menu went away as soon as it was there. So right after it opened, it takes the focus back instead.
+        let early = {
+            let state = app.state::<App>();
+            let now = state.0.lock().unwrap();
+            now.menu_open && now.menu_shown.is_none_or(|at| at.elapsed() < Duration::from_millis(500))
+        };
+        if lost == Some(true) && early {
+            if let Some(menu) = app.get_webview("menu") {
+                let _ = menu.set_focus();
+            }
+            return;
+        }
         return close_menu(&app);
     }
     {
@@ -596,8 +639,10 @@ async fn menu(app: AppHandle, open: bool) {
         if now.menu_open || now.menu_closed.is_some_and(|at| at.elapsed() < Duration::from_millis(300)) {
             return;
         }
-        now.menu_open = true;
+        (now.menu_open, now.menu_shown, now.signed_in) = (true, None, false);
     }
+    look_signed_in(&app);
+    keep_lights(&app);
     if app.get_webview("menu").is_some() {
         tell(&app, "menu");
     } else if need_menu(&app).is_err() {  // a new one draws itself
@@ -606,10 +651,98 @@ async fn menu(app: AppHandle, open: bool) {
     tell(&app, "bar");
 }
 
+/// Asks every panel on the list if it's there, again and again while the menu is open. Each has a thread of its own, so one that's off
+/// doesn't hold up the others.
+fn keep_lights(app: &AppHandle) {
+    let (turn, urls) = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        now.menu_turn += 1;
+        now.lights.retain(|_, light| light.1.elapsed() < Duration::from_secs(60));  // what was true an hour ago says nothing
+        (now.menu_turn, now.kept.panels.iter().map(|panel| panel.url.clone()).filter(|url| url != DEMO).collect::<Vec<_>>())
+    };
+    for url in urls {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let (mut missed, mut waiting) = (0, None::<Instant>);
+            loop {
+                let asked = Instant::now();
+                let mut light = address::light(&url, &watch::cookies(&app, &url).unwrap_or_default());
+                // one missed answer is a hiccup, unless nothing came for all of five seconds. a restart is over in two minutes
+                missed = if light != "off" { 0 } else if asked.elapsed() > Duration::from_secs(4) { 2 } else { missed + 1 };
+                if light == "wait" && waiting.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(120) {
+                    light = "off";
+                } else if light == "off" && missed == 1 {
+                    light = "wait";
+                } else if light != "wait" {
+                    waiting = None;
+                }
+                let news = {
+                    let state = app.state::<App>();
+                    let mut now = state.0.lock().unwrap();
+                    if !now.menu_open || now.menu_turn != turn || !now.kept.panels.iter().any(|panel| panel.url == url) {
+                        return;
+                    }
+                    // one that was off already stays red while it's asked again
+                    if missed == 1 && now.lights.get(&url).is_some_and(|was| was.0 == "off") {
+                        light = "off";
+                    }
+                    now.lights.insert(url.clone(), (light, Instant::now())).is_none_or(|was| was.0 != light)
+                };
+                if news {
+                    tell(&app, "menu");
+                }
+                std::thread::sleep(Duration::from_secs(if light == "wait" { 1 } else { 4 }));
+            }
+        });
+    }
+}
+
+/// The panel that's showing, if its page is the panel's own and not a login in front of it. There's nobody to sign out of the demo.
+fn showing_panel(app: &AppHandle) -> Option<(String, Webview)> {
+    let url = {
+        let state = app.state::<App>();
+        let now = state.0.lock().unwrap();
+        now.kept.panels.iter().find(|panel| panel.url != DEMO && label(&panel.url) == now.showing)?.url.clone()
+    };
+    let page = app.get_webview(&label(&url))?;
+    let own = page.url().is_ok_and(|at| at.origin().ascii_serialization() == url);
+    own.then_some((url, page))
+}
+
+/// Asks the panel's page if someone is signed in. The menu doesn't wait for it: a page that's stuck never answers.
+fn look_signed_in(app: &AppHandle) {
+    let Some((url, page)) = showing_panel(app) else { return };
+    let app = app.clone();
+    let _ = page.eval_with_callback("Boolean(document.getElementById('logout') && !(document.getElementById('panel') || { hidden: true }).hidden)", move |said| {
+        if said != "true" {
+            return;
+        }
+        {
+            let state = app.state::<App>();
+            let mut now = state.0.lock().unwrap();
+            if !now.menu_open || now.showing != label(&url) {
+                return;
+            }
+            now.signed_in = true;
+        }
+        tell(&app, "menu");
+    });
+}
+
+/// Signs out of the panel that's showing, the way its own button does. "url" is the one the menu was drawn for.
+#[tauri::command]
+async fn sign_out(app: AppHandle, url: String) {
+    close_menu(&app);
+    if let Some((_, page)) = showing_panel(&app).filter(|(showing, _)| showing == &url) {
+        let _ = page.eval("document.getElementById('logout').click()");
+    }
+}
+
 /// The menu says how tall it is once it's drawn. Only then does it show, so it never jumps.
 #[tauri::command]
 async fn menu_size(app: AppHandle, height: f64) {
-    let open = { let state = app.state::<App>(); let mut now = state.0.lock().unwrap(); now.menu_height = height.clamp(40.0, 520.0); now.menu_open };
+    let open = { let state = app.state::<App>(); let mut now = state.0.lock().unwrap(); now.menu_height = height.clamp(40.0, 520.0); if now.menu_open { now.menu_shown.get_or_insert_with(Instant::now); } now.menu_open };
     if let (true, Some(menu)) = (open, app.get_webview("menu")) {
         arrange(&app);
         let _ = menu.show();
@@ -628,6 +761,32 @@ async fn add(app: AppHandle) {
     close_menu(&app);
     new_turn(&app);
     first_page(&app, None);
+}
+
+/// What a panel is called in this app. Nothing changes on the panel itself, and an empty name gives it its own again.
+#[tauri::command]
+async fn rename(app: AppHandle, url: String, name: String) {
+    {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        let Some(panel) = now.kept.panels.iter_mut().find(|panel| panel.url == url) else { return };
+        panel.called = address::tidy(&name).filter(|called| *called != panel.name);
+        keep(&app, &now.kept);
+    }
+    tell(&app, "menu");
+    tell(&app, "bar");
+}
+
+/// The order of the list. A panel that isn't named here goes to the end.
+#[tauri::command]
+async fn order(app: AppHandle, urls: Vec<String>) {
+    {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        now.kept.panels.sort_by_key(|panel| urls.iter().position(|url| *url == panel.url).unwrap_or(usize::MAX));
+        keep(&app, &now.kept);
+    }
+    tell(&app, "menu");
 }
 
 /// Forgets a panel, and signs this pc out of it.
@@ -674,6 +833,8 @@ struct First {
     away: Option<Away>,
     /// there's a panel to go back to
     back: bool,
+    /// there's a pc on the list, so this is about another one
+    more: bool,
     /// the demo is on the list already
     demo: bool,
 }
@@ -690,9 +851,9 @@ async fn first(state: State<'_, App>) -> Result<First, String> {
     let now = state.0.lock().unwrap();
     let away = now.away.as_ref().and_then(|(url, why)| {
         let panel = now.kept.panels.iter().find(|panel| &panel.url == url)?;
-        Some(Away { name: panel.name.clone(), url: url.clone(), why: why.clone() })
+        Some(Away { name: panel.shown().to_string(), url: url.clone(), why: why.clone() })
     });
-    Ok(First { opening: now.opening.as_ref().map(|panel| panel.name.clone()), away, back: now.kept.last.is_some(), demo: now.kept.panels.iter().any(|panel| panel.url == DEMO) })
+    Ok(First { opening: now.opening.as_ref().map(|panel| panel.shown().to_string()), away, back: now.kept.last.is_some(), more: now.kept.panels.iter().any(|panel| panel.url != DEMO), demo: now.kept.panels.iter().any(|panel| panel.url == DEMO) })
 }
 
 #[tauri::command]
@@ -801,7 +962,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
         .register_uri_scheme_protocol("demo", |_, request| demo::answer(request))
-        .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, stop_downloads, choose, add, remove, first, connect, back, help, demo, update])
+        .invoke_handler(tauri::generate_handler![bar, window, menu, menu_size, stop_downloads, choose, add, rename, order, remove, sign_out, first, connect, back, help, demo, update])
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("panels.json");
             let kept = kept(file);

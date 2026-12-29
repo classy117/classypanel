@@ -10,6 +10,7 @@ async function draw() {
   away = now.away;
   $('back').hidden = !now.back;
   $('demo').hidden = now.demo;
+  $('title').textContent = now.more ? 'add another pc' : 'where\'s your panel?';
   if (now.opening) {
     $('openingName').textContent = 'opening ' + now.opening;
     return page('opening');

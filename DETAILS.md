@@ -556,6 +556,12 @@ signing in works like in a browser.
   pages in an app can't get the ones a browser gets. The switches are in the panel's settings, under "notifications". The page changes them by
   going to a `classypanel://notifications/...` link, which the app catches. That's all a page can ask for.
   Pressing one opens the part it's about, like `#console-zomboid`.
+- **The list of pcs** is under the name at the top left. Drag them by their dots, and rename one with the pencil: that's only for this app, and an
+  empty name gives it its own again. The light next to each says if its panel answers: green is online, orange is connecting or
+  restarting, and red is offline. The app asks every few seconds, and only while the menu is open. With a Cloudflare login in
+  front it can only tell once you've signed in there.
+- **Signing out** is at the end of that menu, to the right of the app's version. It's about the pc that's showing. The app says so to the panel's page (`signs_out`),
+  which then leaves its own "sign out" away. In an older app, and in a browser, it stays in the page.
 - **With the window closed** it stays by the clock if you switched that on, without the panels' pages, to save memory. It
   then also starts there with Windows, because a PC that restarted would otherwise stay silent. Windows lists it under "startup apps".
 - **Downloads,** like a backup, go to your Downloads folder. Closing the window asks first while one is going.

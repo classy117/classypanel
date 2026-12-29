@@ -10,7 +10,7 @@ async function draw() {
   $('name').hidden = !now.panels.length;
   $('name').setAttribute('aria-expanded', now.menu);
   $('name').classList.toggle('news', !!now.newer);
-  $('name').title = now.newer ? 'your panels, and a new version of this app' : 'your panels';
+  $('name').title = now.newer ? 'your pcs, and a new version of this app' : 'your pcs';
   $('loading').hidden = !now.loading;
   if (!now.loading) sure = false;
   $('loading').textContent = sure ? 'stop the download?' : now.loading;

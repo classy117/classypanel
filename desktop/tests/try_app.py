@@ -8,6 +8,7 @@ Run by .github/workflows/windows-app.yml. Needs Playwright (only to look inside 
 The pretend panels are the panel's own page with nobody signed in, so nothing real is touched.
 """
 import ctypes
+import ctypes.wintypes
 import functools
 import http.server
 import json
@@ -24,7 +25,7 @@ import winreg
 
 from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
-from pywinauto import Desktop
+from pywinauto import Desktop, mouse
 from pywinauto.keyboard import send_keys
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../app/static")
@@ -172,6 +173,14 @@ def shown():
     return len(found)
 
 
+def spot(page, what):
+    """Where that is on the screen."""
+    corner = ctypes.wintypes.POINT(0, 0)
+    ctypes.windll.user32.ClientToScreen(ctypes.c_void_p(ctypes.windll.user32.FindWindowW(None, "classypanel")), ctypes.byref(corner))
+    x, y = page.evaluate("(what) => { const box = document.querySelector(what).getBoundingClientRect(); return [(box.left + box.width / 2) * devicePixelRatio, Math.min(box.top + box.height / 2, innerHeight / 2) * devicePixelRatio]; }", what)
+    return int(corner.x + x), int(corner.y + y)
+
+
 def look_inside():
     """The environment variable for this is ignored when the app runs as an administrator, as it does on GitHub."""
     with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as key:
@@ -186,11 +195,19 @@ class Tried:
         began = time.time()
         with open(os.path.join(PICTURES, "said.txt"), "a") as said:  # an app with a window only gets this if it's given, and not a pipe: its pages would keep that open
             self.app = subprocess.Popen([APP, *words], stdout=said, stderr=said)
+        self.look()
+        return time.time() - began
+
+    def look(self):
         self.browser = wait("the app", lambda: self.play.chromium.connect_over_cdp("http://127.0.0.1:9333"))
         self.session = self.browser.new_browser_cdp_session()
         self.session.send("Browser.setDownloadBehavior", {"behavior": "default"})  # playwright would put them in a folder of its own
         self.page("bar")
-        return time.time() - began
+
+    def look_away(self):
+        """Playwright tells each page that it has the focus and never loses it, so what the app does when it moves can only be tried without it."""
+        self.browser.close()  # only the connection
+        self.browser = None
 
     def page(self, name):
         def find():
@@ -345,7 +362,37 @@ def main():
         wait("the menu", lambda: bar.get_attribute("#name", "aria-expanded") == "true")
         wait("a menu that fits", lambda: app.page("menu").evaluate("innerWidth > 200 && Math.abs(innerHeight - $('menu').offsetHeight) < 2"))
         app.picture("menu-one")
+        bar.evaluate("ask('menu', {open: false})")
+        wait("closed", lambda: bar.get_attribute("#name", "aria-expanded") == "false")
+        name, beside = spot(bar, "#name"), spot(panel, "body")
+        app.look_away()
+        for turn in range(5):  # one press opens it, also when the panel had the focus, and it stays. these are with the real mouse
+            mouse.click(coords=beside)
+            time.sleep(1)
+            mouse.click(coords=name)
+            wait("the menu", lambda: shown() == 3, 5)
+            time.sleep(1.5)
+            assert shown() == 3, f"the menu went away by itself, turn {turn + 1}"
+            mouse.click(coords=name)  # and one more closes it
+            wait("closed", lambda: shown() == 2, 5)
+            time.sleep(1)
+            assert shown() == 2, f"the menu came back by itself, turn {turn + 1}"
+        for turn in range(3):
+            mouse.click(coords=name)
+            wait("the menu", lambda: shown() == 3, 5)
+            time.sleep(1)
+            mouse.click(coords=beside)
+            wait("closed by a press next to it", lambda: shown() == 2, 5)
+            time.sleep(.5)
+        app.look()
+        bar, panel, first = app.page("bar"), app.page("http://localhost:8090"), app.page("first")
+        assert bar.get_attribute("#name", "aria-expanded") == "false", "the title bar thinks the menu is open"
+        bar.click("#name")
+        wait("the menu", lambda: bar.get_attribute("#name", "aria-expanded") == "true")
+        assert app.page("menu").inner_text("#add").lower() == "add another pc", app.page("menu").inner_text("#add")
         app.page("menu").click("#add")
+        wait("the same words", lambda: app.page("first").inner_text("#title").lower() == "add another pc")
+        app.picture("add-another")
         connect(app, "http://localhost:8091/#join=ABCDEFGH-JK")
         invited = app.page("http://localhost:8091")
         wait("the invite", lambda: invited.evaluate("joining") == "ABCDEFGH-JK")
@@ -354,8 +401,48 @@ def main():
         wait("both in the menu", lambda: app.page("menu").locator(".one").count() == 2)
         wait("a menu that fits", lambda: app.page("menu").evaluate("innerWidth > 200 && Math.abs(innerHeight - $('menu').offsetHeight) < 2"))
         app.picture("menu-two")
-        app.page("menu").click(".one >> nth=0 >> button >> nth=0")
+        assert app.page("menu").locator("#out:visible").count() == 0, "nobody is signed in yet"
+        app.page("menu").click(".one >> nth=0 >> .go")
         wait("the first again", lambda: said(app) == "homebase")
+
+        # signing out is at the end of the menu, across from the version. the pretend panel only looks like someone is signed in
+        assert panel.evaluate("getComputedStyle($('logout')).display") == "none", "the top bar shouldn't have it too"
+        panel.evaluate("$('login').hidden = !($('panel').hidden = false)")
+        time.sleep(1)
+        bar.click("#name")
+        wait("sign out", lambda: app.page("menu").locator("#out:visible").count() == 1)
+        app.picture("menu-sign-out")
+        app.page("menu").click("#out")
+        wait("signed out", lambda: panel.evaluate("$('panel').hidden && !$('login').hidden"))
+        wait("closed", lambda: bar.get_attribute("#name", "aria-expanded") == "false")
+        time.sleep(.5)  # a press right after it closed doesn't open it again
+
+        # the order and the names, like the servers in the panel's own menu. a drag that goes back up leaves the order the other tests expect
+        names, menu = (lambda: app.page("menu").locator(".who b").all_inner_texts()), app.page("menu")
+        bar.click("#name")
+        wait("the menu", lambda: shown() == 3)
+        wait("both, with their dots", lambda: menu.locator(".grip:visible").count() == 2)
+        before = names()
+        for by, expected in ((60, before[::-1]), (-60, before)):
+            box = menu.locator(".one.on .grip").bounding_box()
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            menu.mouse.move(x, y)
+            menu.mouse.down()
+            menu.mouse.move(x, y + by, steps=8)
+            menu.mouse.up()
+            wait("the new order", lambda: names() == expected)
+            time.sleep(.5)
+        menu.click(".one.on .pencil")
+        app.picture("menu-rename")
+        menu.fill(".one.renaming input", "basement")
+        menu.press(".one.renaming input", "Enter")
+        wait("the new name", lambda: said(app) == "basement")
+        menu.click(".one.on .pencil")
+        menu.fill(".one.renaming input", "")
+        menu.press(".one.renaming input", "Enter")
+        wait("its own name again", lambda: said(app) == "homebase")
+        bar.evaluate("ask('menu', {open: false})")
+        wait("closed", lambda: bar.get_attribute("#name", "aria-expanded") == "false")
 
         bar.click("#big")
         wait("the whole screen", lambda: bar.get_attribute("#big", "aria-label") == "restore")
@@ -392,12 +479,12 @@ def main():
         assert again == size, (size, again)
         app.picture("again")
         app.page("bar").click("#name")
-        app.page("menu").click(".one >> nth=1 >> button >> nth=0")
+        app.page("menu").click(".one >> nth=1 >> .go")
         wait("the second", lambda: said(app) == "maple's server")
 
         # a panel's page can only ask for its own notifications, and for one to see what they look like
         maple_page = app.page("http://localhost:8091")
-        assert maple_page.evaluate("classypanelApp") == {"notifications": True, "closed": False, "starts": True, "allowed": True}, maple_page.evaluate("classypanelApp")
+        assert maple_page.evaluate("classypanelApp") == {"notifications": True, "closed": False, "starts": True, "signs_out": True, "allowed": True}, maple_page.evaluate("classypanelApp")
         maple_page.evaluate("location.href = 'classypanel://notifications/something'")
         maple_page.evaluate("location.href = 'classypanel://open?panel=http://localhost:8090'")
         ask_app(maple_page, "off", "notifications", False)
@@ -516,7 +603,13 @@ def main():
         first = app.page("first")
         wait("away", lambda: "is away" in first.inner_text("#awayName"))
         app.picture("away")
+        app.page("bar").click("#name")
+        light = lambda at: app.page("menu").locator(f".one >> nth={at} >> .lamp").get_attribute("class")
+        wait("one light is green and one is red", lambda: (light(0), light(1)) == ("lamp on", "lamp away"))
+        app.picture("menu-lights")
         serve("maple's server", 8091)
+        wait("green again by itself", lambda: light(1) == "lamp on")
+        app.page("menu").press("#add", "Escape")
         first.click("#again")
         wait("it's back", lambda: said(app) == "maple's server")
 

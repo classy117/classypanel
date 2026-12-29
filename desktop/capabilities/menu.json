@@ -2,5 +2,5 @@
   "identifier": "menu",
   "description": "The list of panels",
   "webviews": ["menu"],
-  "permissions": ["allow-bar", "allow-menu", "allow-menu-size", "allow-choose", "allow-add", "allow-remove", "allow-update"]
+  "permissions": ["allow-bar", "allow-menu", "allow-menu-size", "allow-choose", "allow-add", "allow-rename", "allow-order", "allow-remove", "allow-sign-out", "allow-update"]
 }

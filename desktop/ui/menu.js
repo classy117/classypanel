@@ -136,7 +136,9 @@ function show() {
   if (focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
   $('add').textContent = now.panels.some((panel) => panel.url !== 'http://demo.localhost') ? 'add another pc' : 'add a pc';
   $('update').hidden = !now.newer;
-  $('update').textContent = 'get the new version, ' + now.newer;
+  $('update').textContent = 'get ' + now.newer;
+  $('update').title = 'get the new version of this app';
+  $('update').setAttribute('aria-label', 'get the new version of this app, ' + now.newer);
   $('version').textContent = 'app ' + now.version;
   // of the one that's showing, if someone is signed in to it
   const showing = now.panels.find((panel) => panel.url === now.open);
@@ -162,7 +164,7 @@ addEventListener('keydown', (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step || event.target.tagName === 'INPUT') return;
   event.preventDefault();
-  const all = [...document.querySelectorAll('.one:not(.renaming) .go,.menu>button:not([hidden]),#out:not([hidden])')], at = all.indexOf(document.activeElement);
+  const all = [...document.querySelectorAll('.one:not(.renaming) .go,.menu>button,.end button:not([hidden])')], at = all.indexOf(document.activeElement);
   all[(at + step + all.length) % all.length].focus();
 });
 draw();

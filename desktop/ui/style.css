@@ -82,11 +82,15 @@ p,h1{margin:0}
 .one .off.sure:hover{border-color:#dd5257;background:#cd2b31;color:#fff}
 .menu hr{height:1px;margin:6px 14px;border:0;background:rgb(255 255 255/.12)}
 .menu>button{width:100%;min-height:46px;padding:0 14px;border:0;border-radius:8px;background:none;text-align:left}
-/* the version, and across from it "sign out" of the pc that's showing */
-.end{display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:0 4px 0 14px}
+/* the version, a newer one right next to it, and across from them "sign out" of the pc that's showing */
+.end{display:flex;align-items:center;min-height:40px;padding:0 4px 0 14px}
 #version{position:relative;top:1px;color:var(--dim);font-size:13px}  /* on one line with "sign out", which is a bit bigger */
-#out{height:36px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--soft);font-size:14px}
-#out:hover{background:rgb(255 255 255/.12);color:var(--ink)}
+/* small actions look like the panel's own: words next to a text are underlined, "sign out" is only words, and both light up */
+.end button{height:36px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--soft);font-size:14px;transition:color .12s}
+#out{margin-left:auto}
+#update{display:flex;align-items:center;gap:7px;margin-left:4px;padding:2px 10px 0;font-size:13px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#6a6a65}
+#update::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--brand)}  /* the same dot as next to the name in the title bar */
+.end button:hover{color:var(--ink)}
 .menu :focus-visible{outline-offset:-2px}
 
 /* the first page */
@@ -110,8 +114,8 @@ p,h1{margin:0}
 .btn.solid:hover{border-color:#fff;background:#fff}
 .btn:disabled{opacity:.6;cursor:default}
 .first .foot{padding-top:18px;border-top:1px solid rgb(255 255 255/.12);color:var(--dim);font-size:15px}
-.words{padding:0;border:0;background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.words:hover{color:var(--brand)}
+.words{padding:0;border:0;background:none;color:var(--soft);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#6a6a65;cursor:pointer;transition:color .12s}
+.words:hover{color:var(--ink)}
 /* while a panel is being asked: the same picture the panel itself starts with, so one runs into the other */
 #opening{position:fixed;inset:0;display:grid;place-items:center;background:#000}
 #opening .mark{width:96px;height:79px}

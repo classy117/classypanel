@@ -539,8 +539,9 @@ function putChat(box, lines) {
       continue;
     }
     const who = chat.kind === 'server' ? '' : chat.who;
-    if (!talking || talking.who !== who || time - talking.time > 300000) {
+    if (!talking || talking.who !== who || talking.by !== chat.by || time - talking.time > 300000) {
       const row = make('div', 'said'), words = make('div'), by = make('div', who ? 'by' : 'by us', who ? undefined : '[Server]');
+      if (chat.by) by.append(make('small', '', 'from ' + chat.by));  // someone who helps run it. players only see [Server]
       if (who) by.append(tint(make('span', 'nick', who)));
       let tile;
       if (who) tile = chatFace(who);
@@ -555,7 +556,7 @@ function putChat(box, lines) {
       words.append(by);
       row.append(tile, words);
       box.append(row);
-      talking = { who, time, words };
+      talking = { who, by: chat.by, time, words };
     }
     talking.words.append(make('p', chat.kind === 'does' ? 'does' : '', text));
   }
@@ -1781,8 +1782,8 @@ $('joinForm').onsubmit = async (event) => {
   if ($('joinPassword').value !== $('joinPasswordAgain').value) { $('joinError').textContent = 'the two passwords aren\'t the same.'; return; }
   await spin(event.submitter || $('joinForm').querySelector('button[type=submit]'), async () => {
     try {
-      await api('/api/join', { code: $('inviteCode').value, password: $('joinPassword').value });
-      for (const id of ['inviteCode', 'joinPassword', 'joinPasswordAgain']) $(id).value = '';
+      await api('/api/join', { code: $('inviteCode').value, name: $('joinName').value, password: $('joinPassword').value });
+      for (const id of ['inviteCode', 'joinName', 'joinPassword', 'joinPasswordAgain']) $(id).value = '';
       $('joinForm').hidden = true;
       $('loginForm').hidden = false;
       cursor = shown = '';
@@ -2061,7 +2062,7 @@ async function openInvite() {
       if ($('login').hidden) return;
       $('haveInvite').click();
       $('inviteCode').value = joining;
-      $('joinPassword').focus();
+      $('joinName').focus();
     } else if ($('login').hidden) return;  // they joined with this link before, and opened it again from the message
     else $('loginError').textContent = error.status ? error.message : 'can\'t reach the panel.';
     return;
@@ -2071,6 +2072,7 @@ async function openInvite() {
   setText('friendHello', 'hi ' + friend.name + '.');
   setText('friendText', 'this is the control panel of the game server on ' + friend.host + '. you\'re invited as a ' + friend.role + ': ' + (mod ? 'you can write in the chat, kick and ban players, change the whitelist, and start or restart the server.' : 'you can see how the server is doing, who\'s on and the chat.'));
   setText('friendWordLabel', 'choose a password, at least ' + friend.letters + ' letters');
+  setText('friendTip', 'four random words are easy to remember and hard to guess.' + (mod ? ' next comes a code from an authenticator app.' : ''));
   $('friendWord').minLength = friend.letters;
   $('friendName').value = friend.name;
   $('panel').hidden = $('loginForm').hidden = true;
@@ -2083,6 +2085,7 @@ function friendWay(password) {
   $('friendPasskey').hidden = password;
   $('friendPassword').hidden = !password;
   $('friendWord').required = password;
+  setText('friendNameNote', password ? 'your friend typed this name for you. change it if you like. you sign in with it and your password, and your friend never sees the password.' : 'your friend typed this name for you. change it if you like. it\'s what they see in the panel, next to what you do.');
   $('friendError').textContent = '';
   (password ? $('friendWord') : $('friendGo')).focus();
 }
@@ -2091,13 +2094,14 @@ $('friendBack').onclick = () => friendWay(false);
 $('friendCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(location.origin + '/#join=' + joining); toast('copied'); ticked($('friendCopy')); } catch { $('friendError').textContent = 'copy didn\'t work here. go back to the message and copy the link there.'; }
 };
-$('friendGo').onclick = () => spin($('friendGo'), async () => {
+$('friendGo').onclick = () => $('friendName').reportValidity() && spin($('friendGo'), async () => {
+  const name = $('friendName').value;
   $('friendError').textContent = '';
   try {
-    const asked = await api('/api/passkey', { do: 'join', code: joining });
+    const asked = await api('/api/passkey', { do: 'join', code: joining, name });
     const made = await newPasskey(asked);
     if (!made) { friendWay(true); $('friendError').textContent = 'this passkey doesn\'t work with the panel. choose a password instead.'; return; }
-    await api('/api/passkey', { do: 'joined', code: joining, ...made });
+    await api('/api/passkey', { do: 'joined', code: joining, name, ...made });
     await welcomeIn();
   } catch (error) { $('friendError').textContent = passkeyProblem(error, 'no passkey was saved. try again, or use a password instead.'); }
 });
@@ -2107,7 +2111,7 @@ $('friendForm').onsubmit = async (event) => {
   await spin($('friendJoin'), async () => {
     $('friendError').textContent = '';
     try {
-      await api('/api/join', { code: joining, password: $('friendWord').value, ...(!$('friendApp').hidden && { app_code: $('friendCode').value }) });
+      await api('/api/join', { code: joining, name: $('friendName').value, password: $('friendWord').value, ...(!$('friendApp').hidden && { app_code: $('friendCode').value }) });
       $('friendApp').hidden = true;
       await welcomeIn();
     } catch (error) {
@@ -2208,10 +2212,11 @@ function drawHelpers(data) {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
     text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ' with the full console' : '') + (all.length > (h.servers || []).length ? h.servers.length ? ', only for ' + together(all.filter((one) => h.servers.includes(one.id)).map((one) => one.tab)) : ', sees no server' : '') + ', ' + state));
+    if (h.was) text.lastChild.append(', invited as ', make('span', 'name', h.was));  // they picked another name when they joined
     const more = dots('Options for ' + h.name, () => [
       link('what they can do', 'What ' + h.name + ' can do', () => openRole(h)),
       all.length && link('choose servers', 'Choose which servers ' + h.name + ' can see', () => { seeing = h.id; drawHelpers(data); moves($('helperList').querySelector('.sees'), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 200); }),
-      link(h.joined ? 'new invite' : 'new link', 'A new invite for ' + h.name, () => spin(more, () => invite(h.name, { do: 'invite', id: h.id }, h.joined))),
+      link(h.joined ? 'new sign-in link' : 'new link', 'A new invite for ' + h.name, () => spin(more, () => invite(h.name, { do: 'invite', id: h.id }, h.joined))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
     buttons.append(more);
     row.append(text, buttons);
@@ -2285,8 +2290,8 @@ function drawInvite() {
     $('inviteBox').classList.toggle('long', Boolean(now.link));
     $('inviteBox').classList.toggle('made', ready);
     $('inviteText').classList.toggle('bad', stuck);
-    setText('inviteText', now.link ? 'send this link to ' + who + ', and only to them. it opens a page where they choose how to sign in.' + until
-      : now.home ? who + ' opens this panel at your home, or on your tailscale, and presses "i have an invite code".' + until
+    setText('inviteText', now.link ? 'send this link to ' + who + ', and only to them. there they choose their own passkey or password, and you never see it.' + until
+      : now.home ? who + ' opens this panel at your home, or on your tailscale, and presses "i have an invite code". they choose their own name and password there.' + until
         : !d.ready ? 'one thing first: tailscale. it\'s free, and it carries the connection. paste this on the server, and ' + comes
           : d.link ? 'tailscale asks you once if people may reach this pc from outside. press allow on its page and come back. ' + comes
             : going ? (now.all ? 'opening the address…' : 'making the link for ' + who + '…') : d.error || 'the address didn\'t open.');
@@ -2364,7 +2369,7 @@ function joinStep(step) {
   $('joinHome').hidden = step !== 'play';
   $('helperForm').hidden = step !== 'help' && step !== 'role';
   $('inviteBack').hidden = !(owner() && (step === 'play' || step === 'help'));
-  $('helperWho').hidden = step === 'role';
+  $('helperWho').hidden = $('helperHow').hidden = step === 'role';
   $('helperNew').required = step === 'help';
   hideSees();
   setText('helperAdd', step === 'role' ? 'save' : 'make the invite link');

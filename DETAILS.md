@@ -188,7 +188,9 @@ it off for the owner, and a new invite code clears a helper's. The keys are in `
 
 The owner can let other people in: press "invite friends", then "to help run it". Everyone who has access is under "panel access" on the settings page, with "invite someone" too. The code and the files call them helpers. Add a name and a role, and the panel shows a
 one-time invite: for a day if it's a moderator, a week if it's a viewer. It's a link that works [from anywhere](#friends-from-anywhere). For someone at your home or on your tailscale, it
-can be a code instead: they press "i have an invite code" on the sign-in page, type it, and pick a password. After that they sign in under "i'm not the owner", with their name.
+can be a code instead: they press "i have an invite code" on the sign-in page, type it, and pick a name and a password. After that they sign in under "i'm not the owner", with that name.
+
+The name is whatever you call them. They see it when they open the link, and can change it there: the list then says who you invited them as. They choose a passkey or a password themselves, and you never see it.
 
 - **moderator:** writes in the chat, kicks and bans players and undoes bans, changes the whitelist, and starts and restarts the server, with the usual countdown for
   players. They read the console and the game rules, and can't change the rules.
@@ -205,7 +207,7 @@ the others the panel answers as if they aren't there. If you never chose, they s
 of sight until you turn it on for them. Where a hidden server matters to them, like when there isn't enough memory left, it's only called "another server".
 
 Helpers don't see players' internet addresses, which Minecraft writes in its log.
-The panel refuses everything a role may not do, not only the page. The history names the helper who did something.
+The panel refuses everything a role may not do, not only the page. The history says who did what, like "Alex restarted the server", and the chat says who wrote a message as [Server].
 Removing a helper, or giving them a new code, signs them out everywhere at once. Changing the owner's password signs
 everyone out. Helpers are kept in `/var/lib/classypanel-sessions/helpers.json`, with only fingerprints of their passwords
 and codes. Behind Cloudflare Access, add each helper's email to the Access rule too, or they can't reach the sign-in page.

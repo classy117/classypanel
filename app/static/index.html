@@ -49,7 +49,7 @@
     <button id="passkeyGo" class="btn solid turns" type="button" hidden>sign in with a passkey</button>
     <input id="ownerName" type="text" name="username" value="@NAME@" autocomplete="username" hidden>
     <label for="helperName" class="helper" hidden>your name</label>
-    <input id="helperName" class="helper" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
+    <input id="helperName" class="helper" placeholder="the one you joined with" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
     <label for="password">password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <label for="loginCode" class="second" hidden>the 6-digit code from your app</label>
@@ -60,9 +60,11 @@
   </form>
   <form id="joinForm" class="glass" hidden>
     <h1><img src="/mark.svg" alt="">@NAME@</h1>
-    <p class="lead">type the invite code the owner sent you, then choose the password you'll sign in with, along with your name.</p>
+    <p class="lead">type the invite code the owner sent you. then choose the name and password you'll sign in with. the owner sees your name, and never your password.</p>
     <label for="inviteCode">invite code</label>
     <input id="inviteCode" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN" maxlength="40" required>
+    <label for="joinName">your name here</label>
+    <input id="joinName" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" required>
     <label for="joinPassword">password, at least 10 letters</label>
     <input id="joinPassword" type="password" autocomplete="new-password" minlength="10" required>
     <label for="joinPasswordAgain">the same again</label>
@@ -74,14 +76,18 @@
   <form id="friendForm" class="glass" hidden>
     <h1 class="hello"><img src="/mark.svg" alt=""><span id="friendHello"></span></h1>
     <p id="friendText" class="lead"></p>
+    <div class="ways">
+      <label for="friendName">your name here</label>
+      <input id="friendName" type="text" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" aria-describedby="friendNameNote" required>
+      <p id="friendNameNote" class="lead"></p>
+    </div>
     <div id="friendPasskey" class="ways">
       <button id="friendGo" class="btn solid" type="button">join with a passkey</button>
-      <p class="lead">that's your fingerprint, face or pin on this device. there's no password to remember.</p>
+      <p class="lead">that's your face, fingerprint or pin on this device. next time you sign in with that too, and there's nothing to remember.</p>
       <button id="friendOther" class="plain words" type="button">use a password instead</button>
     </div>
     <div id="friendPassword" class="ways" hidden>
       <p id="friendNoPasskey" class="lead" hidden>this browser can't use passkeys. copy the link and open it in your phone's own browser, or choose a password. <button id="friendCopy" class="plain words" type="button">copy the link</button></p>
-      <input id="friendName" type="text" name="username" autocomplete="username" hidden>
       <label for="friendWord" id="friendWordLabel">choose a password</label>
       <input id="friendWord" type="password" autocomplete="new-password" maxlength="200">
       <p id="friendTip" class="lead">four random words are easy to remember and hard to guess.</p>
@@ -694,11 +700,13 @@
   </div>
   <form id="helperForm">
     <div id="helperWho"><label for="helperNew" class="over">their name</label>
-    <input id="helperNew" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30"></div>
+    <input id="helperNew" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30" aria-describedby="helperNote">
+    <p id="helperNote" class="aside">a real name or a nickname. they see it when they open your link, and can change it there. it's what everyone here sees next to what they do.</p></div>
     <div id="rolePick" role="radiogroup" aria-label="What they can do"><label class="role"><input type="radio" name="role" value="viewer"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>viewer</b><small id="viewerLine"></small></span></label><label class="role"><input type="radio" name="role" value="moderator" checked><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>moderator</b><small id="moderatorLine"></small></span></label></div>
     <div id="roleCan" aria-live="polite"></div>
     <div id="consoleBox" class="box list"><label class="setting"><span><span>the full console too</span><small id="consoleNote"></small></span><input id="helperConsole" type="checkbox" role="switch" class="switch-box" aria-describedby="consoleNote"></label></div>
     <div id="helperSees" class="sees" hidden></div>
+    <p id="helperHow" class="aside">you don't make a password for them. they open your link and choose their own way to sign in: a passkey, like face id or a fingerprint, or a password. you never see it.</p>
     <button id="helperAdd" class="btn solid wide" type="submit">make the invite link</button>
   </form>
   <div id="inviteBox" class="invite" hidden>

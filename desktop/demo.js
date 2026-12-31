@@ -145,6 +145,7 @@
     });
   }
   function warned(server, action, why) {
+    note(server, action === 'stop' ? 'you stopped the server' : 'you restarted the server');
     if (!server.here.length) return power(server, action);
     const stop = action === 'stop';
     begin(server, stop ? [['warning', 'warn the players', 12], ['stop', 'save and stop the server', 3]] : [['warning', 'warn the players', 12], ['restart', 'save and restart the server', 3], ['starting', 'wait until it\'s online', 5]]);
@@ -181,9 +182,9 @@
       disallow: () => { one.listed = false; return n + ' is off the whitelist'; },
       op: () => { one.op = true; one.role = 'admin'; return 'made ' + n + (isZ(server) ? ' an admin' : ' an operator'); },
       deop: () => { one.op = false; one.role = 'user'; return n + ' is a normal player now'; },
-      kick: () => { leave(server, n); note(server, 'kicked ' + n); later(25, () => { if (!one.banned && list.players.includes(one)) join(server, n); }); return 'kicked ' + n; },
-      ban: () => { leave(server, n); one.banned = true; note(server, 'banned ' + n); return 'banned ' + n; },
-      unban: () => { one.banned = false; note(server, 'unbanned ' + n); return 'unbanned ' + n; },
+      kick: () => { leave(server, n); note(server, 'you kicked ' + n); later(25, () => { if (!one.banned && list.players.includes(one)) join(server, n); }); return 'kicked ' + n; },
+      ban: () => { leave(server, n); one.banned = true; note(server, 'you banned ' + n); return 'banned ' + n; },
+      unban: () => { one.banned = false; note(server, 'you unbanned ' + n); return 'unbanned ' + n; },
       forget: () => { list.players = list.players.filter((p) => p !== one && p.id !== id); return 'removed ' + n + ' from the list'; },
     }[what]?.() ?? refuse(NOT_HERE, 403);
   }
@@ -817,7 +818,7 @@
       const names = [...server.here];
       for (const name of names) leave(server, name);
       server.status = 'restoring';
-      later(6, () => { Object.assign(server, { status: 'starting', since: Date.now() }); note(server, 'a backup was restored'); later(5, () => goOn(server, names)); });
+      later(6, () => { Object.assign(server, { status: 'starting', since: Date.now() }); note(server, 'an earlier backup was put back'); later(5, () => goOn(server, names)); });
     } else if (what === 'apply') { if (isZ(server)) swapMods(); else apply(server); }
     else refuse(NOT_HERE, 403);
     return {};

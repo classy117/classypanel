@@ -413,6 +413,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 :is(#chat,#chatHits) .said>div{flex:1;min-width:0}
 :is(#chat,#chatHits) .said p+p{margin-top:4px}
 :is(#chat,#chatHits) .by{font-weight:600;color:var(--ink)}
+:is(#chat,#chatHits) .by small{margin-left:8px;font-size:13px;font-weight:400;color:var(--dim)}
 /* the game's own colors. the darkest ones are lighter here, because you couldn't read them on black */
 .c-red{color:#f55}
 :is(#chat,#chatHits) .us{color:var(--brand)}  /* [Server] is the panel talking, in its own orange */

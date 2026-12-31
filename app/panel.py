@@ -118,6 +118,7 @@ HELPER_ACTIONS = {"moderator": {"command", "rules", "player", "cancel", "start",
 INVITE_SECONDS = 7 * 24 * 3600
 INVITE_SECONDS_MODERATOR = 24 * 3600  # they can do more, so their link has less time to go astray
 MAX_HELPERS = 20
+NO_NAMES = {"owner", "the owner", "you", "someone", "nobody", "server", "the server", "panel", "the panel"}  # the history would read as if it was somebody else
 # The friends' door: an address on the internet, off until the owner turns it on, where only helpers can sign in. Its own
 # small program (door.py) stands in front and talks to the panel through DOOR_SOCKET. door.sh, as root, opens and closes
 # it, and leaves what's what in DOOR_FILE. What comes in that way can only ask for what's on these two lists.
@@ -442,7 +443,9 @@ def read_line(raw, server):
         said = text.removeprefix("[Server] " if item.get("SYSLOG_IDENTIFIER") == TELL_TAG + games.mark(server) else f"said {server['id']}: ")
         if said == text:
             return {**line, "text": None}  # the panel's own business
-        line["chat"], text = {"who": "", "text": said, "kind": "server"}, "[Server] " + said
+        by = BY.match(said) if item.get("_SYSTEMD_UNIT") == PANEL_UNIT else None
+        said = said[by.end():] if by else said
+        line["chat"], text = {"who": "", "text": said, "kind": "server", **({"by": by[1]} if by and by[1] != OWNER_KEY else {})}, "[Server] " + said
     elif match:
         line["level"], text = match.groups()
         chat = read_chat(text) if line["level"] == "INFO" else None
@@ -465,10 +468,20 @@ SCRIPTS = {"mc-backup": ("backup made", "the backup failed"), "mc-offsite": ("ba
            "pz-offsite": ("backup copied to {there}", "the copy to {there} failed")}
 
 
-def note(server, text, bad=False):
-    """Something for the logs on the overview. Without a server it's about the panel itself."""
-    if getattr(WHO, "name", None):
-        text = f"{WHO.name}: {text}"
+BY = re.compile(r"by ([^:]{1,30}): ")  # who did it, in front of a note or a message in the chat. A name can't have a colon
+
+
+def doer():
+    """Whose request this is, or None when the panel does something by itself."""
+    return OWNER_KEY if (getattr(WHO, "me", None) or {}).get("role") == "owner" else getattr(WHO, "name", None)
+
+
+def note(server, text, bad=False, who=None):
+    """Something for the history on the overview. Without a server it's about the panel itself. What someone did starts with what they did,
+    like "restarted the server": the history puts their name in front. who is for when that isn't who asks; "" is nobody."""
+    who = doer() if who is None and not bad else who
+    if who:
+        text = f"by {who}: {text}"
     print(f"{'failed' if bad else 'did'} {server['id'] if server else 'all'}: {' '.join(text.split())}", file=sys.stderr, flush=True)
 
 
@@ -479,13 +492,16 @@ def read_event(raw, server):
         text, when = str(item.get("MESSAGE")), int(item["__REALTIME_TIMESTAMP"]) // 1000
     except (ValueError, KeyError):
         return None
-    bad, tag = False, str(item.get("SYSLOG_IDENTIFIER"))
+    bad, tag, who = False, str(item.get("SYSLOG_IDENTIFIER")), None
     what = tag.removesuffix(games.mark(server))
     if item.get("_SYSTEMD_UNIT") == PANEL_UNIT:
         match = re.fullmatch(rf"(did|failed) (?:{server['id']}|all): (.+)", text)
         if not match:
             return None
         bad, text = match[1] == "failed", match[2]
+        by = BY.match(text)
+        if by:
+            who, text = by[1], text[by.end():]
     elif what in SCRIPTS:
         bad = text.startswith("ERROR")
         if not bad and not text.startswith("OK"):
@@ -505,11 +521,12 @@ def read_event(raw, server):
         bad, text = True, "the server crashed"
     else:
         return None
-    return {"time": when, "text": text[:500], "bad": bad}
+    return {"time": when, "text": text[:500], "bad": bad, "who": who}
 
 
-def read_events(server):
-    """What happened lately, newest first."""
+def read_events(server, me):
+    """What happened lately, newest first. Each is a whole sentence for who asks: "you restarted the server", or "Alex restarted the server"."""
+    mine, names = OWNER_KEY if me["role"] == "owner" else me["name"], {OWNER_KEY: "the owner"}
     # With --grep and -n, journalctl gives the newest first anyway. --reverse says so.
     args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "1000", "--since=-90d",
             "--grep", r"^(OK|ERROR|Started |Stopped |(did|failed) \w+: )|: Failed with result", "_PID=1", f"UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}"]
@@ -517,7 +534,12 @@ def read_events(server):
         tag = what + games.mark(server)
         if tag in server.get("log_tags", SCRIPTS):  # each server's own, so Zomboid's backups don't show up under Minecraft
             args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
-    return [event for event in (read_event(raw, server) for raw in run(*args).stdout.splitlines()) if event]
+    found = [event for event in (read_event(raw, server) for raw in run(*args).stdout.splitlines()) if event]
+    for event in found:
+        who = event.pop("who")
+        if who:
+            event["text"] = f"{'you' if who == mine else names.get(who, who)} {event['text']}"
+    return found
 
 
 def read_log(server, cursor=None, lines=200):
@@ -1147,8 +1169,8 @@ class Panel:
             raise Problem("this link doesn't work any more. joined with it before? then sign in here. if not, ask for a new one.", 403)
         return {"name": helper["name"], "role": helper["role"], "host": self.name, "letters": WITH_CODE if helper["role"] == "moderator" else ALONE}
 
-    def join(self, code, password, app_code="", door=False):
-        """A helper's first visit: the invite code the owner gave them, and the password they choose.
+    def join(self, code, password, app_code="", door=False, name=""):
+        """A helper's first visit: the invite code the owner gave them, the password they choose, and their name if they want another one.
         At the friends' door it has to be a better one, and a moderator adds an authenticator app too."""
         with self.login_lock:
             if not door:
@@ -1163,18 +1185,20 @@ class Panel:
                 self.wrong("codes")
                 note(None, "someone typed a wrong invite code", True)
                 raise Problem("that invite code isn't right, or it's too old. ask the owner for a new one.", 403)
+            with self.lock:
+                name = self.fit_name(name or helper["name"], who)
             two_steps, step = door and helper["role"] == "moderator", None
             least = (WITH_CODE if two_steps else ALONE) if door else 10
             if not least <= len(password) <= 200:
                 raise Problem(f"the password needs at least {least} letters", 400)
-            if door and too_common(password, helper["name"], self.name):
+            if door and (too_common(password, helper["name"], self.name) or too_common(password, name, self.name)):
                 raise Problem("that password is too easy to guess. a few random words work well.", 400)
             if two_steps:
                 digest = invite_digest(code)
                 self.joining = {i: v for i, v in self.joining.items() if v[0] == (self.helpers.get(i) or {}).get("invite")}
                 _, secret = self.joining.setdefault(who, (digest, base64.b32encode(secrets.token_bytes(20)).decode()))
                 if not app_code.strip():
-                    raise Problem("add this to an authenticator app, then type the code it shows", 409, two_step=self.two_step_card(helper["name"], secret))
+                    raise Problem("add this to an authenticator app, then type the code it shows", 409, two_step=self.two_step_card(name, secret))
                 step = code_step(secret, app_code, 0)
                 if step is None:
                     raise Problem("that code isn't right. it changes every 30 seconds, so type the one showing now.", 403)
@@ -1184,26 +1208,29 @@ class Panel:
                 steps = load_state(TWO_STEP_FILE)
                 steps[who] = {"secret": secret, "last": step}
                 save_state(TWO_STEP_FILE, steps)
-            self.let_in(who, code, more, "a password and a code" if two_steps else "a password")
+            self.let_in(who, code, more, "a password and a code" if two_steps else "a password", name)
         return self.new_session(who)
 
-    def let_in(self, who, code, more, how):
+    def let_in(self, who, code, more, how, name=""):
         """The invite is used up, and they're a helper now. Call it holding login_lock."""
         with self.lock:
             helper = self.helpers.get(who)
             if not helper or self.invited(code) != who:  # removed, or a new code, meanwhile
                 raise Problem("that invite code isn't right any more. ask the owner for a new one.", 403)
+            name, was = self.fit_name(name or helper["name"], who), helper.get("was") or helper["name"]  # what the owner called them
             self.sign_out(who)  # whoever had this account before the invite
+            helper.pop("was", None)
+            helper.update({"name": name, **({"was": was} if was.lower() != name.lower() else {})})
             helper.update(more, joined=int(time.time() * 1000), how=how)
             helper.pop("invite", None)
             helper.pop("invite_until", None)
             self.joining.pop(who, None)
             save_state("helpers.json", self.helpers)
-            name, role = helper["name"], helper["role"]
+            role, was = helper["role"], helper.get("was")
         WHO.name = name
-        note(None, f"joined as a {role}, with {how}")
+        note(None, f"joined as a {role}, with {how}" + (f". the invite was for {was}" if was else ""))
         # Someone else may have opened the link first, so the owner should hear about it. It asks the internet, so nobody waits for it.
-        threading.Thread(target=self.push, args=("joined", f"{name} joined", f"{name} can use the panel now, as a {role}. Wasn't it them? Remove them in settings."), daemon=True).start()
+        threading.Thread(target=self.push, args=("joined", f"{name} joined", f"{name}{f', who you invited as {was},' if was else ''} can use the panel now, as a {role}. Wasn't it them? Remove them in settings."), daemon=True).start()
 
     def passkey(self, body, host, app=""):
         """Joining or signing in at the friends' door with a passkey. Each takes two questions: "join" then "joined",
@@ -1216,7 +1243,7 @@ class Panel:
             self.invite(code)
             with self.lock:
                 who = self.invited(code)
-                name = (self.helpers.get(who) or {}).get("name", "")
+                name = self.fit_name(body.get("name") or (self.helpers.get(who) or {}).get("name", ""), who)
             return {"challenge": passkey.challenge("join " + invite_digest(code)), "host": address, "panel": self.name, "name": name,
                     "id": passkey.text(who.encode()), "kinds": passkey.KINDS}, None
         with self.login_lock:
@@ -1228,7 +1255,7 @@ class Panel:
                     kept = passkey.new(body, "join " + invite_digest(code), address, origin, app)
                     if self.passkey_owner(kept["id"])[0]:
                         raise passkey.Refused("that passkey is in use already")
-                    self.let_in(who, code, {"passkeys": [{**kept, "added": int(time.time() * 1000)}]}, "a passkey")
+                    self.let_in(who, code, {"passkeys": [{**kept, "added": int(time.time() * 1000)}]}, "a passkey", body.get("name") or "")
                 elif what == "finish":
                     who, kept = self.passkey_owner(str(body.get("id", "")))
                     if not who:
@@ -1368,7 +1395,7 @@ class Panel:
                 raise Problem("this panel already has an owner. sign in instead.", 409)
             if self.owner_passkeys():  # of an owner from before
                 save_state(PASSKEY_FILE, {})
-        note(None, "the owner set up the panel")
+        note(None, "set up the panel", who=OWNER_KEY)
         return self.new_session()
 
     def change_password(self, old, new):
@@ -1392,7 +1419,7 @@ class Panel:
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temp, OWNER_FILE)
-        note(None, "the owner changed the password")
+        note(None, "changed the password")
         return self.new_session()
 
     def new_session(self, who=""):
@@ -1404,7 +1431,7 @@ class Panel:
             self.sessions[session_key(token)] = [now + SESSION_SECONDS, who]
             save_state("sessions.json", self.sessions)
             name = self.helpers[who]["name"] if who else ""
-        note(None, "signed in" if name and getattr(WHO, "name", None) == name else f"{name or 'the owner'} signed in")
+        note(None, "signed in", who=name or OWNER_KEY)
         return token
 
     def me(self, token, door=False):
@@ -1451,6 +1478,15 @@ class Panel:
 
     # helpers
 
+    def fit_name(self, name, ident=""):
+        """A name for someone who gets access. They can sign in with it, and the history uses it, so it's nobody else's. Call it holding self.lock."""
+        name = " ".join(str(name).split())
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}", name):
+            raise Problem("a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores", 400)
+        if name.lower() in NO_NAMES or any(h["name"].lower() == name.lower() for i, h in self.helpers.items() if i != ident):
+            raise Problem("that name is taken. pick another one.", 409)
+        return name
+
     def choices(self):
         """The servers someone can be invited for: what's built and on the owner's list."""
         return [s for s in self.in_order() if s.get("unit") and s["id"] not in self.row.get("removed", [])]
@@ -1473,7 +1509,7 @@ class Panel:
 
     def helper_list(self):
         now, here = time.time(), self.choices()
-        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"),
+        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"), "was": h.get("was"),
                         "console": h["role"] == "moderator" and h.get("console") is True,
                         "invited": bool(h.get("invite")) and h.get("invite_until", 0) > now, "expired": bool(h.get("invite")) and h.get("invite_until", 0) <= now,
                         "invite_until": int(h.get("invite_until", 0) * 1000) or None}
@@ -1485,12 +1521,10 @@ class Panel:
         if what == "list":
             return {**self.helpers_now(), "roles": sorted(HELPER_ACTIONS), "door": self.door_host()}
         if what == "add":
-            name = " ".join(str(body.get("name", "")).split())
-            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}", name) or role not in HELPER_ACTIONS:
-                raise Problem("a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores", 400)
+            if role not in HELPER_ACTIONS:
+                raise Problem("bad request", 400)
             with self.lock:
-                if name.lower() == "owner" or any(h["name"].lower() == name.lower() for h in self.helpers.values()):
-                    raise Problem("there's already someone with that name", 409)
+                name = self.fit_name(body.get("name", ""))
                 if len(self.helpers) >= MAX_HELPERS:
                     raise Problem(f"that's {MAX_HELPERS} people already. remove one first.", 409)
                 servers = {"servers": self.chosen_servers(body["servers"], {})} if "servers" in body else {}
@@ -1501,7 +1535,7 @@ class Panel:
                 self.helpers[ident] = {**servers, "name": name, "role": role, "added": int(time.time() * 1000), "console": False,
                                        "invite": invite_digest(code), "invite_until": time.time() + invite_seconds(role)}
                 save_state("helpers.json", self.helpers)
-            note(None, f"added {name} as a {role}")
+            note(None, f"invited {name} as a {role}")
             return {"code": code, "link": self.invite_link(code), "id": ident, **self.helpers_now()}
         with self.lock:
             helper = self.helpers.get(ident)
@@ -1516,7 +1550,7 @@ class Panel:
                 self.sign_out(ident)
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
-            note(None, f"made a new invite code for {helper['name']}")
+            note(None, f"made a new invite for {helper['name']}")
             return {"code": code, "link": self.invite_link(code), "id": ident, **self.helpers_now()}
         if what == "console":
             on = body.get("on")
@@ -1532,7 +1566,7 @@ class Panel:
                 helper["servers"] = self.chosen_servers(body.get("servers"), helper)
                 save_state("helpers.json", self.helpers)
                 names = [s["tab"] for s in self.choices() if self.sees(helper, s)]
-            note(None, f"{helper['name']} can see {' and '.join(names)} now")
+            note(None, f"let {helper['name']} see {' and '.join(names)}")
             return self.helpers_now()
         if what == "role":
             if role not in HELPER_ACTIONS:
@@ -1551,7 +1585,7 @@ class Panel:
                 self.sign_out(ident)
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
-            note(None, f"removed {helper['name']}")
+            note(None, f"took away the access of {helper['name']}")
             self.shut_if_empty()
             return self.helpers_now()
         raise Problem("bad request", 400)
@@ -1621,7 +1655,7 @@ class Panel:
                 self.wrong("codes")
                 note(None, "someone tried a pairing code that wasn't right", True)
                 raise Problem("that code has been used, or it's more than ten minutes old. make a new one in settings.", 403)
-        note(None, "paired a new device")
+        note(None, "a new device was paired", who="")
         return self.new_session()
 
     def logout(self, token):
@@ -2038,13 +2072,13 @@ class Panel:
         os.replace(path + ".new", path)
         unit_action("start", server["build_unit"])
         if another:
-            note(server, f"pressed build, for another {'project zomboid' if zomboid else 'minecraft'} server, {memory} gb")
+            note(server, f"started building another {'project zomboid' if zomboid else 'minecraft'} server, {memory} gb")
             return {"ok": True}
         if zomboid:
-            note(server, f"pressed build, for project zomboid, {memory} gb")
+            note(server, f"started building the project zomboid server, {memory} gb")
             return {"ok": True}
         kind = {"modded": "with mods", "neoforge": "neoforge, with mods", "paper": "paper, with plugins"}.get(mode, "plain")
-        note(server, f"pressed build, for minecraft {'(newest)' if version == 'latest' else version}, {kind}, {memory} gb")
+        note(server, f"started building the minecraft server, {'(newest)' if version == 'latest' else version}, {kind}, {memory} gb")
         return {"ok": True}
 
     def copies(self, server):
@@ -2191,7 +2225,7 @@ class Panel:
         if action == "command":
             said = re.fullmatch(r"\s*/?say\s+(.+)", str(body.get("command")))
             if said and "chat" in games.of(server).can:  # Minecraft would say it's from [Rcon]
-                if server.get("options_socket") and self.online_players(server) == 0 or not games.of(server).arrived(self.tell(server, said[1].strip())):
+                if server.get("options_socket") and self.online_players(server) == 0 or not games.of(server).arrived(self.tell(server, said[1].strip(), by=doer())):
                     raise Problem("nobody is online to read that.")
                 return {"reply": ""}
             stop = games.of(server).stop_command
@@ -2231,7 +2265,7 @@ class Panel:
                 if ident not in self.countdowns:
                     raise Problem("it's too late to cancel. it's already going ahead.")
                 self.countdowns[ident].set()
-            note(server, "cancelled during the countdown")
+            note(server, "cancelled the countdown")
             return {"ok": True}
         why = re.sub(r"\s*\.{3}\s*$", "…", str(body.get("why") or "")).strip(" .")
         if len(why) > 100 or not why.isprintable():
@@ -2251,7 +2285,7 @@ class Panel:
             elif action in ("start", "stop", "restart"):
                 if action == "start" and body.get("instead"):
                     self.start_instead(server, body["instead"])
-                    note(server, "pressed start, and turned off " + " and ".join(self.called(self.servers[one]) for one in body["instead"]) + " for it")
+                    note(server, "started the server, and turned off " + " and ".join(self.called(self.servers[one]) for one in body["instead"]) + " for it")
                     return {"ok": True}
                 if action == "start":
                     self.need_room(server)
@@ -2283,9 +2317,10 @@ class Panel:
             else:
                 raise Problem("unknown action", 404)
         if action == "restore":
-            note(server, "pressed restore, for the backup from {}-{}-{}, {}:{}".format(*wanted.split("-")))
+            note(server, "went back to the backup from {}-{}-{}, {}:{}".format(*wanted.split("-")))
         elif action != "delete":  # its script says so
-            note(server, {"backup": "pressed back up now", "apply": "pressed back up, test and restart"}.get(action, f"pressed {action}") + (f", reason: {why}" if why else ""))
+            note(server, {"start": "started the server", "stop": "stopped the server", "restart": "restarted the server", "backup": "started a backup",
+                          "apply": "started applying the waiting changes"}[action] + (f", reason: {why}" if why else ""))
         return {"ok": True}
 
     def files(self, ident, request, body=None, size=0):
@@ -3085,7 +3120,7 @@ class Panel:
             if typed and not PLACE.fullmatch(typed):
                 raise Problem("that doesn't look like an address. it's like play.example.net, or four numbers with dots.", 400)
             far = self.far_change(server, address=typed or None, works=None, failed=None, by=None)
-            note(server, f"friends join at {typed} now" if typed else "took away the address for friends")
+            note(server, f"set the address for friends to {typed}" if typed else "took away the address for friends")
         elif what == "outside":  # what a web address of their own has to point to
             far = self.far_change(server, outside=self.far_online({"op": "outside"})["address"])
         elif what == "home":  # whether only people in this home play, as the owner answered on the overview
@@ -3716,7 +3751,7 @@ class Panel:
                 else:
                     self.notice(other, "stop")
                     unit_action("stop", other["unit"])
-            note(other, f"stopped, to make room for {self.called(server)}")
+            note(other, f"the server is stopped, to make room for {self.called(server)}", who="")
         end = time.time() + 300
         while waiting := [other for other in others if unit_info(other["unit"]).get("ActiveState") in ("active", "activating", "reloading", "deactivating")]:
             if stays := next((other for other in waiting if (self.jobs.get(other["id"]) or {}).get("cancelled") or (self.jobs.get(other["id"]) or {}).get("step") == "failed"), None):
@@ -4054,8 +4089,9 @@ class Panel:
 
     # telling players what's going on
 
-    def tell(self, server, text, who="@a"):
-        """A message to players, the way their game shows one (games.py). Minecraft only answers when it didn't arrive."""
+    def tell(self, server, text, who="@a", by=None):
+        """A message to players, the way their game shows one (games.py). Minecraft only answers when it didn't arrive.
+        by is who typed it: players only see [Server], and the chat in the panel says who it was."""
         if not text.isprintable():
             raise Problem("that isn't a message i can send", 400)
         line = games.of(server).tell_command(text, None if who == "@a" else who)
@@ -4063,7 +4099,7 @@ class Panel:
             raise Problem("this server can't show that to players", 400)
         reply = self.command(server, line)
         if games.of(server).arrived(reply) and who == "@a":
-            print(f"said {server['id']}: {text}", file=sys.stderr, flush=True)
+            print(f"said {server['id']}: {f'by {by}: ' if by else ''}{text}", file=sys.stderr, flush=True)
         return reply
 
     def announce(self, server, text, who="@a"):
@@ -5069,7 +5105,7 @@ class Handler(BaseHTTPRequestHandler):
         events = re.fullmatch(r"/api/([a-z0-9]+)/events", url.path)
         if events:
             me, server = self.need_session(), self.panel.server(events[1])
-            found = read_events(server) if server.get("unit") else []
+            found = read_events(server, me) if server.get("unit") else []
             if me["role"] != "owner":
                 found = [{**event, "text": hide_addresses(event["text"])} for event in found]
             return self.reply(200, {"events": found})
@@ -5178,7 +5214,7 @@ class Handler(BaseHTTPRequestHandler):
                                      self.token(1), self.door)
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/join":
-            token = self.panel.join(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000], str(body.get("app_code") or "")[:20], self.door)
+            token = self.panel.join(str(body.get("code", ""))[:100], str(body.get("password", ""))[:1000], str(body.get("app_code") or "")[:20], self.door, str(body.get("name") or "")[:100])
             return self.reply(200, {"ok": True}, extra=self.cookies(token))
         if path == "/api/invite" and self.door:
             return self.reply(200, self.panel.invite(str(body.get("code", ""))[:100]))

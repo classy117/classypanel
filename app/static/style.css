@@ -149,7 +149,7 @@ nav{display:flex}
 #tabs .plain{position:relative;min-width:0;padding:0 17px;border-radius:999px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tabs .slider{top:5px;bottom:5px}
 /* three or more keep their whole names, and roll sideways where they don't fit, like on a phone. an end with more behind it fades */
-#tabs.many .plain{flex:none}
+#tabs.many .plain{flex:none;max-width:calc(100% - 40px)}
 #tabs.rolls{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x pan-y;mask-image:linear-gradient(to right,transparent,#000 var(--before,0px),#000 calc(100% - var(--after,0px)),transparent)}
 #tabs.rolls::-webkit-scrollbar{display:none}
 nav [aria-pressed=true],nav .under{color:var(--ink)}
@@ -344,8 +344,6 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #split ul{display:flex;justify-content:space-between;gap:4px 12px;padding:4px 8px;font-size:14px;color:var(--dim)}
 /* what scrolls out at the top fades, so no line is cut in half there */
 :is(#log,#chat,#logs):not(:focus-visible){-webkit-mask:linear-gradient(transparent,#000 18px);mask:linear-gradient(transparent,#000 18px)}
-/* the history is short here, so its search and filter come with the bigger one. one that's on stays */
-#logsBox:not(.big) :is(#logsSearch,#logsBad)[aria-pressed=false]{display:none}
 #mainPage :is(.columns,.side){gap:40px}
 @media(min-width:961px){#mainPage .side{gap:36px}}
 #logsPlace{flex:none}

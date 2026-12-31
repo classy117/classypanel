@@ -132,7 +132,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Something long that you read from one end, like the console, the chat, the history and the patch notes, has a round glass arrow at the bottom, in the
   middle (`.jump`). It goes to the newest line or the next version, and it's gone when there's nothing further. In the console, the chat and the history, what scrolls out
   at the top fades, so no line is cut in half.
-- The history is short on the overview, so its search and filter come with the bigger one. One that's on stays.
+- The console and the history have the same buttons in the same place, small or big: search, filter, bigger. Hiding some to save room looks like they can't do the same.
 - Icons only where there's no room for words, next to a word in the phone's menu, or next to the names of the overview's numbers: simple and one color. An icon without a word has a label
   for screen readers.
 

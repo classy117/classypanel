@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2.9.1: Always at hand (2026-12-30)
+- Changed: the history's search and filter are always next to it again, just like the console's, so you don't have to make it bigger first.
+- Fixed: with many servers in the row at the top, tapping a long name that was partly out of view could open the server next to it.
+- Fixed: on a narrow phone, a server name longer than the row ends in dots, instead of being cut off on both sides.
+
 ## 2.9.0: Room for more servers (2026-12-29)
 - Added: you can have several servers of one game, each with its own world, settings, mods and backups. Open the servers menu, press "add another server" and pick minecraft or zomboid. The panel says how much memory is left for it.
 - Added: a server you added can be deleted. Stop it, press its × and type its name. It goes in the trash first, so you can put it back until you empty the trash. The first server of each game can only be taken off the list.

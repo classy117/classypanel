@@ -2649,6 +2649,7 @@ function glassBar(bar, choose) {
     on = button;
   };
   const nearest = (x) => names.filter((b) => b.offsetWidth).reduce((best, b) => { const box = b.getBoundingClientRect(), far = Math.abs(box.left + box.width / 2 - x); return !best || far < best.far ? { b, far } : best; }, null).b;
+  const pressed = (x) => names.find((b) => { const box = b.getBoundingClientRect(); return b.offsetWidth && box.left <= x && x < box.right; }) || nearest(x);  // the middle of a long name can be further away than its neighbor's
   const under = (button) => { for (const b of names) b.classList.toggle('under', b === button); };
   bar.onpointerdown = (event) => {
     if (!event.isPrimary || event.button) return;
@@ -2657,8 +2658,8 @@ function glassBar(bar, choose) {
     held = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, frame: 0, time: Date.now() };
     bar.setPointerCapture(event.pointerId);
     bar.classList.add('held');
-    under(nearest(event.clientX));
-    if (!rolls()) place(nearest(event.clientX));
+    under(pressed(event.clientX));
+    if (!rolls()) place(pressed(event.clientX));
   };
   bar.onpointermove = (event) => {
     if (!held || held.id !== event.pointerId) return;
@@ -2702,7 +2703,7 @@ function glassBar(bar, choose) {
   };
   bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = (event) => {
     if (!held || held.id !== event.pointerId || (event.type === 'lostpointercapture' && event.target !== bar)) return;  // a name gives the finger to the bar
-    const { moved, time } = held, button = event.type === 'pointerup' && nearest(event.clientX);  // not when the phone took the touch away
+    const { moved, time } = held, button = event.type === 'pointerup' && (moved ? nearest : pressed)(event.clientX);  // not when the phone took the touch away
     on = moved ? nearest(event.clientX) : null;  // after sliding it only settles, without the stretch
     cancelAnimationFrame(held.frame);
     held = null;

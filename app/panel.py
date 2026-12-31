@@ -967,6 +967,7 @@ class Panel:
         self.action_lock = threading.Lock()
         self.jobs = {}  # the latest "back up and restart" for each server
         self.again = {}  # each server's last job that stopped because Forge's installer wasn't here
+        self.renamed = {}  # when helpers gave themselves another name lately, by id
         self.countdowns = {}  # for each server that's counting down, what stops it
         self.skins, self.skin_lock, self.skins_rest = load_state("skins.json"), threading.Lock(), 0
         self.logged = {}  # what the backup and copy logs said last time
@@ -1551,6 +1552,11 @@ class Panel:
             name, before = self.fit_name(name, ident), helper["name"]
             if name == before:
                 return name
+            if doer() != OWNER_KEY:  # each one is in the history, and nobody needs this often
+                lately = [when for when in self.renamed.get(ident, []) if when > time.time() - 3600]
+                if len(lately) >= 5:
+                    raise Problem("that's a lot of names in an hour. try again later.", 429)
+                self.renamed[ident] = [*lately, time.time()]
             self.call(ident, name)
             save_state("helpers.json", self.helpers)
         if (doer() or "").startswith(ident):

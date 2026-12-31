@@ -911,7 +911,7 @@ function draw(data) {
   $('joinOpen').hidden = !hasPlayers(data);
   if (!$('joinOpen').childNodes.length) nameJoin();
   for (const button of pages) {
-    const gone = button.dataset.view === 'mods' ? !hasMods(data) : button.dataset.view === 'players' && !hasPlayers(data);
+    const gone = button.dataset.view === 'mods' ? !hasMods(data) || !owner() : button.dataset.view === 'players' && !hasPlayers(data);
     if (button.hidden !== gone) button.hidden = gone;
   }
   if (coming) land();
@@ -1886,6 +1886,7 @@ function changeName(h) {
 $('myNameChange').onclick = () => changeName(null);
 $('nameForm').onsubmit = async (event) => {
   event.preventDefault();
+  $('nameError').textContent = '';
   await spin($('nameSave'), async () => {
     const h = naming, name = $('nameNew').value.trim().replace(/\s+/g, ' ');
     try {
@@ -4899,7 +4900,7 @@ function drawJob(data) {
   $('jobCancel').hidden = step !== 'warning';
   hold();
   drawSteps();
-  if (step !== lastStep) { lastStep = step; if (hasMods(last)) loadExtras(); }
+  if (step !== lastStep) { lastStep = step; if (hasMods(last) && owner()) loadExtras(); }
   sayDownload(step);
 }
 // A job that only downloads, like mods or a new version of the game: orange when it begins, green when it's all there. The others say

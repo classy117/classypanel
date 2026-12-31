@@ -7590,7 +7590,7 @@ class HelpersTest(unittest.TestCase):
         self.ask("/api/helpers", {"do": "name", "id": ident, "name": "Lex"})  # the newest name, also in what happened before
         self.assertEqual(sorted(told(self.cookie))[:2], ["Lex kicked Some_1", "Sam started the server"])
         self.assertIn("you gave Lex the console", told(self.cookie))
-        self.assertLess({"Sam started the server", "backup made", "the owner restarted the server", "you kicked Some_1"}, set(told(helper)))
+        self.assertEqual({"Sam started the server", "backup made", "the owner restarted the server", "you kicked Some_1"}, set(told(helper)))  # nothing about accounts
 
     def test_they_pick_their_own_name(self):
         self.sign_in()
@@ -7641,6 +7641,8 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(self.as_(helper, "/api/name", {"name": "x", "id": other})[1], {"name": "x"})  # only ever their own
         self.assertEqual({h["id"]: h["name"] for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}, {ident: "x", other: "Alex"})
         self.assertNotEqual(self.ask("/api/name", {"name": "boss"})[0], 200)  # the owner is the owner
+        self.assertEqual([self.as_(helper, "/api/name", {"name": name})[0] for name in ("y", "z")], [200, 429])  # not all day long, but the owner can
+        self.assertEqual(self.ask("/api/helpers", {"do": "name", "id": ident, "name": "z"})[0], 200)
 
     def test_names_and_roles_are_checked(self):
         self.sign_in()

@@ -924,6 +924,11 @@ async function morePcs($) {
   await refresh(); assert.equal($('offline').hidden, true);
   away = 1; await refresh(); assert.equal($('offline').hidden, true, 'and it starts counting again');
 
+  // The game page is the owner's. A helper's page doesn't ask for it, also not when a job goes on.
+  { const was = { ...state }; Object.assign(state, { id: 'minecraft', files: true, can: ['rules'], me: { id: 'h1', name: 'Bea', role: 'moderator' } }); whose = 'h1'; const from = asked.length;
+    for (const step of ['backup', 'online']) { state.job = { time: 1, began: 1, ended: 2, error: null, step, steps: [] }; await refresh(); await settle(); }
+    showView('mods'); await settle(); assert.deepEqual([view, asked.slice(from).filter(([end, request]) => end === 'files' && request.op === 'extras').length], ['main', 0]);
+    for (const key in state) delete state[key]; Object.assign(state, was); whose = null; await refresh(); }
   // Signing out only says so when the panel did it. Someone else on the same page gets a new one.
   { const answer = window.fetch, me = state.me, reload = location.reload; let again = 0; location.reload = () => { again++; };
     window.fetch = async (where, more) => { if (String(where).endsWith('logout')) throw new Error('no connection'); return answer(where, more); };

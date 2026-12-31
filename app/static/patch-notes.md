@@ -1,5 +1,17 @@
 # Patch notes
 
+## 2.14.0: Safer, and everyone by name (2026-12-31)
+- Security: people who help run your server see less that's only yours. Passwords, keys and addresses that a game or a mod writes in its log are hidden from them, also in the answers of the full console. If you have helpers, please update.
+- Security: the history shows helpers what happened with the server. Sign-ins, invites, devices and the computers that keep your copies are only for you.
+- Added: the history says who did what, like "Alex restarted the server", and the chat in the panel says who wrote a message as [Server].
+- Added: you and your friend can both change that name later. The newest one shows everywhere, and they can still sign in with the one from before.
+- Added: the invite says that your friend chooses their own passkey or password, and that you never see it. They can change their name when they join too.
+- Fixed: pressing the words of a setting could reset it. Now it does the same as pressing its switch or menu.
+- Fixed: helpers got a message that only the owner can do something, when they had only restarted the server.
+- Fixed: "sign out" said you were signed out when the panel hadn't answered. Now it tells you to try again.
+- Fixed: when someone else signs in on the same page, it starts over, so nothing of the person before is left on it.
+- Improved: screen readers say the name of every setting.
+
 ## 2.13.0: Clearer and calmer (2026-12-31)
 - Changed: "invite friends" first asks what it's for: to play, or to help run your server. Both get you something to send. "panel access" in the settings opens the same window.
 - Added: when you pick a role for someone, you see what they can and can't do. For someone who's already in, it's under the ⋯ next to their name.

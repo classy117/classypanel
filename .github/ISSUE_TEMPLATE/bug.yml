@@ -25,7 +25,7 @@ body:
     attributes:
       label: where you use it
       description: the browser, a phone, or the windows app. the app's version is in windows' settings, under apps.
-      placeholder: the windows app 2.5.0
+      placeholder: the windows app 2.5.1
   - type: input
     id: system
     attributes:

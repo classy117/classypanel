@@ -5,7 +5,7 @@
 :root{color-scheme:dark;--ink:#efeeea;--soft:#d9d8d3;--dim:#b9b8b3;--brand:#ff8a2a;--line:rgb(255 255 255/.12);--head:"Inter Tight",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html{background:#000;scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+html{background:#000;scroll-behavior:smooth;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 body{position:relative;margin:0;color:var(--soft);font:350 17px/1.55 Inter,system-ui,sans-serif;text-transform:lowercase;-webkit-font-smoothing:antialiased;overflow-x:clip}
 body::before{content:"";position:absolute;inset:0;z-index:-1;background:url(app/static/glow.png) 50% 60px/1300px auto no-repeat;pointer-events:none}
 .all{max-width:1080px;margin:0 auto;padding:24px 24px 48px}
@@ -15,22 +15,33 @@ h2{font-size:34px;line-height:1.15}
 h3{font-size:20px;line-height:1.3;letter-spacing:-.02em}
 p{margin:0}
 b{color:var(--ink);font-weight:500}
-a{color:var(--ink);text-underline-offset:3px;text-decoration-color:rgb(255 255 255/.4)}
-a:hover{color:var(--brand)}
+a{color:var(--ink);text-underline-offset:4px;text-decoration-color:#6a6a65}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 h1:focus,h2:focus{outline:0}
 .quiet{color:var(--dim);font-size:15px}
 
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 24px}
 header a{line-height:44px;text-decoration:none}
+header nav a{color:var(--dim)}
+header nav a[aria-current]{color:var(--ink)}
 header nav{display:flex;gap:26px;font-size:16px}
 .logo{display:flex;align-items:center;gap:14px;font:600 20px/44px var(--head);letter-spacing:-.03em}
 .logo svg{width:29px;height:24px}
 
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 22px;border:1px solid rgb(255 255 255/.16);border-radius:999px;background:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);color:var(--ink);font:500 16px/1.2 Inter,system-ui,sans-serif;text-transform:inherit;text-decoration:none;cursor:pointer}
-.btn:hover{background:rgb(255 255 255/.16);color:var(--ink)}
-.btn.solid{border-color:var(--ink);background:var(--ink);box-shadow:none;color:#000}
-.btn.solid:hover{background:#fff}
+/* What you can press feels like it does in the panel: light from within where you touch it, a little smaller
+   while it's pressed, and a tick when it's done. site.js sets --x and --y. */
+@property --glow{syntax:"<number>";inherits:false;initial-value:0}
+.btn,.doors a,.list a,summary{background-image:radial-gradient(circle at var(--x,50%) var(--y,0px),rgb(255 255 255/var(--glow,0)),transparent 110px);touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.doors a{background-image:radial-gradient(circle at var(--x,50%) var(--y,0px),rgb(255 255 255/var(--glow,0)),transparent 220px)}
+html:not(.swiping) :is(.btn,.list a):active{--glow:.32}
+html:not(.swiping) :is(.doors a,summary):active{--glow:.12}
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0 22px;border:1px solid rgb(255 255 255/.16);border-radius:999px;background-color:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24),inset 0 -1px 0 rgb(255 255 255/.06);color:var(--ink);font:500 16px/1.2 Inter,system-ui,sans-serif;text-transform:inherit;text-decoration:none;cursor:pointer}
+.btn.solid{border-color:var(--ink);background-color:var(--ink);box-shadow:inset 0 -6px 12px rgb(0 0 0/.07);color:#000}
+html:not(.swiping) .btn.solid:active{background-color:#fff}
+.ticks{position:absolute;inset:0;width:24px!important;height:24px!important;margin:auto;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.btn.solid .ticks{stroke:#000}
+.btn.ticked{color:transparent!important}
+.btn.ticked>svg:not(.ticks){visibility:hidden}
 .btn svg{width:18px;height:18px;flex:none}
 .do{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
 
@@ -61,9 +72,8 @@ details{border-top:1px solid var(--line)}
 details:last-child{border-bottom:1px solid var(--line)}
 summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 2px;color:var(--ink);font-weight:450;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
-summary::after{content:"";flex:none;width:9px;height:9px;margin:-5px 6px 0 0;border:solid var(--dim);border-width:0 2px 2px 0;rotate:45deg;transition:rotate .2s}
-details[open]>summary::after{rotate:225deg;margin-top:5px}
-summary:hover{color:var(--brand)}
+summary::after{content:"";flex:none;width:9px;height:9px;margin:-5px 6px 0 0;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg)}
+details[open]>summary::after{transform:translateY(5px) rotate(225deg)}
 details>div{padding:0 2px 20px;max-width:640px;font-size:16px}
 details>div p+p{margin-top:10px}
 details .todo{gap:12px}
@@ -72,8 +82,7 @@ details .todo{gap:12px}
 .hero{padding-top:64px}
 .hero>p{max-width:560px;margin-top:20px;font-size:21px;line-height:1.45}
 .doors{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:36px}
-.doors a{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 16px;padding:24px 26px;border:1px solid rgb(255 255 255/.18);border-radius:20px;background:rgb(30 30 30/.8);box-shadow:inset 0 1px 0 rgb(255 255 255/.22);color:var(--ink);text-decoration:none}
-.doors a:hover{background:rgb(48 48 47/.85)}
+.doors a{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 16px;padding:24px 26px;border:1px solid rgb(255 255 255/.18);border-radius:20px;background-color:rgb(30 30 30/.8);box-shadow:inset 0 1px 0 rgb(255 255 255/.22);color:var(--ink);text-decoration:none}
 .doors b{font:600 24px/1.2 var(--head);letter-spacing:-.025em}
 .doors span{grid-column:1;color:var(--dim);font-size:16px}
 .doors svg{grid-column:2;grid-row:1/3;width:24px;height:24px;color:var(--brand)}
@@ -96,10 +105,12 @@ video.window{display:block;width:100%;height:auto;margin-top:26px;aspect-ratio:1
 .guide{display:grid;grid-template-columns:230px minmax(0,1fr);align-items:start;gap:36px}
 .list{position:sticky;top:20px;display:grid;gap:2px}
 .list a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 14px 0 8px;border-radius:999px;color:var(--dim);font-size:16px;text-decoration:none}
-.list a:hover{background:rgb(255 255 255/.06);color:var(--ink)}
 .list i{display:grid;place-items:center;flex:none;width:28px;height:28px;border:1px solid rgb(255 255 255/.22);border-radius:50%;font:600 14px/1 var(--head)}
-.list a.past i{border-color:transparent;background:rgb(127 220 156/.16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%237fdc9c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.500 14.500l3.700 3.700 7.300-8.400'/%3E%3C/svg%3E") center/28px no-repeat border-box;font-size:0}
-.list a[aria-current]{background:rgb(255 255 255/.1);color:var(--ink)}
+.list a.past i{border-color:transparent;background:rgb(127 220 156/.16);font-size:0}
+.list i,.went span{position:relative}
+.list i .ticks,.went .ticks{width:28px!important;height:28px!important;stroke:#7fdc9c}
+.list i .ticks{inset:-1px}
+.list a[aria-current]{background-color:rgb(255 255 255/.1);color:var(--ink)}
 .list a[aria-current] i{border-color:var(--brand);color:var(--brand)}
 .list .help{margin-top:14px;padding-left:16px}
 .step{padding:34px 38px 30px}
@@ -117,10 +128,12 @@ video.window{display:block;width:100%;height:auto;margin-top:26px;aspect-ratio:1
 .ends .solid{margin-left:auto}
 body:not(.on) .ends,body:not(.on) .bar{display:none}
 .bar{display:none}
+.says{color:var(--soft);font-size:15px}
 .whole{margin-top:14px;text-align:right}
 .whole button{min-height:44px;padding:0;border:0;background:none;color:var(--dim);font:inherit;font-size:15px;text-transform:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.whole button:hover{color:var(--ink)}
-.tick{display:block;width:64px;height:64px;margin-bottom:18px;fill:none;stroke:#7fdc9c;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.tick{display:block;width:72px;height:72px;margin:4px auto 16px;fill:none;stroke:#7fdc9c;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.tick path{stroke-width:3.5}
+#done>h2,#done>h2+p{text-align:center;margin-inline:auto}
 
 /* for friends */
 .narrow{max-width:720px;margin:0 auto}
@@ -138,9 +151,11 @@ footer p+p{margin-top:6px}
   .on .list{display:none}
   .list{position:static;margin-bottom:24px}
   .on .bar{display:block;margin-bottom:22px}
-  .bar p{margin-bottom:10px;color:var(--dim);font-size:15px}
+  .bar p{display:flex;align-items:center;justify-content:space-between;min-height:28px;margin-bottom:8px;color:var(--dim);font-size:15px}
+  .went{display:flex;align-items:center;gap:8px;color:#7fdc9c}
+  .went span{width:28px;height:28px;border-radius:50%;background:rgb(127 220 156/.16)}
   .bar div{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px}
-  .bar i{height:5px;border-radius:9px;background:rgb(255 255 255/.16)}
+  .bar i{height:4px;border-radius:2px;background:rgb(255 255 255/.16)}
   .bar i.past{background:var(--ink)}
   .bar i.now{background:var(--brand)}
 }
@@ -163,4 +178,38 @@ footer p+p{margin-top:6px}
   .type{align-items:stretch;flex-direction:column;padding:14px}
   .type .btn{align-self:flex-start}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+/* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
+@media(hover:hover){
+a:hover{color:var(--ink);text-decoration-color:var(--ink)}
+.btn:hover{border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
+.btn.solid:hover{border-color:#fff;background-color:#fff;color:#000}
+.doors a:hover{border-color:rgb(255 255 255/.34);background-color:rgb(48 48 47/.85)}
+.list a:not([aria-current]):hover,summary:hover{background-color:rgb(255 255 255/.05)}
+.list a:hover,.whole button:hover{color:var(--ink)}
+}
+/* Movement, the same as in the panel: it answers a press or shows where something came from, and it's over within a fifth of a second.
+   Anyone who asks their device for less motion gets none of it. */
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(prefers-reduced-motion:no-preference){
+:root{--out:cubic-bezier(.23,1,.32,1)}
+@view-transition{navigation:auto}
+::view-transition-group(root),::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
+.btn,.doors a,.list a,summary{transition:scale .14s var(--out),--glow .14s,background-color .12s,border-color .12s,color .12s}
+html:not(.swiping) :is(.btn,.doors a):active{scale:.97}
+a,.whole button{transition:color .12s,text-decoration-color .12s}
+.logo svg{transition:scale .14s var(--out)}
+html:not(.swiping) .logo:active svg{scale:.92}
+summary::after{transition:transform .16s var(--out)}
+details[open]>div{animation:next .2s var(--out)}
+.ticks path{stroke-dasharray:1;animation:tick .24s var(--out)}
+.list i{transition:background-color .2s,border-color .2s,color .2s}
+.bar i{transition:background-color .2s}
+.moved .step.now,.went,.says{animation:next .2s var(--out)}
+.list .ticks path,.went .ticks path{animation:tick .3s .08s var(--out) backwards}
+.list .ticks.still path{animation:none}
+.tick :is(circle,path){stroke-dasharray:1;animation:tick .5s var(--out) backwards}
+.tick path{animation:tick .3s .35s var(--out) backwards}
+.ticks.still path{animation:none}
+}
+@keyframes next{from{opacity:0}}
+@keyframes tick{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}

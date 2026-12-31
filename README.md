@@ -2,7 +2,7 @@
 
 <p align="center">a free control panel for your own minecraft or project zomboid server, on your pc and your phone.</p>
 
-<p align="center"><b><a href="https://classy117.github.io/classypanel/guide/">set up my server</a></b> &nbsp;·&nbsp; <b><a href="https://classy117.github.io/classypanel/friend/">a friend invited me</a></b> &nbsp;·&nbsp; <a href="https://classy117.github.io/classypanel/demo/">try the demo</a></p>
+<p align="center"><a href="https://classy117.github.io/classypanel/guide/"><img src="brand/buttons/set-up.png" alt="set up my server" height="46"></a>&nbsp; <a href="https://classy117.github.io/classypanel/friend/"><img src="brand/buttons/invited.png" alt="a friend invited me" height="46"></a>&nbsp; <a href="https://classy117.github.io/classypanel/demo/"><img src="brand/buttons/demo.png" alt="try the demo" height="46"></a></p>
 
 <br>
 

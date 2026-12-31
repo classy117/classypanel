@@ -83,11 +83,13 @@ Before something ships:
 - It starts with what most people need. The rest is folded behind "more options". Something you do somewhere else, like at Steam's workshop, is two or three numbered steps.
 - It ends with a green tick (`taskDone`): what just happened, what's next, and the button for that. When you'd add more than one thing, like mods, a green bar counts them and has "done".
 - Show how something is with a picture if that's quicker than words: your server, your router and your friends, with a tick or a cross in between (`.path`). A picture is drawn in the page itself: a real panel blocks `data:` pictures in the styles, also when the demo shows them.
+- If a button can mean two things, like "invite friends", the window asks that first, with one line under each answer. After that it has an arrow back at the top left.
+- Someone who gets a role gets a list of what they can and can't do (`ROLES`), next to the choice. It's what `allowed()` in `panel.py` lets through, so change them together.
 - A question (`ask`) says what will happen. Its button says the same in a few words, like "restore backup", and next to it is always "cancel". Never yes and no.
 
 ## what waits for a restart
 
-- Changes on the game page wait, and nothing happens to the server until you say so. One bar floats at the bottom of that page: how many, which ones, "discard", and "apply and restart".
+- Changes on the game page wait, and nothing happens to the server until you say so. One bar floats at the bottom of that page: what will change, "cancel", and "apply and restart". One change is named in full ("lithium will be disabled") and "cancel" takes it back right away. More of them are counted, and "cancel" asks first. The bar with unsaved settings does the same.
 - Each mod, plugin and datapack has a switch, and the title counts them: "5 of 6 enabled". A line stays where it is when you press it, and says below its name what will happen.
 - What stops the changes from going in is at the top, under "solve this first", and the bar's button brings you there.
 
@@ -113,7 +115,7 @@ Black, off-white `#efeeea` and tangerine `#ff8a2a`. The variables are at the top
 | off-white, filled | the one thing this page or window wants from you | save, start, make world |
 | glass | everything else you can press | restart, copy, add mods |
 | orange | yours: changed, or waiting for you. Also the end of a row that's close to its limit, with a line that says what helps. Orange glass is a button about that | changed settings, "reset all", a restart that's needed |
-| red | it can't be undone, throws something or someone out, or is broken | delete, discard, ban, a crash |
+| red | it can't be undone, throws something or someone out, or is broken | delete, ban, a crash. never "cancel", or leaving something you didn't save |
 | green | it's running, or it worked | the dot next to "online", "saved", the tick at the end of a task |
 
 At most one filled button in a card, a bar or a window. Color never says something alone: there are always words with it.
@@ -163,6 +165,16 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 ## motion
 
 - Quick and small, between 0.12 and 0.3 seconds. It shows where something came from, and never makes you wait.
+- What comes or goes fades (`fades`): windows, the message box, the progress circle. What was under it moves up after that. Safari removes a closed window at once, so the page keeps it until it has faded.
+- Something that takes a moment to load is there from the start, in its place, and says what it's waiting for. It never pops in later. There's one look for that: a small wheel with a few gray words (`loading`, `waits` and `came` for a box, `looks` for a line, `spin` for a button).
+  It shows after a quarter of a second, so what's quick never flickers, and what comes in fades in. If it didn't work, it says so there, with "try again".
+
+## touch
+
+- A real press works at once. A finger that scrolls, or that stops a page that's still gliding, presses nothing: no switch, row, button or field. That's one place in `app.js` (`stopping`), for the whole page.
+- The glass menus are the exception: you can hold a finger on them and slide to what you want. They never take part in the rule above (`STAYS`).
+- A slider moves when you take its knob, not with a tap on its track.
+- What does something to a person or a server right away asks first, unless one more press puts it back.
 - The big effects are for fun, and only happen when you press for them, like a player's picture. They come from the game: a creeper for
   Minecraft, zombies for Zomboid.
 - Everything that moves uses `transform` and `opacity`, so they stay smooth and don't take anything from the server. With "reduce motion" on they don't move.

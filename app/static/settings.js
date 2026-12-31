@@ -7,6 +7,7 @@
 // "rule" a game rule, "game" and "world" are Zomboid's two files. "usual" is how the game comes. "value" is what the server has, and null
 // while that's not known. What you change waits in "edits", by its id, until you save.
 let book = null;  // { of: the server's id, items, edits, wrong, sections, presets, raw } once they're here
+let bookAsked = false;  // they're on their way
 let sought = '';  // what you're searching for
 // Who gets in, what the server is called and what it's linked to. These aren't changes to the game, so they're never in the box with changes.
 const SERVERS_OWN = [
@@ -213,11 +214,16 @@ function settingRow(id, area) {
     // The knob only looks held once you really move it. A finger that scrolls the page over the slider is a pointer that gets
     // cancelled right away, and phones count it as :active, so that isn't used for the look.
     // Some phones also move the knob to where the finger landed. When that finger turns out to scroll, the value goes back.
-    let soon = 0, touched = null;
+    // And a tap somewhere on the track doesn't move it: with a thumb that's rarely meant, and you couldn't see where it was. Take the knob.
+    let soon = 0, touched = null, kept = null;
+    const back = (value) => { if (control.value !== value) { control.value = value; control.oninput(); } };
+    control.addEventListener('input', (event) => { if (kept !== null) { event.stopImmediatePropagation(); control.value = kept; } }, true);  // some phones press it once more as a mouse
     const hold = (on) => { clearTimeout(soon); control.classList.toggle('held', on); };
     control.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse') return hold(true);
-      touched = { value: control.value, sure: false };
+      const { left, width } = control.getBoundingClientRect(), knob = left + 14 + (width - 28) * (control.value - control.min) / (control.max - control.min);
+      kept = null;
+      touched = { value: control.value, sure: false, x: event.clientX, far: Math.abs(event.clientX - knob) > 34 };
       clearTimeout(soon);
       soon = setTimeout(() => { if (touched) touched.sure = true; hold(true); }, 150);
     });
@@ -226,7 +232,14 @@ function settingRow(id, area) {
       const was = touched;
       touched = null;
       hold(false);
-      if (was && control.value !== was.value) { control.value = was.value; control.oninput(); }
+      if (was) back(was.value);
+    });
+    control.addEventListener('pointerup', (event) => {
+      if (!touched || !touched.far || Math.abs(event.clientX - touched.x) > 8) return;
+      const { value } = touched;
+      back(value);
+      kept = value;
+      setTimeout(() => { kept = null; }, 400);
     });
     for (const event of ['pointerup', 'lostpointercapture', 'blur', 'change']) control.addEventListener(event, () => { if (event !== 'lostpointercapture') touched = null; hold(false); });
     const both = make('span', 'slide'), rail = make('span', 'rail');
@@ -282,6 +295,11 @@ function clearArea(area) {
   drawn = drawn.filter((one) => one.area !== area);
 }
 
+// Why the game rules are grey.
+function offNote() {
+  if (book.asking) looks('setOff', 'getting the game rules…');
+  else setText('setOff', 'the grey ones are game rules. ' + (last && last.status === 'online' ? 'the server didn\'t answer just now. open this page again to try once more.' : 'start the server to change those.'));
+}
 const rulesOff = (ids) => ids.some((id) => book.items.get(id).which === 'rule' && book.items.get(id).value === null);
 function drawSection(id) {
   const section = sectionList().find((one) => one.id === id), box = $('setBody');
@@ -290,7 +308,8 @@ function drawSection(id) {
   grouped = [];
   $('presetBox').hidden = id !== 'basics' || !book || !book.presets.length;
   $('setOff').hidden = true;
-  if (!book) return box.replaceChildren();
+  const line = waitLine(box);
+  if (!book) { if (!line) box.replaceChildren(loading('getting the settings…')); return; }
   const parts = (book.sections[id] || []).map((group) => {
     const seen = (ids) => ids.filter((one) => showable(book.items.get(one)));
     let top = seen(group.top), rest = seen(group.rest);
@@ -315,6 +334,8 @@ function drawSection(id) {
     return part;
   });
   box.replaceChildren(...parts.filter(Boolean));
+  fadeIn(box, line);
+  offNote();
   drawPreset();
   feel();
 }
@@ -399,15 +420,29 @@ function drawState() {
 
 function drawGlance() {
   const n = changedOnes().length, box = $('glanceBox'), open = !$('glanceRest').hidden;
-  box.hidden = !book || Boolean(book.early) || (Boolean(partShown) && !wide.matches);
+  box.hidden = !(book || bookAsked) || Boolean(book && book.early) || (Boolean(partShown) && !wide.matches);
   $('glance').disabled = !n && !open;
   box.classList.toggle('calm', !n);
+  if (!book) {  // its place is there from the start, so the page doesn't jump
+    if (!$('glanceCount').querySelector('.spin')) $('glanceCount').replaceChildren(make('i', 'spin'));
+    setText('glanceTitle', 'looking at your settings…');
+    return setText('glanceText', 'what you change shows up here.');
+  }
   setText('glanceCount', String(n));
   setText('glanceTitle', n ? (n === 1 ? 'setting' : 'settings') + ' changed' : 'everything is on default');
   setText('glanceText', n ? (open ? 'you also find each of them in its own section.' : 'see what\'s different from the default, or reset it.') : 'what you change shows up here.');
   if (open) { growGlance(); drawRevert(); }
 }
 
+// One change is named in full, so a press by accident is clear right away. More of them are counted, with the first names.
+function sayEdit(id) {
+  const item = book.items.get(id), value = book.edits.get(id), text = item.kind === 'text' || item.kind === 'line' || item.kind === 'secret';
+  return '"' + item.name + '" ' + (text ? 'changed' : 'will be ' + said(item, value));
+}
+function sayNames() {
+  const names = [...book.edits.keys()].map((id) => book.items.get(id).name), rest = names.length - 3;
+  return names.length < 2 ? '' : rest > 1 ? names.slice(0, 3).join(', ') + ' and ' + rest + ' more. ' : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] + '. ';
+}
 let justSaved = null;  // just saved: { restart }. the bar says so, until you've read it
 function drawBar(n) {
   const changed = settingsDirty();
@@ -427,8 +462,9 @@ function drawBar(n) {
   const later = [...book.edits.keys()].map((id) => book.items.get(id).later), off = last.status === 'offline' || last.status === 'crashed';
   if (!later.length && !book.wrong.size) later.push(true);  // something else in the text
   const when = off || !later.length ? '' : later.every(Boolean) ? 'needs a restart.' : later.some(Boolean) ? 'some of them need a restart.' : 'works right away.';
-  setText('editNote', (n > 1 ? n + ' changes' : n ? '1 change' : 'changes') + ' not saved yet');
-  setText('editWhen', when);
+  const only = n === 1 && book.edits.size === 1;
+  setText('editNote', only ? sayEdit([...book.edits.keys()][0]) : (n > 1 ? n + ' changes' : n ? '1 change' : 'changes') + ' not saved yet');
+  setText('editWhen', only ? 'not saved yet. ' + when : sayNames() + when);
 }
 function closeKept() { if (!justSaved) return; clearTimeout(justSaved.timer); justSaved = null; if (book && last) drawState(); else $('saveBar').hidden = true; }
 
@@ -444,7 +480,7 @@ function openGlance(on) {
   if (on) feel();
   if (book) drawState();
 }
-// All of them at once. Like every change it waits for the save button, and "discard" takes it back. The button stays until the box is
+// All of them at once. Like every change it waits for the save button, and "cancel" takes it back. The button stays until the box is
 // closed, so nothing jumps.
 function drawRevert() {
   const any = changedOnes().length > 0;
@@ -469,11 +505,18 @@ function growGlance() {
 async function loadSettings() {
   if (!owner() || !games() || settingsDirty()) return;
   const id = current, game = games();
+  if (!book) { bookAsked = true; drawState(); }
   try {
     const data = await (game === 'zomboid' ? api('/api/' + id + '/options', { op: 'read' }) : files({ op: 'read', path: 'server.properties' }));
     if (id !== current || settingsDirty()) return;  // unless you already started
+    bookAsked = false;
     if (game === 'zomboid') showZomboid(data); else { showMinecraft(data); loadRules(); }
-  } catch (error) { failed(error); }
+  } catch (error) {
+    if (id !== current) return;
+    bookAsked = false;
+    failed(error);
+    if (!book && last) { drawState(); stuck($('setBody'), () => { if (isSection(partShown) && partShown !== 'text') drawSection(partShown); loadSettings(); }); }
+  }
 }
 // They're here, or here again. Only what's different is drawn again when the same settings are on the page.
 function showSettings(fresh) {
@@ -483,6 +526,7 @@ function showSettings(fresh) {
 }
 function closeSettings() {
   book = null;
+  bookAsked = false;
   openGlance(false);
   drawn = [];
   grouped = [];
@@ -550,8 +594,12 @@ async function loadRules() {
   const page = book, ready = Boolean(last && last.console && last.status === 'online');
   if (!page || !page.file) return;
   let rules = null;
+  page.asking = ready && [...page.items.values()].some((item) => item.which === 'rule' && !item.gone && item.value === null);
+  if (page.asking) offNote();
   if (ready) try { ({ rules } = await api('/api/' + page.of + '/rules', {})); } catch (error) { if (error.status === 401) return showLogin(); }
   if (page !== book) return;
+  page.asking = false;
+  offNote();
   let moved = false;
   for (const item of page.items.values()) {
     if (item.which !== 'rule') continue;
@@ -659,13 +707,15 @@ function discardSettings() {
 const TEXTS = { file: 'server.properties', game: 'server', world: 'world' };
 async function openText(which) {
   const page = book;
-  if (!page || page.early) return;
+  if (!page) return looks('textNote', 'getting the settings…');
+  if (page.early) return;
   which = which || page.raw || (page.file ? 'file' : 'game');
   const kept = page.wrong.has('the text') && page.raw === which;  // there's still something wrong in it, so don't throw it away
   $('textFiles').hidden = Boolean(page.file);
   for (const button of $('textFiles').children) button.setAttribute('aria-pressed', String(button.dataset.file === which));
   $('editText').setAttribute('aria-label', 'the ' + TEXTS[which] + ' settings as text');
-  setText('textNote', page.file ? 'this is server.properties. the game rules aren\'t in it, because minecraft keeps those in the world.' : 'lines that start with ' + (which === 'game' ? '#' : '--') + ' are zomboid\'s own notes, and it writes those again by itself.');
+  const note = () => setText('textNote', page.file ? 'this is server.properties. the game rules aren\'t in it, because minecraft keeps those in the world.' : 'lines that start with ' + (which === 'game' ? '#' : '--') + ' are zomboid\'s own notes, and it writes those again by itself.');
+  if (kept || page.file) note(); else looks('textNote', 'getting the text…');
   if (kept) return;
   if (page.file) { page.raw = which; keepPlace(wholeFile()); return; }
   try {
@@ -675,6 +725,7 @@ async function openText(which) {
     page.text = text;
     keepPlace(writeText(which, text));
   } catch (error) { failed(error); }
+  if (page === book) note();
 }
 function typedText() {
   const text = $('editText').value;
@@ -699,7 +750,13 @@ function startSettings() {
   $('editSave').onclick = saveSettings;
   $('editRestart').onclick = () => { closeKept(); $('restart').click(); };
   $('editLater').onclick = closeKept;
-  $('editDiscard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', discardSettings, true);
+  // One change is taken back right away. More of them, or something typed, were more work, so that's asked first.
+  $('editDiscard').onclick = () => {
+    const [id] = book.edits.keys(), many = new Set([...book.edits.keys(), ...book.wrong]).size, typed = many !== 1 || !id || ['text', 'line', 'secret'].includes(book.items.get(id).kind);
+    if (!typed) return discardSettings();
+    ask('take back ' + (many > 1 ? (many === 2 ? 'both' : 'all ' + many) + ' changes' : 'your change') + '? the settings go back to what was last saved.', 'take ' + (many === 1 ? 'it' : 'them') + ' back', discardSettings);
+    $('confirmNo').textContent = 'keep ' + (many === 1 ? 'it' : 'them');
+  };
   $('editRaw').onclick = () => openPart('text');
   $('editText').oninput = typedText;
   for (const button of $('textFiles').children) button.onclick = () => { if (book.wrong.has('the text')) $('editText').focus(); else openText(button.dataset.file); };  // the problem is right below it

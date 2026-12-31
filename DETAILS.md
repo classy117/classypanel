@@ -186,16 +186,19 @@ it off for the owner, and a new invite code clears a helper's. The keys are in `
 
 ## panel access
 
-The owner can let other people in, under "panel access" on the settings page. The code and the files call them helpers. Add a name and a role, and the panel shows a
+The owner can let other people in: press "invite friends", then "to help run it". Everyone who has access is under "panel access" on the settings page, with "invite someone" too. The code and the files call them helpers. Add a name and a role, and the panel shows a
 one-time invite: for a day if it's a moderator, a week if it's a viewer. It's a link that works [from anywhere](#friends-from-anywhere). For someone at your home or on your tailscale, it
 can be a code instead: they press "i have an invite code" on the sign-in page, type it, and pick a password. After that they sign in under "i'm not the owner", with their name.
 
-- **moderator:** the chat, player actions (kick, ban, whitelist), and start and restart, with the usual countdown for
-  players. They read the console, but typing any command, making operators and the stop button are a switch of their own for each of them: whoever has the
-  console can stop the server anyway, and the button warns players first.
-- **viewer:** sees the overview, console, players and history, and can't press anything.
+- **moderator:** writes in the chat, kicks and bans players and undoes bans, changes the whitelist, and starts and restarts the server, with the usual countdown for
+  players. They read the console and the game rules, and can't change the rules.
+- **moderator with the full console:** a switch of its own for each of them. They can also type any command, which includes game rules and making operators, and stop the server: whoever has the
+  console can do that anyway, and the button warns players first.
+- **viewer:** sees the overview, console, players and history, and can't change anything.
 - **only the owner:** files, mods, datapacks, versions, backups and restores, settings, notifications and who
   has access.
+
+The same list is in the panel, where you pick the role, and later under "what they can do" behind the ⋯ next to their name. You change the role there too.
 
 With more than one server, you choose which ones each person can see: with the invite, or later with "choose servers" behind the ⋯ next to their name. For
 the others the panel answers as if they aren't there. If you never chose, they see the first server of each game. One that you add later stays out

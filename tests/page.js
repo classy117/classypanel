@@ -41,6 +41,7 @@ class Node extends Target {
   get options() { return this.children; }
   setAttribute(k, v) { this.attributes[k] = String(v); } getAttribute(k) { return this.attributes[k] ?? null; } removeAttribute(k) { delete this.attributes[k]; } hasAttribute(k) { return k in this.attributes; }
   append(...nodes) { for (let n of nodes) { if (!(n instanceof Node)) { const t = new Node('#text'); t.data = String(n); n = t; } n.remove(); n.parentNode = this; this.childNodes.push(n); } }
+  prepend(...nodes) { const held = this.childNodes.splice(0); this.append(...nodes); this.childNodes.push(...held); }
   remove() { if (this.parentNode) { const all = this.parentNode.childNodes; all.splice(all.indexOf(this), 1); this.parentNode = null; } }
   replaceChildren(...nodes) { for (const n of [...this.childNodes]) n.remove(); this.data = ''; this.append(...nodes); }
   put(where, nodes) { for (const n of nodes) if (n !== this && n instanceof Node) n.remove(); const parent = this.parentNode, at = parent.childNodes.indexOf(this) + where; const held = parent.childNodes.splice(at); parent.append(...nodes); parent.childNodes.push(...held); }
@@ -356,13 +357,13 @@ async function morePcs($) {
   await invite('sam', { do: 'add' }); assert.deepEqual([asked.join(), $('confirm').open, $('confirmLater').hidden], ['status', true, false], 'it asks before anything happens');
   closeAsk(); assert.deepEqual(shows(), []);
   await invite('sam', { do: 'add' }); $('confirmYes').onclick(); await wait();
-  assert.deepEqual([asked.join(), shows().join()], ['status,status,add,status,on', 'inviteBox,doorAllow'], 'tailscale wants a yes too');
+  assert.deepEqual([asked.join(), shows().join()], ['status,status,add,status,on', 'inviteBox,doorAllow,reach'], 'tailscale wants a yes too');
   drawDoor({ ...door, state: 'open', host: 'a.ts.net:443' });
   assert.deepEqual([$('inviteCodeShown').textContent, shows().join()], ['https://a.ts.net/#join=ABCD-EFGH-JKMN', 'inviteBox,inviteCodeLine,reach'], 'the same code, as a link');
   drawDoor({ ...door, state: 'busy' }); inviting = null; doorSays = { ...door, ready: false, setup: 'sudo x' }; asked.length = 0;
-  await openDoor({ id: 'n1', name: 'sam', code: 'ABCD-EFGH-JKMN' }); assert.deepEqual([shows().join(), $('doorCommand').textContent, asked.join()], ['inviteBox,doorSetup', 'sudo x', 'status'], 'without tailscale it says what to do');
+  await openDoor({ id: 'n1', name: 'sam', code: 'ABCD-EFGH-JKMN' }); assert.deepEqual([shows().join(), $('doorCommand').textContent, asked.join()], ['inviteBox,doorSetup,reach', 'sudo x', 'status'], 'without tailscale it says what to do');
   doorSays = door; await loadDoor(); assert.equal(asked.join(), 'status,status,on', 'and goes on by itself once that is done');
-  drawDoor({ ...door, state: 'failed', error: 'no luck' }); assert.deepEqual([shows().join(), $('inviteText').textContent], ['inviteBox,doorAgain', 'no luck']);
+  drawDoor({ ...door, state: 'failed', error: 'no luck' }); assert.deepEqual([shows().join(), $('inviteText').textContent], ['inviteBox,doorAgain,reach', 'no luck']);
   drawHelpers({ helpers: [] }); assert.deepEqual(shows(), [], 'cancelled');
   // People from before, with the address closed: it stays closed until the owner says yes.
   asked.length = 0; doorSays = door; drawDoor(door); drawHelpers({ helpers: [{ id: 'o1', name: 'old', role: 'viewer', joined: 1 }] }); await loadDoor();
@@ -373,6 +374,19 @@ async function morePcs($) {
   asked.length = 0; doorSays = { ...door, unsafe: '9.0.0' }; await invite('sam', { do: 'add' }); assert.equal($('confirm').open, false, 'an urgent update goes first'); $('problem').hidden = true;
   drawDoor(door); doorSays = door; await invite('sam', { do: 'add' }); $('confirmLater').onclick(); await wait();
   assert.deepEqual([$('inviteCodeShown').textContent, asked.includes('on')], ['ABCD-EFGH-JKMN', false]);
+  $('inviteDone').onclick(); assert.deepEqual([inviting, $('joinBox').open, joinNow], [null, false, ''], 'you have the code, so the window closes');
+  // One button for both kinds of inviting: it asks which, and a role says in full what it can do.
+  { const said = () => $('roleCan').textContent, submit = async () => { await $('helperForm').onsubmit({ preventDefault() {} }); await wait(); };
+    await openJoin(); assert.deepEqual([$('joinBox').open, $('joinPick').hidden, $('joinHome').hidden, $('helperForm').hidden, $('inviteBack').hidden], [true, false, true, true, true]);
+    $('pickHelp').onclick(); await wait(); assert.deepEqual([$('joinPick').hidden, $('helperForm').hidden, $('inviteBack').hidden, rolePicked()], [true, false, false, 'moderator']);
+    assert.match(said(), /kick and ban.*they can't.*stop the server.*game rules/); $('helperConsole').checked = true; drawRole(); assert.match(said(), /type any command.*they can't/); assert.doesNotMatch(said(), /they can't.*stop the server/);
+    pickRole('viewer'); assert.match(said(), /they can't.*write in the chat/); assert.equal($('consoleBox').hidden, true);
+    $('inviteBack').onclick(); assert.equal($('joinPick').hidden, false); showJoin(false); assert.equal($('joinBox').open, false);
+    // Someone who's there gets another role in the same window, and the full console is always asked first.
+    const h = { id: 'm', name: 'Mo', role: 'viewer', joined: 1 }, sent = [], before = api; api = async (path, body) => { sent.push(body.do + (body.role || body.on || '')); return { helpers: [h] }; };
+    openRole(h); assert.deepEqual([$('helperWho').hidden, $('inviteBack').hidden, $('joinTitle').textContent, $('helperAdd').textContent], [true, true, 'what Mo can do', 'save']);
+    pickRole('moderator', true); await submit(); assert.deepEqual([$('confirm').open, sent], [true, []]); $('confirmYes').onclick(); await new Promise((done) => setTimeout(done, 700)); assert.deepEqual([sent, $('joinBox').open], [['rolemoderator', 'consoletrue'], false]);
+    const me = last.me; last.me = { id: 'h', name: 'x', role: 'viewer' }; joinNow = ''; await openJoin(); assert.notEqual(joinNow, 'pick', 'only the owner lets people help'); showJoin(false); last.me = me; api = before; }
   // Which servers someone can see: only there with more than one, quick presses all count, and the last one stays on.
   { const mo = (servers) => ({ helpers: [{ id: 'm', name: 'Mo', role: 'viewer', joined: 1, servers }], all: [{ id: 'minecraft', tab: 'minecraft' }, { id: 'zomboid', tab: 'nights' }, { id: 'minecraft2', tab: 'sky' }] }), sent = [];
     const pills = (box) => $(box).querySelectorAll('.sees .btn'), line = () => $('helperList').querySelector('small').textContent;
@@ -486,7 +500,14 @@ async function morePcs($) {
   assert.deepEqual(at(), ['add', 'step 3 of 4']); assert.deepEqual($('guideBody').querySelectorAll('.name').map((n) => n.textContent), ['25565', 'tcp', '192.0.2.7', 'minecraft']);
   $('guideLater').onclick(); assert.deepEqual([guideNow, $('farGo').textContent, $('joinBox').classList.contains('guided')], ['', 'go on where i was', false]); startGuide(); assert.equal(guideNow, 'add');
   guide('notyet'); assert.deepEqual(at(), ['notyet', 'step 4 of 4']); go('look at them again'); assert.equal(guideNow, 'add'); guide('notyet'); go('see what to do'); assert.equal(guideNow, 'shared');
-  drawFar({ works: Date.now(), failed: null }); guide('works'); assert.deepEqual([at(), kept(), $('guideTick').hidden], [['works', ''], '', false]); assert.match($('guideBody').textContent, /type this address: 1\.2\.3\.4/); go('done'); assert.equal(guideNow, '');
+  drawFar({ works: Date.now(), failed: null }); guide('works'); assert.deepEqual([at(), kept(), $('guideTick').hidden], [['works', ''], '', false]); assert.match($('guideBody').textContent, /type this address: 1\.2\.3\.4/); go('done'); assert.deepEqual([joinNow, $('joinBox').open], ['', false], 'it closes with the page it shows, and starts over the next time'); await openJoin('play'); assert.equal(guideNow, ''); showJoin(false);
+  // While it looks, the picture is there already, and it moves. The same while it tries.
+  { const had = far, look = () => [$('joinPath').hidden, /looking/.test($('joinPath').className), $('sendCopy').disabled]; far = null; nameJoin(); assert.deepEqual(look(), [false, true, true]); assert.equal($('pathSays').textContent, 'looking at your router…'); far = had;
+    drawFar({}); assert.equal(look()[1], false); guide('trying'); assert.deepEqual(look().slice(0, 2), [false, true]); guide('find'); assert.equal($('joinPath').hidden, true); closeGuide(); assert.equal($('joinPath').hidden, false); }
+  // A web address of your own: what to fill in where you got it, with this home's address in it.
+  drawFar({ address: null, outside: '1.2.3.4' }); $('ownGo').onclick(); go('i have one'); $('farGuide').querySelectorAll('input')[0].value = 'https://Play.Example.net:25565/'; await record($('farGuide').querySelectorAll('input')[0].value);
+  assert.deepEqual([guideNow, $('guideBody').querySelectorAll('.name').map((one) => one.textContent)], ['ownRecord', ['A', 'play', '1.2.3.4']]); go('back'); assert.equal(guideNow, 'ownName');
+  await record('nonsense'); assert.equal(guideNow, 'ownName'); showProblem(''); await record('me.duckdns.org'); assert.deepEqual($('guideBody').querySelectorAll('.name').map((one) => one.textContent), ['1.2.3.4']); closeGuide();
   // A router that lets the panel do it has one step, and a game that can't be tried ends with a friend.
   farIs({ failed: 5, router: able }); startGuide(); assert.deepEqual(at(), ['unblock', 'step 1 of 2']); go('i\'ll do it by hand'); assert.equal(guideNow, 'start'); go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']);
   farIs({ tries: false, outside: '1.2.3.4', ports: [[16261, 'UDP'], [16262, 'UDP']] }); startGuide(); go('let\'s start'); go('i\'m in, next'); go('found it, next'); assert.deepEqual($('guideBody').querySelectorAll('.name').slice(0, 3).map((n) => n.textContent), ['16261', '16262', 'udp']);
@@ -532,7 +553,7 @@ async function morePcs($) {
   $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
   $('helpersMore').click(); openPage('main'); openPage('config'); assert.deepEqual(open(), [], 'another page and back starts at the list');
   assert.equal($('reach').closest('.inside').id, 'helpersRest', 'the address for people is where the people are');
-  $('helperRole').value = 'viewer'; $('helperRole').onchange(); assert.match($('roleNote').textContent, /^viewers/);
+  assert.match($('viewerLine').textContent + $('moderatorLine').textContent, /looks/);
 
   // In the Windows app, the app says how its notifications are set, and catches the links that change that.
   assert.equal($('alertsApp').hidden, true, 'a browser has no such app');
@@ -556,7 +577,7 @@ async function morePcs($) {
   const on = (...names) => { drawHere('minecraft', { names, ids: {} }); return $('names').children.map((one) => one.dataset.name); };
   on('A', 'B'); const [one] = $('names').children;
   assert.deepEqual(on('A', 'C'), ['A', 'C']); assert.equal($('names').children[0], one); assert.deepEqual(on(), []);
-  ticked($('inviteCopy')); assert.equal($('inviteCopy').textContent, 'copy', 'a tick changes no words');
+  ticked($('inviteCopy')); assert.equal($('inviteCopy').textContent, 'copy the code', 'a tick changes no words');
 
   // Zomboid's settings: every one has a name, in a section, and no name is in there twice.
   for (const which of ['game', 'world']) {
@@ -702,8 +723,11 @@ async function morePcs($) {
   asked.length = 0; $('checkUpdates').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'updates')[1], { op: 'get', ids: ['1000001'] });
   $('maps').querySelectorAll('button').find((b) => b.textContent === '\u2193' && !b.disabled).onclick(); await settle(); assert.deepEqual(asked.filter(([end]) => end === 'files').at(-1)[1], { op: 'change', do: 'maps', order: ['Elm', 'Oak'] });
   shop = { ...shop, next_mode: 'plain', pending: [{ do: 'update', id: '1000001', name: 'Better Lamps' }], items: [{ ...lamp, update: false, wait: 'update' }] }; await loadExtras();
-  assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value, $('pendingTitle').textContent], [false, 'apply and restart', 'after the restart: without mods', 'plain', '1 change waiting']);
+  assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value, $('pendingTitle').textContent], [false, 'apply and restart', 'after the restart: without mods', 'plain', 'Better Lamps will be updated']);
   assert.match($('workshop').textContent, /will be updated at the restart/);
+  asked.length = 0; $('pendingClear').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'clear' }, 'one change goes back right away');
+  shop = { ...shop, pending: [{ do: 'update', id: '1000001', name: 'Better Lamps' }, { do: 'order', id: '', name: 'the mod list' }] }; await loadExtras(); assert.equal($('pendingTitle').textContent, '2 changes waiting');
+  asked.length = 0; $('pendingClear').onclick(); await settle(); assert.deepEqual([asked.some(([end]) => end === 'files'), $('confirmNo').textContent, $('confirmYes').classList.contains('danger')], [false, 'keep them', false], 'more of them are asked about'); closeAsk();
   shop = null; openPage('config'); await settle();
   vm.runInThisContext("extras = null");
   Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: ['rules'], unapplied: [] }); closeSettings(); openPage('main'); await refresh();
@@ -734,7 +758,7 @@ async function morePcs($) {
   assert.deepEqual(['say "hi"', '', '{"text":"a","color":"red"}', '12'].map(promptLine), ['{"text":"say \\"hi\\""}', '', '{"text":"a","color":"red"}', '{"text":"12"}']);
   setItem('file:resource-pack-prompt', 'take it'); assert.match(wholeFile(), /^resource-pack-prompt=\{"text"\\:"take it"\}$/m); assert.equal(inFile(wholeFile(), book.items.get('file:resource-pack-prompt')), 'take it'); discardSettings(); await settle();
   // The whitelist is a switch here too. It goes through the game, which writes it in the file itself, so there's nothing to restart for.
-  openPart('basics'); await settle(); { const list = field('whitelist', 'input'); assert.equal(list.checked, true); asked.length = 0; list.checked = false; list.fire('input'); assert.equal($('editWhen').textContent, 'works right away.');
+  openPart('basics'); await settle(); { const list = field('whitelist', 'input'); assert.equal(list.checked, true); asked.length = 0; list.checked = false; list.fire('input'); assert.equal($('editWhen').textContent, 'not saved yet. works right away.');
     $('editSave').click(); await new Promise((done) => setTimeout(done, 900)); assert.equal($('editNote').textContent, 'saved'); assert.deepEqual(asked.filter(([end, r]) => end === 'player' || (end === 'files' && r.op === 'write')), [['player', { do: 'whitelist-off' }]]); assert.match(book.file.shown, /white-list=false/);
     assert.deepEqual([$('editRestart').hidden, nowOf('file:white-list')], [true, 'false']); closeKept(); }
   // An expert's setting only shows once it's not normal.
@@ -835,6 +859,22 @@ async function morePcs($) {
   paced('busy', false, .8); assert.equal(long('pace'), ''); paced('busy', true, .9); assert.match(long('pace'), /^any busier and it may lag/); paced('slow', true, 1); assert.match(long('pace'), /can't keep up/); paced('smooth', false, .2);
   const filled = (free) => { drawDisk({ total: 100 * G, used: (100 - free) * G, free: free * G, worlds: 20 * G, backups: 30 * G }); return [$('diskBar').querySelectorAll('i.near').length > 0, long('disk')]; };
   assert.deepEqual([filled(11), filled(5)], [[false, ''], [true, 'delete old backups to make room.']]);
+
+  // What's on its way says so, and what was there is out of sight until then.
+  { const box = document.createElement('div'); box.append(document.createElement('b')); waits(box, 'getting it…'); waits(box, 'getting it…');
+    assert.deepEqual([box.children.length, box.classList.contains('waits'), box.textContent, box.children[0].getAttribute('role')], [2, true, 'getting it…', 'status']);
+    let again = 0; stuck(box, () => again++); assert.match(box.textContent, /didn't load.*try again/); box.querySelector('button').onclick(); assert.deepEqual([again, box.children.length, box.classList.contains('waits')], [1, 1, false]);
+    waits(box, 'getting it…'); came(box); came(box); assert.deepEqual([box.children.length, box.classList.contains('waits')], [1, false]); }
+
+  // A finger that scrolls, or stops a page that glides, presses nothing. A real tap always works, and the glass menus never take part.
+  { const row = document.querySelector('#setList .folder'), menu = document.querySelector('#views button'), box = document.createElement('input'); box.type = 'checkbox'; box.className = 'switch-box'; $('setList').append(box);
+    const hear = (on, type, target, more) => { const event = { type, target, cancelable: true, kept: true, ...more, preventDefault() { this.kept = false; }, stopImmediatePropagation() { this.kept = false; }, stopPropagation() {} }; for (const work of on.heard[(on === window ? 'first ' : '') + type] || []) work(event); return event.kept; };
+    const press = (target, move = 0) => { hear(document, 'touchstart', target, { touches: [{ clientX: 50, clientY: 50 }] }); hear(document, 'touchend', target, { touches: [], changedTouches: [{ clientX: 50, clientY: 50 + move }] }); return hear(window, 'click', target); };
+    assert.deepEqual([press(row), press(row, 5), press(row, -12), press(row), press(menu, 30)], [true, true, false, true, true]);
+    hear(document, 'scroll', document); assert.deepEqual([press(row), press(menu)], [false, true], 'it only stops the page'); await new Promise((done) => setTimeout(done, 100)); assert.equal(press(row), true);
+    // an iphone's switch goes over by itself, without a click, and goes back before anything hears of it
+    press(box, 12); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [false, false, false]);
+    press(box); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [true, true, true]); box.remove(); }
 
   // A new server has no last day: nothing to press for two hours, then graphs that are full with what there is.
   const past = (minutes, load = () => .2, know = () => 3 * G) => Array.from({ length: minutes / 5 + 1 }, (_, i) => { const ago = minutes - i * 5, p = [Date.now() / 1000 - ago * 60, know(ago), know(ago) === null ? null : 1]; if (load(ago) !== undefined) p.push(load(ago)); return p; });

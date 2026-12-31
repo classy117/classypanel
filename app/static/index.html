@@ -46,7 +46,7 @@
 <main id="login" class="login" hidden>
   <form id="loginForm" class="glass">
     <h1><img src="/mark.svg" alt="">@NAME@</h1>
-    <button id="passkeyGo" class="btn solid" type="button" hidden>sign in with a passkey</button>
+    <button id="passkeyGo" class="btn solid turns" type="button" hidden>sign in with a passkey</button>
     <input id="ownerName" type="text" name="username" value="@NAME@" autocomplete="username" hidden>
     <label for="helperName" class="helper" hidden>your name</label>
     <input id="helperName" class="helper" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
@@ -54,7 +54,7 @@
     <input id="password" type="password" autocomplete="current-password" required>
     <label for="loginCode" class="second" hidden>the 6-digit code from your app</label>
     <input id="loginCode" class="second" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" hidden>
-    <button id="loginGo" class="btn solid" type="submit">sign in</button>
+    <button id="loginGo" class="btn solid turns" type="submit">sign in</button>
     <p id="loginError" role="alert"></p>
     <div id="loginOthers" class="others"><button id="asHelper" class="plain words" type="button">i'm not the owner</button><button id="haveInvite" class="plain words" type="button">i have an invite code</button></div>
   </form>
@@ -67,7 +67,7 @@
     <input id="joinPassword" type="password" autocomplete="new-password" minlength="10" required>
     <label for="joinPasswordAgain">the same again</label>
     <input id="joinPasswordAgain" type="password" autocomplete="new-password" minlength="10" required>
-    <button class="btn solid" type="submit">join</button>
+    <button class="btn solid turns" type="submit">join</button>
     <p id="joinError" role="alert"></p>
     <div class="others"><button id="joinBack" class="plain words" type="button">back to sign in</button></div>
   </form>
@@ -188,6 +188,7 @@
       <button data-view="mods" class="plain" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7.2 5.5h9.6a5.6 5.6 0 0 1 5.5 4.6l1 5.6a3 3 0 0 1-5.1 2.6L16 16H8l-2.2 2.3a3 3 0 0 1-5.1-2.6l1-5.6a5.6 5.6 0 0 1 5.5-4.6zM7.1 8.2v1.7H5.4v1.7h1.7v1.7h1.7v-1.7h1.7V9.9H8.8V8.2zM15 10.9a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zM17.6 8.2a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>game<b id="modsCount" hidden></b></button>
       <button data-view="config" class="plain" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h8M19.5 7.5h1M3.5 16.5h1M12.5 16.5h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="15.5" cy="7.5" r="3.3"/><circle cx="8.5" cy="16.5" r="3.3"/></svg>settings</button>
     </nav>
+    <p id="coming" class="loads" role="status" hidden></p>
 
     <div id="mainPage" class="page">
     <section id="activity" class="activity glass" aria-label="How it's doing">
@@ -197,7 +198,7 @@
       <div id="playersCell" class="trend room-of here"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.6" r="3.9"/><path d="M1.8 18.6c0-3.5 3.2-5.7 7.2-5.7s7.2 2.2 7.2 5.7c0 .9-.6 1.4-1.5 1.4H3.3c-.9 0-1.5-.5-1.5-1.4z"/><circle cx="17" cy="8.6" r="3"/><path d="M18 18.2h2.8c.9 0 1.5-.5 1.5-1.3 0-2.5-2.3-4.1-5.2-4.1-.6 0-1.1.1-1.6.2 1.6 1.2 2.5 3 2.5 5.2z"/></svg>players</dt><dd><button id="whoMore" class="plain" type="button" aria-controls="names"><span id="players"></span></button></dd><dd id="playersBar" class="names"></dd><dd id="playersGraph" class="names graph" hidden></dd></div>
       <div class="trend room-of disk"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v2A2.500 2.500 0 0 1 18.500 11h-13A2.500 2.500 0 0 1 3 8.500v-2A2.500 2.500 0 0 1 5.500 4zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM5.500 13h13a2.500 2.500 0 0 1 2.500 2.500v2a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-2A2.500 2.500 0 0 1 5.500 13zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z"/></svg>disk</dt><dd><button id="splitMore" class="plain" type="button" aria-controls="split"><span id="disk"></span></button></dd><dd id="diskBar" class="names" hidden></dd></div>
     </dl>
-    <div id="dayRow" class="day-row" hidden><span id="daySays" role="status"></span><div id="dayPick" class="switch" role="group" aria-label="Which moment the cards show"><i class="slider" aria-hidden="true" hidden></i><button id="dayNow" type="button" aria-pressed="true">now</button><button id="dayPast" type="button" aria-pressed="false">24 hours</button></div></div>
+    <div id="dayRow" class="day-row early"><span id="daySays" role="status"></span><div id="dayPick" class="switch" role="group" aria-label="Which moment the cards show"><i class="slider" aria-hidden="true" hidden></i><button id="dayNow" type="button" aria-pressed="true">now</button><button id="dayPast" type="button" aria-pressed="false">24 hours</button></div></div>
     <div id="splitFold" class="names-fold"><div id="split" class="roombar" role="group" aria-label="What fills the disk"></div></div>
     <div id="namesFold" class="names-fold"><div id="names" role="group" aria-label="Who's online"></div></div>
     </section>
@@ -389,7 +390,7 @@
       <input id="picker" type="file" multiple hidden>
       <div id="pending" class="save-bar" role="region" aria-label="Waiting changes" hidden>
         <span><b id="pendingTitle" role="status"></b><small id="pendingText"></small></span>
-        <button id="pendingClear" class="btn danger" type="button">discard</button>
+        <button id="pendingClear" class="btn" type="button">cancel</button>
         <button id="pendingFix" class="btn solid" type="button" hidden>show the problem</button>
         <button id="pendingRestart" class="btn solid" type="button">apply and restart</button>
       </div>
@@ -462,7 +463,7 @@
         <section id="copiesBox" hidden>
         <h3>copies on other computers</h3>
         <div class="glass box">
-            <p id="copiesSum"></p>
+            <p id="copiesSum">every backup can go to another computer too.</p>
             <div id="copyList"></div>
             <div class="pad">
             <button id="copyStart" class="btn small" type="button">add a computer</button>
@@ -504,29 +505,14 @@
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="helpersTitle" tabindex="-1">panel access</h2>
-        <div class="intro"><p>people who help you run your servers, in this panel. friends who only play don't need this: <button id="toJoin" class="plain words" type="button">invite them to play</button></p></div>
+        <div class="intro"><p>people who can open this panel, each with a sign-in of their own. friends who only play don't need this.</p></div>
         <div class="stack">
         <section>
-        <h3>people</h3>
+        <div class="row"><h3>people</h3><button id="helperInvite" class="btn small" type="button" aria-haspopup="dialog">invite someone</button></div>
         <div class="glass box">
             <div class="item you"><div><div class="title">you</div><small>owner, can do everything</small></div></div>
             <div id="helperList"></div>
-            <div class="pad">
-            <form id="helperForm" class="add">
-              <input id="helperNew" aria-label="Their name" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30" required>
-              <span class="pop"><select id="helperRole" aria-label="Role" aria-describedby="roleNote"><option value="moderator">moderator</option><option value="viewer">viewer</option></select></span>
-              <button id="helperAdd" class="btn small" type="submit">invite</button>
-            </form>
-            <div id="helperSees" class="sees" hidden></div>
-            <p id="roleNote" class="small"></p>
-            <div id="inviteBox" class="invite" hidden>
-              <p id="inviteText" role="status"></p>
-              <div id="inviteCodeLine" class="code"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn small" type="button">copy</button></div>
-              <a id="doorAllow" class="btn solid small" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>
-              <div id="doorSetup" hidden><code id="doorCommand"></code><button id="doorCommandCopy" class="btn small" type="button">copy</button></div>
-              <button id="doorAgain" class="btn small" type="button" hidden>try again</button>
-              <div class="ends"><button id="inviteDone" class="plain words" type="button">done</button><button id="inviteCancel" class="plain words" type="button">cancel it</button></div>
-            </div>
+            <div class="pad" id="reachPad">
             <p id="reach" class="small" hidden><span id="reachText"></span> <button id="reachPress" class="plain words" type="button"></button></p>
             </div>
         </div>
@@ -572,14 +558,14 @@
                     <div class="get"><button id="pairCopy" class="btn small" type="button">copy link</button><button id="pairCancel" class="btn small" type="button">cancel</button></div>
                   </div>
                 </div>
-                <div class="get"><button id="pairGo" class="btn small solid" type="button">show a code</button></div>
+                <div class="get"><button id="pairGo" class="btn small solid turns" type="button">show a code</button></div>
                 <p class="small">only for your own devices: the code signs them in as you.</p>
                 </div>
               </div>
               <div id="pairSetup" hidden>
                 <p>to reach this panel away from home, set up tailscale. it's free, and only your own devices get in. on this computer, run:</p>
                 <code id="pairCommand" class="command"></code>
-                <div class="get"><button id="pairCommandCopy" class="btn small" type="button">copy</button><button id="pairAgain" class="btn small" type="button">check again</button></div>
+                <div class="get"><button id="pairCommandCopy" class="btn small" type="button">copy</button><button id="pairAgain" class="btn small turns" type="button">check again</button></div>
                 <p class="small">it asks before it installs tailscale, and shows a link to sign in. your game keeps running.</p>
               </div>
             </div>
@@ -618,7 +604,7 @@
           <div class="pad">
             <p id="releaseText"></p>
             <pre id="releaseLines" hidden></pre>
-            <div class="get"><button id="releaseGo" class="btn small solid" type="button" hidden>update</button><button id="releaseCheck" class="btn small" type="button">check for updates</button></div>
+            <div class="get"><button id="releaseGo" class="btn small solid turns" type="button" hidden>update</button><button id="releaseCheck" class="btn small turns" type="button">check for updates</button></div>
           </div>
         </div>
       </section>
@@ -629,8 +615,8 @@
         <i id="editTick" aria-hidden="true"></i>
         <button id="editLater" class="btn" type="button" hidden>later</button>
         <button id="editRestart" class="btn solid" type="button" hidden>restart now</button>
-        <button id="editDiscard" class="btn danger" type="button">discard</button>
-        <button id="editSave" class="btn solid" type="button">save</button>
+        <button id="editDiscard" class="btn" type="button">cancel</button>
+        <button id="editSave" class="btn solid turns" type="button">save</button>
       </div>
     </div>
   </main>
@@ -700,12 +686,35 @@
 </dialog>
 <!-- tasks: each opens as one window, over the page it belongs to. see showTask() in app.js -->
 <dialog id="joinBox" class="task" aria-labelledby="joinTitle"><div class="glass sheet">
-  <div class="sheet-top"><h2 id="joinTitle" tabindex="-1">invite friends</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-  <div id="joinHome">
-  <div id="joinPath" class="path owner-only" hidden>
+  <div class="sheet-top"><button id="inviteBack" class="plain round" type="button" aria-label="back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.500 5.500L8 12l6.500 6.500"/></svg></button><h2 id="joinTitle" tabindex="-1">invite friends</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="joinPick">
+    <p class="aside">what is it for?</p>
+    <button id="pickPlay" class="btn answer" type="button"><span><b>to play</b><small>they join your server in the game. you get a message to send them.</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 5.500L16 12l-6.500 6.500"/></svg></button>
+    <button id="pickHelp" class="btn answer" type="button"><span><b>to help run it</b><small>they open this panel too, with a sign-in of their own. you choose what they can do, and get a link to send them.</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 5.500L16 12l-6.500 6.500"/></svg></button>
+  </div>
+  <form id="helperForm">
+    <div id="helperWho"><label for="helperNew" class="over">their name</label>
+    <input id="helperNew" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30"></div>
+    <div id="rolePick" role="radiogroup" aria-label="What they can do"><label class="role"><input type="radio" name="role" value="viewer"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>viewer</b><small id="viewerLine"></small></span></label><label class="role"><input type="radio" name="role" value="moderator" checked><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>moderator</b><small id="moderatorLine"></small></span></label></div>
+    <div id="roleCan" aria-live="polite"></div>
+    <div id="consoleBox" class="box list"><label class="setting"><span><span>the full console too</span><small id="consoleNote"></small></span><input id="helperConsole" type="checkbox" role="switch" class="switch-box" aria-describedby="consoleNote"></label></div>
+    <div id="helperSees" class="sees" hidden></div>
+    <button id="helperAdd" class="btn solid wide" type="submit">make the invite link</button>
+  </form>
+  <div id="inviteBox" class="invite" hidden>
+    <div id="inviteTick" class="way-tick" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" pathLength="1"/><path d="M14.5 25l6.5 6.5 13-15" pathLength="1"/></svg></div>
+    <p id="inviteText" role="status"></p>
+    <div id="inviteCodeLine"><code id="inviteCodeShown"></code><button id="inviteCopy" class="btn solid wide" type="button">copy the link</button></div>
+    <a id="doorAllow" class="btn solid" target="_blank" rel="noopener noreferrer" hidden>open tailscale</a>
+    <div id="doorSetup" hidden><code id="doorCommand"></code><button id="doorCommandCopy" class="btn small" type="button">copy</button></div>
+    <button id="doorAgain" class="btn solid" type="button" hidden>try again</button>
+    <div class="ends"><button id="inviteDone" class="btn" type="button">done</button><button id="inviteCancel" class="plain words" type="button">cancel it</button></div>
+  </div>
+  <div id="joinPath" class="path owner-only">
     <span class="node" id="pathServer"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.500" width="16" height="6.500" rx="2"/><rect x="4" y="13" width="16" height="6.500" rx="2"/><path d="M8 7.750h.010M8 16.250h.010"/></svg><b>your server</b></span><i id="pathA" class="wire"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="yes" d="M5 12.5l4.500 4.500 10-10"/></svg></i><span class="node" id="pathRouter"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="13" width="17" height="6.500" rx="2"/><path d="M7.500 16.250h.010M8.500 9.500a5 5 0 0 1 7 0M6 6.800a8.500 8.500 0 0 1 12 0M12 13v-1"/></svg><b>your router</b></span><i id="pathB" class="wire"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="yes" d="M5 12.5l4.500 4.500 10-10"/><path class="no" d="M6 6l12 12M18 6L6 18"/></svg></i><span class="node" id="pathFriends"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.200"/><path d="M3 19c0-3.200 2.700-5 6-5s6 1.800 6 5"/><path d="M15.500 5.700a3 3 0 0 1 0 5.600M17.500 14.400c2.100.6 3.500 2.200 3.500 4.600"/></svg><b>your friends</b></span>
     <p id="pathSays" role="status"></p>
   </div>
+  <div id="joinHome">
   <div id="farNone" class="stop owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn solid" type="button"></button></div>
   <h3 id="sendTitle">send them this</h3>
   <div class="send" id="sendText"></div>
@@ -715,15 +724,11 @@
     <div id="farRow" class="item" hidden><div><div class="title">only the address</div><small id="farAddress" class="given"></small><small id="farState" class="owner-only"></small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
     <div id="joinPortRow" class="item"><div><div class="title">port</div><small id="joinPort" class="given"></small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
     <div id="homeRow" class="item"><div><div class="title">for someone in your own home</div><small id="joinAddress" class="given"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your own home">copy</button></div>
+    <div id="ownRow" class="item owner-only"><div><div class="title">your own web address</div><small id="ownSays"></small></div><button id="ownGo" class="plain pill" type="button">set up</button></div>
     <div id="far" class="owner-only">
                 <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>connection from outside<small id="farWhat">looking at your router…</small></span></button>
                 <div id="farRest" class="pad" hidden>
                   <button id="farAgain" class="btn small" type="button"></button>
-                  <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
-                  <form id="farForm" class="add" hidden>
-                    <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
-                    <button id="farSave" class="btn small" type="submit">save</button>
-                  </form>
                   <button id="farOff" class="plain words" type="button" hidden>block everyone outside my home again</button>
                   <p id="farCare" class="small"></p>
                   <p id="farAsks" class="small"></p>
@@ -767,14 +772,14 @@
       </div>
     </div>
     <p id="worldFormHow" class="aside"></p>
-    <div class="actions"><button id="worldMake" class="btn solid" type="submit">create world</button><button id="worldBack" class="btn" type="button">back</button></div>
+    <div class="actions"><button id="worldMake" class="btn solid turns" type="submit">create world</button><button id="worldBack" class="btn" type="button">back</button></div>
   </form>
 </div></dialog>
 <dialog id="findBox" class="task" aria-labelledby="findTitle"><div class="glass sheet">
   <div class="sheet-top"><h2 id="findTitle" tabindex="-1">add mods</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
   <form id="findForm">
             <input id="findText" aria-label="Search Modrinth" placeholder="search modrinth, or paste a link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="200">
-            <button id="findGo" class="btn small" type="submit">search</button>
+            <button id="findGo" class="btn small turns" type="submit">search</button>
           </form>
   <p id="findOr" class="aside"><button id="findFile" class="plain words" type="button">use a file you have</button></p>
   <div class="box list"><label id="findEasyLine" class="setting"><span><span>show server-side mods only</span><small>only what friends don't have to install.</small></span><input id="findEasy" type="checkbox" role="switch" class="switch-box"></label><p id="findSay" role="status"></p><div id="findList"></div><button id="findMore" class="plain fold" hidden>show more</button></div>
@@ -788,10 +793,10 @@
   </div>
   <form id="linkForm">
             <input id="linkText" aria-label="Steam Workshop link" placeholder="paste a workshop link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="6000" required>
-            <button id="linkLook" class="btn small" type="submit">look it up</button>
+            <button id="linkLook" class="btn small turns" type="submit">look it up</button>
           </form>
   <div id="linkFound" class="box list" hidden></div>
-  <div id="linkGo" hidden><p id="linkSum" class="aside" role="status"></p><button id="linkAdd" class="btn solid wide">add</button></div>
+  <div id="linkGo" hidden><p id="linkSum" class="aside" role="status"></p><button id="linkAdd" class="btn solid wide turns">add</button></div>
   <p class="aside">your players don't have to install anything. steam gives them the same mods when they join.</p>
 </div></dialog>
 <dialog id="modSetBox" class="task" aria-labelledby="modSetTitle"><div class="glass sheet">
@@ -800,7 +805,7 @@
           <div class="pad">
             <textarea id="modSetText" aria-label="The mod's settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
             <p id="modSetNote" role="status"></p>
-            <div class="get"><button id="modSetSave" class="btn small solid" type="button">save</button><button id="modSetOld" class="btn small" type="button" hidden>bring back the version before</button></div>
+            <div class="get"><button id="modSetSave" class="btn small solid turns" type="button">save</button><button id="modSetOld" class="btn small" type="button" hidden>bring back the version before</button></div>
           </div></div>
 </div></dialog>
 <dialog id="forgeBox" class="task" aria-labelledby="forgeTitle"><div class="glass sheet">
@@ -870,7 +875,7 @@
 <div id="drop" class="drop" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg><b id="dropTitle"></b><span id="dropText" role="status"></span></div></div>
 <div id="menu" class="menu glass" role="menu" hidden></div>
 <div id="problem" class="notice glass" role="alert" hidden><span id="problemText"></span><button id="problemClose" class="plain round" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-<div id="toast" class="notice glass quiet"><i class="dot"></i><span id="toastText" role="status"></span></div>
+<div id="toast" class="notice glass quiet"><i class="dot"></i><svg id="toastCan" viewBox="0 0 24 24" aria-hidden="true"><path class="lid" d="M5 7h14M9.500 7V5h5v2"/><path d="M7 10l.8 9h8.400l.8-9"/><circle class="bit" cx="10.500" cy="8.500" r="1.100"/><circle class="bit" cx="13.500" cy="8.500" r="1.100"/></svg><span id="toastText" role="status"></span></div>
 <script src="/minecraft.js"></script>
 <script src="/zomboid.js"></script>
 <script src="/settings.js"></script>

@@ -103,8 +103,8 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 .words:focus-visible{border-radius:8px;outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
-#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input[type=number],.setting .secret input,.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
-:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
+#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#ownName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input[type=number],.setting .secret input,.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
+:is(#command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#ownName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input,.setting textarea,#editText,.pop select):focus-visible{outline-offset:-1px}
 /* a mouse can point at things without pressing them. on a phone, this would stay lit after a tap */
 @media(hover:hover){
 .btn:hover:not(:disabled,.busy){border-color:rgb(255 255 255/.34);background-color:rgb(255 255 255/.14)}
@@ -713,6 +713,18 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 #toast.show{opacity:1;pointer-events:auto}
 #toast span{flex:0 1 auto}
 #toast>.dot{margin-right:-2px}  /* 10px from the words, like the status light */
+#toastCan{display:none;flex:none;align-self:center;width:22px;height:22px;margin:-2px -2px -2px -6px;overflow:visible;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#toastCan .bit{fill:var(--ink);stroke:none;opacity:0}
+#toast.binned>.dot{display:none}
+#toast.binned #toastCan{display:block}
+/* the lid goes up, what was in it goes, and the lid shuts */
+@media(prefers-reduced-motion:no-preference){
+#toast.binned.show .lid{transform-origin:5px 7px;animation:lid 1s .15s var(--out)}
+#toast.binned.show .bit{animation:gone .6s .35s ease-out}
+#toast.binned.show .bit:last-child{animation-delay:.45s}
+}
+@keyframes lid{25%,65%{transform:translateY(-2px) rotate(-24deg)}}
+@keyframes gone{20%{opacity:1}to{opacity:0;transform:translateY(-9px)}}
 /* placed by hand so it stays put while it fades away */
 /* never under the notch or a phone's round corners, however long it is */
 dialog{--top:var(--in-top);--end:var(--in-bottom);position:fixed;inset:var(--top) 0 var(--end);z-index:30;height:fit-content;max-height:calc(100% - 28px - var(--top) - var(--end));margin:auto;overflow-y:auto;width:min(460px,calc(100% - 28px));padding:24px;border-radius:24px;color:var(--ink);background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))!important;overscroll-behavior:contain}
@@ -1218,7 +1230,7 @@ select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;widt
 @media(max-width:400px){#tabs .plain{padding:0 14.5px}}  /* so the even space after the mark still fits next to "sign out" */
 @media(max-width:640px){.no-tabs #host{position:static;clip-path:none}}  /* without tabs there's room for the name */
 /* iPhones zoom the whole page when a smaller text box is tapped */
-@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input{font-size:16px}}
+@media(pointer:coarse){#command,#searchText,#chatFind,#logsText,.find input,#chatText,#editText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#ownName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input{font-size:16px}}
 
 /* Movement. It answers a press or shows where something came from, and then it's over: most of it within a fifth of a second.
    Pages, lists and what unfolds are just there, because you open those all day and would only be waiting for them. The glass
@@ -1306,10 +1318,30 @@ dialog[open]::backdrop{opacity:0}
 @keyframes blink{50%{opacity:0}}
 
 /* helpers: the owner's list, and the code to send a new one */
-#helperForm{display:flex;gap:10px}
-#helperNew{flex:1;min-width:0;min-height:44px;padding:0 16px}
-#helperForm .pop{flex:none}
-#helperForm[hidden]{display:none}
+#helperNew{width:100%;min-height:44px;margin-bottom:16px;padding:0 16px}
+#helperForm>[hidden],#helperForm[hidden]{display:none}
+/* the question an invite starts with: two big answers */
+.btn.answer{display:flex;align-items:center;gap:16px;width:100%;margin:0 0 12px;padding:18px 16px 18px 20px;border-radius:var(--in);text-align:left;white-space:normal}
+.answer span{flex:1;min-width:0}
+.answer b,.role b{display:block;font:600 17px/1.35 "Inter Tight",Inter,sans-serif;color:var(--ink)}
+.answer small,.role small{display:block;margin-top:2px;font:400 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
+.answer svg{flex:none;width:22px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* the two roles next to each other, and under them what the picked one can and can't do */
+#rolePick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+.role{position:relative;display:flex;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--in);cursor:pointer}
+.role input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.role i{display:flex;flex:none;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--faint)}
+.role svg{width:100%;fill:none;stroke:#111;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
+.role:has(:checked){border-color:rgb(255 255 255/.4);background:rgb(255 255 255/.06)}
+.role:has(:checked) i{background:var(--ink);box-shadow:none}
+.role:has(:checked) svg{visibility:visible}
+.role:has(:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.can{display:grid;gap:8px;margin:0 0 18px;padding:0;list-style:none;font-size:15px;color:var(--soft)}
+.can li{display:flex;gap:10px}
+.can i{display:flex;flex:none;width:18px;height:18px;margin-top:3px}
+.can svg{width:100%;fill:none;stroke:#7fdc9c;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.can.no{color:var(--dim)}
+.can.no svg{stroke:var(--dim)}
 .sees{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .sees[hidden]{display:none}
 .sees span{margin-right:4px;font-size:14px;color:var(--soft);text-transform:none}
@@ -1323,18 +1355,18 @@ dialog[open]::backdrop{opacity:0}
 .sees .btn[aria-pressed=false] i{background:none;box-shadow:inset 0 0 0 2px var(--faint)}
 .sees .btn[aria-pressed=false] svg{visibility:hidden}
 #helperList .sees{padding:0 var(--pad) 16px}
-#helperSees{margin-top:14px}
-.invite{padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
-.invite p{margin:0 0 10px;font-size:14px;color:var(--soft)}
-.invite .code{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#helperSees{margin-bottom:18px}
+#joinBox:not([data-step=link]) .invite{display:none}
+.invite p{color:var(--soft)}
+.invite.made>p{max-width:46ch;margin-inline:auto;text-align:center;text-wrap:balance}
+#inviteCodeLine code{display:block;margin-bottom:12px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.35);text-align:center;user-select:all}
 .invite code{font:600 20px/1.3 var(--mono);letter-spacing:.06em;color:var(--ink);text-transform:none}
 p.small{margin:12px 0 0!important;font-size:14px;color:var(--dim)}
 p.small:empty{display:none}
 .login .others{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;margin-top:4px}
 .login .others .words{color:var(--dim);font-size:14px}
-.invite.long .code{flex-direction:column;align-items:flex-start}
 .invite.long code{font:400 14px/1.5 var(--mono);letter-spacing:0;overflow-wrap:anywhere}
-.invite .ends{display:flex;gap:18px;margin-top:12px}
+.invite .ends{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;margin-top:16px}
 .invite .ends:not(:has(button:not([hidden]))){display:none}
 .invite .ends .words{margin:0;font-size:14px;color:var(--dim)}
 /* a friend's first visit, and the owner's switch for it */
@@ -1352,12 +1384,12 @@ p.small:empty{display:none}
 .invite #doorSetup code{letter-spacing:0;color:var(--soft);font:400 14px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
 :is([data-console=no],[data-role=viewer]) #stop,[data-console=no] #commandForm{display:none!important}
 #whoami{color:var(--dim)}
-@media(max-width:560px){.sees span{flex:1 1 100%}#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
+@media(max-width:560px){.sees span{flex:1 1 100%}.role{padding:12px;gap:10px}}
 /* what a helper may not press is not there. the panel refuses it too */
 [data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
 :is([data-role=moderator],[data-role=viewer]) :is(#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#fixes,#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
 [data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
-#whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
+#whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#ownName,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */
 .steps p{display:flex;gap:12px;margin:0 0 12px;color:var(--soft)}
 .steps p>b{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:rgb(255 255 255/.1);color:var(--ink);font:600 12px/1 var(--mono)}
@@ -1376,7 +1408,7 @@ p.small:empty{display:none}
 #farRest{padding-top:4px;font-size:14px;color:var(--soft)}
 #farRest>p{margin:0 0 14px;padding:0}
 /* the steps, one at a time. while they're open, they're all there is in the box */
-#joinBox.guided #joinHome,#joinBox:not(.guided) #farGuide{display:none!important}
+#joinBox.guided #joinHome,#joinBox:not(.guided) #farGuide,#joinBox:not([data-step=play]) :is(#farGuide,#joinPath),#joinBox [hidden]{display:none!important}
 #farGuide{color:var(--soft)}
 #guideAt{display:flex;align-items:center;gap:14px;margin-bottom:14px;font-size:14px;color:var(--dim)}
 #guideStep{flex:none}
@@ -1406,10 +1438,10 @@ p.small:empty{display:none}
 #guideDo:empty{display:none}
 #guideDo a.btn{display:inline-flex;align-items:center;text-decoration:none}
 #guideLater{color:var(--dim);font-size:14px}
-#farOwn,#farOff{display:block;margin-top:14px;color:var(--dim);font-size:14px}
-#farForm{display:flex;gap:10px;margin-top:14px}
-#farForm input{flex:1;min-width:0;min-height:44px;padding:0 16px}
-#farAddress,#farName{text-transform:none}
+#farOff{display:block;margin-top:14px;color:var(--dim);font-size:14px}
+#ownName{width:100%;min-height:44px;padding:0 16px;text-transform:none}
+#guideBody a{color:var(--ink);text-underline-offset:3px}
+#farAddress{text-transform:none}
 /* pairing: a code to scan on a white card, so any camera reads it, with the link beside it */
 .qr{flex:none;line-height:0;background:#fff;border-radius:var(--in);}
 .qr svg{display:block;width:100%;height:auto;border-radius:var(--in)}
@@ -1467,11 +1499,15 @@ p.small:empty{display:none}
 /* ---------- tasks ---------- */
 /* one window for one task, over the page it belongs to. the window itself is as big as the screen and see-through, so what can show up over any
    page (a message, a problem, a small menu) can come along and stay where it always is. the sheet in it is what you see */
-.task{inset:0;display:grid;place-items:center;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:calc(14px + var(--top)) 14px calc(14px + var(--end));overflow:hidden;border:0;border-radius:0;background:none!important;scale:none!important}
+.task{inset:0;display:grid;place-items:center;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:calc(14px + var(--top)) 14px calc(14px + var(--end));overflow:hidden;border:0;border-radius:0;background:rgb(0 0 0/.6)!important;scale:none!important}
+.task::backdrop{background:none}  /* the window has its own, that fades along with it in every browser */
+#joinBox:not([open])[data-step=link] #inviteBox{display:block!important}  /* while it fades, it's still what it was */
 .task:not([open]){display:none}
 .sheet{--pad:18px;position:relative;width:min(640px,100%);max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:0 24px 24px;border-radius:24px;background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))}
 .sheet-top{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -24px;padding:18px 16px 12px 24px;background:linear-gradient(rgb(34 34 33) 78%,rgb(34 34 33/0))}
-.sheet-top h2{margin:0;outline:0}
+.sheet-top h2{flex:1;min-width:0;margin:0;outline:0;overflow-wrap:anywhere}
+#inviteBack{margin-left:-14px}
+#joinTitle{text-transform:none}
 .sheet p{margin:0 0 16px}
 .sheet p.aside{max-width:60ch;font-size:14px;color:var(--dim)}
 .sheet .aside:empty{display:none}
@@ -1530,6 +1566,19 @@ p.small:empty{display:none}
 .path.stopped #pathB{background:repeating-linear-gradient(90deg,var(--brand) 0 6px,transparent 6px 12px)}
 .path.stopped #pathB svg{padding:4.5px;background:var(--brand);stroke:#111}
 .path.stopped #pathFriends{opacity:.6}
+/* looking or trying: a light runs from your server to your friends */
+.path.looking .wire{overflow:hidden;background:rgb(255 255 255/.14)}
+.path.looking .wire svg{display:none}
+.path.looking .wire::after{content:"";position:absolute;inset:0;width:45%;border-radius:2px;background:var(--ink);transform:translateX(-110%);animation:along 1.6s linear infinite}
+.path.looking #pathB::after{animation-delay:.8s}
+@keyframes along{50%,to{transform:translateX(240%)}}
+.path .wire svg,#farNone{animation:next .2s var(--out)}
+#pathSays:empty{display:none}
+/* what isn't known yet has its shape already, so nothing jumps in later */
+.looking #sendText{color:transparent;user-select:none}
+#pathSays .spin{display:inline-block;margin:0 10px 0 0;vertical-align:-2px}
+.looking :is(#joinNote,.given,.list .pill){visibility:hidden}
+@media(prefers-reduced-motion:reduce){.path.looking .wire::after{width:100%;transform:none;opacity:.5;animation:breathe 2.4s ease-in-out infinite}}
 #pathSays{grid-column:1/-1;margin:14px 0 0;font-size:14px;color:var(--soft);text-align:center}
 #pathSays:empty{display:none}
 #pathSays .words{padding:0}
@@ -1569,3 +1618,43 @@ p.small:empty{display:none}
 #worldNow{line-height:1.2}
 #tabs .dot{width:8px;height:8px;margin-right:8px;vertical-align:1px}
 .running dd.wait{color:var(--brand)}
+
+/* ---------- on its way ---------- */
+/* one look for everything that's still coming: a small wheel with a few gray words, where it will be. it waits a quarter of a second, so what's
+   quick never flickers. what's in the box meanwhile is out of sight, and fades in once it's there */
+.loads{display:flex;align-items:center;justify-content:center;gap:10px;margin:0;padding:28px var(--pad);color:var(--dim);font-size:14px;line-height:1.45;text-transform:lowercase;animation:next .2s .25s backwards}
+.loads[hidden]{display:none}
+.loads .words{flex:none}
+.waits>:not(.loads){display:none!important}
+.waits.columns{display:block}
+:is(p,small):not(#pathSays):has(>.spin){display:flex;align-items:center;gap:8px}
+:is(p,small)>.spin{flex:none;width:14px;height:14px;margin:0;animation:spin .9s linear infinite}
+.loads>.spin{width:16px;height:16px}
+[aria-busy=true]:is(#findList,#foundLines,#chatHits){opacity:.45;transition:opacity .2s .25s}
+:is(#findList,#foundLines,#chatHits){transition:opacity .2s}
+#findList[aria-busy=true]{min-height:min(420px,50vh);pointer-events:none}
+/* another server: its name and what it's doing aren't here yet, so what's left of the last one steps back */
+#coming{position:relative;z-index:1;height:0;padding:0;overflow:visible;translate:0 60px;pointer-events:none}
+.top{transition:opacity .2s}
+.leaving .top{opacity:.35;transition-delay:.25s}
+/* its place is there before it is */
+.day-row{transition:opacity .2s}
+.day-row.early{visibility:hidden;opacity:0}
+#personWhole:has(>.spin){display:grid;place-items:center;min-height:332px}
+#personWhole>.spin{animation:spin .9s linear infinite,next .2s .25s backwards}
+#glance .spin{width:18px;height:18px;margin:14px auto}
+/* signing in: which form it is, the panel says in a moment */
+.login>form{transition:opacity .2s}
+.login.asks>form{opacity:0;transition:none}
+.login.asks::before{content:"";position:fixed;top:50%;left:50%;width:18px;height:18px;margin:-9px;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;animation:spin .9s linear infinite,next .2s .25s backwards}
+/* a switch that's still busy has the wheel in its knob */
+.switch-box.busy{pointer-events:none}
+.switch-box.busy::before{inset:8px auto auto 10px;width:10px;height:10px;border:2px solid rgb(0 0 0/.25);border-top-color:#111;border-radius:50%;z-index:1;animation:spin .9s linear infinite}
+.switch-box.busy:checked::before{left:40px;border-color:rgb(255 255 255/.3);border-top-color:#fff}
+.setting.asks .pop::before{top:14px;right:14px;width:12px;height:12px;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;transform:none;display:block!important;animation:spin .9s linear infinite}
+/* the bar with your changes comes in softly */
+@supports(transition-behavior:allow-discrete){
+:is(#pending,#saveBar){transition:opacity .18s,translate .18s var(--out)}
+@starting-style{:is(#pending,#saveBar):not([hidden]){opacity:0;translate:0 6px}}
+}
+@media(prefers-reduced-motion:reduce){:is(p,small)>.spin,#personWhole>.spin,.login.asks::before,.switch-box.busy::before,.setting.asks .pop::before{animation-duration:4s}:is(#pending,#saveBar){translate:none!important}}

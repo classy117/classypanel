@@ -573,15 +573,17 @@ function drawPreset() {
   $('presetPick').value = book.presets.find((name) => book.filled.has(name) && book.filled.get(name).every(([id, value]) => same(nowOf(id), value))) || '';
 }
 async function usePreset(name) {
-  const page = book, label = (PRESETS[name] || plainly(name)).split(/[:(]/)[0].trim();
+  const page = book, label = (PRESETS[name] || plainly(name)).split(/[:(]/)[0].trim(), box = $('presetPick').closest('.setting');
   try {
+    if (!page.filled.has(name)) box.classList.add('asks');  // a wheel instead of the arrows
+    $('presetPick').disabled = true;
     if (!page.filled.has(name)) page.filled.set(name, presetFor(page, (await api('/api/' + current + '/options', { op: 'preset', name })).values));
     if (page !== book) return;
     page.wrong.clear();
     for (const [id, value] of page.filled.get(name)) putEdit(id, value);
     showSettings(false);
     if (page.edits.size) toast(label + ' is filled in. save to use it', 'wait');
-  } catch (error) { failed(error); }
+  } catch (error) { failed(error); } finally { box.classList.remove('asks'); $('presetPick').disabled = false; }
 }
 
 // One file after the other. What went in stays in, also when the second one doesn't.

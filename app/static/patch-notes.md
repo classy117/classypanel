@@ -1,5 +1,18 @@
 # Patch notes
 
+## 2.13.0: Clearer and calmer (2026-12-31)
+- Changed: "invite friends" first asks what it's for: to play, or to help run your server. Both get you something to send. "panel access" in the settings opens the same window.
+- Added: when you pick a role for someone, you see what they can and can't do. For someone who's already in, it's under the ⋯ next to their name.
+- Changed: using a web address of your own instead of numbers has steps of its own, for one you have and for a new one, and tests it at the end.
+- Improved: everything that's still loading says so, with a small wheel and a few words. Before, pages could stay empty, and boxes jumped in later.
+- Improved: the picture of the connection to your friends is always there, and moves while your router is checked.
+- Changed: what waits for a restart or isn't saved yet has a normal "cancel" instead of a red "discard". One change is named in full, like "lithium will be disabled", and goes back right away. More of them ask first.
+- Improved: on a phone, scrolling over a switch, a button or a field no longer presses it, and a tap that stops the page doesn't either. Sliders move by their knob. Sliding through the menus works like before.
+- Changed: "deop", "make normal player" and "unban" ask first.
+- Improved: windows, messages and the progress circle fade out instead of vanishing, on iPhones too. Emptying the trash shows a little trash can.
+- Fixed: after switching servers, the players page could show the other server's players for a moment.
+- Fixed: while the game rules were loading, the settings said to start the server, also when it was on.
+
 ## 2.12.0: Modpacks in your own world (2026-12-31)
 - Added: a modpack that's out for your version can go in the world you have. Your world and your own mods stay, and other packs still get a new world.
 - Added: one switch for all of a pack's mods. A mod that your other mods need stays on, and removing a pack only takes what it added.

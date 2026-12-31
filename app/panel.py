@@ -3074,7 +3074,7 @@ class Panel:
     def from_anywhere(self, ident, body):
         """The owner's way to let friends outside this home in: look, on, off, check, or an address of their own."""
         server, what = self.server(ident), body.get("do")
-        if what not in ("look", "on", "off", "check", "address", "home", "worked"):
+        if what not in ("look", "on", "off", "check", "address", "outside", "home", "worked"):
             raise Problem("bad request", 400)
         if not server.get("unit") or "players" not in games.of(server).can:
             raise Problem("this server isn't installed yet")
@@ -3086,6 +3086,8 @@ class Panel:
                 raise Problem("that doesn't look like an address. it's like play.example.net, or four numbers with dots.", 400)
             far = self.far_change(server, address=typed or None, works=None, failed=None, by=None)
             note(server, f"friends join at {typed} now" if typed else "took away the address for friends")
+        elif what == "outside":  # what a web address of their own has to point to
+            far = self.far_change(server, outside=self.far_online({"op": "outside"})["address"])
         elif what == "home":  # whether only people in this home play, as the owner answered on the overview
             far = self.far_change(server, home=body.get("on") is True)
         elif what == "worked":  # a friend got in, which is the only way to know for a game that can't be tried from outside

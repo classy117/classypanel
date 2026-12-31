@@ -9256,6 +9256,8 @@ class RouterSwitchTest(FromAnywhereTest):
         self.far("check")
         self.assertEqual(self.seen, [f"/status/java/play.example.net:{self.door}"])  # nobody has to be asked for this home's address
         self.assertIsNone(self.far("address", address="")[1]["address"])
+        self.assertEqual(self.far("outside")[1]["outside"], "1.2.3.9")  # what its record has to say
+        self.assertEqual(self.join_says(), {})  # looking it up doesn't make it work
 
     def test_who_will_play_is_asked_once(self):
         friends = lambda: self.ask("/api/state?server=minecraft")[1]["friends"]

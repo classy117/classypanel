@@ -1,5 +1,13 @@
 # Patch notes
 
+## 2.16.0: More history at a glance (2026-12-31)
+- Changed: on a computer, the history shows more lines, and the whole overview fits in the Windows app's normal window, with the box where you type commands.
+- Changed: on a phone, backups are right under the numbers of your server, above the console and the history.
+- Changed: when the next backup is and when the last one was copied is under "older backups". A copy that's late or failed still shows right away.
+- Changed: on a computer, search and filter in the history are there once you make it bigger. On a phone nothing changes there.
+- Improved: lines in the history are shorter. A long one takes two lines until you make the history bigger.
+- Changed: "get it" next to a mod with an update is gone. The button above the list downloads all of them.
+
 ## 2.15.0: Room to scroll (2026-12-31)
 - Changed: on a computer, the list of settings and the settings you're working on scroll by themselves. One stays where it is while you scroll the other.
 - Changed: with a mouse, scroll bars are a thin line that's only there while you scroll, everywhere in the panel. While it's there, you can drag it.

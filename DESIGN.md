@@ -160,7 +160,12 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Something long that you read from one end, like the console, the chat, the history and the patch notes, has a round glass arrow at the bottom, in the
   middle (`.jump`). It goes to the newest line or the next version, and it's gone when there's nothing further. In the console, the chat and the history, what scrolls out
   at the top fades, so no line is cut in half.
-- The console and the history have the same buttons in the same place, small or big: search, filter, bigger. Hiding some to save room looks like they can't do the same.
+- The console and the history have the same buttons in the same place: search, filter, bigger. Only the small history on a computer has just "bigger", because it shows a few lines. The other two come when
+  it's big, and what they did is undone when it's small again (`wholeLogs`), so nothing is left out without you seeing why.
+- The overview fits in the Windows app's normal window, 1285 by 820 inside, with the box for commands and at least two full lines of the history. When something is added, look at it at that size.
+- Backups are about the server, like the cards, so on a phone they come right under them (`placeBackups`). The console and the history show what happened, so they stay together.
+- When the next backup is, and when the last copy was made, is no news: it's with the older backups. A copy that's late or failed is always in view.
+- A long line in the small history takes two lines at most. What went wrong is always there in full, and the big history has all of it.
 - Icons only where there's no room for words, next to a word in the phone's menu, or next to the names of the overview's numbers: simple and one color. An icon without a word has a label
   for screen readers.
 

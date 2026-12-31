@@ -440,6 +440,10 @@ async function morePcs($) {
     end({ look: true }); assert.equal(wait(100), false); end({ step: 'failed', error: 'no' }); assert.equal(wait(100), false); end({ step: 'download', steps: [{ id: 'download', label: 'x', state: 'now', began: 1, expect: 5 }] }); assert.equal(wait(100), false);
     end(); const seen = box.querySelector; box.querySelector = (what) => (what === ':focus-visible' ? {} : seen.call(box, what)); assert.equal(wait(60), false); box.querySelector = seen; assert.equal(wait(12), true);
     end(); $('jobShort').onclick(); assert.deepEqual([wait(25), wait(10)], [false, true]); drawJob(null); }
+  // The line with the next backup is with the older ones. It's still there after the list is drawn again, and with only one backup left.
+  { const some = (n) => ({ items: Array.from({ length: n }, (_, i) => ({ id: '2026-12-0' + (9 - i) + '-12-00', time: 1e12 - i * 1e8, size: 1e9 })), next: Date.now() + 9e6, copy: null });
+    const home = () => $('backupNext').parentNode.id || $('backupNext').parentNode.className;
+    assert.deepEqual([3, 3, 2, 1, 1, 0, 3].map((n) => { drawBackups(some(n)); return [home() === 'backupOld', $('backupOld').children.length]; }), [[true, 3], [true, 3], [true, 2], [false, 0], [false, 0], [false, 0], [true, 3]]); }
   // The logs have the console's three buttons.
   drawLogs([{ time: 1, text: 'the server crashed', bad: true }, { time: 2, text: 'the server started' }, { time: 3, text: 'backup made' }]);
   const listed = () => $('logs').querySelectorAll('.entry').length;
@@ -448,7 +452,12 @@ async function morePcs($) {
   $('logsText').value = 'SERVER'; $('logsText').oninput(); assert.deepEqual([listed(), $('logsNote').textContent, $('logs').querySelectorAll('mark').length], [2, '2 lines found.', 2]);
   drawLogs([{ time: 1, text: 'the server crashed', bad: true }, { time: 3, text: 'backup made' }]); assert.equal(listed(), 1, 'what comes in is searched too');
   $('logsDone').click(); assert.deepEqual([listed(), $('logsForm').hidden, $('logsNote').hidden], [2, true, true]);
-  $('logsBigger').click(); assert.deepEqual([$('logsBox').classList.contains('big'), $('console').classList.contains('big')], [true, false]); $('logsBigger').click(); assert.equal($('logsBox').classList.contains('big'), false); openPage('config');
+  $('logsBigger').click(); assert.deepEqual([$('logsBox').classList.contains('big'), $('console').classList.contains('big')], [true, false]); $('logsBigger').click(); assert.equal($('logsBox').classList.contains('big'), false);
+  // On a computer the small one has no search and filter, so they go off with the big one.
+  $('logsBad').click(); assert.equal(listed(), 1); $('logsBigger').click(); $('logsBigger').click(); assert.equal(listed(), 1, 'a phone keeps them');
+  brief.matches = true; $('logsBigger').click(); assert.equal(listed(), 1); $('logsBigger').click(); assert.deepEqual([listed(), $('logsOnly').hidden, $('logsBad').getAttribute('aria-pressed')], [2, true, 'false']);
+  $('logsBigger').click(); $('logsSearch').click(); $('logsText').value = 'crashed'; $('logsText').oninput(); assert.equal(listed(), 1); $('logsBigger').click(); assert.deepEqual([listed(), $('logsForm').hidden, $('logsNote').hidden], [2, true, true]); brief.matches = false;
+  openPage('config');
   // Someone's own page, and back.
   drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
   openPage('players'); await settle(); drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
@@ -718,7 +727,7 @@ async function morePcs($) {
     worlds: [{ id: '', name: 'Knox', now: true, size: 3e6, played: 1, without: [] }, { id: '17', name: 'Second Town', now: false, size: 2e6, played: 1, without: ['Lamps'] }], pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'] }); await refresh(); openPage('mods'); await settle();
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
-  assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available. get it.*Oak Town/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
+  assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available(?!. get it).*Oak Town/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
   assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('sumWorkshop').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'with mods', '1 of 2 enabled', 'download update', '1 mod, 1 mb']);
   assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldsRest').open], ['save', 'new save', 'create save', false]);
   assert.equal($('worldOn').textContent, 'Knoxplaying now, 3 mb'); assert.match($('worldOnDot').className, /\bon\b/); assert.doesNotMatch($('worlds').textContent, /Knox/);

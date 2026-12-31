@@ -316,7 +316,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .halves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(400px,100%),1fr));gap:32px;align-items:start}
 .stack{display:grid;gap:32px}
 /* next to the console, the logs take the room that's left, so both sides end on the same line */
-@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:91px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
+@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:clamp(96px,calc(100dvh - 747px),136px)}#logsBox:not(.big) #logs{padding-block:12px}#logsBox:not(.big) #logs .entry{padding-block:4px}#logsBox:not(.big) #logs h3{margin:10px 0 2px}#logsBox:not(.big) #logs>:first-child{margin-top:0}#logsBox #logs{position:absolute;inset:0;max-height:none}}
 .side{flex:1 1 320px;display:grid;gap:32px}
 .dark{overflow:hidden;background:rgb(8 8 8/.5);text-transform:none}
 :is(#log,#foundLines){height:380px;overflow-y:auto;padding:18px 20px;font:400 13px/1.75 var(--mono);color:var(--soft)}
@@ -347,7 +347,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* what scrolls out at the top fades, so no line is cut in half there */
 :is(#log,#chat,#logs):not(:focus-visible){-webkit-mask:linear-gradient(transparent,#000 18px);mask:linear-gradient(transparent,#000 18px)}
 #mainPage :is(.columns,.side){gap:40px}
-@media(min-width:961px){#mainPage .side{gap:36px}}
+@media(min-width:961px){#mainPage .side{gap:clamp(20px,calc(100dvh - 800px),36px)}}
+#mainPage .columns>#backups{flex:1 1 100%}  /* on a phone, where app.js puts them above the console */
 #logsPlace{flex:none}
 .shade{display:none}
 .tools{display:flex;flex:none}
@@ -622,6 +623,8 @@ body:has(#configPage:not([hidden]))>.wrap{display:flex;flex-direction:column;fle
 #logs .entry{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;margin:0;padding:6px 0;font-size:15px;color:var(--soft);text-transform:none;overflow-wrap:anywhere}
 #logs .entry time{color:var(--faint);font-size:14px;line-height:22px;text-transform:lowercase}
 #logs .entry.bad{color:#ff8a8d}
+/* a long one, like all the mods that went in, takes two lines at most. the bigger history has all of it, and so does the search */
+#logsBox:not(.big):has(#logsForm[hidden]) #logs .entry:not(.bad) span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #logs h3{margin:16px 0 4px;font:500 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim)}
 #logs{max-height:300px;overflow-y:auto;padding:16px var(--pad);border-radius:20px}
 #logs>:first-child{margin-top:0}
@@ -699,16 +702,18 @@ body:has(#configPage:not([hidden]))>.wrap{display:flex;flex-direction:column;fle
 /* a phone on its side is too low for bars that stay in view */
 @media(min-width:641px) and (max-height:500px){header,.views{position:relative;top:auto}}
 /* the console, with the box you type in, fits on the screen under what's above it */
-@media(min-width:961px) and (min-height:501px){:root{--above:632px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(280px,calc(100dvh - var(--above)),640px)}}
-@media(min-width:961px) and (max-width:1240px){:root{--above:820px}}
+@media(min-width:961px) and (min-height:501px){:root{--above:612px}:is(#log,#chat,#foundLines,#chatHits){height:clamp(224px,calc(100dvh - var(--above)),640px)}}
+@media(min-width:961px) and (max-width:1240px){:root{--above:800px}}
 /* the console goes down to where the history ends, so both sides of the page end on the same line. not with the older backups open, or it would get very long */
 @media(min-width:961px) and (min-height:501px){
 #mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) :is(#place,#console,#stage,#logBox,#chatBox,.feed:has(>:is(#log,#chat))){display:flex;flex-direction:column}
 #mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) :is(#console,#stage,#logBox,#chatBox,.feed:has(>:is(#log,#chat))){flex-grow:1}
-#mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) .feed>:is(#log,#chat){flex:1 0 clamp(280px,calc(100dvh - var(--above)),640px);height:0}
+#mainPage .columns:not(:has(.big,#backupMore[aria-expanded=true])) .feed>:is(#log,#chat){flex:1 0 clamp(224px,calc(100dvh - var(--above)),640px);height:0}
 }
 /* the bigger console. on a phone it fills the screen, above everything but messages */
 @media(min-width:641px) and (min-height:501px){.room{scroll-margin-top:150px}.big :is(#log,#chat,#logs){height:max(380px,calc(100dvh - 300px));max-height:none}}
+/* the small history on a computer has room for a few lines: searching and filtering start when it's big. app.js has the same size */
+@media(min-width:961px) and (min-height:501px){#logsBox:not(.big) :is(#logsSearch,#logsBad){display:none}}
 /* next to the console there's no room to grow, so the logs go below it, as wide as the page */
 @media(min-width:961px) and (min-height:501px){.side:has(#logsBox.big){display:contents}.side:has(#logsBox.big)>#backups{flex:1 1 320px}.side:has(#logsBox.big)>#logsPlace{flex:1 1 100%}#logsBox.big #logs{position:static}}
 @media(max-width:640px),(max-height:500px){
@@ -909,6 +914,7 @@ footer>:not(#whoami){white-space:nowrap}
 .item small.wait{color:var(--brand)}
 .item small.warn{color:#f2d64b}
 .item small.new{color:var(--ink)}
+.item small.new a{white-space:nowrap}
 .item small.about{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;color:var(--soft)}
 .item small .warn{color:#f2d64b}
 .item small a{color:var(--soft);text-underline-offset:3px}

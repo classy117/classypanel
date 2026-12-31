@@ -537,8 +537,8 @@ def read_event(raw, server, owner=True):
         more = text[5:].lstrip(": ") if bad else f"{size[1]} {size[2].lower()}b" if size else f"from {name[1]}, {name[2]}:{name[3]}" if name else ""
         there = COPY_LINE.match(text)
         there = copy_name(there[2], server) if there else server.get("copy_to", "the other computer")
-        if bad and tag == server.get("copy_tag"):
-            more = "see log.txt there"
+        if tag == server.get("copy_tag"):  # a copy is of the newest backup, and that's in the line before it
+            more = "see log.txt there" if bad else ""
         text = SCRIPTS[what][bad].replace("{there}", there) + (f": {more}" if bad and more else f", {more}" if more else "")
     elif text.startswith("Started "):
         text = "the server started"

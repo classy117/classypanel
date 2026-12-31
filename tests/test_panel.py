@@ -6097,6 +6097,8 @@ if mode == "paper":
         line = lambda tag: json.dumps({"MESSAGE": "OK: server-2026-12-28-12-00.tar.gz (1.5G, 60s)", "__REALTIME_TIMESTAMP": "1000000", "SYSLOG_IDENTIFIER": tag})  # noqa: E731
         self.assertEqual(panel.read_event(line("mc-backup-minecraft2"), two)["text"], "backup made, 1.5 gb")
         self.assertIsNone(panel.read_event(line("mc-backup-minecraft2"), one))
+        copied = json.dumps({"MESSAGE": "OK: laptop has a verified copy of server-2026-12-28-12-00.tar.gz (3 kept)", "__REALTIME_TIMESTAMP": "1000000", "SYSLOG_IDENTIFIER": two["copy_tag"]})
+        self.assertRegex(panel.read_event(copied, two)["text"], r"^backup copied to [^,]+$")  # short, so it fits on one line
         said = lambda tag: json.dumps({"MESSAGE": "[Server] hello", "__REALTIME_TIMESTAMP": "1000000", "SYSLOG_IDENTIFIER": tag})  # noqa: E731
         self.assertEqual(panel.read_line(said("mc-tell-minecraft2"), two)["chat"]["text"], "hello")
         self.assertNotIn("chat", panel.read_line(said("mc-tell-minecraft2"), one))

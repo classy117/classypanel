@@ -704,6 +704,11 @@ function folds(more, rest) {
   more.onclick = () => { show(rest.hidden); if (more.dataset.words) more.scrollIntoView({ block: 'nearest' }); };
 }
 folds($('backupMore'), $('backupOld'));
+// On a phone, the backups are right under the cards: they're about the server too, and the console and the history belong together.
+const beside = matchMedia('(min-width: 961px)'), brief = matchMedia('(min-width: 961px) and (min-height: 501px)');  // the same in style.css
+const placeBackups = () => $(beside.matches ? 'logsPlace' : 'place').before($('backups'));
+beside.addEventListener('change', placeBackups);
+placeBackups();
 folds($('bannedMore'), $('banned'));
 folds($('modsMore'), $('modsRest'));
 folds($('datapacksMore'), $('datapacksRest'));
@@ -742,7 +747,7 @@ function drawBackups(data) {
   const told = (c) => (c.time ? (copies.length > 1 ? c.name + ' ' : 'last copied to ' + c.name + ' ') + day(c.time) + ', ' + clock(c.time) : 'no copy on ' + c.name + ' yet') +
     (c.failed ? ', and its latest try failed' : late(c) && c.time ? ' (has it been off?)' : '');
   const copied = copies.length ? (copies.length > 1 ? 'last copies: ' : '') + copies.map(told).join('; ') + '.' : '';
-  // What's coming, and that there's a copy somewhere else, in one quiet line. A copy that's late gets a line of its own.
+  // What's coming, and that there's a copy somewhere else, in one quiet line on top of the older ones. A copy that's late gets a line of its own, always in view.
   const next = data.next && data.next > last.now ? 'next one ' + (day(data.next) === 'today' ? 'today' : 'tomorrow') + ', ' + clock(data.next) + '.' : '';
   $('backupNext').hidden = !next && (bad || !copied);
   setText('backupNext', [next, !bad && copied].filter(Boolean).join(' '));
@@ -767,7 +772,9 @@ function drawBackups(data) {
   });
   const older = rows.length - 1;
   $('backupList').replaceChildren(rows.length ? rows[0] : make('p', '', 'no checked backups yet.'));
-  $('backupOld').replaceChildren(...rows.slice(1));
+  const line = $('backupNext');  // it's no news, so it's with the older ones
+  $('backupOld').replaceChildren(...(older < 1 ? [] : [line]), ...rows.slice(1));
+  if (older < 1) $('copy').before(line);
   $('backupMore').hidden = older < 1;
   $('backupMore').textContent = older + (older === 1 ? ' older backup' : ' older backups');
 }
@@ -3001,6 +3008,7 @@ const ROOMS = [
 let pinned = [], steady = 0;
 const isBig = (room) => room.at.classList.contains('big'), filled = () => phone.matches && ROOMS.find(isBig);  // the one that fills a phone's screen
 function grow(room, on) {
+  if (!on && room.at === $('logsBox')) wholeLogs();
   const ends = atEnds(), full = on && phone.matches;
   if (full && !isBig(room)) room.place.style.setProperty('--kept', room.at.offsetHeight + 'px');  // so the page behind it doesn't move
   if (!full) room.place.style.removeProperty('--kept');
@@ -3015,6 +3023,13 @@ function grow(room, on) {
   clearTimeout(steady);
   steady = setTimeout(() => { pinned = []; }, 400);
 }
+// On a computer the small history has no search and filter, only the big one does. So neither stays on where you can't see its button.
+function wholeLogs() {
+  if (!brief.matches) return;
+  if ($('logsBad').getAttribute('aria-pressed') === 'true') onlyBadLogs(false);
+  searchLogs(false);
+}
+brief.addEventListener('change', () => { if (!isBig(ROOMS[1])) wholeLogs(); });
 function shrink() { if (landing) landing(); if (filled()) grow(filled(), false); }
 // On a phone the window grows from its place on the page, and goes back there. Only whole pieces are moved, nothing is stretched or
 // laid out again on the way: the top goes up, and the box slides out below it with the newest lines at its bottom edge.
@@ -4003,7 +4018,7 @@ function showLogs(atEnd) {
   box.replaceChildren(...(rows.length ? rows : words ? [] : [make('p', '', bad ? 'nothing went wrong lately.' : 'nothing yet.')]));
   box.scrollTop = atEnd ? box.scrollHeight : at;
 }
-// The same three buttons as the console has. One at a time: searching looks through all of them.
+// The same three buttons as the console has, on a computer once it's big. One at a time: searching looks through all of them.
 function onlyBadLogs(on) {
   $('logsBad').setAttribute('aria-pressed', String(on));
   $('logsOnly').hidden = !on;
@@ -4921,11 +4936,11 @@ async function getUpdates(hashes, button) {
   fetching = true;
   updateButton();
   toast(hashes.length === 1 ? 'downloading the update' : 'downloading ' + hashes.length + ' updates', 'wait');
-  const problems = [], main = button === $('checkUpdates'), id = current;
+  const problems = [], id = current;
   let signedOut = false;
   await spin(button, async () => {
     for (const [i, hash] of hashes.entries()) {
-      if (main) button.textContent = hashes.length === 1 ? 'downloading…' : 'downloading ' + (i + 1) + ' of ' + hashes.length + '…';
+      button.textContent = hashes.length === 1 ? 'downloading…' : 'downloading ' + (i + 1) + ' of ' + hashes.length + '…';
       try {
         const data = await api('/api/' + id + '/updates', { op: 'get', hash });
         if (id === current) drawExtras(data);
@@ -5484,8 +5499,8 @@ function drawExtras(data) {
         more.href = found.page;
         more.target = '_blank';
         more.rel = 'noopener noreferrer';
-        line.append(more, ' ', words('get it', (event) => getUpdates([item.info.sha512], event.currentTarget)));
-        line.lastChild.setAttribute('aria-label', 'Download the update for ' + title);
+        more.setAttribute('aria-label', 'What changed in ' + title);
+        line.append(more);  // the button above the list downloads it, with the rest
         text.append(line);
         if (found.needs.length) text.append(make('small', 'warn', 'also needs: ' + found.needs.join(', ')));
         if (found.clashes.length) text.append(make('small', 'warn', 'doesn\'t work with: ' + found.clashes.join(', ')));
@@ -5781,7 +5796,7 @@ function drawWorkshop(data) {
     text.lastChild.append(workshopPage(item, item.name + (only && only.version && !item.name.includes(only.version) ? ' ' + only.version : '')));
     if (item.mods.length) text.lastChild.append(make('i', 'made', 'for build ' + (item.mods.every((mod) => mod.old) ? '41' : '42')));
     if (item.wait) text.append(make('small', 'wait', waits[item.wait]));
-    else if (item.update) { const line = make('small', 'new', 'update available. '); line.append(words('get it', (event) => getUpdates([item.id], event.currentTarget))); line.lastChild.setAttribute('aria-label', 'Download the update for ' + item.name); text.append(line); }
+    else if (item.update) text.append(make('small', 'new', 'update available'));
     else text.append(make('small', '', [item.size && big(item.size), item.maps.length && 'has ' + (item.maps.length === 1 ? 'a map' : item.maps.length + ' maps')].filter(Boolean).join(', ')));
     if (item.gone) text.append(make('small', 'warn', 'steam doesn\'t have it any more, so new players can\'t get it.'));
     if (item.mods.length && item.mods.every((mod) => mod.old)) text.append(make('small', 'warn', 'made for build 41, an older version of the game. it does nothing here.'));

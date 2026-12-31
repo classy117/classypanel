@@ -4174,6 +4174,16 @@ def _zomboid_tests():
         self.assertEqual(self.ask("/api/zomboid/options", {"op": "read"})[0], 404)
         self.assertEqual(self.ask("/api/zomboid/player", {"do": "op", "name": "classy117"})[0], 404)
 
+    def test_what_it_was_started_with_stays_out_of_the_console(self):
+        self.sign_in()
+        texts = ["pzexe: arg: -adminpassword", "pzexe: arg: hunter2", "LOG  : General      f:0> hello there"]
+        lines = "".join(json.dumps({"__CURSOR": "s=1;i=1", "__REALTIME_TIMESTAMP": "6000000", "_SYSTEMD_UNIT": "zomboid.service", "MESSAGE": text}) + "\n" for text in texts)
+        self.put("journal", lines)
+        self.put("chat", lines)
+        for answer in (self.ask("/api/state?server=zomboid")[1]["log"], self.ask("/api/zomboid/search?q=arg")[1]):
+            self.assertNotIn("hunter2", json.dumps(answer))
+        self.assertEqual([line["text"] for line in self.ask("/api/state?server=zomboid")[1]["log"]["lines"]], texts[2:])
+
     def test_quit_goes_through_the_button(self):
         self.sign_in()
         status, reply = self.ask("/api/zomboid/command", {"command": "quit"})
@@ -5481,6 +5491,11 @@ class RenderTest(unittest.TestCase):
         self.assertIn("Environment=DOORMAN_PORT=25600", everything)
         self.assertIn("MC_RCON_PORT=25601", everything)
         self.assertIn("MC_BASE=/srv/mc\nMC_USER=mc\nMC_UNIT=mc.service\nMC_GAME_PORT=25600\nMC_RCON_PORT=25601\nPANEL_PORT=9000\n", env.stdout)
+
+    def test_every_java_the_panel_asks_for_may_be_installed(self):
+        with open(f"{ROOT}/deploy/50-classypanel.rules") as rules, open(f"{ROOT}/deploy/java.sh") as script:
+            allowed, known = re.search(r"classypanel-java@\(([\d|]+)\)", rules.read())[1], re.search(r"case \S+ in ([\d|]+)\)", script.read())[1]
+        self.assertEqual((allowed, known), ("|".join(map(str, panel.JAVAS)),) * 2)
 
     def test_a_setting_missing_from_an_old_servers_json_comes_from_the_new_one(self):
         def change(config):
@@ -7675,6 +7690,49 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(self.as_(helper, "/api/state")[0], 401)
         self.assertEqual(self.ask("/api/helpers", {"do": "list"})[1]["helpers"], [])
         self.assertEqual(self.ask("/api/helpers", {"do": "remove", "id": ident})[0], 404)
+
+    def test_what_is_only_for_the_owner(self):
+        """Who has access and who signs in, and the names of the owner's other computers: not in the history, the console, a search or the backups."""
+        self.sign_in()
+        self.put("copy-keys", f"restrict ssh-ed25519 {'A' * 68} deskpc\n")
+        mine, copier = {"_SYSTEMD_UNIT": "classypanel.service"}, {"SYSLOG_IDENTIFIER": "mc-offsite"}
+        copied, stuck = "OK: deskpc has a verified copy of server-2026-12-20-12-00.tar.gz (2 kept)", "ERROR: deskpc could not make or verify a copy. See log.txt there."
+        line = lambda text, **more: json.dumps({"__CURSOR": "s=1;i=1", "__REALTIME_TIMESTAMP": "6000000", "MESSAGE": text, **more})  # noqa: E731
+        self.put("copies", line(copied))
+        self.put("chat", "\n".join([line("did all: added MossyMo as a viewer", **mine), line("failed all: someone typed a wrong password", **mine), line("did minecraft: pressed start", **mine),
+                                    line(copied, **copier), line(stuck, **copier), line("OK: server-2026-01-02-12-00.tar.gz (3.2G, 104s)", SYSLOG_IDENTIFIER="mc-backup")]) + "\n")
+        events = lambda cookie: [e["text"] for e in self.as_(cookie, "/api/minecraft/events")[1]["events"]][::-1]  # noqa: E731
+        backups = lambda cookie: self.as_(cookie, "/api/state?server=minecraft")[1]["backups"]  # noqa: E731
+        self.assertEqual(len(events(self.cookie)), 6)
+        self.assertEqual((backups(self.cookie)["copy_to"], [c["name"] for c in backups(self.cookie)["copies"]]), ("deskpc", ["deskpc"]))
+        for name, role in (("BlockyBea", "moderator"), ("MossyMo", "viewer")):
+            _, helper = self.join(self.invite(name, role)[0])
+            self.assertEqual(events(helper), ["pressed start", "backup made, 3.2 gb"], role)
+            self.assertEqual([backups(helper)[key] for key in ("copies", "copy", "copy_to")], [[], None, None])
+            self.assertEqual(len(backups(helper)["items"]), 2)
+            for path in ("/api/state?server=minecraft", "/api/minecraft/search?q=deskpc"):  # what the console asks the journal for
+                self.put("calls", "")
+                self.as_(helper, path)
+                with open(os.path.join(self.dir, "calls")) as f:
+                    asked = f.read()
+                self.assertIn("SYSLOG_IDENTIFIER=mc-backup", asked, path)
+                self.assertNotIn("SYSLOG_IDENTIFIER=mc-offsite", asked, path)
+        self.put("calls", "")
+        self.ask("/api/state?server=minecraft")
+        with open(os.path.join(self.dir, "calls")) as f:
+            self.assertIn("SYSLOG_IDENTIFIER=mc-offsite", f.read())
+
+    def test_a_password_in_the_wrong_box_is_not_kept(self):
+        self.sign_in()
+        self.invite()
+        self.cookie = ""
+        for name in ("my real password", "blockybea", ""):
+            self.assertEqual(self.ask("/api/login", {"name": name, "password": "nope"})[0], 403)
+        self.process.terminate()
+        said = [line for line in self.process.communicate()[1].splitlines() if "wrong password" in line]
+        self.launch()
+        self.assertEqual(said, ["failed all: someone typed a wrong password with a name that isn't here", "failed all: someone typed a wrong password for BlockyBea",
+                                "failed all: someone typed a wrong password"])
 
     def device(self):
         """The cookie that remembers this device, from the last answer."""

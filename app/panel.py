@@ -422,9 +422,9 @@ def older_chat(server):
     return [line for line in (read_line(raw, server) for raw in reversed(out.splitlines())) if line and "chat" in line]
 
 
-def older_problems(server):
+def older_problems(server, owner=True):
     """The last warnings and errors, also from before the log that's shown."""
-    tags = [part for tag in server.get("log_tags", []) for part in ("+", f"SYSLOG_IDENTIFIER={tag}")]
+    tags = [part for tag in tags_for(server, owner) for part in ("+", f"SYSLOG_IDENTIFIER={tag}")]
     out = run("journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "100", "--since=-30d", "--grep", r"^\[[\d:]+(\] \[[^\]]+/| )(WARN|ERROR|FATAL)\](?: \[[^\]]*\])?: |^ERROR",
               f"_SYSTEMD_UNIT={server['unit']}", *tags).stdout
     return [line for line in (read_line(raw, server) for raw in reversed(out.splitlines())) if line and line["level"] in ("WARN", "ERROR", "FATAL")]
@@ -438,6 +438,8 @@ def read_line(raw, server):
     text = item.get("MESSAGE") or ""
     if isinstance(text, list):  # journald sends non-UTF-8 text as a list of bytes
         text = bytes(text).decode("utf-8", "replace")
+    if "pzexe: arg:" in text:  # what Zomboid was started with. the first time, the password of its admin is in there
+        return {"time": 0, "level": "INFO", "cursor": item.get("__CURSOR"), "text": None}
     line, match = {"time": int(item.get("__REALTIME_TIMESTAMP", 0)) // 1000, "level": "INFO", "cursor": item.get("__CURSOR")}, MC_LINE.match(text)
     if item.get("_SYSTEMD_UNIT") == PANEL_UNIT or item.get("SYSLOG_IDENTIFIER") == TELL_TAG + games.mark(server):
         said = text.removeprefix("[Server] " if item.get("SYSLOG_IDENTIFIER") == TELL_TAG + games.mark(server) else f"said {server['id']}: ")
@@ -500,8 +502,9 @@ def note(server, text, bad=False, who=None):
     print(f"{'failed' if bad else 'did'} {server['id'] if server else 'all'}: {' '.join(text.split())}", file=sys.stderr, flush=True)
 
 
-def read_event(raw, server):
-    """One line of the journal in plain words, or None if it isn't worth showing."""
+def read_event(raw, server, owner=True):
+    """One line of the journal in plain words, or None if it isn't worth showing. What's about the panel itself, like who has access, and about the
+    owner's other computers is only for the owner."""
     try:
         item = json.loads(raw)
         text, when = str(item.get("MESSAGE")), int(item["__REALTIME_TIMESTAMP"]) // 1000
@@ -510,7 +513,7 @@ def read_event(raw, server):
     bad, tag, who = False, str(item.get("SYSLOG_IDENTIFIER")), None
     what = tag.removesuffix(games.mark(server))
     if item.get("_SYSTEMD_UNIT") == PANEL_UNIT:
-        match = re.fullmatch(rf"(did|failed) ({server['id']}|all): (.+)", text)
+        match = re.fullmatch(rf"(did|failed) ({server['id']}{'|all' if owner else ''}): (.+)", text)
         if not match:
             return None
         bad, text = match[1] == "failed", match[3]
@@ -520,6 +523,8 @@ def read_event(raw, server):
         if match[2] == "all":  # only the panel's own notes are about people. the others can have what someone typed in them
             text = PERSON.sub(lambda one: name_of(one[1]), text)
     elif what in SCRIPTS:
+        if not owner and tag == server.get("copy_tag"):
+            return None
         bad = text.startswith("ERROR")
         if not bad and not text.startswith("OK"):
             return None
@@ -543,7 +548,8 @@ def read_event(raw, server):
 
 def read_events(server, me):
     """What happened lately, newest first. Each is a whole sentence for who asks: "you restarted the server", or "Alex restarted the server"."""
-    mine = OWNER_KEY if me["role"] == "owner" else me["id"]
+    owner = me["role"] == "owner"
+    mine = OWNER_KEY if owner else me["id"]
     # With --grep and -n, journalctl gives the newest first anyway. --reverse says so.
     args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "1000", "--since=-90d",
             "--grep", r"^(OK|ERROR|Started |Stopped |(did|failed) \w+: )|: Failed with result", "_PID=1", f"UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}"]
@@ -551,7 +557,7 @@ def read_events(server, me):
         tag = what + games.mark(server)
         if tag in server.get("log_tags", SCRIPTS):  # each server's own, so Zomboid's backups don't show up under Minecraft
             args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
-    found = [event for event in (read_event(raw, server) for raw in run(*args).stdout.splitlines()) if event]
+    found = [event for event in (read_event(raw, server, owner) for raw in run(*args).stdout.splitlines()) if event]
     for event in found:
         who = event.pop("who")
         if who:
@@ -559,19 +565,24 @@ def read_events(server, me):
     return found
 
 
-def read_log(server, cursor=None, lines=200):
+def tags_for(server, owner):
+    """Which scripts' lines go in the console. The ones about copies name the owner's other computers, so helpers don't get those."""
+    return [tag for tag in server.get("log_tags", []) if owner or tag != server.get("copy_tag")]
+
+
+def read_log(server, cursor=None, lines=200, owner=True):
     unit = server["unit"]
     args = ["journalctl", "-o", "json", "--no-pager", "-q"]
     args += [f"--after-cursor={cursor}"] if cursor else ["-n", str(lines)]
     args += [f"_SYSTEMD_UNIT={unit}", "+", f"UNIT={unit}"]
     if "chat" in games.of(server).can:
         args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}{games.mark(server)}"]
-    for tag in server.get("log_tags", []):
+    for tag in tags_for(server, owner):
         args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
     hide = re.compile(server["hide_lines"]) if server.get("hide_lines") else None
     result = run(*args)
     if result.returncode and cursor:  # the cursor is gone, for example after a log cleanup
-        return read_log(server, None, lines)
+        return read_log(server, None, lines, owner)
     entries, last, level = [], cursor, "ERROR"
     for raw in result.stdout.splitlines():
         line = read_line(raw, server)
@@ -584,14 +595,14 @@ def read_log(server, cursor=None, lines=200):
     return {"cursor": last, "lines": entries[-1000:], "reset": cursor is None}
 
 
-def search_log(server, wanted, seen=lambda text: text, chat=False):
+def search_log(server, wanted, seen=lambda text: text, chat=False, owner=True):
     """The lines of the console that have these words in them, from the last 90 days, newest first. "seen" is how a line looks to who asks:
     only what they can see counts, so nobody can find out what's hidden by trying. chat only looks through what's in the chat."""
     args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "20000" if chat else "2000", "--since=-90d", "--case-sensitive=false", "--grep", re.escape(wanted),
             f"_SYSTEMD_UNIT={server['unit']}", "+", f"UNIT={server['unit']}"]
     if "chat" in games.of(server).can:
         args += ["+", f"_SYSTEMD_UNIT={PANEL_UNIT}", "+", f"SYSLOG_IDENTIFIER={TELL_TAG}{games.mark(server)}"]
-    for tag in server.get("log_tags", []):
+    for tag in tags_for(server, owner):
         args += ["+", f"SYSLOG_IDENTIFIER={tag}"]
     hide = re.compile(server["hide_lines"]) if server.get("hide_lines") else None
     found = []
@@ -1055,7 +1066,9 @@ class Panel:
                 if door:  # not the name: what strangers type isn't for the logs
                     self.murmur("someone typed a wrong password at the friends' door")
                 else:
-                    note(None, f"someone typed a wrong password{' for ' + name.strip()[:30] if name.strip() else ''}", True)
+                    with self.lock:  # only the name of someone who's here. anything else could be a password in the wrong box
+                        whose = (self.helpers.get(asked) or {}).get("name") if asked else None
+                    note(None, "someone typed a wrong password" + (f" for {whose}" if whose else " with a name that isn't here" if name.strip() else ""), True)
                 raise Problem("wrong name or password" if name.strip() else "wrong password", 403)
             self.second_step(who, code, tries)
             self.right(tries)
@@ -1979,13 +1992,14 @@ class Panel:
         if chosen:
             result["memory"].update(chosen=chosen, least=2 if server.get("players") == "zomboid" else 1, most=self.most_memory(server), total=memory_total())
         result["disk"] = self.disk(server)
+        mine = (me or {}).get("role") == "owner"
         minecraft, talks = "log" in games.of(server).can, "chat" in abilities(server)
         # The first time, the page also wants what's older. Those are three searches, so they run at the same time.
         with ThreadPoolExecutor(2) as pool:
-            older = [pool.submit(find, server) for find in (older_chat, older_problems)] if minecraft and not cursor else []
-            log = result["log"] = self.read_talk(server, cursor) if talks and not minecraft else read_log(server, cursor)
+            older = [pool.submit(older_chat, server), pool.submit(older_problems, server, mine)] if minecraft and not cursor else []
+            log = result["log"] = self.read_talk(server, cursor, mine) if talks and not minecraft else read_log(server, cursor, owner=mine)
             if minecraft and log["reset"] and not older:  # the page's place in the log is gone
-                older = [pool.submit(find, server) for find in (older_chat, older_problems)]
+                older = [pool.submit(older_chat, server), pool.submit(older_problems, server, mine)]
         if minecraft:
             # Only what the log doesn't have. The page picks the chat out of the log itself.
             first = log["lines"][0]["time"] if log["lines"] else float("inf")
@@ -1999,11 +2013,11 @@ class Panel:
         result["unapplied"] = held["changed"] if held and now and held["run"] == now else []  # when it's off, they go in at the next start
         wait = result["empty_wait"] = server.get("empty_seconds", 180)
         result["when_empty"] = {"since": self.empty_since.get(server["id"]), "wait": wait} if wish and wish["run"] == now else None
-        why, mine = self.why.get(server["id"]) or {}, (me or {}).get("role") == "owner"
+        why = self.why.get(server["id"]) or {}
         result["why"] = {key: why[key] for key in ("time", "kind", "title", "text", *(("mod", "details", "changed") if mine else ())) if key in why} if why.get("kind") else None
         plan = self.planned.get(server["id"])
         result["restarts_at"] = {"day": plan["day"], "hour": plan["hour"]} if plan else None
-        if (me or {}).get("role") == "owner" and "players" in games.of(server).can:
+        if mine and "players" in games.of(server).can:
             far = self.far.get(server["id"], {})
             result["friends"] = "yes" if self.far_address(server) else {True: "home", False: "no"}.get(far.get("home"), "ask")
         result["job"] = self.shown_job(server, found)
@@ -2011,6 +2025,8 @@ class Panel:
         if server.get("backup_unit"):
             result["backups"] = self.backups(server)
             result["backups"].update(self.backup_news(server, found.get(server["backup_unit"], {})))
+            if not mine:  # which other computers the owner has
+                result["backups"].update(copies=[], copy=None, copy_to=None)
         return result
 
     def status(self, server, info, found=None):
@@ -2546,9 +2562,7 @@ class Panel:
                         self.read_visits(server)
                     except Exception as error:
                         print(f"visits: {error!r}", file=sys.stderr, flush=True)
-                self.keep_far(server)
-                self.measure(server)
-                for work in [w for w, need in ((self.revive, "revive"), (self.look_into, None), (self.sample, "pace")) if need in can or not need]:
+                for work in [w for w, need in ((self.keep_far, None), (self.measure, None), (self.revive, "revive"), (self.look_into, None), (self.sample, "pace")) if need in can or not need]:
                     try:
                         work(server)
                     except Exception as error:
@@ -2967,7 +2981,7 @@ class Panel:
             raise Problem("another search is still going. try again in a moment.", 503)
         try:
             seen = hide_addresses if me["role"] != "owner" else str
-            found = search_log(server, wanted, seen, chat)
+            found = search_log(server, wanted, seen, chat, me["role"] == "owner")
             if chat and server.get("options_socket"):  # Zomboid writes its chat in files of its own
                 said = [chat_line(one) for one in ask_helper(server["options_socket"], {"op": "talk", "since": int(time.time() - 90 * 86400) * 1000, "find": wanted})["lines"]]
                 lines = sorted(found["lines"] + [line for line in said if has_words(line, wanted, seen)], key=lambda line: -line["time"])
@@ -3237,7 +3251,7 @@ class Panel:
             if time.time() - self.release.get("time", 0) / 1000 > RELEASE_CHECK_HOURS * 3600:
                 try:
                     self.check_release()
-                except Problem as problem:
+                except Exception as problem:  # it also closes the friends' door when that isn't safe, so it has to go on
                     print(f"release check: {problem}", file=sys.stderr, flush=True)
             time.sleep(1800)
 
@@ -4534,10 +4548,10 @@ class Panel:
         return {"players": people, "whitelist": found["whitelist"], "pictures": found["pictures"], "colors": {},
                 "join": {"address": home_address(), "port": found["port"], "password": found["password"], **self.far_address(server)}}
 
-    def read_talk(self, server, cursor):
+    def read_talk(self, server, cursor, owner=True):
         """The console, with Zomboid's chat in it, which it writes in a file of its own. How far that was read goes along in the cursor."""
         place, _, since = (cursor or "").partition(";z=")
-        log = read_log(server, place or None)
+        log = read_log(server, place or None, owner=owner)
         since = int(since) if since.isdigit() and not log["reset"] else 0
         try:
             said = ask_helper(server["options_socket"], {"op": "talk", "since": since})["lines"] if server.get("options_socket") else []

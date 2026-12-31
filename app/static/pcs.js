@@ -9,7 +9,7 @@
   const icon = (path) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>', X = icon('M7 7l10 10M17 7L7 17');
   const WORDS = { on: 'online', wait: 'connecting', bad: 'offline' };
   const rows = new Map(), lights = new Map(), checks = new Map();  // by address
-  let signed = {}, list = [], open = MINE, frame = null, frameOf = '', waiting = 0, renaming = '', looking = 0, again = 0, why = '';
+  let signed = {}, list = [], open = MINE, frame = null, frameOf = '', waiting = 0, renaming = '', looking = 0, again = 0, why = '', newer = null;
 
   // [{ at: its address, called: its own name for itself, name: what you call it here }], and this panel's own has its version, which is the app's
   try { list = JSON.parse(localStorage.getItem('pcs')) || []; } catch (error) { /* starts over */ }
@@ -223,10 +223,14 @@
     $('pcTop').hidden = !more;
     if (!more) return shut();
     const now = lights.get(open) || 'wait';
-    $('pcDot').className = 'dot ' + now;
+    const due = signed[MINE] ? newer : null;
+    $('pcDot').hidden = !due;  // no light for how a pc is: the open menu has those. this one is only about an update of the app itself
     setText('pcName', nameOf(pc));
-    $('pcLine').setAttribute('aria-label', nameOf(pc) + ', ' + WORDS[now] + '. choose another pc');
+    $('pcLine').setAttribute('aria-label', nameOf(pc) + ', ' + WORDS[now] + (due ? '. an update is waiting' : '') + '. choose another pc');
     setText('pcVersion', one(MINE).version ? 'app ' + one(MINE).version : '');
+    $('pcNew').hidden = !due;
+    $('pcNew').textContent = due ? due.said : '';
+    $('pcNew').setAttribute('aria-label', due ? due.about : '');
     $('pcOut').hidden = !signed[open] || !$('pcAway').hidden;
     $('pcOut').title = 'sign out of ' + nameOf(pc);
     const box = $('pcList'), top = (line) => line.getBoundingClientRect().top, was = new Map([...rows].map(([at, { line }]) => [at, line.isConnected ? top(line) : null])), focus = document.activeElement;
@@ -324,6 +328,9 @@
   $('pcAgain').onclick = () => spin($('pcAgain'), async () => { if (why !== 'off') return load(); clearTimeout(again); if (!(await retry())) toast('it still doesn\'t answer', 'bad'); });
   $('pcAlone').onclick = () => window.open(open + '/', '_blank', 'noopener');
 
+  // The app is this panel's own page, also while another pc is showing.
+  $('pcNew').onclick = () => { const { go } = newer; shut(); show(MINE); go(); };
+
   // Of the pc that's showing. Its own page does it.
   $('pcOut').onclick = () => {
     shut();
@@ -331,7 +338,7 @@
   };
 
   if (app) {
-    phoneApp = { light: (what, now) => light(MINE, what && (what === 'on' ? 'on' : 'bad'), now), mine: () => { shut(); show(MINE); }, called: (name, version) => { called(MINE, name); if (one(MINE).version !== version) { one(MINE).version = version; save(); draw(); } } };
+    phoneApp = { light: (what, now) => light(MINE, what && (what === 'on' ? 'on' : 'bad'), now), mine: () => { shut(); show(MINE); }, called: (name, version, news) => { called(MINE, name); if ((news && news.said) !== (newer && newer.said)) { newer = news; draw(); } if (one(MINE).version !== version) { one(MINE).version = version; save(); draw(); } } };
     called(MINE, $('ownerName').value);
     draw();
     phone.addEventListener('change', draw);

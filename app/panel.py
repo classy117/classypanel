@@ -1006,6 +1006,7 @@ class Panel:
         self.forgotten = load_state("forgotten.json")  # for each server, the players taken off the players list, and when
         self.fell = load_state("fell.json")  # the run of each server that ended with a crash
         self.looked = {}  # how often each server had crashed when that was last looked into
+        self.silent = {}  # the servers that are on without answering: which run, and since when
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
         self.why = load_state("why.json")  # for each server, why it last crashed: see look_into()
         self.timings = load_state("timings.json")  # how long each step took last time
@@ -1847,12 +1848,14 @@ class Panel:
                     note(server, f"renamed {called[ident]} to {server['tab']}")
         trash, gone = in_trash()
         self.forget_servers(gone)
+        found = units(*filter(None, (unit for s in here for unit in (s["unit"], s.get("restore_unit", "").replace("@.", "@*."))))) if here else {}
+        said = {s["id"]: self.status(s, found.get(s["unit"], {}), found)["status"] for s in here}  # for the light of each in the menu
         for server in here:
             if games.mark(server):  # so its size is known by the time someone wants to delete it
                 self.measure(server)
         return {"sorted": not self.row.get("order"), "added": added, **self.trash_now(trash), "another": [] if any(s.get("draft") for s in self.servers.values()) else [game for game in BUILDS if self.servers.get(game, {}).get("unit")],
                 "servers": [{**self.in_row(s), "name": s["name"], "given": self.given[s["id"]][0], "installed": bool(s.get("unit")),
-                "draft": bool(s.get("draft")), "hidden": s["id"] in hidden, "removed": s["id"] in removed, "on": s["id"] in on, "deletes": bool(s.get("unit") and games.mark(s)), "size": self.whole_size(s)} for s in self.in_order()]}
+                "draft": bool(s.get("draft")), "hidden": s["id"] in hidden, "removed": s["id"] in removed, "on": s["id"] in on, "status": said.get(s["id"]), "deletes": bool(s.get("unit") and games.mark(s)), "size": self.whole_size(s)} for s in self.in_order()]}
 
     def whole_size(self, server):
         """What another server takes on the disk, once that's counted: its folder and its backups."""
@@ -1983,10 +1986,14 @@ class Panel:
         server = self.server(ident or tabs[0]["id"])
         result = {"servers": tabs, "id": server["id"], "name": server["name"], "me": me,
                   "installed": bool(server.get("unit")), "now": int(time.time() * 1000), "build": self.build(), "version": self.version, "host": self.name, "can": abilities(server)}
+        if me and me["role"] == "owner":
+            result["newer"] = self.newer_release()  # only the owner can install it
         # One question for everything. The page asks every two seconds, so this has to stay cheap.
         found = units(*filter(None, (server.get("unit"), server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."), *(s.get("unit") for s in seen))))
         for tab, s in zip(tabs, seen):
             tab["on"] = is_running(found.get(s.get("unit"), {}))
+            if me and me["role"] == "owner" and s.get("unit"):  # only the owner has the menu this is for
+                tab["trouble"] = self.trouble(s, found.get(s["unit"], {}), found)
         if not result["installed"]:
             if server.get("build_unit"):
                 result["building"] = self.building(server)
@@ -2055,8 +2062,11 @@ class Panel:
                     out["players"] = games.of(server).players(server, lambda commands: self.ask_console(server, commands))
                     if server.get("options_socket"):
                         out["players"]["max"] = self.most_players(server, info) or out["players"]["max"]
+                    self.silent.pop(server["id"], None)
                 except (OSError, ValueError, Problem):
                     out["status"] = "starting" if out["uptime"] < 300 else "not answering"
+                    if self.silent.get(server["id"], ("",))[0] != info.get("InvocationID"):
+                        self.silent[server["id"]] = info.get("InvocationID"), time.monotonic()
         else:
             out["status"] = {"activating": "starting", "deactivating": "stopping",
                              "failed": "crashed"}.get(active, "offline")
@@ -2065,6 +2075,21 @@ class Panel:
         if restore_running(server, found):
             out["status"] = "restoring"
         return out
+
+    def trouble(self, server, info, found=None):
+        """Whether a server needs someone, for the light next to the menu of servers: "crashed", "not answering", "starting" when that's
+        by itself after a crash, or None. What someone did or planned is none. This asks the game nothing: status() does that, for every
+        server twice a minute. "crash" is when the crash message on its page is from, because closing that puts the light out."""
+        active, ident, (run, since) = info.get("ActiveState", ""), server["id"], self.silent.get(server["id"], ("", 0))
+        if self.busy(server) or restore_running(server, found):
+            return None
+        silent, crashed = active == "active" and bool(run) and run == info.get("InvocationID"), {"crash": (self.why.get(ident) or {}).get("time")}
+        if active == "failed" or active == "inactive" and info.get("InvocationID") and self.fell.get(ident) == info["InvocationID"]:
+            return {"status": "crashed", **crashed}
+        if active == "active" and silent and time.clock_gettime(time.CLOCK_MONOTONIC) - int(info.get("ActiveEnterTimestampMonotonic") or 0) / 1e6 >= 300:
+            return {"status": "not answering"} if time.monotonic() - since >= 20 else None  # one missed answer is a hiccup
+        again = int(info.get("NRestarts") or 0) > 0 or any(time.monotonic() - at < 900 for at in self.falls.get(ident, []))
+        return {"status": "starting", **crashed} if again and (active == "activating" or silent) else None
 
     def backups(self, server):
         items = []
@@ -2670,8 +2695,9 @@ class Panel:
         """After a crash, find out why, once. The page shows it until someone closes it, or does something about it."""
         ident, info = server["id"], unit_info(server["unit"])
         known, job, now = self.why.get(ident) or {}, self.jobs.get(ident) or {}, int(time.time() * 1000)
+        still = info.get("ActiveState") == "failed" or info.get("ActiveState") == "inactive" and info.get("InvocationID") and self.fell.get(ident) == info["InvocationID"]
         done = job.get("step") == "done" and (job.get("ended") or 0) > known.get("time", 0) and CHANGED & {step["id"] for step in job.get("steps", [])}
-        if known.get("kind") and (now - known["time"] > 3 * 86_400_000 or done):
+        if known.get("kind") and (now - known["time"] > 3 * 86_400_000 and not still or done):
             known = self.why[ident] = {"run": known["run"], "time": known["time"]}  # only so that it isn't looked into again
             save_state("why.json", self.why)
         if self.busy(server) or restore_running(server):
@@ -3283,12 +3309,15 @@ class Panel:
         save_state("release.json", self.release)
         self.shut_if_unsafe()
 
+    def newer_release(self):
+        """The version of classypanel that's out and isn't installed yet, or None."""
+        newest = self.release.get("newest")
+        number = lambda v: tuple(int(p) for p in v.split("."))  # noqa: E731
+        return newest if isinstance(newest, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", newest) and number(newest) > number(version()) else None
+
     def release_info(self):
         """What the settings page shows under "updates"."""
-        current, newest = version(), self.release.get("newest")
-        number = lambda v: tuple(int(p) for p in v.split("."))  # noqa: E731
-        if not (isinstance(newest, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", newest) and number(newest) > number(current)):
-            newest = None
+        current, newest = version(), self.newer_release()
         info = unit_info(SELF_UPDATE_UNIT)
         lines = run("journalctl", "-t", SELF_UPDATE_TAG, "-n", "12", "-o", "cat", "--no-pager", "-q", f"_SYSTEMD_INVOCATION_ID={info.get('InvocationID', '')}").stdout \
             if info.get("InvocationID") else ""

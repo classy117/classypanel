@@ -753,7 +753,7 @@
     allTabs = allTabs.map(({ id }) => ({ id, game: id.replace(/\d+$/, ''), tab: names[id] || given(id) }));
     for (const one of allTabs) if (servers[one.id]) { const { state } = servers[one.id]; state.first ||= state.name; state.name = names[one.id] || state.first; }
     tabs = inOrder().filter((one) => !hidden.includes(one.id) && !removed.includes(one.id));
-    return { trash: trash.map(({ server, ...one }) => one), sorted: !order, added, another: adding ? [] : ['minecraft', 'zomboid'], servers: inOrder().map((one) => ({ ...one, name: servers[one.id] ? servers[one.id].state.name : one.tab, given: given(one.id), installed: Boolean(servers[one.id]), draft: !servers[one.id], deletes: Boolean(servers[one.id]) && /\d$/.test(one.id), size: servers[one.id] ? weighs(servers[one.id]) : 0,
+    return { trash: trash.map(({ server, ...one }) => one), sorted: !order, added, another: adding ? [] : ['minecraft', 'zomboid'], servers: inOrder().map((one) => ({ ...one, name: servers[one.id] ? servers[one.id].state.name : one.tab, given: given(one.id), installed: Boolean(servers[one.id]), status: servers[one.id] && servers[one.id].status, draft: !servers[one.id], deletes: Boolean(servers[one.id]) && /\d$/.test(one.id), size: servers[one.id] ? weighs(servers[one.id]) : 0,
       hidden: hidden.includes(one.id), removed: removed.includes(one.id), on: Boolean(servers[one.id]) && servers[one.id].status !== 'offline' })) };
   }
   function answer(url, body) {

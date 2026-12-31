@@ -2317,12 +2317,14 @@ class UpdatesTest(FilesTest):
         self.put("stopping", "Stopping minecraft.service")  # it crashed while it was being stopped
         self.put("active", "inactive")
         time.sleep(0.5)
+        self.assertIsNone(self.ask("/api/state")[1]["servers"][0]["trouble"])
         self.assertEqual((started(), self.ask("/api/state")[1]["status"]), ([], "offline"))
         os.remove(os.path.join(self.dir, "stopping"))
         for n, run in enumerate(("a2", "a3"), 1):
             self.put("run", run)
             self.wait_for(lambda: len(started()) == n)
-        self.assertEqual(self.ask("/api/state")[1]["status"], "crashed")
+        state = self.ask("/api/state")[1]
+        self.assertEqual((state["status"], state["servers"][0]["trouble"]["status"]), ("crashed", "crashed"))
         self.assertEqual(self.pushed, [])
         self.put("run", "a4")  # the third in a row
         self.wait_for(self.pushed.copy)
@@ -5146,6 +5148,31 @@ for name in ("launch", "stop", "put", "ask", "sign_in", "calls"):
     setattr(DownloadTest, name, vars(PanelTest)[name])
 
 
+class TroubleTest(unittest.TestCase):
+    """Which servers get a light next to the menu of servers: only one that needs someone."""
+
+    def test_only_what_nobody_asked_for(self):
+        now, server = time.monotonic(), {"id": "minecraft"}
+        one = types.SimpleNamespace(silent={}, fell={"minecraft": "a1"}, why={"minecraft": {"time": 5}}, falls={}, busy=lambda server: False)
+        up = lambda ago, **more: {"ActiveState": "active", "InvocationID": "b1", "ActiveEnterTimestampMonotonic": str(int((now - ago) * 1e6)), **more}  # noqa: E731
+        look = lambda info: (panel.Panel.trouble(one, server, info) or {}).get("status")  # noqa: E731
+        for info in (up(900), {**up(900), "InvocationID": ""}, {"ActiveState": "inactive", "InvocationID": "b1"}, {"ActiveState": "inactive"}, {"ActiveState": "activating", "NRestarts": "0"}, {"ActiveState": "deactivating"}, {}):
+            self.assertIsNone(look(info), info)  # on, stopped by someone, or on its way because someone asked
+        self.assertEqual(panel.Panel.trouble(one, server, {"ActiveState": "failed"}), {"status": "crashed", "crash": 5})
+        self.assertEqual(look({"ActiveState": "inactive", "InvocationID": "a1"}), "crashed")  # it looked like a normal stop
+        self.assertEqual(look({"ActiveState": "activating", "NRestarts": "1"}), "starting")  # systemd starts it again
+        one.silent["minecraft"] = "b1", now - 60
+        self.assertIsNone(look(up(100)))  # a normal start takes a while
+        self.assertEqual((look(up(100, NRestarts="1")), look(up(900))), ("starting", "not answering"))
+        self.assertIsNone(look({**up(900), "InvocationID": "c1"}))  # that was another run
+        one.silent["minecraft"] = "b1", time.monotonic()
+        self.assertIsNone(look(up(900)))  # one missed answer is a hiccup
+        one.silent, one.falls = {"minecraft": ("b1", now - 60)}, {"minecraft": [time.monotonic()]}
+        self.assertEqual(look(up(100)), "starting")  # the panel started it again
+        one.busy = lambda server: True
+        self.assertIsNone(look({"ActiveState": "failed"}))  # someone is at it
+
+
 class NewPanelUnitsTest(unittest.TestCase):
     """What install.sh starts on a computer without a server can't need the server's folder: systemd refuses a hidden path that isn't there."""
 
@@ -6626,6 +6653,7 @@ class ServerRowTest(unittest.TestCase):
         self.sign_in()
         status, answer = self.ask("/api/servers", {"hidden": ["minecraft"]})
         self.assertEqual((status, [(g["id"], g["hidden"]) for g in answer["servers"]]), (200, [("minecraft", True), ("zomboid", False)]))
+        self.assertEqual(answer["servers"][1]["status"], self.ask("/api/state?server=zomboid")[1]["status"])  # the same as its own page says
         self.assertEqual((self.tabs(), self.ask("/api/state")[1]["id"]), (["zomboid"], "zomboid"))
         self.assertEqual([(s["id"], s["hidden"]) for s in self.ask("/api/about")[1]["servers"]], [("minecraft", True), ("zomboid", False)])
         self.assertEqual(self.ask("/api/state?server=minecraft")[1]["id"], "minecraft")  # an app that asks for it still gets it
@@ -6681,6 +6709,7 @@ class ServerRowTest(unittest.TestCase):
         self.assertEqual(HelpersTest.as_(self, helper, "/api/servers", {"hidden": ["zomboid"]})[0], 403)
         self.ask("/api/servers", {"hidden": ["zomboid"]})
         self.assertEqual([s["id"] for s in HelpersTest.as_(self, helper, "/api/state")[1]["servers"]], ["minecraft"])
+        self.assertNotIn("trouble", HelpersTest.as_(self, helper, "/api/state")[1]["servers"][0])  # only the owner has that menu
 
     def test_another_one_next_to_the_first(self):
         self.sign_in()
@@ -8460,6 +8489,7 @@ class PanelUpdateTest(unittest.TestCase):
         self.launch()
         self.sign_in()
         self.assertEqual(self.ask("/api/panel-update", {"do": "status"})[1]["newest"], "9.0.0")
+        self.assertEqual(self.ask("/api/state")[1]["newer"], "9.0.0")  # so the menu of pcs can say so
         self.assertEqual(self.ask("/api/panel-update", {"do": "install", "version": "8.0.0"})[0], 409)  # only the one it found
         self.assertEqual(self.ask("/api/panel-update", {"do": "install", "version": "9.0.0"})[0], 200)
         with open(os.path.join(self.dir, "self-update.json")) as f:

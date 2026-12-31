@@ -145,7 +145,7 @@ function settingRow(id, area) {
     control.step = item.words ? .05 : item.slide ? 1 : item.whole && !item.per ? 1 : 'any';
     control.inputMode = item.low < 0 ? 'text' : item.whole && !item.per ? 'numeric' : 'decimal';
     if (!item.slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
-  } else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); }
+  } else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); overSwitch(control); }
   else if (kind === 'secret') { control.type = 'password'; control.autocomplete = 'off'; row.classList.add('wide'); }
   else { control.rows = 1; control.maxLength = 2000; control.placeholder = 'none'; row.classList.add('wide'); }
   control.spellcheck = false;

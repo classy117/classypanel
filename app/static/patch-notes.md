@@ -1,5 +1,21 @@
 # Patch notes
 
+## 2.17.0: Calmer, roomier, and lists that scroll (2026-12-31)
+- Changed: long lists scroll by themselves, and "show more" is gone: mods, datapacks, plugins, Zomboid mods, what's in a modpack, a player's visits and backups. New mods and ones with an update stay on top.
+- Changed: when the next backup is and when the last one was copied is at the end of the list of backups.
+- Changed: fewer lights. How a server is, is next to "online for", and not at its name in the top row as well.
+- New: the menu where you order and rename your servers has a light for each of them, so you see how all of them are.
+- New: a light next to the arrow of that menu when a server needs you: red if it crashed or stopped answering, orange if it crashed and is starting again. It goes away once the server is back, or once you close the message about the crash.
+- Changed: "invite friends" is a button. On a phone it's on the overview, across from "now / 24 hours", so the server's name has more room.
+- New: on a phone, an orange light next to your pc's name says that a new version is out. It's in the menu there, next to the version, and one press brings you to it.
+- Improved: more space between the parts of a page and around each setting, on every device.
+- Improved: on a phone, a long server name is smaller, so it doesn't fill the screen.
+- Improved: with a mouse, scrolling down the page no longer gets stuck in a list, the console, the chat or the history on the way.
+- Improved: scrolling is smoother on a phone. The bars at the top and bottom look the same, but don't blur what's behind them any more.
+- Fixed: a new line in the console, the chat or the history no longer pulls it back down while your finger is on it.
+- Fixed: the message about a crash went away after three days, also when the server was still off.
+- Fixed: on a tablet, "now / 24 hours" was almost against the numbers above it.
+
 ## 2.16.0: More history at a glance (2026-12-31)
 - Changed: on a computer, the history shows more lines, and the whole overview fits in the Windows app's normal window, with the box where you type commands.
 - Changed: on a phone, backups are right under the numbers of your server, above the console and the history.

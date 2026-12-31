@@ -34,7 +34,11 @@ Before something ships:
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
 
 - Names in the menu are one word.
-- On every page are the server's name, if it's on, "invite friends", and start or stop. Each server's name at the top has a light, so you see the other one is on without going there.
+- On every page are the server's name, how long it's on, and start or stop. "invite friends" is next to that on a computer. On a phone it's on the overview, across from the switch for the last day, so the name and what's under it have room.
+- A server's light is next to "online for", always, in every state (`lightOf`). The names of the servers at the top have none, or you'd see the same one twice. The menu behind the arrow has the light of every server, with the word for it, in the same place as the menu of pcs. Next to other
+  words, like "running smoothly", a light is only there when there's something to notice.
+- Right of the arrow of the servers there's a light only while one of them needs someone, in the color it has in the menu (`drawTrouble`, `trouble()` in panel.py): red when it crashed and is off or doesn't answer, orange when it crashed and starts again by itself. It's gone once the server is back on, or once the crash message on its page is closed. What someone did or planned, like a stop, a restart or a restore, has no light there, and neither has a hidden server.
+- Next to the pc's name there's never a light for how it is: the open menu has those. A pc that's off can't say if that was on purpose. There's an orange one only when an update waits for you, the same as in the Windows app, and in the menu a link next to the version: "get 2.17.0", or "reload to finish" if the page couldn't do that by itself (`waitsFor`). What happens by itself has no light.
 - **Something you add or swap** (a version, a mod, a world) is on the game page. **Something you set** (a number, a switch, a choice) is in the
   settings. Something you do to a person is on the players page.
 - What the game's own console already does gets no buttons of its own, unless people need it in a hurry or on a phone: start, stop, restart,
@@ -72,6 +76,8 @@ Before something ships:
 - "edit as text" is a small link at the end of each section that has a file, on every size. It opens the whole file at the first setting of that section, and in its place comes the way back. A section with only game rules has none.
 - On a computer the list and the section scroll by themselves (`apart`, `roller()`), on a phone it's one page. What moves or gets another name on one size, does on the other too.
 - With a mouse, scroll bars are the page's own (`.bar`): a thin line on top of what scrolls, there while you scroll, and gone right after unless the mouse is on it. A mouse that only passes by never brings it up. Never give something a bar of its own.
+- A list that can get long (mods, plugins, datapacks, visits, what's in a modpack) is a window that scrolls (`scrolls()`), never "show more". It ends halfway a row, and with a mouse it fades there. On a phone nothing that scrolls gets a `mask`: it doubles or triples the drawing with every step. For the same reason the bars there only look like glass (no `backdrop-filter`), and only the switches listen to `touchmove`, never the whole page. What's new or has an update is on top, so nobody has to scroll to notice it.
+- With a wheel, a box that scrolls inside the page never takes over a scroll that began on the page (`passing`): it waits for a short rest, or until the mouse goes to it. At its end, the next scroll is the page's. The lists, the console, the chat and the history all do the same. With a finger the scrolling is the phone's own: never switch a box's scrolling on or off there. What helps against accidental scrolls is room: about half the screen beside a box is page.
 - Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. After saving it turns green, and offers the restart. A switch that works
   right away, like the whitelist on the players page, doesn't use the bar.
 - The box with changed settings is about how the game plays, next to how its makers ship it: a new world of the official Minecraft server, and
@@ -140,8 +146,8 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   if it counts whole things, like players (`hourly`). Those are thin, with a bit more space than bar, and every bar and gap is a whole number of the
   screen's own pixels: anything else makes some look wider than others. Gray is what was, off-white is now: that goes for the
   peak in a graph too.
-- There's clearly more space between the parts of a page than inside them: 40 pixels between the parts of the overview (28 under the cards on a phone), 20 between its cards
-  (12 on a phone), and less in a card. That's how you see what belongs together, so don't make them the same.
+- There's clearly more space between the parts of a page than inside them: 40 pixels between the parts (`--apart`; 44 on a phone, 32 on a computer's overview, so all of it fits in a window), 20 between
+  the cards of the overview (12 on a phone), and less in a card. A row of settings has 15 above and under it (`--row`). What belongs to a card, like the switch for the last day, is closer to it than to what comes next. That's how you see what belongs together, so don't make them the same.
 - On the overview every number looks the same, one thing on a line: its icon and name, the number, its picture, and one thing to know. Each has a shape of its own, so you know which is which without reading: small lines for performance, a
   block for every gb of memory, a pill for every seat, and a strip for the disk (`marksOf`). They're in that order: what the game asks of the computer, then who's on. They all start and end at the same place (`evenBars`, `sizeUp`).
   Each has a card of its own, with the picture under the number, as wide as the card: four in one line on a computer, two by two on a phone. Four in one
@@ -164,7 +170,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   it's big, and what they did is undone when it's small again (`wholeLogs`), so nothing is left out without you seeing why.
 - The overview fits in the Windows app's normal window, 1285 by 820 inside, with the box for commands and at least two full lines of the history. When something is added, look at it at that size.
 - Backups are about the server, like the cards, so on a phone they come right under them (`placeBackups`). The console and the history show what happened, so they stay together.
-- When the next backup is, and when the last copy was made, is no news: it's with the older backups. A copy that's late or failed is always in view.
+- When the next backup is, and when the last copy was made, is no news: it's at the end of the list of backups. A copy that's late or failed is always in view.
 - A long line in the small history takes two lines at most. What went wrong is always there in full, and the big history has all of it.
 - Icons only where there's no room for words, next to a word in the phone's menu, or next to the names of the overview's numbers: simple and one color. An icon without a word has a label
   for screen readers.

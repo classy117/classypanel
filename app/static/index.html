@@ -123,7 +123,7 @@
   <header class="glass">
     <button id="logo" class="logo" type="button"><!-- mark.svg, with the "c" as one line, so it can grow. 218 of its 266 degrees are the "c" --><span class="turns" aria-hidden="true"><svg viewBox="10.7704 14.4715 42.4696 35.0585"><path class="arc" pathLength="266" d="M28.3 44.54A12.54 12.54 0 1 1 40.81 31.125"/></svg><svg class="stem" viewBox="2.0058 5.7069 59.9989 52.5878"><path d="M41.78 44.54h11.47"/></svg></span><span id="host">@NAME@</span></button>
     <nav id="tabs" aria-label="Servers"></nav>
-    <button id="rowOpen" class="plain round owner-only" type="button" aria-label="Manage servers" title="manage servers" aria-haspopup="dialog" aria-expanded="false" aria-controls="rowBox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button id="rowOpen" class="plain round owner-only" type="button" aria-label="Manage servers" title="manage servers" aria-haspopup="dialog" aria-expanded="false" aria-controls="rowBox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span id="rowDot" class="dot" hidden></span></button>
     <button id="logout" class="plain">sign out</button>
   </header>
   <div id="rowBox" class="menu glass" role="dialog" aria-label="Servers" tabindex="-1" hidden>
@@ -252,9 +252,7 @@
           <p id="copy" class="bad" hidden></p>
           <p id="backupProblem" class="bad" hidden></p>
           <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". the history says more.</p>
-          <div id="backupList"></div>
-          <button id="backupMore" class="plain fold" aria-expanded="false" aria-controls="backupOld" hidden></button>
-          <div id="backupOld" hidden></div>
+          <div id="backupList" class="scrolls"></div>
         </div>
       </section>
       <div id="logsPlace" class="place"><section id="logsBox" class="room">
@@ -294,7 +292,7 @@
         </dl>
         <section id="visitsBox" hidden>
           <h3>visits</h3>
-          <div class="glass box"><div id="visits"></div><div id="visitsRest" hidden></div><button id="visitsMore" class="plain fold" aria-expanded="false" aria-controls="visitsRest" hidden></button></div>
+          <div class="glass box"><div id="visits" class="scrolls"></div></div>
         </section>
         </div>
         </div>
@@ -362,15 +360,15 @@
       <div class="columns">
         <section id="workshopBox" class="half" hidden>
           <div class="row"><h2>mods</h2><small id="sumWorkshop" class="tally"></small><button id="addWorkshop" class="btn small turns">add mods</button></div>
-          <div class="glass box"><p id="workshopNote" hidden></p><div id="workshop"></div><div id="workshopRest" hidden></div><button id="workshopMore" class="plain fold" aria-expanded="false" aria-controls="workshopRest" hidden></button></div>
+          <div class="glass box"><p id="workshopNote" hidden></p><div id="workshop" class="scrolls"></div></div>
         </section>
         <section id="modsBox" class="half">
           <div class="row"><h2>mods</h2><small id="sumMods" class="tally"></small><button id="addMods" class="btn small turns">add mods</button></div>
-          <div class="glass box"><p id="modsNote" hidden></p><div id="mods"></div><div id="modsRest" hidden></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button></div>
+          <div class="glass box"><p id="modsNote" hidden></p><div id="mods" class="scrolls"></div></div>
         </section>
         <section id="pluginsBox" class="half" hidden>
           <div class="row"><h2>plugins</h2><small id="sumPlugins" class="tally"></small><button id="addPlugins" class="btn small turns">add plugins</button></div>
-          <div class="glass box"><div id="plugins"></div><div id="pluginsRest" hidden></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button><button id="pluginsFiles" class="plain fold ahead" hidden>paper's own settings</button></div>
+          <div class="glass box"><div id="plugins" class="scrolls"></div><button id="pluginsFiles" class="plain fold ahead" hidden>paper's own settings</button></div>
         </section>
         <div class="half">
         <section id="mapsBox" hidden>
@@ -379,7 +377,7 @@
         </section>
         <section id="datapacksBox">
           <div class="row"><h2>datapacks</h2><small id="sumDatapacks" class="tally"></small><button id="addDatapacks" class="btn small turns">add datapacks</button></div>
-          <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks"></div><div id="datapacksRest" hidden></div><button id="datapacksMore" class="plain fold" aria-expanded="false" aria-controls="datapacksRest" hidden></button></div>
+          <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks" class="scrolls"></div></div>
         </section>
         </div>
       </div>
@@ -871,7 +869,7 @@
   <div id="wayDone" class="way" hidden><p id="wayText"></p><div class="actions"><button id="wayClose" class="btn solid" type="button">done</button></div></div>
 </dialog>
 <!-- on a phone: which pc this is, and the menu with the others: see pcs.js -->
-<div id="pcTop" hidden><button id="pcLine" class="plain" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pcBox"><span id="pcDot" class="dot wait"></span><span id="pcName"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button></div>
+<div id="pcTop" hidden><button id="pcLine" class="plain" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pcBox"><span id="pcName"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg><span id="pcDot" class="dot new" hidden></span></button></div>
 <div id="pcs" hidden>
   <div id="pcAway" hidden><h2 id="pcAwayName"></h2><p id="pcAwayWhy" role="alert"></p><div class="actions"><button id="pcAgain" class="btn solid" type="button">try again</button><button id="pcAlone" class="btn" type="button">open it in the browser</button></div></div>
 </div>
@@ -879,7 +877,7 @@
   <div id="pcList"></div>
   <span id="pcSays" role="status"></span>
   <div id="pcMore"><button id="pcMoreGo" class="plain choice" type="button">add another pc</button></div>
-  <div id="pcEnd"><span id="pcVersion"></span><button id="pcOut" class="plain" type="button" hidden>sign out</button></div>
+  <div id="pcEnd"><span id="pcVersion"></span><button id="pcNew" class="plain words" type="button" hidden></button><button id="pcOut" class="plain" type="button" hidden>sign out</button></div>
 </div>
 <dialog id="pcAdd" class="glass" aria-labelledby="pcAddTitle">
   <h2 id="pcAddTitle">add another pc</h2>

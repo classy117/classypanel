@@ -50,15 +50,15 @@ function renew() {
   loadAgain();
   return true;
 }
-async function loadAgain() {
+async function loadAgain(asked) {
   const worker = pageBuild && navigator.serviceWorker && navigator.serviceWorker.controller;
   const done = !worker || await new Promise((answer) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = (event) => answer(event.data);
-    setTimeout(() => answer(false), 15000);
+    setTimeout(() => answer(false), asked ? 4000 : 15000);
     worker.postMessage('keep', [port2]);
   });
-  if (done && idle()) { sessionStorage.setItem('keepPage', '1'); location.reload(); }
+  if (asked || done && idle()) { sessionStorage.setItem('keepPage', '1'); location.reload(); }
 }
 
 // How long to wait for an answer, in seconds. After a phone changes networks, a question can hang for minutes.
@@ -132,6 +132,7 @@ function feelable(buttons) {
     // button gets. This way you feel it before the page does its work, not after.
     label.onclick = (event) => { if (event.target === label) event.stopPropagation(); };
     label.append(box);
+    overSwitch(label);
     button.append(label);
   }
 }
@@ -323,7 +324,7 @@ let logDay = '';
 function addLines(lines, kind, older) {
   if (!lines.length) return;  // most of the time, and measuring costs time too
   const log = $('log');
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40 && !fingerIn(log);
   for (const line of lines) {
     const date = new Date(line.time).toDateString();
     if (!older && date !== logDay && (logDay || date !== new Date().toDateString())) log.append(make('div', 'day', day(line.time)));
@@ -514,7 +515,7 @@ async function findFaces() {
 
 function addChat(lines) {
   if (!lines.some((line) => line.chat)) return findFaces();
-  const box = $('chat'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const box = $('chat'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40 && !fingerIn(box);
   putChat(box, lines);
   while (box.childElementCount > 500) box.firstElementChild.remove();
   if (atEnd) box.scrollTop = box.scrollHeight;
@@ -699,21 +700,52 @@ function who() {
 // A row that unfolds what's under it. It stays how you left it when the list is drawn again.
 const folded = [];  // every fold, so opening the app again can close them all
 function folds(more, rest) {
-  const show = (on) => { rest.hidden = !on; more.setAttribute('aria-expanded', String(on)); if (more.dataset.words) more.textContent = on ? 'show fewer' : more.dataset.words; };
+  const show = (on) => { rest.hidden = !on; more.setAttribute('aria-expanded', String(on)); };
   folded.push(() => show(false));
-  more.onclick = () => { show(rest.hidden); if (more.dataset.words) more.scrollIntoView({ block: 'nearest' }); };
+  more.onclick = () => show(rest.hidden);
 }
-folds($('backupMore'), $('backupOld'));
+// A list that can get long is a window of its own (.scrolls): style.css says how high, and the rest of it scrolls. It fades where there's more.
+// A list that's only a little too long is there whole, because a few pixels aren't worth scrolling.
+function fadeEnds(list) {
+  if (!mouse.matches) return;  // on a phone there's no fade, so it has nothing to do while you scroll
+  const { scrollTop: at, scrollHeight: all, clientHeight: see } = list;
+  list.style.setProperty('--before', Math.max(0, Math.min(28, at)) + 'px');
+  list.style.setProperty('--after', Math.max(0, Math.min(44, all - see - at)) + 'px');
+}
+function fitList(list) {
+  const at = list.scrollTop;
+  list.classList.remove('whole');
+  list.style.maxHeight = '';
+  const see = list.clientHeight, over = list.scrollHeight - see, top = list.getBoundingClientRect().top - at;
+  if (over >= 48) for (const row of list.children) {  // a row that takes two lines can make it end right after one, and then it looks complete
+    const { top: from, height } = row.getBoundingClientRect(), cut = see - (from - top);
+    if (cut > height) continue;
+    if (cut < height * .3 || cut > height * .7) list.style.maxHeight = Math.round(from - top + height / 2) + 'px';
+    break;
+  }
+  if (over < 48) list.classList.add('whole');
+  if (over >= 48 && !list.querySelector('a,button,input')) list.tabIndex = 0; else list.removeAttribute('tabindex');  // so the arrow keys can scroll it
+  if (list.scrollTop !== at) list.scrollTop = at;
+  fadeEnds(list);
+}
+const listSizes = new ResizeObserver((all) => { for (const { target } of all) if (target.clientHeight) fitList(target); });
+// "of" is what the list is about. Another server or player starts at the top again.
+function scrolls(list, of) {
+  if (list.dataset.of !== of) { list.dataset.of = of; list.scrollTop = 0; }
+  if (!list.dataset.scrolls) {
+    list.dataset.scrolls = 'yes';
+    list.classList.add('scrolls');
+    list.addEventListener('scroll', () => fadeEnds(list), { passive: true });
+    listSizes.observe(list);
+  }
+  fitList(list);
+}
 // On a phone, the backups are right under the cards: they're about the server too, and the console and the history belong together.
 const beside = matchMedia('(min-width: 961px)'), brief = matchMedia('(min-width: 961px) and (min-height: 501px)');  // the same in style.css
 const placeBackups = () => $(beside.matches ? 'logsPlace' : 'place').before($('backups'));
 beside.addEventListener('change', placeBackups);
 placeBackups();
 folds($('bannedMore'), $('banned'));
-folds($('modsMore'), $('modsRest'));
-folds($('datapacksMore'), $('datapacksRest'));
-folds($('pluginsMore'), $('pluginsRest'));
-folds($('workshopMore'), $('workshopRest'));
 folds($('trashMore'), $('trashRest'));
 folds($('devicesMore'), $('devices'));
 
@@ -770,20 +802,26 @@ function drawBackups(data) {
     row.append(text, both);
     return row;
   });
-  const older = rows.length - 1;
-  $('backupList').replaceChildren(rows.length ? rows[0] : make('p', '', 'no checked backups yet.'));
-  const line = $('backupNext');  // it's no news, so it's with the older ones
-  $('backupOld').replaceChildren(...(older < 1 ? [] : [line]), ...rows.slice(1));
-  if (older < 1) $('copy').before(line);
-  $('backupMore').hidden = older < 1;
-  $('backupMore').textContent = older + (older === 1 ? ' older backup' : ' older backups');
+  const line = $('backupNext');  // it's no news, so with older ones to scroll through it's at the end
+  if (rows.length < 2) $('copy').before(line);
+  $('backupList').replaceChildren(...(rows.length ? rows : [make('p', '', 'no checked backups yet.')]), ...(rows.length < 2 ? [] : [line]));
+  scrolls($('backupList'), current);
 }
 
 // The panel was updated while this page was open, so get the new page, unless something is going on here.
-let build = '';
+let build = '', oldSince = 0;  // when this page was first seen to be an old one
 function outdated(data) {
   build = build || data.build;
-  return (data.build !== build || (pageBuild && !data.build.endsWith('-' + pageBuild))) && idle();
+  const old = data.build !== build || Boolean(pageBuild && !data.build.endsWith('-' + pageBuild));
+  oldSince = old ? oldSince || Date.now() : 0;
+  return old && idle();
+}
+// What the menu of pcs says next to the version: only what doesn't happen by itself. The page gets the new one within seconds, unless
+// something is open or typed here.
+function waitsFor(data) {
+  if (oldSince && Date.now() - oldSince > 30000) return { said: 'reload to finish', about: 'the panel was updated. reload this page for the new one', go: () => leaveEditor(() => loadAgain(true)) };
+  if (data.newer) return { said: 'get ' + data.newer, about: 'get the new version of classypanel, ' + data.newer, go: () => { leaveEditor(() => { openPage('config'); showPart('release'); installRelease(data.newer); }); } };
+  return null;
 }
 function idle() {
   return !busy && !dirty() && !$('command').value && !$('chatText').value && !document.querySelector('dialog[open]') && $('problem').hidden && !document.querySelector('.busy');
@@ -797,6 +835,7 @@ function showTab(id) {
   tabs.place();
 }
 
+const lightOf = (status) => ({ online: 'on', offline: 'off', crashed: 'bad', 'not answering': 'bad' }[status] || 'wait');
 let hereShown = null;  // who was online when that was last drawn
 // Who's signed in: the owner, or a helper. The page leaves out what a helper can't press, and the panel refuses it too.
 const owner = () => !last || !last.me || last.me.role === 'owner';
@@ -838,7 +877,7 @@ function draw(data) {
   current = data.id;
   localStorage.setItem('server', current);  // it opens on this one again, however long it was closed
   setText('host', data.host);
-  if (phoneApp) phoneApp.called(data.host, data.version);
+  if (phoneApp) phoneApp.called(data.host, data.version, waitsFor(data));
   if (menu && !menu.from.isConnected) closeMenu();  // its row was drawn again
   $('command').placeholder = 'a command, like ' + (data.can?.includes('options') ? 'players' : 'list');
   ready();
@@ -857,7 +896,7 @@ function draw(data) {
     slider.setAttribute('aria-hidden', 'true');
     $('tabs').replaceChildren(slider, ...data.servers.map((s) => {
       const button = make('button', 'plain');
-      button.append(make('span', 'dot off'), s.tab);
+      button.append(s.tab);
       button.dataset.id = s.id;
       return button;
     }));
@@ -866,24 +905,23 @@ function draw(data) {
     tabShown = '';
   }
   showTab(current);
-  // A light for each server, so you see that the other one is on without going there.
   if (tabs) for (const s of data.servers) {
     const button = tabs.names.find((one) => one.dataset.id === s.id), on = s.id === current ? data.status === 'online' : s.on;
     if (!button) continue;
-    button.firstElementChild.className = 'dot ' + (on ? 'on' : s.id === current && ['starting', 'stopping', 'restoring'].includes(data.status) ? 'wait' : 'off');
     button.setAttribute('aria-label', s.tab + (on ? ', online' : ', off'));
   }
   $('server').hidden = !data.installed;
   placeFoot();
   $('missing').hidden = data.installed;
   setText('name', data.name);
+  $('name').classList.toggle('long', String(data.name).length > 16);  // smaller on a phone, so it doesn't fill the screen
   setText('groupServer', data.name);
   setText('missingName', data.name);
   drawChoose(data);
   if (!data.installed) return drawBuilding(data.building);
 
   const online = data.status === 'online';
-  $('dot').className = 'dot ' + ({ online: 'on', offline: 'off', crashed: 'bad', 'not answering': 'bad' }[data.status] || 'wait');
+  $('dot').className = 'dot ' + lightOf(data.status);
   lightWorld();
   if (online && upBefore.id === data.id && !upBefore.online) moves($('dot'), [{ boxShadow: '0 0 0 0 rgb(48 164 108/.7)' }, { boxShadow: '0 0 0 12px rgb(48 164 108/0)' }], 900);
   upBefore = { id: data.id, online };
@@ -1444,7 +1482,13 @@ function drawServers() {
     row.name.children[0].textContent = one.tab;
     row.name.setAttribute('aria-label', 'Rename ' + one.tab);
     row.small.className = stopFirst === one.id && one.on ? 'wait' : '';
-    row.small.textContent = row.small.className ? 'stop it first, then remove it' : !one.installed ? 'not set up yet' : one.hidden ? (one.on ? 'hidden, still on' : 'hidden, off') : only ? 'the only one, so it stays' : [called, one.on ? 'on' : 'off'].filter(Boolean).join(', ');
+    // Its light and how it is, like in the menu of pcs, and then what else there is to say.
+    const how = !one.installed || row.small.className ? '' : last && last.id === one.id ? last.status : one.status || (one.on ? 'online' : 'offline');
+    const more = row.small.className ? 'stop it first, then remove it' : !one.installed ? 'not set up yet' : one.hidden ? 'hidden' : only ? 'the only one, so it stays' : called;
+    if (row.small.dataset.says !== how + '|' + more) {
+      row.small.dataset.says = how + '|' + more;
+      row.small.replaceChildren(...(how ? [make('i', 'dot ' + lightOf(how)), make('span', '', how), ' '] : []), more);
+    }
     row.input.placeholder = one.given;
     row.input.setAttribute('aria-label', 'A name for ' + one.tab);
     row.grip.hidden = all.length < 2;
@@ -1552,6 +1596,21 @@ async function openRow() {
     if (shelf === had && !held) { shelf = now; drawServers(); }  // unless something was changed meanwhile
   } catch (error) { failed(error); if (!shelf) closeRow(); }
   came($('rowBox'));
+  lookAgain();
+}
+// The lights stay right for as long as it's open.
+let looksAgain = 0;
+function lookAgain() {
+  clearTimeout(looksAgain);
+  if ($('rowBox').hidden) return;
+  looksAgain = setTimeout(async () => {
+    const had = shelf;
+    if (!asleep() && !held && !renaming) try {
+      const now = await api('/api/servers', {});
+      if (shelf === had && !held && !renaming && !$('rowBox').hidden) { shelf = now; drawServers(); }
+    } catch (error) { /* the page itself says so if the panel is gone */ }
+    lookAgain();
+  }, 5000);
 }
 function closeRow(back) {
   if ($('rowBox').hidden) return;
@@ -1568,6 +1627,16 @@ $('rowBox').addEventListener('keydown', (event) => { if (event.key === 'Escape')
 window.addEventListener('resize', () => { if (!renaming) closeRow(); });  // a phone's keyboard resizes too
 folded.push(() => closeRow());
 
+// A light right of the arrow, only while a server needs someone: the same color as its light in the menu. A crash is over once the server is
+// back on, or once its message is closed here.
+function drawTrouble({ servers }) {
+  const need = servers.filter(({ id, trouble }) => trouble && !(trouble.crash && localStorage.getItem(crashKey(id)) === String(trouble.crash)));
+  const lights = need.map((one) => lightOf(one.trouble.status));
+  $('rowDot').hidden = !need.length;
+  $('rowDot').className = 'dot ' + (lights.includes('bad') ? 'bad' : 'wait');
+  $('rowOpen').setAttribute('aria-label', ['Manage servers', ...need.map((one) => one.tab + ' ' + ({ crashed: 'crashed', starting: 'crashed and is starting again' }[one.trouble.status] || 'isn\'t answering'))].join('. '));
+}
+
 // A new panel has no servers yet, so it first asks which game it's for. Later the page of a game that isn't set up can put it away.
 let choosing = false;
 function drawChoose(data) {
@@ -1576,6 +1645,7 @@ function drawChoose(data) {
   $('missingRest').hidden = ask1;
   document.body.classList.toggle('no-tabs', ask1);  // the last server that's shown keeps its tab, or hiding one looks like hiding both
   $('rowOpen').hidden = ask1;
+  drawTrouble(data);
   if ($('tabs').hidden !== ask1) { $('tabs').hidden = ask1; if (!ask1) tabs.place(); }
   if (ask1 && !$('chooseFrom').children.length) pickGames();
   const another = Boolean(data.building && data.building.draft);
@@ -2526,7 +2596,7 @@ async function drawNobody() {
   $('nobody').hidden = !(roster && roster.id === id && roster.whitelist && !roster.players.some((p) => p.listed)) || last.status !== 'online' || view !== 'main' || document.body.dataset.role === 'viewer';
 }
 // Why the server crashed, until it's closed here or something is done about it. The button does what most likely helps.
-const crashKey = () => 'crash-closed-' + current;
+const crashKey = (id = current) => 'crash-closed-' + id;
 function drawCrash(now) {
   const why = last.why;
   $('crash').hidden = !why || now !== null || localStorage.getItem(crashKey()) === String(why.time) || view !== 'main';
@@ -2558,7 +2628,7 @@ $('crashMore').onclick = () => {
   setText('crashMore', open ? 'hide the error' : 'show the error');
   drawCrash(null);
 };
-$('crashClose').onclick = () => { localStorage.setItem(crashKey(), last.why.time); $('crash').hidden = true; };
+$('crashClose').onclick = () => { localStorage.setItem(crashKey(), last.why.time); $('crash').hidden = true; drawTrouble(last); };
 $('nobodyAdd').onclick = async () => { await showView('players'); $('allowName').focus(); };
 $('backup').onclick = async () => {
   saving = newest();
@@ -3062,6 +3132,21 @@ function slide(room, on) {
   moves[0].onfinish = landing;
 }
 const atEnds = () => [$('log'), $('chat'), $('logs')].filter((box) => box.scrollHeight - box.scrollTop - box.clientHeight < 40);
+// A new line doesn't pull a box back to its end while a finger is on it, because that finger may be about to scroll up. If it was only a tap,
+// the box catches up when the finger lets go.
+let finger = null;
+const fingerIn = (box) => finger !== null && finger.box === box;
+document.addEventListener('touchstart', ({ target }) => {
+  const box = target.closest?.('#log,#chat,#logs');
+  finger = box ? { box, top: box.scrollTop, end: atEnds().includes(box) } : null;
+  if (box) for (const type of ['touchend', 'touchcancel']) target.addEventListener(type, fingerUp, { once: true, passive: true });  // on the line itself, which may be gone from the page by then
+}, { capture: true, passive: true });
+const fingerUp = (event) => {
+  if (!finger || event.touches.length) return;
+  const { box, top, end } = finger;
+  finger = null;
+  if (end && Math.abs(box.scrollTop - top) < 8) toEnds([box]);
+};
 const toEnds = (boxes) => { for (const box of boxes) box.scrollTop = box.scrollHeight; };
 // The keyboard covers the page instead of making it smaller, so the window makes itself as big as what's left. Only while the
 // keyboard is open: iPhones can keep an old position after it closes.
@@ -3136,15 +3221,19 @@ window.addEventListener('click', (event) => {  // on the window, so it's before 
 document.addEventListener('touchstart', (event) => {
   cancelAnimationFrame(glide);
   const box = event.touches.length === 1 && event.target.closest && event.target.closest(SWITCHES + ',.tap');
-  swipe = box ? { y: event.touches[0].clientY, x: event.touches[0].clientX, box: roller(), top: roller().scrollTop, moved: false, ours: false, marks: [] } : null;
+  swipe = box ? { y: event.touches[0].clientY, x: event.touches[0].clientX, box: roller(), top: roller().scrollTop, past: stopping && rolled.what === document, moved: false, ours: false, marks: [] } : null;
 }, { passive: true, capture: true });
-document.addEventListener('touchmove', (event) => {
+// Only the switches themselves listen to the finger. If the whole page did, the phone would ask here first with every scroll it begins, and that
+// shows as a stutter when something else is still gliding.
+function dragOver(event) {
   if (!swipe || event.touches.length !== 1) return;
   const y = event.touches[0].clientY, dy = y - swipe.y, dx = event.touches[0].clientX - swipe.x;
   if (Math.abs(dy) > 4 && Math.abs(dy) > Math.abs(dx)) document.documentElement.classList.add('swiping');  // the pressed look goes as soon as the finger moves
   if (!swipe.moved && across(dy, dx)) {  // a thumb goes in a curve
     swipe.moved = true;
     swipe.ours = event.cancelable;  // not when the page already scrolls by itself
+    const list = event.target.closest('.scrolls'), left = list && !swipe.past ? (dy < 0 ? list.scrollHeight - list.clientHeight - list.scrollTop : list.scrollTop) : 0;
+    if (left > 1) { swipe.box = list; swipe.top = list.scrollTop; }  // a list goes first, and at its end the page does. a finger that stops a gliding page stays with the page
     document.documentElement.classList.add('swiping');
   }
   if (!swipe.ours) return;
@@ -3152,7 +3241,9 @@ document.addEventListener('touchmove', (event) => {
   swipe.box.scrollTop = swipe.top - dy;
   swipe.marks.push([event.timeStamp, y]);
   if (swipe.marks.length > 6) swipe.marks.shift();
-}, { passive: false, capture: true });
+}
+function overSwitch(box) { box.addEventListener('touchmove', dragOver, { passive: false }); return box; }
+for (const box of document.querySelectorAll(SWITCHES)) overSwitch(box);
 const scrolled = () => swipe && swipe.moved;
 document.addEventListener('touchend', (event) => {
   if (!swipe) return;
@@ -3172,7 +3263,8 @@ document.addEventListener('touchend', (event) => {
     };
     glide = requestAnimationFrame(step);
   }
-  setTimeout(() => { swipe = null; }, 400);  // the click that may still come
+  const done = swipe;
+  setTimeout(() => { if (swipe === done) swipe = null; }, 400);  // the click that may still come. the next swipe may have begun by then, and that one goes on
 }, { capture: true });
 document.addEventListener('touchcancel', () => { document.documentElement.classList.remove('swiping'); }, { capture: true });
 document.addEventListener('click', (event) => {
@@ -3319,10 +3411,12 @@ function drawRelease(r) {
 $('releaseCheck').onclick = () => spin($('releaseCheck'), () => loadRelease({ do: 'check' }), 'checking');
 $('releaseGo').onclick = () => {
   if ($('releaseGo').textContent === 'reload') return location.reload();
-  const version = $('releaseGo').textContent.replace('update to ', '');
+  installRelease($('releaseGo').textContent.replace('update to ', ''));
+};
+function installRelease(version) {
   ask('update classypanel to ' + version + '? once it\'s in, the panel restarts, which takes a few seconds. your games keep running, and nobody is kicked.', 'update', () =>
     spin($('releaseGo'), () => loadRelease({ do: 'install', version })));
-};
+}
 
 // Pairing: the owner shows a code, a phone scans it, and it opens the panel already signed in.
 function drawQr(box, rows) {
@@ -3487,6 +3581,27 @@ if ('popover' in document.documentElement) {
   mouse.addEventListener('change', own);
   own();
 }
+// A wheel scrolls the page past boxes that scroll themselves: the lists, the console, the chat and the history. One that ends up under the
+// mouse meanwhile would take over halfway. So they let the page go on until the wheel has rested for a moment, or the mouse goes to one.
+// Fingers have nothing of this: a phone keeps a swipe with what it started on by itself, and on a real iPhone a box that
+// was held back even for a moment often didn't scroll at all.
+const REST = 700;
+let passed = 0, mouseAt = null, wheeled = -Infinity;
+const passing = () => document.documentElement.classList.contains('passing');
+const pageStill = () => { clearTimeout(passed); mouseAt = null; document.documentElement.classList.remove('passing'); };
+const goesOn = () => { clearTimeout(passed); passed = setTimeout(pageStill, REST); };
+document.addEventListener('scroll', ({ target }) => {
+  if (performance.now() - wheeled > REST || (target !== document && !target.matches?.('.sheet'))) return;
+  document.documentElement.classList.add('passing');
+  goesOn();
+}, { capture: true, passive: true });
+document.addEventListener('wheel', () => { wheeled = performance.now(); if (passing()) goesOn(); }, { capture: true, passive: true });  // also at the end of the page, where nothing moves any more
+document.addEventListener('touchstart', pageStill, { capture: true, passive: true });  // a screen you can touch, on a computer with a mouse
+document.addEventListener('pointermove', ({ pointerType, clientX: x, clientY: y }) => {
+  if (pointerType !== 'mouse' || !passing()) return;
+  mouseAt ||= { x, y };
+  if (Math.hypot(x - mouseAt.x, y - mouseAt.y) > 12) pageStill();
+}, { passive: true });
 // Next to the columns there's nothing to scroll, so the wheel moves what you're working in.
 window.addEventListener('wheel', (event) => {
   if (roller() === document.scrollingElement || event.ctrlKey || event.target.closest('#configHome,#configMain,dialog,.menu,.lay,#problem,textarea,select') || document.scrollingElement.scrollHeight > innerHeight + 1) return;
@@ -3972,7 +4087,7 @@ const share = (n) => Math.min(100, Math.round(n * 100)) + '%';
 const PACE = { smooth: ['on', 'running smoothly'], busy: ['wait', 'working hard'], slow: ['bad', 'struggling'] };
 function drawPace(data) {
   const pace = data.status === 'online' && data.pace, [color, text] = pace ? (small.matches && pace.word === 'smooth' ? ['on', 'smooth'] : PACE[pace.word]) : ['off', data.status !== 'online' ? 'not running' : 'pace' in data ? 'measuring' : 'unknown'];
-  if ($('pace').textContent !== text) $('pace').replaceChildren(make('i', 'dot ' + color), text);
+  if ($('pace').textContent !== text) $('pace').replaceChildren(...(['wait', 'bad'].includes(color) ? [make('i', 'dot ' + color)] : []), text);
   const load = pace ? pace.load : null;
   const slow = pace && pace.word === 'slow', near = Boolean(pace && (slow || pace.close));
   drawNow('pace', load, text === 'unknown' ? 0 : 1, load === null ? '' : 'at ' + share(load) + ' of its limit', !near ? '' :
@@ -3994,7 +4109,7 @@ setInterval(() => { if (!sliding && view === 'main' && last && last.installed &&
 
 let logged = [];
 function drawLogs(events, opening) {
-  const box = $('logs'), atEnd = opening || !box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight < 40, now = current + JSON.stringify(events);
+  const box = $('logs'), atEnd = opening || !box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight < 40 && !fingerIn(box), now = current + JSON.stringify(events);
   if (now === logsShown) { if (opening) box.scrollTop = box.scrollHeight; return; }
   logsShown = now;
   logged = events;
@@ -4016,7 +4131,7 @@ function showLogs(atEnd) {
   $('logsNote').hidden = !words;
   setText('logsNote', !words ? '' : n ? n + (n === 1 ? ' line' : ' lines') + ' found.' : 'nothing found in the last 90 days.');
   box.replaceChildren(...(rows.length ? rows : words ? [] : [make('p', '', bad ? 'nothing went wrong lately.' : 'nothing yet.')]));
-  box.scrollTop = atEnd ? box.scrollHeight : at;
+  if (atEnd) box.scrollTop = box.scrollHeight; else if (box.scrollTop !== at) box.scrollTop = at;
 }
 // The same three buttons as the console has, on a computer once it's big. One at a time: searching looks through all of them.
 function onlyBadLogs(on) {
@@ -4225,7 +4340,6 @@ function leavePerson() {
 }
 $('personBack').onclick = leavePerson;
 folded.push(() => { if (person) showPerson(''); });
-folds($('visitsMore'), $('visitsRest'));
 function showPerson(name) {
   if (name === person) return;
   person = name;
@@ -4237,7 +4351,6 @@ function showPerson(name) {
   moods = [];
   toTop('players');
   for (const id of ['personPlayed', 'personFirst', 'personDeaths', 'personFar', 'personKills']) setText(id, '…');
-  $('visitsRest').hidden = $('visitsMore').hidden = true;
   $('visitsBox').hidden = document.body.dataset.role === 'viewer';
   $('visits').replaceChildren(loading('looking at their time here…'));
   $('personFace').replaceChildren();
@@ -4370,12 +4483,9 @@ function drawVisits(visits) {
     return row;
   });
   const line = waitLine($('visits'));
-  $('visits').replaceChildren(...(rows.length ? rows.slice(0, 8) : [make('p', '', 'none seen yet. the panel writes them down from now on.')]));
+  $('visits').replaceChildren(...(rows.length ? rows : [make('p', '', 'none seen yet. the panel writes them down from now on.')]));
   fadeIn($('visitsBox').parentNode, line);
-  $('visitsRest').replaceChildren(...rows.slice(8));
-  $('visitsMore').hidden = rows.length < 9;
-  $('visitsMore').dataset.words = 'show ' + (rows.length - 8) + ' more';
-  if ($('visitsRest').hidden) $('visitsMore').textContent = $('visitsMore').dataset.words;
+  scrolls($('visits'), person);
 }
 // Pat a friend's head often enough and they do something back. They like you first, and after that you never know, but it's never the same twice in a row.
 const turned = (...degrees) => degrees.map((d) => ({ transform: 'rotate(' + d + 'deg)' }));
@@ -4514,6 +4624,10 @@ async function openJoin(step) {
   if (missing) { await loadPeople(); if (!joinAt) showJoin(false); }  // what went wrong is said on the page
 }
 $('joinOpen').onclick = () => openJoin();
+// On a phone it's a button under the card with the players, so the server's name has its line to itself.
+const placeInvite = () => { if (small.matches) $('dayRow').prepend($('joinOpen')); else document.querySelector('.top .status').after($('joinOpen')); };
+small.addEventListener('change', placeInvite);
+placeInvite();
 folded.push(() => { if (joinNow === 'play' && !guideNow) showJoin(false); });  // the steps stay, for when you're back from your router
 // Friends in their own homes have to get past the router. The box says if they can, and the guide below helps with what's left.
 let far = null, farOf = '', farTime = 0;
@@ -4887,6 +5001,7 @@ function drawPeople(data) {
   $('bannedMore').textContent = banned.length + (banned.length === 1 ? ' banned player' : ' banned players');
   $('banned').replaceChildren(...banned.map((p) => draw(p, [p.reason && !p.reason.startsWith('Banned by an operator') ? 'reason: ' + p.reason : seen(p, p.here)], () =>
     [link('unban', 'Unban ' + p.name, (button) => askUnban(p, () => go(p, 'unban', button)))])));
+  scrolls($('banned'), current);
 
   $('listed').replaceChildren(...listed.map((p) => draw(p, [p.banned ? 'banned, so they still can\'t join' : !p.here && !p.seen && 'hasn\'t joined yet'], () =>
     [link('remove', 'Remove ' + p.name + ' from the whitelist', (button) => ask('remove ' + p.name + ' from the whitelist?' + (data.whitelist ? p.op ? ' they help run the server, so they can still join.' : (p.here ? ' they\'re playing now, and leave right away.' : '') + ' they can\'t join until you add them again.' : ' it\'s off right now, so this only matters once you turn it on.'), 'remove player', () => go(p, 'disallow', button), true))])));
@@ -5203,19 +5318,12 @@ function modeMenu(modes, mode, called = MODE_CHOICES) {
     if (wanted !== mode) chooseMode(wanted);
   };
 }
-// A list in one of those boxes. The longer it is, the thinner its rows, and from a dozen on the rest unfolds.
-function fillList(list, rows, what) {
-  const first = rows.length > 13 ? 10 : rows.length, rest = rows.slice(first);
+// A list in one of those boxes. The longer it is, the thinner its rows.
+function fillList(list, rows) {
   list.style.setProperty('--tight', Math.min(1, Math.max(0, (rows.length - 5) / 15)));
   list.classList.add('thins');
   list.replaceChildren(...rows);
-  if (!rest.length) return;
-  const more = make('button', 'plain fold rest');
-  const show = (on) => { list.dataset.open = on ? 'yes' : ''; for (const row of rest) row.hidden = !on; more.textContent = on ? 'show fewer' : 'show ' + rest.length + ' more ' + what; more.setAttribute('aria-expanded', String(on)); };
-  more.type = 'button';
-  more.onclick = () => { show(!list.dataset.open); if (!list.dataset.open) more.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' }); };
-  show(list.dataset.open === 'yes');
-  list.append(more);
+  scrolls(list, current);
 }
 function drawVersion(data) {
   const now = data.setup, next = data.next;
@@ -5403,7 +5511,7 @@ sheet.onkeydown = (event) => {
 };
 document.addEventListener('pointerdown', (event) => { if (menu && !sheet.contains(event.target) && !menu.from.contains(event.target)) closeMenu(); });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && menu) { event.preventDefault(); closeMenu(true); } });  // only the menu, and not the window under it
-document.addEventListener('scroll', (event) => { if (menu && event.target.matches?.('.sheet,#configMain,#configHome')) closeMenu(); }, { capture: true, passive: true });
+document.addEventListener('scroll', (event) => { if (menu && event.target.matches?.('.sheet,#configMain,#configHome,.scrolls')) closeMenu(); }, { capture: true, passive: true });
 window.addEventListener('scroll', () => { if (menu && Math.abs(scrollY - menu.at) > 8) closeMenu(); }, { passive: true });
 window.addEventListener('resize', () => closeMenu());
 
@@ -5541,6 +5649,7 @@ function drawTrash(list, all, kind, title, about) {
     row.append(text, link('put back', 'Put back ' + title(item), (button) => change({ op: 'restore', kind: item.kind, id: item.id }, button)));
     return row;
   }));
+  scrolls($('trash'), current);
 }
 
 // By name, with what's disabled at the end.
@@ -5550,7 +5659,7 @@ const inOrder = (items) => [...items].sort((a, b) => b.on - a.on || titleOf(a).l
 // A switch at the end of a row. It moves right away, and back if it couldn't be done. What it changes waits for the restart, so flipping it
 // back only takes that back.
 function onOff(title, on, action) {
-  const box = make('input', 'switch-box');
+  const box = overSwitch(make('input', 'switch-box'));
   box.type = 'checkbox';
   box.checked = on;
   box.setAttribute('role', 'switch');
@@ -5564,17 +5673,11 @@ function tally(kind, all) { const on = all.filter(Boolean).length; setText(SUMS[
 const NONE = { mods: 'none yet. mods add new things to the game, or make it run better. press "add mods" to look through them.', datapacks: 'none yet. datapacks change small things in the game, and your friends don\'t have to install anything.',
   plugins: 'none yet. plugins add commands and features, and your friends don\'t have to install anything.', workshop: 'none yet. they come from the steam workshop, and your friends get them from steam by themselves.' };
 
-// What is new or has an update comes first. A long list shows its first ten, and the rest unfolds. "quiet" are the rows
-// with nothing to do or decide.
+// What is new or has an update comes first, so it's in sight before you scroll. "quiet" are the rows with nothing to do or decide.
 function listRows(kind, rows, quiet) {
-  const more = $(kind + 'More'), rest = $(kind + 'Rest'), sorted = [...rows.filter((row) => !quiet.has(row)), ...rows.filter((row) => quiet.has(row))];
-  let first = Math.max(10, rows.length - quiet.size);
-  if (sorted.length - first < 4) first = sorted.length;  // not worth a press
-  $(kind).replaceChildren(...(sorted.length ? sorted.slice(0, first) : [make('p', '', NONE[kind])]));
-  rest.replaceChildren(...sorted.slice(first));
-  more.hidden = first >= sorted.length;
-  more.dataset.words = 'show ' + (sorted.length - first) + ' more ' + (kind === 'workshop' ? 'mods' : kind);
-  more.textContent = rest.hidden ? more.dataset.words : 'show fewer';
+  const sorted = [...rows.filter((row) => !quiet.has(row)), ...rows.filter((row) => quiet.has(row))];
+  $(kind).replaceChildren(...(sorted.length ? sorted : [make('p', '', NONE[kind])]));
+  scrolls($(kind), current);
 }
 
 // ---------- worlds ----------
@@ -6194,7 +6297,7 @@ function insideBox(pack, fresh, here) {
     else if (mod.spare && !mod.have) row.append(make('small', '', 'left out, no mod needs it'));
     else if (mod.side !== 'both') row.append(make('small', '', mod.side === 'server' ? 'server only' : 'players only'));
     return row;
-  }), 'mods');
+  }));
   if (pack.other) card.append(make('p', '', 'it also comes with ' + count(pack.other, 'file') + ' for looks and shaders, for the players\' own game.'));
   box.append(card);
   return box;
@@ -6494,6 +6597,7 @@ function drawAlerts(data) {
       link('remove', 'Stop notifications on ' + d.name, (button) => spin(button, async () => { try { drawAlerts(await notifications({ do: 'remove', id: d.id })); } catch (error) { failed(error); } })));
     return row;
   }));
+  scrolls($('devices'), '');
 }
 $('alertsOn').onchange = async () => {
   const on = $('alertsOn').checked;

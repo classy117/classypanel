@@ -147,8 +147,22 @@ process.on('unhandledRejection', (error) => broken.push(error));
 const settle = () => new Promise((done) => setTimeout(done, 20));
 const until = async (there) => { for (let i = 0; i < 500 && !there(); i++) await settle(); };  // for a busy computer
 
+// Next to the pc's name there's only a light for an update that waits for someone.
+async function pcNews($) {
+  const shown = () => [$('pcDot').hidden, $('pcNew').hidden, $('pcNew').textContent];
+  assert.deepEqual(shown(), [true, true, ''], 'nothing waits');
+  const was = last;
+  phoneApp.called('homebase', '1', waitsFor({ newer: '99.0.0' })); assert.deepEqual(shown(), [false, false, 'get 99.0.0']);
+  phoneApp.light('off', false); assert.equal($('pcTop').hidden, true, 'only for who is signed in');
+  phoneApp.light('bad', true); assert.deepEqual([$('pcTop').hidden, $('pcDot').hidden, $('pcDot').className], [false, false, 'dot new'], 'an update is all it says, also while the pc is off'); phoneApp.light('on', true);
+  oldSince = Date.now() - 1000; assert.equal(waitsFor({}), null, 'the page gets the new one by itself');
+  oldSince = Date.now() - 60000; phoneApp.called('homebase', '1', waitsFor({ newer: '99.0.0' })); assert.equal($('pcNew').textContent, 'reload to finish');
+  oldSince = 0; phoneApp.called('homebase', '1', waitsFor({ newer: null })); assert.deepEqual(shown(), [true, true, '']);
+  last = was;
+}
 // Another pc's page can't really load here, so it's played by hand. What browsers do with it was tried with real ones.
 async function morePcs($) {
+  await pcNews($);
   const MAPLE = 'https://maple.example.net:8443', rows = () => $('pcList').children.map((line) => line.querySelector('b').textContent), says = () => $('pcList').querySelectorAll('small').map((one) => one.children[1].textContent);
   const frames = (name) => document.querySelectorAll('iframe').filter((one) => one.src.includes(name)), said = [];
   const from = (one, origin, data) => { one.contentWindow ||= { postMessage: (what, to) => said.push([what.classypanel, what.resting, to]) }; window.fire('message', { source: one.contentWindow, origin, data }); };
@@ -166,12 +180,13 @@ async function morePcs($) {
   const other = frames('/?app=')[0];
   assert.equal(other.src, MAPLE + '/?app=https%3A%2F%2Fx.example#join=ABCD-EFGH-JKMN');
   assert.ok(!JSON.stringify([localStorage.getItem('pcs'), localStorage.getItem('pc')]).includes('ABCD'), 'the key isn\'t kept');
-  assert.deepEqual([$('pcName').textContent, $('pcDot').className, $('pcAddress').value, resting, $('panel').inert], ['maple\'s pc', 'dot wait', '', true, true]);
+  const pcSays = () => $('pcLine').getAttribute('aria-label').match(/, (\w+)\. /)[1];  // no light, but a screen reader hears it
+  assert.deepEqual([$('pcName').textContent, pcSays(), $('pcAddress').value, resting, $('panel').inert], ['maple\'s pc', 'connecting', '', true, true]);
   const before = asked.length; await refresh(); assert.equal(asked.length, before, 'its own page rests meanwhile');
   from(other, MAPLE, { classypanel: 'hello', name: 'maple\'s pc' });
-  assert.deepEqual([$('pcDot').className, other.classList.contains('ready'), said.at(-1)], ['dot on', true, ['app', false, MAPLE]]);
-  from(other, MAPLE, { classypanel: 'light', light: 'off' }); assert.equal($('pcDot').className, 'dot bad');
-  from(other, 'https://evil.example', { classypanel: 'light', light: 'on' }); assert.equal($('pcDot').className, 'dot bad');
+  assert.deepEqual([pcSays(), other.classList.contains('ready'), said.at(-1)], ['online', true, ['app', false, MAPLE]]);
+  from(other, MAPLE, { classypanel: 'light', light: 'off' }); assert.equal(pcSays(), 'offline');
+  from(other, 'https://evil.example', { classypanel: 'light', light: 'on' }); assert.equal(pcSays(), 'offline');
   from(other, MAPLE, { classypanel: 'light', light: 'on' });
   $('pcLine').onclick(); await settle();
   assert.deepEqual([rows(), says()], [['homebase', 'maple\'s pc'], ['online', 'online']]);
@@ -179,7 +194,7 @@ async function morePcs($) {
   assert.deepEqual([$('pcVersion').textContent, $('pcOut').hidden], ['app 1', true], 'nobody is known to be signed in there yet');
   from(other, MAPLE, { classypanel: 'light', light: 'on', signed: true }); assert.equal($('pcOut').hidden, false);
   $('pcOut').onclick(); assert.deepEqual([said.at(-1)[0], $('pcBox').hidden, $('login').hidden], ['sign out', true, true], 'only of that pc');
-  from(other, MAPLE, { classypanel: 'light', signed: false }); assert.deepEqual([$('pcOut').hidden, $('pcDot').className], [true, 'dot on']);
+  from(other, MAPLE, { classypanel: 'light', signed: false }); assert.deepEqual([$('pcOut').hidden, pcSays()], [true, 'online']);
   $('pcLine').onclick(); await settle();
   assert.deepEqual([mine.querySelector('.away').hidden, hers.querySelector('.away').hidden], [true, false], 'the app belongs to its own panel');
   hers.querySelector('.pencil').onclick(); hers.querySelector('input').value = 'next door'; hers.querySelector('form').onsubmit(new Event('submit')); assert.deepEqual([rows(), $('pcName').textContent], [['homebase', 'next door'], 'next door']);
@@ -440,10 +455,10 @@ async function morePcs($) {
     end({ look: true }); assert.equal(wait(100), false); end({ step: 'failed', error: 'no' }); assert.equal(wait(100), false); end({ step: 'download', steps: [{ id: 'download', label: 'x', state: 'now', began: 1, expect: 5 }] }); assert.equal(wait(100), false);
     end(); const seen = box.querySelector; box.querySelector = (what) => (what === ':focus-visible' ? {} : seen.call(box, what)); assert.equal(wait(60), false); box.querySelector = seen; assert.equal(wait(12), true);
     end(); $('jobShort').onclick(); assert.deepEqual([wait(25), wait(10)], [false, true]); drawJob(null); }
-  // The line with the next backup is with the older ones. It's still there after the list is drawn again, and with only one backup left.
+  // The line with the next backup is at the end of them. It's still there after the list is drawn again, and with only one backup left.
   { const some = (n) => ({ items: Array.from({ length: n }, (_, i) => ({ id: '2026-12-0' + (9 - i) + '-12-00', time: 1e12 - i * 1e8, size: 1e9 })), next: Date.now() + 9e6, copy: null });
     const home = () => $('backupNext').parentNode.id || $('backupNext').parentNode.className;
-    assert.deepEqual([3, 3, 2, 1, 1, 0, 3].map((n) => { drawBackups(some(n)); return [home() === 'backupOld', $('backupOld').children.length]; }), [[true, 3], [true, 3], [true, 2], [false, 0], [false, 0], [false, 0], [true, 3]]); }
+    assert.deepEqual([3, 3, 2, 1, 1, 0, 3].map((n) => { drawBackups(some(n)); return [home() === 'backupList', $('backupList').children.length]; }), [[true, 4], [true, 4], [true, 3], [false, 1], [false, 1], [false, 1], [true, 4]]); }
   // The logs have the console's three buttons.
   drawLogs([{ time: 1, text: 'the server crashed', bad: true }, { time: 2, text: 'the server started' }, { time: 3, text: 'backup made' }]);
   const listed = () => $('logs').querySelectorAll('.entry').length;
@@ -463,7 +478,7 @@ async function morePcs($) {
   openPage('players'); await settle(); drawPeople({ whitelist: false, players: [person('CaveDave', { id: 'a'.repeat(32) })] });
   $('people').querySelector('button.name').click(); await settle();
   assert.deepEqual([$('person').hidden, $('playersHome').hidden, $('personName').textContent, $('personPlayed').textContent, $('personFar').textContent], [false, true, 'CaveDave', '1 h 30 min', '1.5 km']);
-  assert.deepEqual([$('visits').children.length, $('visitsRest').children.length, $('visitsMore').textContent, $('visitsBox').hidden], [8, 2, 'show 2 more', false]);
+  assert.deepEqual([$('visits').children.length, $('visits').classList.contains('scrolls'), $('visitsBox').hidden], [10, true, false]);
   drawVisits(undefined); assert.equal($('visitsBox').hidden, true, 'a viewer gets no visits');
   // Five pats for something back: love first, then every other mood once before one comes again, and never the same twice in a row.
   const had = []; for (let i = 1; i <= 60; i++) { $('personFace').onclick(); if (i % 5 === 0) had.push(mood); }
@@ -533,14 +548,14 @@ async function morePcs($) {
   const seenOn = view; view = 'main'; const before = [last.friends, last.status]; last.status = 'online'; $('nobody').hidden = true;
   for (const [says, hidden] of [['ask', false], ['yes', true], ['home', true], ['no', true], [undefined, true]]) { last.friends = says; drawAskFar(); assert.equal($('askFar').hidden, hidden, says); }
   [last.friends, last.status] = before; view = seenOn; drawAskFar();
-  // Mods are in view, and a long list shows ten of them. What's off is said, not warned about.
+  // Mods are in view, and a long list scrolls by itself. What's off is said, not warned about.
   const jar = (n) => ({ file: 'mod' + n + '.jar', on: n > 1, info: {} }), extras = { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null };
-  const list = (n) => { drawExtras({ ...extras, mods: Array.from({ length: n }, (_, i) => jar(i)) }); return [$('mods').children.length, $('modsRest').children.length, $('modsMore').hidden]; };
-  assert.deepEqual(list(12), [12, 0, true]); assert.deepEqual(list(30), [10, 20, false]); assert.equal($('modsMore').textContent, 'show 20 more mods');
+  const list = (n) => { drawExtras({ ...extras, mods: Array.from({ length: n }, (_, i) => jar(i)) }); return $('mods').children.length; };
+  assert.deepEqual([list(12), list(30)], [12, 30], 'all of them are in the list');
+  { const box = $('mods'); box.scrollTop = 90; list(29); assert.equal(box.scrollTop, 90, 'it stays where you were when it is drawn again'); box.dataset.of = 'another'; list(30); assert.equal(box.scrollTop, 0, 'another server starts at the top'); }
   drawExtras({ ...extras, mods: [['zoom', true], ['Beta', false], ['mod10', true], ['alpha', false], ['Mod2', true]].map(([name, on]) => ({ file: name + '.jar', on, info: { name } })) });
   assert.deepEqual($('mods').children.map((row) => row.querySelector('.title').textContent), ['Mod2', 'mod10', 'zoom', 'alpha', 'Beta'], 'by name, and what is disabled last');
   assert.deepEqual([$('sumMods').textContent, $('mods').querySelectorAll('.switch-box').length], ['3 of 5 enabled', 5], 'a switch on each, and how many are on'); list(30);
-  $('modsMore').click(); assert.deepEqual([$('modsMore').textContent, $('modsRest').hidden], ['show fewer', false]); $('modsMore').click(); assert.equal($('modsRest').hidden, true);
   // A name leads to its page on Modrinth once that's known, and a datapack from Vanilla Tweaks to theirs.
   const leads = (kind) => $(kind).querySelectorAll('.title a').map((a) => a.href || null), real = window.fetch; let looked = 0;
   window.fetch = async (where, more) => { if (!String(where).endsWith('/updates')) return real(where, more); looked++; return { ok: true, status: 200, json: async () => ({ pages: { a1: 'https://modrinth.com/mod/a', b1: null } }) }; };
@@ -658,12 +673,19 @@ async function morePcs($) {
     myKey('1'); drawPasskeys({ here: 'a.ts.net', others: [], passkeys: [key('1', 'a.ts.net')] }); assert.deepEqual(look(), ['add another passkey', 1, '1 passkey']); localStorage.removeItem('passkey'); }
   // The row at the top: the last one that's shown stays, a hidden one that's still on says so, and a name of your own.
   { const one = (id, more) => ({ id, tab: id, game: id, name: id + ' one', given: id, installed: true, hidden: false, on: true, ...more }), rows = () => $('serverList').querySelectorAll('small').map((line) => line.textContent), flips = () => $('serverList').querySelectorAll('.eye');
-    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { tab: 'nights', name: 'nights' })] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled), $('serversSort').hidden, $('addOpen').hidden], [['minecraft one, on', 'zomboid, on'], [false, false], true, true]);
+    shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { tab: 'nights', name: 'nights' })] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled), $('serversSort').hidden, $('addOpen').hidden], [['online minecraft one', 'online zomboid'], [false, false], true, true]);
     { const grips = $('serverList').querySelectorAll('.grip'), key = (at, name) => { let kept = false; grips[at].onkeydown({ key: name, preventDefault() { kept = true; } }); return kept; };
       assert.deepEqual([grips.map((grip) => [grip.hidden, grip.getAttribute('aria-label')]), key(0, 'ArrowUp'), key(0, 'Tab')], [[[false, 'Move minecraft, 1 of 2. use the arrow keys'], [false, 'Move nights, 2 of 2. use the arrow keys']], true, false]); assert.deepEqual(shelfIds(), ['minecraft', 'zomboid']); }
-    flips()[1].onclick(); assert.deepEqual([$('confirm').open, rows()[1], flips()[1].getAttribute('aria-pressed')], [false, 'hidden, still on', 'false']);  // no question, and it's there at once
-    shelf = { sorted: false, servers: [one('minecraft', { hidden: true }), one('zomboid')] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled)], [['hidden, still on', 'the only one, so it stays'], [false, true]]);
+    flips()[1].onclick(); assert.deepEqual([$('confirm').open, rows()[1], flips()[1].getAttribute('aria-pressed')], [false, 'online hidden', 'false']);  // no question, and it's there at once
+    shelf = { sorted: false, servers: [one('minecraft', { hidden: true }), one('zomboid')] }; drawServers(); assert.deepEqual([rows(), flips().map((flip) => flip.disabled)], [['online hidden', 'online the only one, so it stays'], [false, true]]);
     shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { installed: false, hidden: true })] }; drawServers(); assert.deepEqual([rows().length, $('addOpen').hidden, $('serverAdd').hidden, $('serverAdd').textContent], [1, false, true, 'zomboid']);
+    { const was = last, lights = () => $('serverList').querySelectorAll('small').map((line) => line.children[0].className); last = { id: 'minecraft', status: 'starting' };  // each has its light: the one on this page the way it is there
+      shelf = { sorted: true, servers: [one('minecraft', { status: 'online' }), one('zomboid', { on: false, status: 'crashed' })] }; drawServers(); assert.deepEqual([rows(), lights()], [['starting minecraft one', 'crashed zomboid one'], ['dot wait', 'dot bad']]); last = was; }
+    // Right of the arrow: a light only while a server needs someone, with the color it has in the menu, until it's over or its message is closed.
+    { const lit = (...troubles) => { drawTrouble({ servers: troubles.map((trouble, i) => ({ id: 's' + i, tab: 'tab' + i, trouble })) }); return $('rowDot').hidden ? '' : $('rowDot').className; };
+      assert.deepEqual([lit(null, undefined), lit(null, { status: 'crashed', crash: 5 }), lit({ status: 'not answering' }), lit({ status: 'starting', crash: 5 }), lit({ status: 'starting', crash: 5 }, { status: 'crashed', crash: 6 })], ['', 'dot bad', 'dot bad', 'dot wait', 'dot bad']);
+      assert.equal($('rowOpen').getAttribute('aria-label'), 'Manage servers. tab0 crashed and is starting again. tab1 crashed');
+      localStorage.setItem('crash-closed-s0', 5); assert.deepEqual([lit({ status: 'crashed', crash: 5 }), lit({ status: 'crashed', crash: 6 }), lit({ status: 'not answering' })], ['', 'dot bad', 'dot bad'], 'closing one says nothing about the next'); localStorage.removeItem('crash-closed-s0'); }
     // One button for every game, which unfolds. While one is being added, there's nothing more to add.
     shelf = { sorted: true, another: ['minecraft', 'zomboid'], servers: [one('minecraft'), one('zomboid')] }; drawServers(); $('addOpen').onclick(); assert.deepEqual([$('serverAdd').hidden, $('addOpen').getAttribute('aria-expanded'), $('addGames').children.map((game) => game.textContent)], [false, 'true', ['minecraft', 'zomboid']]);
     shelf = { sorted: true, another: [], servers: [one('minecraft'), one('minecraft2', { installed: false, draft: true })] }; drawServers(); assert.deepEqual([rows()[1], $('addOpen').hidden, $('serverAdd').hidden], ['not set up yet', true, true]);
@@ -671,7 +693,7 @@ async function morePcs($) {
     { const off = () => $('serverList').querySelectorAll('.away'); shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false })] }; drawServers();
       const real = arrange; arrange = async () => true; await off()[0].onclick(); arrange = real; assert.deepEqual([$('confirm').open, rows()[0]], [false, 'stop it first, then remove it']); stopFirst = ''; clearTimeout(stopFirstFor); drawServers();
       off()[1].onclick(); assert.deepEqual([$('confirm').open, $('confirmTitle').textContent], [true, 'remove zomboid from the list?']); assert.match($('confirmText').textContent, /files, worlds and backups all stay/); closeAsk();
-      shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false, removed: true })] }; drawServers(); assert.deepEqual([rows(), off().map((x) => x.disabled), $('serverAdd').textContent], [['the only one, so it stays'], [true], 'put zomboid back']); }
+      shelf = { sorted: true, servers: [one('minecraft'), one('zomboid', { on: false, removed: true })] }; drawServers(); assert.deepEqual([rows(), off().map((x) => x.disabled), $('serverAdd').textContent], [['online the only one, so it stays'], [true], 'put zomboid back']); }
     // Deleting: only for the ones added in the panel, only with the name typed, and it can be put back until the trash is emptied.
     { const real = arrange, sent = [], sure = (text) => { $('sure').value = text; $('sure').oninput(); return $('confirmYes').disabled; }; arrange = async (body) => { sent.push(body); return true; };
       shelf = { sorted: true, servers: [one('minecraft', { on: false }), one('minecraft2', { on: false, tab: 'Sky  Block'.replace('  ', ' '), deletes: true, size: 2e9 })] }; drawServers();

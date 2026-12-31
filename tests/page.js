@@ -59,6 +59,7 @@ class Node extends Target {
   querySelectorAll(selector) { return this.children.flatMap((n) => [...(n.matches(selector) ? [n] : []), ...n.querySelectorAll(selector)]); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   closest(selector) { for (let n = this; n; n = n.parentNode) if (n.matches(selector)) return n; return null; }
+  cloneNode() { const same = new Node(this.tagName.toLowerCase()); Object.assign(same.attributes, this.attributes); same.append(...this.childNodes.map((n) => (n.cloneNode ? n.cloneNode() : n))); return same; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   focus() { const old = document.activeElement; if (old === this || this.disabled) return; document.activeElement = this; if (old) old.fire('blur', { bubbles: false }); this.fire('focus', { bubbles: false }); }
   blur() { if (document.activeElement === this) { document.activeElement = document.body; this.fire('blur', { bubbles: false }); } }
@@ -476,16 +477,16 @@ async function morePcs($) {
   const at = () => [guideNow, $('guideAt').hidden ? '' : $('guideStep').textContent], go = (text) => { const one = $('farGuide').querySelectorAll('button').find((b) => b.textContent === text); assert.ok(one, text + ' isn\'t in: ' + $('farGuide').textContent); one.onclick({ currentTarget: one }); };
   assert.deepEqual(farIs({}), [true, false, 'check now']); assert.equal(farIs({ home: true })[2], 'change that'); assert.equal(farIs({ router: { ...able, shared: true } })[2], 'what can i do?');
   assert.deepEqual(farIs({ failed: 5, outside: '1.2.3.4', router: { ...able, open: true }, on: true }), [true, false, 'help me fix it'], 'an address that doesn\'t work isn\'t offered');
-  farIs({ router: { ...able, open: true }, on: true, outside: '1.2.3.4' }); assert.deepEqual([$('farRow').hidden, $('farAddress').textContent, $('farOff').hidden], [false, '1.2.3.4', false]); assert.match($('farState').textContent, /^not checked from outside yet/);
-  drawFar({ works: 5 }); assert.deepEqual([$('farState').textContent, /^it works/.test($('farWhat').textContent)], ['', true]); drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
+  farIs({ router: { ...able, open: true }, on: true, outside: '1.2.3.4' }); assert.deepEqual([$('farRow').hidden, $('farAddress').textContent, $('farOff').hidden], [false, '1.2.3.4', false]); assert.match($('pathSays').textContent, /wasn't tried from outside yet.*check it now/);
+  drawFar({ works: 5 }); assert.match($('pathSays').textContent, /^your friends can get in\. checked/); drawFar({ trouble: 'your router doesn\'t answer any more.' }); assert.equal($('farWhat').textContent, 'your router doesn\'t answer any more.');
   farIs({ address: 'play.example.net', ports: [[25570, 'TCP']] }); assert.deepEqual([$('farRow').hidden, $('farAddress').textContent], [false, 'play.example.net:25570']);
   // The guide by hand: a step at a time, back and forth, and where you were is kept.
   farIs({ failed: 5, outside: '1.2.3.4' }); startGuide(); assert.deepEqual([at(), $('joinBox').classList.contains('guided')], [['start', ''], true]);
-  go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']); assert.equal($('guideDo').querySelectorAll('a')[0].href, 'http://192.0.2.1'); go('i\'m in, next'); assert.deepEqual(at(), ['find', 'step 2 of 4']); go('back'); go('i\'m in, next'); go('found it, next');
+  go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']); assert.deepEqual($('guideBars').children.map((bar) => bar.className), ['now', '', '', '']); assert.equal($('guideDo').querySelectorAll('a')[0].href, 'http://192.0.2.1'); go('i\'m in, next'); assert.deepEqual(at(), ['find', 'step 2 of 4']); go('back'); go('i\'m in, next'); go('found it, next');
   assert.deepEqual(at(), ['add', 'step 3 of 4']); assert.deepEqual($('guideBody').querySelectorAll('.name').map((n) => n.textContent), ['25565', 'tcp', '192.0.2.7', 'minecraft']);
   $('guideLater').onclick(); assert.deepEqual([guideNow, $('farGo').textContent, $('joinBox').classList.contains('guided')], ['', 'go on where i was', false]); startGuide(); assert.equal(guideNow, 'add');
   guide('notyet'); assert.deepEqual(at(), ['notyet', 'step 4 of 4']); go('look at them again'); assert.equal(guideNow, 'add'); guide('notyet'); go('see what to do'); assert.equal(guideNow, 'shared');
-  drawFar({ works: Date.now(), failed: null }); guide('works'); assert.deepEqual([at(), kept(), $('guideBars').querySelectorAll('.done').length], [['works', 'all done'], '', 4]); assert.match($('guideBody').textContent, /type this address: 1\.2\.3\.4/); go('done'); assert.equal(guideNow, '');
+  drawFar({ works: Date.now(), failed: null }); guide('works'); assert.deepEqual([at(), kept(), $('guideTick').hidden], [['works', ''], '', false]); assert.match($('guideBody').textContent, /type this address: 1\.2\.3\.4/); go('done'); assert.equal(guideNow, '');
   // A router that lets the panel do it has one step, and a game that can't be tried ends with a friend.
   farIs({ failed: 5, router: able }); startGuide(); assert.deepEqual(at(), ['unblock', 'step 1 of 2']); go('i\'ll do it by hand'); assert.equal(guideNow, 'start'); go('let\'s start'); assert.deepEqual(at(), ['open', 'step 1 of 4']);
   farIs({ tries: false, outside: '1.2.3.4', ports: [[16261, 'UDP'], [16262, 'UDP']] }); startGuide(); go('let\'s start'); go('i\'m in, next'); go('found it, next'); assert.deepEqual($('guideBody').querySelectorAll('.name').slice(0, 3).map((n) => n.textContent), ['16261', '16262', 'udp']);
@@ -500,9 +501,8 @@ async function morePcs($) {
   assert.deepEqual(list(12), [12, 0, true]); assert.deepEqual(list(30), [10, 20, false]); assert.equal($('modsMore').textContent, 'show 20 more mods');
   drawExtras({ ...extras, mods: [['zoom', true], ['Beta', false], ['mod10', true], ['alpha', false], ['Mod2', true]].map(([name, on]) => ({ file: name + '.jar', on, info: { name } })) });
   assert.deepEqual($('mods').children.map((row) => row.querySelector('.title').textContent), ['Mod2', 'mod10', 'zoom', 'alpha', 'Beta'], 'by name, and what is disabled last');
-  assert.deepEqual($('someOffList').children.map((row) => row.querySelector('.title').textContent), ['alpha', 'Beta']); list(30);
+  assert.deepEqual([$('sumMods').textContent, $('mods').querySelectorAll('.switch-box').length], ['3 of 5 enabled', 5], 'a switch on each, and how many are on'); list(30);
   $('modsMore').click(); assert.deepEqual([$('modsMore').textContent, $('modsRest').hidden], ['show fewer', false]); $('modsMore').click(); assert.equal($('modsRest').hidden, true);
-  assert.equal($('someOffMore').textContent, '2 mods are disabled');
   // A new world can be on any version, with the mods that version has. What a world of its own is called isn't a modpack.
   assert.deepEqual(['1.7.10', '1.14', '1.20.1', '1.20.2', '26.4.1'].map((v) => loadersFor(v).length), [1, 2, 2, 3, 3]);
   const own = { ...extras, mods: [], worlds: [{ name: 'world', now: true }], setup: { ...extras.setup, pack: { id: '1', name: '' } } };
@@ -510,7 +510,7 @@ async function morePcs($) {
   $('worldGame').value = '1.12.2'; $('worldGame').onchange(); assert.deepEqual([$('worldKindLine').hidden, $('worldKind').options.map((o) => o.value)], [false, ['forge', 'datapacks']]);
   $('worldGame').value = '26.4.1'; $('worldGame').onchange(); assert.deepEqual($('worldKind').options.map((o) => o.value), ['modded', 'neoforge', 'forge', 'datapacks']);
   drawExtras({ ...own, next: { version: '1.12.2', mode: 'forge', swap: 'new', pack: { id: '2', name: '' } }, pending: [{ do: 'new', kind: 'worlds', file: 'old' }] });
-  assert.equal($('pendingText').textContent, 'waiting: a new world, old, on minecraft 1.12.2, with forge mods.');
+  assert.equal($('pendingText').textContent, 'a new world, old, on minecraft 1.12.2, with forge mods. a backup and a test on a copy come first.');
   drawExtras({ ...own, problems: [{ file: 'a.jar', kind: 'version', id: 'java', text: 'a needs java 16', java: 16 }], mods: [jar(2)] }); assert.equal($('problems').querySelectorAll('button')[0].textContent, 'use java 17');
   releases = []; $('worldGame').value = ''; drawExtras(own);
   $('helpersMore').click(); openPage('config'); assert.deepEqual([view, open()], ['config', []]);
@@ -648,8 +648,11 @@ async function morePcs($) {
   crew = [person('Big Al-2', { id: 'a'.repeat(32), listed: true, role: 'user', played: true }), person('Boss', { id: 'b'.repeat(32), op: true, role: 'gm' })];
   await refresh(); openPage('players'); await settle();
   assert.match($('people').textContent, /Boss.*game master/); assert.deepEqual([$('allowNote').hidden, $('lookBox').hidden], [false, false]);
-  assert.match($('joinBox').textContent, /16261.*192\.0\.2\.7/); assert.deepEqual([$('joinOpen').textContent, $('joinBox').hidden], ['invite friends', true]);
-  $('joinOpen').onclick(); assert.deepEqual([$('joinOpen').textContent, $('joinBox').hidden, $('joinOpen').getAttribute('aria-expanded')], ['close', false, 'true']); $('joinOpen').onclick();
+  assert.match($('joinBox').textContent, /16261.*192\.0\.2\.7/); assert.deepEqual([$('joinOpen').textContent, $('joinBox').open], ['invite friends', false]);
+  await $('joinOpen').onclick(); assert.deepEqual([$('joinBox').open, $('toast').parentNode === $('joinBox')], [true, true], 'messages come along into the window'); $('joinBox').querySelector('.shut').onclick(); assert.deepEqual([$('joinBox').open, $('toast').parentNode === document.body], [false, true]);
+  { const had = far, path = () => [/stopped|maybe|good/.exec($('joinPath').className)[0], $('sendTitle').textContent, $('homeRow').hidden];
+    far = null; drawFar({ tries: true, ports: [[16261, 'UDP']], router: {}, failed: 5, outside: '1.2.3.4' }); assert.deepEqual(path(), ['stopped', 'for someone in your own home', true]); assert.ok($('joinOpen').querySelector('.dot'), 'a dot, because friends can\'t get in');
+    drawFar({ failed: null, given: true }); assert.deepEqual(path(), ['maybe', 'send them this', false]); drawFar({ works: Date.now() }); assert.deepEqual(path(), ['good', 'send them this', false]); assert.match($('sendText').textContent, /1\.2\.3\.4/); far = had; nameJoin(); }
   assert.match(joinWords('1.2.3.4', 16261), /this address: 1\.2\.3\.4 and this port: 16261\. pick a username/);
   // Only what's needed goes out of the folder, by its place in it. The body's pictures are known by their name.
   const file = (path) => ({ name: path.split('/').pop(), size: 3, webkitRelativePath: path, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
@@ -668,24 +671,23 @@ async function morePcs($) {
     worlds: [{ id: '', name: 'Knox', now: true, size: 3e6, played: 1, without: [] }, { id: '17', name: 'Second Town', now: false, size: 2e6, played: 1, without: ['Lamps'] }], pending: [], next: null, undo: false, problems: [], maps: [{ id: 'Oak', name: 'Oak', mod: 'Oak Town', item: '1000002', over: ['Elm'], cells: 1 }, { id: 'Elm', name: 'Elm', mod: 'Elm', item: null, over: [], cells: 1 }], upgrade: null, updates: { time: 1 } };
   Object.assign(state, { can: ['options', 'schedule', 'chat', 'players', 'workshop'] }); await refresh(); openPage('mods'); await settle();
   assert.deepEqual([$('workshopBox').hidden, $('mapsBox').hidden, $('datapacksBox').hidden, $('modsBox').hidden, $('trashBox').hidden, $('pending').hidden], [false, false, true, true, false, true]);
-  assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available.*update.*Oak Town.*disabled/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
-  assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('someOffMore').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'on', '1 mod is disabled', 'download update', '1 mod, 1 mb']);
-  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldForm').hidden], ['save', 'new save', 'create save', true]);
+  assert.match($('workshop').textContent, /Better Lamps 1\.2for build 42.*update available. get it.*Oak Town/); assert.match($('maps').textContent, /shares a part of the map with Elm.*Knox Country/);
+  assert.deepEqual([$('versionText').textContent, $('versionMode').textContent, $('sumWorkshop').textContent, $('checkUpdates').textContent, $('trashMore').textContent], ['zomboid 42.23.0', 'with mods', '1 of 2 enabled', 'download update', '1 mod, 1 mb']);
+  assert.deepEqual([$('worldsTitle').textContent, $('worldNew').textContent, $('worldMake').textContent, $('worldsRest').open], ['save', 'new save', 'create save', false]);
   assert.equal($('worldOn').textContent, 'Knoxplaying now, 3 mb'); assert.match($('worldOnDot').className, /\bon\b/); assert.doesNotMatch($('worlds').textContent, /Knox/);
   assert.match($('worlds').textContent, /Second Town.*mods that are disabled now: Lamps/);
-  $('someOffMore').click(); assert.deepEqual([$('someOffBox').hidden, $('someOffTitle').textContent, $('someOffList').querySelectorAll('button').map((b) => b.textContent)], [false, 'disabled mods', ['enable', '\u00b7\u00b7\u00b7']]); assert.match($('someOffList').textContent, /Oak Town/);
-  asked.length = 0; $('someOffList').querySelectorAll('button')[0].onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'on', id: '1000002' }); await new Promise((done) => setTimeout(done, 900));
-  assert.equal($('worldsMore').textContent, 'you have 1 other save'); $('worldsMore').click(); assert.deepEqual([$('worldsRest').hidden, $('worldsMore').getAttribute('aria-expanded')], [false, 'true']); $('worldsMore').click(); assert.equal($('worldsRest').hidden, true);
-  $('someOffMore').click(); $('worldsOpen').click(); assert.equal($('someOffBox').hidden, true, 'one box at a time'); assert.deepEqual([$('worldsRest').hidden, $('worldsOpen').textContent, $('worldsPick').textContent], [false, 'close', 'choose a save']);
-  asked.length = 0; $('worlds').querySelectorAll('button').find((b) => b.textContent === 'switch to this save').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-use', id: '17' }); await new Promise((done) => setTimeout(done, 900));
-  $('worldNew').click(); assert.deepEqual([$('worldForm').hidden, $('worldNew').textContent, $('worldFormTitle').textContent], [false, 'cancel', 'set up your new save']); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
-  assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-new', name: 'Third', seed: 'abc' }); await new Promise((done) => setTimeout(done, 900)); assert.equal($('worldForm').hidden, true);
+  asked.length = 0; { const flip = $('workshop').querySelectorAll('.switch-box').find((b) => !b.checked); flip.checked = true; flip.fire('change'); flip.fire('click'); } await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'on', id: '1000002' }); await new Promise((done) => setTimeout(done, 900));
+  assert.equal($('worldsNote').textContent, '1 other save kept'); $('worldsOpen').click(); assert.deepEqual([$('worldsRest').open, $('worldsPick').textContent, $('worldForm').hidden, $('worldList').hidden], [true, 'saves', true, false]);
+  asked.length = 0; $('worlds').querySelectorAll('button').find((b) => b.textContent === 'switch').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-use', id: '17' }); await new Promise((done) => setTimeout(done, 900));
+  assert.deepEqual([$('worldsRest').classList.contains('finished'), $('worldsRest').querySelector('.task-done').querySelector('h2').textContent], [true, 'next up: Second Town'], 'it says that it worked'); $('worldsRest').querySelector('.task-done').querySelectorAll('button').at(-1).onclick(); assert.equal($('worldsRest').open, false); $('worldsOpen').click(); assert.equal($('worldsRest').classList.contains('finished'), false);
+  $('worldNew').click(); assert.deepEqual([$('worldForm').hidden, $('worldList').hidden, $('worldsPick').textContent], [false, true, 'new save']); $('worldName').value = ' Third '; $('worldSeed').value = 'abc'; asked.length = 0; $('worldForm').requestSubmit(); await settle();
+  assert.deepEqual(asked.find(([end]) => end === 'files')[1], { op: 'change', do: 'world-new', name: 'Third', seed: 'abc' }); await new Promise((done) => setTimeout(done, 900)); assert.match($('worldsRest').querySelector('.task-done').textContent, /next up: Third.*Knox is kept/); closeTasks(true); assert.equal($('worldsRest').open, false);
   assert.deepEqual([big(3.4e6), big(3.6e9), big(12e9)], ['3.4 mb', '3.4 gb', '11 gb']);  // a small backup isn't "0 gb"
   asked.length = 0; $('checkUpdates').onclick(); await settle(); assert.deepEqual(asked.find(([end]) => end === 'updates')[1], { op: 'get', ids: ['1000001'] });
   $('maps').querySelectorAll('button').find((b) => b.textContent === '\u2193' && !b.disabled).onclick(); await settle(); assert.deepEqual(asked.filter(([end]) => end === 'files').at(-1)[1], { op: 'change', do: 'maps', order: ['Elm', 'Oak'] });
   shop = { ...shop, next_mode: 'plain', pending: [{ do: 'update', id: '1000001', name: 'Better Lamps' }], items: [{ ...lamp, update: false, wait: 'update' }] }; await loadExtras();
-  assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value], [false, 'apply update and restart', 'after the restart: without mods', 'plain']);
-  assert.match($('workshop').textContent, /will be replaced by the new version/);
+  assert.deepEqual([$('pending').hidden, $('pendingRestart').textContent, $('versionNext').textContent, $('mode').value, $('pendingTitle').textContent], [false, 'apply and restart', 'after the restart: without mods', 'plain', '1 change waiting']);
+  assert.match($('workshop').textContent, /will be updated at the restart/);
   shop = null; openPage('config'); await settle();
   vm.runInThisContext("extras = null");
   Object.assign(state, { id: 'minecraft', name: 'oakcraft', files: true, chat: [], can: ['rules'], unapplied: [] }); closeSettings(); openPage('main'); await refresh();
@@ -728,7 +730,7 @@ async function morePcs($) {
 
   // Another server opens on the page you're on, also on the same section. Until it's there, nothing of the old one can be pressed.
   const other = async (id) => { switchTo(id); const held = $('playersPage').inert && $('server').classList.contains('coming'); Object.assign(state, id === 'zomboid' ? { id, files: false, can: ['options', 'schedule', 'chat', 'players', 'workshop'] } : { id, files: true, can: ['rules', 'schedule'] }); await settle(); await settle(); assert.deepEqual([held, $('playersPage').inert, $('server').classList.contains('coming')], [true, false, false]); };
-  showWorldForm(true); $('worldName').value = 'left over'; await other('zomboid'); assert.deepEqual([$('worldForm').hidden, $('worldName').value], [true, ''], 'a form belongs to one server'); await other('minecraft');
+  $('worldsOpen').click(); $('worldNew').click(); $('worldName').value = 'left over'; await other('zomboid'); assert.equal($('worldsRest').open, false, 'a window belongs to one server'); $('worldsOpen').click(); assert.deepEqual([$('worldForm').hidden, $('worldName').value], [true, '']); closeTasks(true); await other('minecraft');
   openPage('players'); await settle(); await other('zomboid'); assert.deepEqual([view, $('playersPage').hidden, $('mainPage').hidden], ['players', false, true]);
   openPage('config'); await settle(); openPart('loot'); await settle(); await other('minecraft'); assert.deepEqual([view, part, book.of], ['config', 'loot', 'minecraft']);
   openPart('performance'); await settle(); await other('zomboid'); assert.deepEqual([view, part], ['config', ''], 'zomboid has no such section'); openPage('main'); await other('minecraft'); assert.equal(view, 'main');
@@ -783,8 +785,8 @@ async function morePcs($) {
   drawDay();
   assert.deepEqual([scale('players'), scale('memory'), scale('pace')], [['8', '5', '0'], ['8 gb', '5.7 gb', '0'], ['100%', '90%', '0']], 'a softer line still has the real peak');
   assert.equal($('activity').classList.contains('day'), false);
-  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, true, true]);
-  $('dayFlip').click(); assert.deepEqual([$('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [false, false]);
+  showDay(true); assert.deepEqual([$('dayPast').getAttribute('aria-pressed'), $('dayNow').getAttribute('aria-pressed')], ['true', 'false']); assert.deepEqual([$('activity').classList.contains('day'), $('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, true, true]);
+  showDay(false); assert.deepEqual([$('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [false, false]);
   const plot = $('memoryGraph').querySelector('.plot'), level = plot.querySelector('.level');
   assert.equal(level.hidden, true); plot.fire('keydown', { key: 'ArrowRight' }); assert.equal(level.hidden, false); assert.match($('memoryGraph').querySelector('small').textContent, /^3 gb at /);
   plot.onblur(); assert.equal(level.hidden, true); assert.match(plot.getAttribute('aria-label'), /^peak 5.7 gb at /);
@@ -820,22 +822,22 @@ async function morePcs($) {
 
   // A new server has no last day: nothing to press for two hours, then graphs that are full with what there is.
   const past = (minutes, load = () => .2, know = () => 3 * G) => Array.from({ length: minutes / 5 + 1 }, (_, i) => { const ago = minutes - i * 5, p = [Date.now() / 1000 - ago * 60, know(ago), know(ago) === null ? null : 1]; if (load(ago) !== undefined) p.push(load(ago)); return p; });
-  const dayShown = () => [$('dayRow').classList.contains('soon') ? '' : $('dayFlip').firstElementChild.textContent, ...['players', 'memory', 'pace'].map((what) => !$(what + 'Graph').hidden)], noDay = ['', false, false, false], said = () => { $('dayFlip').click(); return $('dayRow').classList.contains('says') && $('daySays').textContent; };
+  const dayShown = () => [$('dayRow').classList.contains('soon') ? '' : $('dayPast').textContent, ...['players', 'memory', 'pace'].map((what) => !$(what + 'Graph').hidden)], noDay = ['', false, false, false], said = () => { showDay(true); return $('dayRow').classList.contains('says') && $('daySays').textContent; };
   drawHistory([], 300); assert.deepEqual([dayShown(), said()], [noDay, 'still collecting, 2 hours to go']);
   drawHistory(past(20), 300); assert.deepEqual(dayShown(), noDay, 'a dot in an empty box says nothing');
   assert.deepEqual([said(), dayOpen, $('activity').classList.contains('day')], ['still collecting, 2 hours to go', false, false], 'nothing moves');
   drawHistory(past(60), 300); assert.equal(said(), 'still collecting, an hour to go');
   drawHistory(past(90), 300); assert.equal(said(), 'still collecting, 40 minutes to go');
   last.status = 'offline'; assert.equal(said(), 'server has to be online for at least 2 hours'); last.status = 'online';
-  drawHistory(past(120), 300); assert.deepEqual(dayShown(), ['last 2 hours', true, true, true]);
+  drawHistory(past(120), 300); assert.deepEqual(dayShown(), ['2 hours', true, true, true]);
   assert.equal($('playersGraph').querySelectorAll('.some').length, 24, 'no holes between the points');
   assert.match($('memoryGraph').querySelector('.line').getAttribute('d'), /^M0.00 .*L100.00 /, 'the line is as wide as the graph');
-  drawHistory(past(300), 300); assert.equal(dayShown()[0], 'last 5 hours');
-  drawHistory(past(1435, (ago) => (ago < 180 ? .2 : undefined)), 300); assert.deepEqual(dayShown(), ['last 24 hours', true, true, false], 'performance waits until it has the whole day');
+  drawHistory(past(300), 300); assert.equal(dayShown()[0], '5 hours');
+  drawHistory(past(1435, (ago) => (ago < 180 ? .2 : undefined)), 300); assert.deepEqual(dayShown(), ['24 hours', true, true, false], 'performance waits until it has the whole day');
   dayOpen = true; drawDay(); assert.deepEqual([$('memoryCell').classList.contains('open'), $('paceCell').classList.contains('open')], [true, false]);
   drawHistory(past(20), 300); assert.deepEqual([dayShown(), $('activity').classList.contains('day'), $('memoryCell').classList.contains('open')], [noDay, false, false]); dayOpen = false;
-  drawHistory(past(1435, () => .2, (ago) => (ago < 240 ? 3 * G : null)), 300); assert.equal(dayShown()[0], 'last 4 hours', 'the panel was there long before the game');
-  drawHistory(past(1435, () => .2, (ago) => (ago < 1000 ? 3 * G : null)), 300); assert.equal(dayShown()[0], 'last 24 hours', 'off for the night');
+  drawHistory(past(1435, () => .2, (ago) => (ago < 240 ? 3 * G : null)), 300); assert.equal(dayShown()[0], '4 hours', 'the panel was there long before the game');
+  drawHistory(past(1435, () => .2, (ago) => (ago < 1000 ? 3 * G : null)), 300); assert.equal(dayShown()[0], '24 hours', 'off for the night');
 
   // Coming back to the app is always about now, also when it only waited in the background.
   dayOpen = true; drawDay(); document.hidden = true; document.fire('visibilitychange'); assert.deepEqual([dayOpen, $('activity').classList.contains('day')], [false, false]); document.hidden = false;

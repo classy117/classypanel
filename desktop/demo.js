@@ -50,16 +50,17 @@
     const all = Object.values(servers).map((server) => ({ id: server.id, name: server.state.name, on: server.status !== 'offline', used: server.status !== 'offline' ? server.memory : 0, set: server.gb || server.state.memory.limit / 2 ** 30, most: may(server) }));
     return { total: PC * 2 ** 30, free: (PC - ON_ITS_OWN + .5) * 2 ** 30 - all.reduce((sum, one) => sum + one.used, 0), system: ON_ITS_OWN * 2 ** 30, servers: all };
   }
+  const soonest = (hours) => Math.min(...[0, 1].flatMap((day) => (hours || []).map((hour) => { const at = new Date(); at.setHours(hour + day * 24, 0, 0, 0); return at.getTime(); })).filter((at) => at > Date.now()));
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
     const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
-    return { ...s, game_version: isZ(server) ? '42.19' : '26.4.1', servers: tabs, me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', isZ(server) ? 'workshop' : 'updates'],
+    return { ...s, game_version: isZ(server) ? '42.19' : '26.4.1', servers: tabs.map((one) => ({ ...one, on: Boolean(servers[one.id]) && servers[one.id].status !== 'offline' })), me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', isZ(server) ? 'workshop' : 'updates'],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
       memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: isZ(server) ? 2 : 1, most: Math.floor(isZ(server) ? PC - ON_ITS_OWN - 2 : (PC - ON_ITS_OWN - .3) / 1.1), total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
       log: { reset: !known, cursor: 'demo-' + server.lines.length, lines: server.lines.slice(known ? from : 0) }, unapplied: server.unapplied, when_empty: server.waits, restarts_at: server.plan,
       disk: { ...s.disk, worlds: 9.4e9, backups: Object.values(servers).reduce((all, one) => all + one.state.backups.items.reduce((sum, b) => sum + b.size, 0), 0) },
-      job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, running: Boolean(server.saving) } };
+      job: working(server) ? server.job : saving || server.job, backups: { ...s.backups, next: soonest(s.backups.hours), running: Boolean(server.saving) } };
   }
 
   // ---------- things that happen ----------
@@ -289,7 +290,7 @@
   sets.cobblemon = { mods: ['Architectury', 'Cobblemon', 'Fabric API', 'FerriteCore', 'JEI', 'Lithium'].map((name) => item('cobblemon ' + name + '.jar', name, '', { game: PACKS[0][4] })), datapacks: [], configs: [], setup: { version: PACKS[0][4], mode: 'modded', launcher: 'demo', pack: COBBLEMON } };
   addons.worlds.push({ name: 'Cobblemon Official Modpack', now: false, size: 640000000, played: Date.now() - 9 * 86400000, version: PACKS[0][4], hardcore: false, pack: COBBLEMON.name });
   const RELEASES = [game, '26.4', '26.3', '26.2', '26.1.2', '26.1.1', '26.1', '1.21.11', '1.21.10', '1.21.8', '1.21.4', '1.21.1', '1.20.6', '1.20.4', '1.20.1', '1.19.4', '1.19.2', '1.18.2', '1.17.1', '1.16.5', '1.15.2', '1.14.4', '1.12.2', '1.8.9', '1.7.10'];
-  function shelf({ kind, text = '', easy }) {
+  function found({ kind, text = '', easy }) {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean), file = (id) => id + '.jar';
     if (kind === 'modpacks') return { game, more: false, items: PACKS.filter(([id, name, about]) => words.every((word) => (id + ' ' + name + ' ' + about).toLowerCase().includes(word))).map(([id, name, about, downloads]) => ({ id, name, about, friends: null, downloads, by: '', picture: false, page: packPage(id), have: false })) };
     return { game: (addons.next || addons.setup).version, more: false, items: kind !== 'mods' ? [] : SHELF.filter(([id, name, about, friends]) => words.every((word) => (id + ' ' + name + ' ' + about).toLowerCase().includes(word)) && !(easy && friends === 'all')).map(([id, name, about, friends, downloads]) =>
@@ -307,7 +308,7 @@
   }
   function updates(server, body) {
     const { op, hash, mode, version } = body;
-    if (op === 'find') return shelf(body);
+    if (op === 'find') return found(body);
     const pack = PACKS.find(([id]) => id === body.id);
     if (op === 'modpack' && pack) return insidePack(pack);
     if (op === 'play-modpack' && pack) {

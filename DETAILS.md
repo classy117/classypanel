@@ -255,7 +255,7 @@ most once a day per player. Until one is there, a letter stands in.
 Each player has a page. Time played, deaths and distance come from Minecraft's own `stats`, and the first visit from the oldest date in their
 `advancements`. When someone was on comes from the server's log. The panel writes that down every hour in
 `/var/lib/classypanel-sessions/visits.json`, because the log only goes back so far, and keeps the last 100 visits of each player.
-Viewers don't see visits. "Remove" on the players page deletes them.
+Viewers don't see visits. "Remove" on a player's page deletes them.
 
 ## backups
 
@@ -352,8 +352,8 @@ sees the error itself.
 
 ### worlds
 
-A world is a folder in the server folder, and `level-name` in `server.properties` says which one is played. "New world" and "play on
-this one" wait for "back up, test and restart" like the other changes, in `panel-files/world.json`. Minecraft makes a new world itself
+A world is a folder in the server folder, and `level-name` in `server.properties` says which one is played. "New world" and "switch"
+wait for "apply and restart" like the other changes, in `panel-files/world.json`. Minecraft makes a new world itself
 at its first start in it. The form also asks for the kind of world, structures and hardcore, which go in `server.properties` then. Going to another
 world sets `hardcore` to what that world is. A world you remove goes to `panel-files/trash/worlds`, and the one that's played can't be removed. A world that was
 played on a newer Minecraft can't be picked. Datapacks belong to a world, so changes to those and another world don't go in together.

@@ -100,6 +100,7 @@ html:not(.swiping) .btn.solid:active:enabled{background-color:#fff}
 #addBack .choice{padding-block:8px;overflow-wrap:anywhere}
 #addBack small{display:block;margin-top:2px;font-size:14px;color:var(--soft)}
 .choice:focus-visible{outline-offset:-2px}
+.words:focus-visible{border-radius:8px;outline-offset:-2px}
 :is(.pill,.dots,.round):focus-visible{outline-offset:-3px}
 /* text boxes are the opposite: sunk in, not raised */
 #command,#searchText,#chatFind,#logsText,.find input,#chatText,#allowName,#linkText,#modSetText,#findText,#worldName,#worldSeed,#helperNew,#farName,#pcAddress,.called,#copyKey,#copyName,#twoStepCode,.passes input,#why,#sure,.login input,.setting input[type=number],.setting .secret input,.setting textarea,#editText,.pop select{border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font:inherit;caret-color:var(--brand)}
@@ -247,24 +248,16 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 .graph .hot{stop-color:var(--brand)}
 .graph .cool{stop-color:var(--dim)}
 .near .graph .line{stroke:var(--near)}
-.day-row{position:relative;display:flex;flex-direction:row-reverse;align-items:center;gap:10px;min-height:44px;margin:-8px 0 6px;padding:0 var(--pad);color:var(--faint);font-size:14px}
-/* it's on the right. on a press "last 24 hours" glides to the left and dims, without its line, and "back to now" grows into its place. going back
-   is the same the other way around. --by is how far that is. only a press (.turning) moves them, and nothing around them */
-.day-row .words{padding-inline:0;font-size:14px;color:var(--dim)}
-#dayFlip{display:flex;align-items:center;gap:10px;text-decoration:none;pointer-events:none}
-#dayFlip span{padding-block:11px;text-decoration:underline;text-decoration-color:#6a6a65;pointer-events:auto}
-.activity:not(.day) .day-row:not(.soon) #dayFlip span:first-child{transform:translateX(var(--by,91px))}
-.turning #dayFlip span{transition:transform .26s .09s var(--out),opacity .1s linear,color .26s .09s,text-decoration-color .12s .24s linear,visibility 0s .1s}
-.turning.day #dayFlip span:first-child{transition:transform .28s var(--out),color .28s,text-decoration-color .06s linear}
-.turning.day #dayFlip span+span{transition:transform .24s .11s var(--out),opacity .2s .11s linear,visibility 0s .11s}
-/* no graph yet: it's dimmer, and a press says when there is one, right next to it */
-.soon #dayFlip{color:var(--faint)}
-.soon #dayFlip span{text-decoration-color:#45453f}
-.soon #dayFlip span+span,.day-row:not(.soon) #daySays{display:none}
+.day-row{position:relative;display:flex;justify-content:flex-end;align-items:center;gap:10px;min-height:44px;margin:-8px 0 6px;padding:0 var(--pad);color:var(--faint);font-size:14px}
+/* no day yet: a press says when there is one, right next to it */
 #daySays{text-wrap:balance;line-height:1.25;opacity:0;pointer-events:none;color:var(--soft);transition:opacity .2s}
+.day-row:not(.soon) #daySays{display:none}
 .says #daySays{opacity:1}
-.activity:not(.day) #dayFlip span+span{visibility:hidden;opacity:0;transform:scale(.86)}
-.activity.day #dayFlip span:first-child{color:var(--faint);text-decoration-color:transparent}
+#dayPick{flex:none;margin:0;padding:3px}
+#dayPick button{min-height:38px;padding:0 16px;font-size:14px}
+#dayPick button::before{content:"";position:absolute;inset:-3px 0}
+#dayPick .slider{top:3px;bottom:3px}
+.soon #dayPast{color:var(--faint)}
 .graph i{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px #111;pointer-events:none}
 .activity .trend small{grid-area:1/2;justify-self:end;font-size:14px;text-transform:lowercase}
 /* the disk has a strip where the others have their line, and what's in it is under the cards, without what's free: that's on the card already */
@@ -301,7 +294,7 @@ dt svg{width:15px;height:15px;margin:-2px 7px 0 0;vertical-align:middle;fill:cur
 @media(min-width:641px) and (max-width:1240px){.activity .stats{grid-template-columns:1fr 1fr}}
 /* the switch for the last day is above the cards, at the end of the row with the pages */
 @media(min-width:961px){
-.activity .day-row{position:absolute;top:-77px;right:0;margin:0;padding:0}
+.activity .day-row{position:absolute;top:-78px;right:0;margin:0;padding:0}
 }
 dt{font-size:14px;color:var(--dim)}
 dd{margin-top:2px;font:500 24px/1.3 var(--head);letter-spacing:-.02em}
@@ -314,7 +307,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .halves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(400px,100%),1fr));gap:32px;align-items:start}
 .stack{display:grid;gap:32px}
 /* next to the console, the logs take the room that's left, so both sides end on the same line */
-@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:112px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
+@media(min-width:961px){#mainPage .columns{align-items:stretch}.side{grid-template-rows:auto minmax(0,1fr)}#logsPlace,#logsBox,#logsStage,#logsFrame{display:flex;flex-direction:column}#logsBox,#logsStage,#logsFrame,#logsBox .feed{flex:1}#logsFrame{min-height:91px}#logsBox #logs{position:absolute;inset:0;max-height:none}}
 .side{flex:1 1 320px;display:grid;gap:32px}
 .dark{overflow:hidden;background:rgb(8 8 8/.5);text-transform:none}
 :is(#log,#foundLines){height:380px;overflow-y:auto;padding:18px 20px;font:400 13px/1.75 var(--mono);color:var(--soft)}
@@ -611,8 +604,6 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .running dd:not(.names){display:flex;align-items:center;gap:16px;min-height:44px;font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.03em}
 .box p.wait{color:var(--brand)}
 .alert{display:inline-flex;align-items:center;gap:8px;padding:0;color:var(--dim);font-size:14px;text-align:left}
-.running>.flap{flex:1 1 100%;margin:-2px calc(16px - var(--pad)) 0}  /* under the line its button is in. app.js moves it after the world when that's in the same line */
-#someOffList .item>:first-child{min-width:0;overflow-wrap:anywhere}
 /* looks like the other buttons, and opens the phone's own list: the real one lies on top, see-through */
 .pick{position:relative;display:inline-flex;align-items:center;font:400 15px/1.5 Inter,system-ui,sans-serif;letter-spacing:0}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
@@ -656,8 +647,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 .activity .trend small,.activity .trend .graph small{grid-area:4/1/5/3;justify-self:start;top:0;font-size:13px}
 .activity .room-of ul{grid-area:5/1/6/3;margin-top:6px;gap:0 8px;color:var(--dim)}
 .activity .room-of .long{grid-area:5/1/6/3;margin-top:4px;font-size:13px;line-height:1.35}
-.activity .day-row{order:2;min-height:44px;margin:4px 0 0;padding:0 4px}
-#dayFlip{flex:none}
+.activity .day-row{order:2;min-height:44px;margin:12px 0 0;padding:0}
 #daySays{margin:-12px 0;font-size:13px}
 :is(.who-open #namesFold,.split-open #splitFold){margin-top:10px}
 /* pressing anywhere on the card unfolds it, with the arrow in its corner */
@@ -716,8 +706,6 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 /* for who asks their device for less see-through or more contrast */
 @media(prefers-reduced-transparency:reduce){:is(.views,header,.menu,#toast,dialog).glass,.jump{background:#1c1c1b!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
-/* the waiting changes sit at the end of details, next to the update check */
-#pending{margin:16px;padding:16px;border:1px solid rgb(255 138 42/.5);border-radius:var(--in);background:rgb(255 138 42/.06)}
 #problem{position:fixed;left:50%;bottom:calc(14px + var(--bar) + var(--in-bottom));z-index:20;width:min(720px,calc(100% - 28px));max-height:50vh;overflow-y:auto;margin:0;background:rgb(24 16 16/.94);transform:translateX(-50%)}
 #problem span{flex:1 1 200px;overflow-wrap:anywhere}
 /* under the header, where it covers neither the buttons nor the waiting changes. always there, so screen readers notice new text */
@@ -764,7 +752,8 @@ dialog>.actions .btn{flex:1 1 auto}
 /* the menu goes under the name when it doesn't fit beside it */
 #people .item{flex-wrap:wrap}
 #people .item>div:nth-child(2),#listed .item>div:nth-child(2),#banned .item>div:nth-child(2){flex:1 1 140px}
-:is(#allowForm,#linkForm,#findForm){display:flex;gap:10px;margin-top:-1px;padding:16px var(--pad);border-top:1px solid var(--line)}
+#allowForm{display:flex;gap:10px;margin-top:-1px;padding:16px var(--pad);border-top:1px solid var(--line)}
+:is(#linkForm,#findForm){display:flex;gap:10px;margin:0 0 14px}
 /* while it is off, the list does nothing, and looks like it */
 #listed.off .title{color:var(--faint)}
 #listed.off .face{opacity:.45}
@@ -802,15 +791,9 @@ footer>:not(#whoami){white-space:nowrap}
 .item .made.other{color:#f2d64b}
 .item .buttons{display:flex;gap:4px;flex:none;margin-right:-5px}
 .item>.pill{margin-right:-5px}
-#linkBox,#findBox,#forgeBox,#modSetBox{margin-bottom:32px;scroll-margin-top:150px}
 #playersHome .row{min-height:44px}
-#joinOpen{display:inline-flex;align-items:center;gap:8px}
-#joinBox{margin:0 0 20px;scroll-margin-top:calc(90px + var(--in-top))}
 #findList .buttons{align-self:center}
 #findList .buttons small{padding:0 12px}
-#findBox h2{margin-right:auto}
-@media(max-width:560px){#forgeBox .item{flex-wrap:wrap}#forgeBox .item>div{flex:1 1 100%}}
-#forgeBox .item>.btn{flex:none;display:inline-flex;align-items:center;color:var(--ink);text-decoration:none;white-space:nowrap}
 .half>section:not([hidden])~section{margin-top:32px}
 /* modpacks: which one is enabled, and what's in each */
 #packsBox{margin-bottom:32px}
@@ -864,34 +847,13 @@ footer>:not(#whoami){white-space:nowrap}
 .flap>.about{padding:20px var(--pad) 18px}
 .flap>.about h3{margin:0;font-size:22px;letter-spacing:-.02em}
 .flap>.about p{margin:4px 0 0;padding:0;font-size:14px;color:var(--dim)}
-#worldOn{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:16px}
-#worldOn>.who{display:flex;align-items:center;gap:10px;min-width:0}
-#worldOnName{min-width:0;font-weight:600;overflow-wrap:anywhere}
-#worldOnNote{font-size:14px;color:var(--dim)}
-@media(min-width:961px){  /* on the right, its two lines next to the title and the words under it */
-  #worldsRest>.about{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:32px;align-items:baseline}
-  #worldsRest>.about p{grid-column:1}
-  #worldOn:not([hidden]){display:contents}
-  #worldOn>.who{grid-area:1/2;justify-self:end}
-  #worldOnNote{grid-area:2/2;justify-self:end;text-align:right;text-wrap:balance}
-}
 .flap>.list{--pad:16px;margin:0 8px 8px;border:1px solid var(--line);border-radius:10px;background:rgb(0 0 0/.45)}  /* the list is a card of its own, so the title above it can't be taken for a row */
 #worlds .item{border-bottom:1px solid var(--line)}
-#worldStart .buttons{margin-right:0}
-#worldForm{margin:18px 8px 8px}
 /* a long name is cut short, so its button stays next to it. the whole name is in the list the button opens */
 #versionMode{min-width:0}
 #worldNow{min-width:0;padding-block:.08em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .running dd>.btn{flex:none}
-#worldsMore{overflow-wrap:anywhere}
-#worldsMore.wait{color:var(--brand)}
-.fresh{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px var(--pad)}
-.fresh>:is(p,label){grid-column:1/-1;padding:0;border:0;color:var(--dim);font-size:14px}
-#worldKinds{grid-column:1/-1;margin:0 calc(-1*var(--pad))}
-.fresh>button{justify-self:start}
-.fresh>input{min-height:44px;padding:0 16px}
 #joinBox .given{color:var(--ink);font-size:15px;text-transform:none;user-select:text;overflow-wrap:anywhere}
-@media(max-width:480px){.fresh{grid-template-columns:1fr}}
 #linkLook,#findGo{flex:none;white-space:nowrap}
 :is(#linkText,#findText){min-width:0}
 .item.mod>div:nth-child(2){flex:1 1 auto;min-width:0}
@@ -978,10 +940,7 @@ footer>:not(#whoami){white-space:nowrap}
 .switch-box:checked::after{translate:30px;background-color:#111}
 html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{background-color:rgb(150 150 146/.45);box-shadow:var(--drop)}
 /* on a phone the words get their own line and the buttons fill the width below, sharing a line when they fit */
-#pending>span{flex-basis:160px}  /* so both buttons fit beside the words on a tablet too */
-@media(max-width:640px){#pending{padding:16px}}
-@media(max-width:720px){#pending>span{flex-basis:100%}#pending>.btn{flex:1 1 0;min-width:max-content}}
-@media(max-width:360px){#pending>.btn,.save-bar>.btn{padding:0 12px}}
+@media(max-width:360px){.save-bar>.btn{padding:0 12px}}
 .intro{margin-bottom:20px}
 .intro p{margin:0;font-size:14px;color:var(--dim)}
 /* what isn't saved yet looks like the waiting changes on the game page, and stays in view, also under the box with what you changed */
@@ -993,6 +952,12 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 @media(max-width:640px){.save-bar{padding:14px}.save-bar>span{flex-basis:100%}.save-bar>.btn{flex:1 1 0}}
 /* not a setting itself, so it doesn't look like one: it floats a little above the page, in the colour of what you changed */
 .save-bar .btn[hidden]{display:none}
+#pending{margin-top:24px}
+#pending[hidden]{display:none}
+#pending .btn{flex:1 1 auto;white-space:nowrap}
+@media(min-width:641px){#pending .btn{flex:none}}
+#findWhat{text-transform:none}
+#checkAgain{padding-left:0}
 #editTick{display:none;position:relative;flex:none;width:32px;height:32px;border-radius:50%;background:rgb(80 200 120/.18)}
 .kept #editTick{display:block;order:-1}
 .kept #editTick .ticks{stroke:#7fdc9c}
@@ -1242,7 +1207,7 @@ select option::checkmark{content:"";order:1;box-sizing:border-box;flex:none;widt
 .top>div:first-child{display:contents}
 .top h1{margin:0;font-size:clamp(26px,8.7vw,34px);line-height:1.1;letter-spacing:-.04em;overflow-wrap:anywhere}
 .top .status{order:1;grid-column:1/-1;font-size:14px}
-.top .actions{flex-wrap:nowrap;gap:6px}
+.top .actions{flex-wrap:nowrap;justify-content:flex-end;gap:6px}
 .top .btn{padding:0 16px;font-size:15px}
 }
 @media(max-width:640px){.logo{margin-right:-1.6px}}
@@ -1387,7 +1352,7 @@ p.small:empty{display:none}
 @media(max-width:560px){.sees span{flex:1 1 100%}#helperForm{flex-wrap:wrap}#helperNew{flex:1 1 100%}}
 /* what a helper may not press is not there. the panel refuses it too */
 [data-role=moderator] .owner-only,[data-role=viewer] .owner-only,
-:is([data-role=moderator],[data-role=viewer]) :is(#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
+:is([data-role=moderator],[data-role=viewer]) :is(#backup,#backupList .buttons,#backupOld .buttons,#waitsRestart,#waitsCancel,#views [data-view=mods],#fixes,#modePick,#addMods,#addDatapacks,#addPlugins,#addWorkshop,#addMaps),
 [data-role=viewer] :is(#start,#restart,#jobCancel,#commandForm,#chatForm,#people .buttons,#banned .buttons,#listed .buttons,#listToggle,#allowForm,#bannedMore){display:none!important}
 #whoami,#helpersSum,#inviteText,#helperList .name,#helperNew,#helperName{text-transform:none}
 /* backup copies: the computers that keep them, and three steps to add one */
@@ -1405,20 +1370,18 @@ p.small:empty{display:none}
 @media(max-width:560px){#copyForm{flex-wrap:wrap}#copyKey{flex:1 1 100%}#copiesBox .get{margin-left:0}}
 /* friends in their own homes: the address for them, or the way to one */
 #far .folder{border-top:1px solid var(--line)}
-#farNone{flex-wrap:wrap}
-#farNone>div{flex:1 1 200px}
 #farRest{padding-top:4px;font-size:14px;color:var(--soft)}
 #farRest>p{margin:0 0 14px;padding:0}
-#farState:empty{display:none}
-#farState .plain{font-size:inherit}
 /* the steps, one at a time. while they're open, they're all there is in the box */
-#joinBox.guided>:not(#farGuide){display:none!important}
-#farGuide{padding:20px 20px 16px;color:var(--soft)}
+#joinBox.guided #joinHome,#joinBox:not(.guided) #farGuide{display:none!important}
+#farGuide{color:var(--soft)}
 #guideAt{display:flex;align-items:center;gap:14px;margin-bottom:14px;font-size:14px;color:var(--dim)}
 #guideStep{flex:none}
 #guideBars{flex:1;display:flex;gap:6px;max-width:220px}
 #guideBars i{flex:1;height:4px;border-radius:2px;background:rgb(255 255 255/.14);transition:background-color .2s}
 #guideBars i.done{background:var(--ink)}
+#guideBars i.now{background:var(--brand)}
+#farGuide.good #guideTitle{text-align:center}
 #guideTitle{margin:0 0 10px;font-size:23px;line-height:1.2;color:var(--ink);outline:none}
 #guideTitle .dot{margin-right:10px;vertical-align:3px}
 #guideBody>*{margin:0 0 14px;padding:0}
@@ -1497,3 +1460,109 @@ p.small:empty{display:none}
 /* a row that goes to another page points there, like the ones in the list of settings */
 .goes::after{transform:rotate(-45deg)}
 .setting.long input{width:128px}
+
+/* ---------- tasks ---------- */
+/* one window for one task, over the page it belongs to. the window itself is as big as the screen and see-through, so what can show up over any
+   page (a message, a problem, a small menu) can come along and stay where it always is. the sheet in it is what you see */
+.task{inset:0;display:grid;place-items:center;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:calc(14px + var(--top)) 14px calc(14px + var(--end));overflow:hidden;border:0;border-radius:0;background:none!important;scale:none!important}
+.task:not([open]){display:none}
+.sheet{--pad:18px;position:relative;width:min(640px,100%);max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:0 24px 24px;border-radius:24px;background:linear-gradient(to bottom,rgb(34 34 33),rgb(22 22 22))}
+.sheet-top{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -24px;padding:18px 16px 12px 24px;background:linear-gradient(rgb(34 34 33) 78%,rgb(34 34 33/0))}
+.sheet-top h2{margin:0;outline:0}
+.sheet p{margin:0 0 16px}
+.sheet p.aside{max-width:60ch;font-size:14px;color:var(--dim)}
+.sheet .aside:empty{display:none}
+.sheet .aside .words{padding:0}
+.sheet h3{margin:4px 0 10px;font-size:17px}
+.sheet .btn.wide{width:100%}
+.sheet .list{margin:0 0 16px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.35)}
+.sheet .list[hidden]{display:none}
+.sheet .list>:first-child,.sheet .list>[hidden]:first-child+*{border-top:0}
+.sheet .list p{margin:0}
+.sheet .actions{display:flex;gap:10px}
+.sheet .actions .btn{flex:1 1 auto}
+.sheet>:last-child,.sheet>:last-child>:last-child{margin-bottom:0}
+.sheet .steps p{margin-bottom:18px}
+.sheet .steps a.btn,.sheet .steps button.btn{display:flex;width:fit-content;align-items:center;margin-top:10px;color:var(--ink);text-decoration:none}
+.sheet .save-bar{bottom:-10px;margin-top:16px;border-color:rgb(48 164 108/.6);background:#16211b}
+.task.finished .sheet>:not(.sheet-top,.task-done){display:none!important}
+.task.finished .sheet-top h2{visibility:hidden}
+.task-done{padding-bottom:4px;text-align:center}
+.task-done h2{margin-bottom:8px;line-height:1.25;overflow-wrap:anywhere;outline:0}
+.task-done p{max-width:46ch;margin:0 auto 24px;color:var(--soft);text-wrap:balance}
+#findSay:empty{display:none}
+#findList .item.mod{align-items:flex-start}
+#findBox .sheet,#modSetBox .sheet{width:min(760px,100%)}
+/* the list is as tall as it gets, so the window doesn't jump while you search */
+@media(min-height:700px){#findBox .sheet{min-height:min(720px,100%)}}
+@media(max-width:640px){
+.task{place-items:end stretch;padding:calc(10px + var(--top)) 0 0}
+.sheet{padding:0 16px calc(20px + var(--end));border-radius:24px 24px 0 0;border-bottom:0}
+.sheet-top{margin:0 -16px;padding:14px 10px 10px 18px}
+#findBox .sheet,#modSetBox .sheet{height:100%}
+}
+@media(prefers-reduced-motion:no-preference){
+.task .sheet{transition:transform .2s var(--out)}
+@starting-style{.task[open] .sheet{transform:translateY(14px)}}
+}
+/* new world: the name first, the rest folded */
+.sheet .over{display:block;margin-bottom:8px;font-size:14px;color:var(--dim)}
+.sheet #worldName{width:100%;min-height:44px;margin-bottom:16px;padding:0 16px}
+#worldSeed{width:180px;min-height:44px;padding:0 16px}
+#worldForm[hidden]{display:none}
+#worldOn .title{display:flex;align-items:center;gap:10px}
+#worldOn small{padding-left:20px}
+/* the way in: your server, your router, your friends. the line between them is orange where it stops */
+.path{display:grid;grid-template-columns:auto 1fr auto 1fr auto;align-items:start;gap:0 10px;margin:4px 0 18px;padding:18px 16px 14px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.35)}
+.path[hidden]{display:none}
+.node{display:grid;justify-items:center;gap:8px;width:84px;font-size:14px;color:var(--soft);text-align:center}
+.node b{font-weight:400}
+.node svg{box-sizing:border-box;width:52px;height:52px;padding:12px;border-radius:50%;background:rgb(255 255 255/.08);fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.wire{position:relative;height:3px;margin-top:25px;border-radius:2px;background:#30a46c}
+.wire svg{position:absolute;left:50%;top:50%;box-sizing:border-box;width:22px;height:22px;margin:-11px;padding:4px;border-radius:50%;background:#30a46c;fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.wire .no,.path:is(.maybe,.stopped) #pathB .yes,.path.maybe #pathB .no{display:none}
+.path.stopped #pathB .no{display:block}
+.path.maybe #pathB{background:repeating-linear-gradient(90deg,var(--faint) 0 6px,transparent 6px 12px)}
+.path.maybe #pathB svg{border:3px solid var(--faint);background:#1c1c1b}
+.path.stopped #pathB{background:repeating-linear-gradient(90deg,var(--brand) 0 6px,transparent 6px 12px)}
+.path.stopped #pathB svg{padding:4.5px;background:var(--brand);stroke:#111}
+.path.stopped #pathFriends{opacity:.6}
+#pathSays{grid-column:1/-1;margin:14px 0 0;font-size:14px;color:var(--soft);text-align:center}
+#pathSays:empty{display:none}
+#pathSays .words{padding:0}
+@media(max-width:400px){.node{width:72px}.path{gap:0 4px;padding-inline:10px}}
+.stop{margin:0 0 22px;padding:16px;border:1px solid rgb(255 138 42/.5);border-radius:var(--in);background:rgb(255 138 42/.06)}
+.stop[hidden]{display:none}
+.stop small{display:block;margin:2px 0 14px;font-size:14px;color:var(--soft)}
+.stop .btn{width:100%}
+#sendText{margin-bottom:12px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--in);background:rgb(0 0 0/.35);color:var(--ink);line-height:1.5;text-transform:none;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
+#sendCopy{margin-bottom:14px}
+/* always at hand: in the line that says how the server is */
+#joinOpen{display:inline-flex;align-items:center;gap:8px;font-size:inherit}
+#joinOpen[hidden]{display:none}
+@media(max-width:640px){.top .status{grid-column:1;order:1}#joinOpen{order:2;justify-self:end;font-size:14px;margin:-6px 0}.top .status+#joinOpen[hidden]{display:none}}
+/* how many of a list are on */
+.tally{margin-left:-2px;margin-right:auto;font-size:14px;color:var(--dim)}
+.row:has(>.tally){align-items:center}
+.idles .item:not(.maps) .title{color:var(--faint)}
+.idles .switch-box{opacity:.5}
+.item .buttons{align-items:center}
+.item .buttons .switch-box{margin-right:6px}
+.item small.new .words{margin:-6px 0;padding:6px 0;color:var(--ink)}
+/* a small label next to a name, for who helps run the server */
+.label{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgb(255 255 255/.1);font:500 13px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--soft);text-transform:lowercase;vertical-align:2px}
+:is(#people,#listed,#banned,.hello) small .dot{width:8px;height:8px;margin-right:7px;vertical-align:1px}
+#personDo{display:flex;flex-wrap:wrap;gap:10px;margin:-8px 0 24px}
+#personDo[hidden]{display:none}
+#fixes{margin-bottom:32px}
+#fixes .box{border-color:rgb(255 138 42/.5)}
+#fixes .problems{padding:4px var(--pad)}
+#fixes .problems[hidden]{display:none}
+#fixes .problems:not([hidden])>.item:first-child{border-top:0}
+#fixes .problems .item:first-child::before{display:none}
+#fixes .problems .item>.buttons{margin-left:0;gap:8px}
+#fixes h2{outline:0}
+/* a light on each server's name */
+#worldNow{line-height:1.2}
+#tabs .dot{width:8px;height:8px;margin-right:8px;vertical-align:1px}
+.running dd.wait{color:var(--brand)}

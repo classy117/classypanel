@@ -29,11 +29,12 @@ Before something ships:
 | page | what's on it, in this order |
 | --- | --- |
 | **overview** | how it's doing now and over the last 24 hours, who's on, the console and the chat, backups, history |
-| **players** | everyone who has played, inviting friends to play, the whitelist, bans |
-| **game** | the version and mode with the world, mods next to datapacks or maps, and whatever else belongs to the game itself |
+| **players** | everyone who has played, the whitelist, bans |
+| **game** | what has to be solved first, the setup (game version, kind of server, world), mods next to datapacks or maps, and whatever else belongs to the game itself |
 | **settings** | what's changed, the search, the game's sections, backups and restarts, and then the panel's own pages |
 
 - Names in the menu are one word.
+- On every page are the server's name, if it's on, "invite friends", and start or stop. Each server's name at the top has a light, so you see the other one is on without going there.
 - **Something you add or swap** (a version, a mod, a world) is on the game page. **Something you set** (a number, a switch, a choice) is in the
   settings. Something you do to a person is on the players page.
 - What the game's own console already does gets no buttons of its own, unless people need it in a hurry or on a phone: start, stop, restart,
@@ -65,7 +66,7 @@ Before something ships:
 - What few people need is folded in its group. The line that opens it says what's in there.
 - "settings changed" floats above the list in orange, and unfolds. It's a look at the settings, not a section of them.
 - A list you order yourself is dragged by the dots at the start of a line (`take`): the line follows, the others make room, and the arrow keys on the dots do the same. A finger anywhere else scrolls.
-- What belongs to a line unfolds under it, with an arrow. A window is only for a question, or for something that needs all your attention.
+- What belongs to a line unfolds under it, with an arrow. A task gets a window, see below.
 - Something with steps, like a passkey, is a line that says how it is now, with one button. The button opens one window with one step at a time (`openWay`), and it
   ends with a big tick: what just happened, and what's different from now on (`wayDone`). Nobody should have to guess if it worked.
 - "edit as text" is a small link at the bottom, for who's used to the files.
@@ -74,6 +75,21 @@ Before something ships:
 - The box with changed settings is about how the game plays, next to how its makers ship it: a new world of the official Minecraft server, and
   Zomboid's Apocalypse, which is what its server starts with. Never next to the panel's own choices. Who gets in (whitelist, password, ports), what the server is called and what it's linked to are the
   owner's to fill in. They never count as changed, and "reset all" doesn't touch them. The list is `SERVERS_OWN` in `settings.js`.
+
+## windows
+
+- One window for each task: inviting friends, worlds, adding mods, a passkey (`showTask`). Its title is the task, its × is always at the top right, and escape or a press
+  next to it closes it too. Never a window on top of a window, except a question.
+- It starts with what most people need. The rest is folded behind "more options". Something you do somewhere else, like at Steam's workshop, is two or three numbered steps.
+- It ends with a green tick (`taskDone`): what just happened, what's next, and the button for that. When you'd add more than one thing, like mods, a green bar counts them and has "done".
+- Show how something is with a picture if that's quicker than words: your server, your router and your friends, with a tick or a cross in between (`.path`). A picture is drawn in the page itself: a real panel blocks `data:` pictures in the styles, also when the demo shows them.
+- A question (`ask`) says what will happen. Its button says the same in a few words, like "restore backup", and next to it is always "cancel". Never yes and no.
+
+## what waits for a restart
+
+- Changes on the game page wait, and nothing happens to the server until you say so. One bar floats at the bottom of that page: how many, which ones, "discard", and "apply and restart".
+- Each mod, plugin and datapack has a switch, and the title counts them: "5 of 6 enabled". A line stays where it is when you press it, and says below its name what will happen.
+- What stops the changes from going in is at the top, under "solve this first", and the bar's button brings you there.
 
 ## words
 
@@ -85,7 +101,7 @@ Before something ships:
   is what's been played, with its characters, and a map is the land: Knox Country, and what mods add to it.
 - It's "default" and "reset", not "normal" and "revert".
 - What went wrong comes with what to do next.
-- An empty list says "none yet." or "nothing yet."
+- An empty list says what goes there and how to add the first one.
 - If a button needs a paragraph next to it, the button is wrong.
 
 ## colors
@@ -97,8 +113,8 @@ Black, off-white `#efeeea` and tangerine `#ff8a2a`. The variables are at the top
 | off-white, filled | the one thing this page or window wants from you | save, start, make world |
 | glass | everything else you can press | restart, copy, add mods |
 | orange | yours: changed, or waiting for you. Also the end of a row that's close to its limit, with a line that says what helps. Orange glass is a button about that | changed settings, "reset all", a restart that's needed |
-| red | it can't be undone, throws something away, or is broken | delete, discard, a crash |
-| green | it's running, or it worked | the dot next to "online", "saved", the tick of a passkey |
+| red | it can't be undone, throws something or someone out, or is broken | delete, discard, ban, a crash |
+| green | it's running, or it worked | the dot next to "online", "saved", the tick at the end of a task |
 
 At most one filled button in a card, a bar or a window. Color never says something alone: there are always words with it.
 
@@ -107,7 +123,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 - Four sizes of title: the server's name, a section (`h2`), a group in a section (`h3`), a row. Inter Tight for those, Inter for text, JetBrains Mono for
   the console, commands and files.
 - A title sits above its card, with its main button on the same line at the right.
-- A card (`glass`) holds rows. A row has its name, a gray line under it, and one control at the right. More than one thing to do goes in the `···` menu.
+- A card (`glass`) holds rows. A row has its name, a gray line under it, and one control at the right. What people come for is a button they can see, like "restore" on the newest backup. What they rarely need goes in the `···` menu.
 - Cards have round corners of 20 pixels, and buttons and fields are pills. Everything you can press is at least 44 pixels high.
 - What floats (menus, windows, the bars) is real blurred glass. What's part of the page isn't, because that slows phones down.
 - A strip (`roomBar` in `app.js`) is only for a number that's part of a fixed total: disk space. Its parts are off-white and grays, and always have their name and size under it. The parts flow
@@ -132,7 +148,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
   Say a thing once: what's free is on the card, so not in the list as well.
   The console has to stay on the first screen, so a new number has to fit there without pushing it down. Try it with nobody on, a full house,
   long names, the server off and a full disk.
-- "last 24 hours" switches performance, memory and players to that day at once, and "back to now" switches back. The disk has no day, so it doesn't move at all. The number at the left stays the one of now. A day has a small scale at its left (`scaleOf`): the top, the peak
+- The switch "now" and "24 hours" changes performance, memory and players at once. The disk has no day, so it doesn't move at all. The number at the left stays the one of now. A day has a small scale at its left (`scaleOf`): the top, the peak
   at its real height, and 0. Pointing at a graph or moving your finger over it says the value and the time, with a faint line at that height (`levelOf`).
   Performance jumps around, so its line is softened (`soften`), but the peak is always the real one. Players are 24 bars, one for each hour.
   A picture only changes if there's a graph to show. On a new server the switch is dimmer for the first two hours, and pressing it moves nothing and says next

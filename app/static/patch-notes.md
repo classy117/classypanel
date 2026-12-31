@@ -1,5 +1,19 @@
 # Patch notes
 
+## 2.11.0: One thing at a time (2026-12-30)
+- Changed: inviting friends, worlds and saves, and adding mods each have a window of their own. It shows one thing at a time, and ends with a green tick that says what happened and what's next.
+- Changed: "invite friends" is at the top of every page. It shows your server, your router and your friends, and where it stops if they can't get in. The message to send them is ready to copy.
+- Changed: every mod, plugin and datapack has a switch, and the title says how many are enabled. The separate list of disabled mods is gone.
+- Changed: what waits for a restart is in one bar at the bottom of the game page, by name, with "discard" and "apply and restart".
+- Added: if something has to be solved before a restart, it's at the top of the game page, and the bar brings you there.
+- Changed: a new world only asks for a name and a version. Everything else is under "more options".
+- Changed: questions have a button that says what it does, like "restore backup", and "cancel" next to it.
+- Added: a light next to each server's name at the top says if it's on.
+- Improved: "restore" is right on your newest backup, which also says when the next one is made. A player's page has kick, ban and the rest in plain sight.
+- Improved: the overview switches between "now" and "24 hours", and shorter names say the same: "memory", "disk", "setup".
+- Improved: an empty list says what goes there and how to add the first one.
+- Fixed: searching for mods didn't work in the demo on the website.
+
 ## 2.10.0: Settings that make sense (2026-12-30)
 - Changed: every setting of minecraft and zomboid has a short, standard name, often the one the game uses itself.
 - Changed: numbers have their unit in the field, like "20 players". Where a number means something else, like 0 for never, you pick it from a menu, and "custom" is there for a number of your own.

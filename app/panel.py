@@ -1850,20 +1850,23 @@ class Panel:
         return {"id": server["id"], "tab": server["tab"], "game": server.get("players") or server["id"]}
 
     def state(self, ident, cursor, me=None):
-        tabs = [self.in_row(s) for s in self.in_order() if not self.is_hidden(s) and self.may_see(me, s)]
+        seen = [s for s in self.in_order() if not self.is_hidden(s) and self.may_see(me, s)]
+        tabs = [self.in_row(s) for s in seen]
         if not tabs:
             raise Problem("there's no server here for you right now. ask the owner of the panel.", 404)
         server = self.server(ident or tabs[0]["id"])
         result = {"servers": tabs, "id": server["id"], "name": server["name"], "me": me,
                   "installed": bool(server.get("unit")), "now": int(time.time() * 1000), "build": self.build(), "version": self.version, "host": self.name, "can": abilities(server)}
+        # One question for everything. The page asks every two seconds, so this has to stay cheap.
+        found = units(*filter(None, (server.get("unit"), server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."), *(s.get("unit") for s in seen))))
+        for tab, s in zip(tabs, seen):
+            tab["on"] = is_running(found.get(s.get("unit"), {}))
         if not result["installed"]:
             if server.get("build_unit"):
                 result["building"] = self.building(server)
             if (me or {}).get("role") == "owner" and len(self.servers) > 1 and not any(s.get("unit") for s in self.servers.values()):
                 result["choose"] = "again" if self.row else "first"  # nothing here yet, so the page asks which game it should be
             return result
-        # One question for everything. The page asks every two seconds, so this has to stay cheap.
-        found = units(*filter(None, (server["unit"], server.get("backup_unit"), server.get("restore_unit", "").replace("@.", "@*."))))
         info = found.get(server["unit"], {})
         result.update(self.status(server, info, found))
         if version := (result["players"] or {}).pop("version", None):

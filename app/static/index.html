@@ -133,6 +133,7 @@
       <div>
         <h1 id="name"></h1>
         <div class="status" role="status"><span id="dot" class="dot off"></span><span id="status"></span></div>
+        <button id="joinOpen" class="plain words" type="button" aria-haspopup="dialog" hidden></button>
       </div>
       <div class="actions">
         <button id="start" class="btn solid">start</button>
@@ -147,6 +148,7 @@
           <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle id="ring" cx="18" cy="18" r="15" pathLength="100"/><path class="yes" pathLength="1" d="M12 18.5l4 4 8-9"/><path class="no" d="M13 13l10 10M23 13l-10 10"/></svg>
           <span><span id="jobStep" role="status"></span><small id="jobLeft"></small></span>
         </button>
+        <button id="jobForge" class="btn small" type="button" hidden>get forge</button>
         <button id="jobCancel" class="btn small" hidden>cancel</button>
         <button id="jobClose" class="plain round" aria-label="close" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
       </div>
@@ -191,11 +193,11 @@
     <section id="activity" class="activity glass" aria-label="How it's doing">
     <dl class="stats">
       <div id="paceCell" class="trend room-of"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 4.2A9.8 9.8 0 0 0 3.6 19c.4.7 1 1 1.8 1h13.2c.8 0 1.4-.3 1.8-1A9.8 9.8 0 0 0 12 4.2zM17.2 9l-3.1 6.3a2.3 2.3 0 1 1-3.3-2.6z"/></svg>performance</dt><dd id="pace" class="pace"></dd><dd id="paceBar" class="names"></dd><dd id="paceGraph" class="names graph" hidden></dd></div>
-      <div id="memoryCell" class="trend room-of"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zm1.6 4.6v4.8h4.8V9.600z"/><path d="M9 2.200V5M15 2.200V5M9 19v2.800M15 19v2.800M2.200 9H5M2.200 15H5M19 9h2.800M19 15h2.800" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>server memory</dt><dd id="memory"></dd><dd id="memoryBar" class="names"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
+      <div id="memoryCell" class="trend room-of"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zm1.6 4.6v4.8h4.8V9.600z"/><path d="M9 2.200V5M15 2.200V5M9 19v2.800M15 19v2.800M2.200 9H5M2.200 15H5M19 9h2.800M19 15h2.800" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>memory</dt><dd id="memory"></dd><dd id="memoryBar" class="names"></dd><dd id="memoryGraph" class="names graph" hidden></dd></div>
       <div id="playersCell" class="trend room-of here"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.6" r="3.9"/><path d="M1.8 18.6c0-3.5 3.2-5.7 7.2-5.7s7.2 2.2 7.2 5.7c0 .9-.6 1.4-1.5 1.4H3.3c-.9 0-1.5-.5-1.5-1.4z"/><circle cx="17" cy="8.6" r="3"/><path d="M18 18.2h2.8c.9 0 1.5-.5 1.5-1.3 0-2.5-2.3-4.1-5.2-4.1-.6 0-1.1.1-1.6.2 1.6 1.2 2.5 3 2.5 5.2z"/></svg>players</dt><dd><button id="whoMore" class="plain" type="button" aria-controls="names"><span id="players"></span></button></dd><dd id="playersBar" class="names"></dd><dd id="playersGraph" class="names graph" hidden></dd></div>
-      <div class="trend room-of disk"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v2A2.500 2.500 0 0 1 18.500 11h-13A2.500 2.500 0 0 1 3 8.500v-2A2.500 2.500 0 0 1 5.500 4zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM5.500 13h13a2.500 2.500 0 0 1 2.500 2.500v2a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-2A2.500 2.500 0 0 1 5.500 13zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z"/></svg>disk used</dt><dd><button id="splitMore" class="plain" type="button" aria-controls="split"><span id="disk"></span></button></dd><dd id="diskBar" class="names" hidden></dd></div>
+      <div class="trend room-of disk"><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v2A2.500 2.500 0 0 1 18.500 11h-13A2.500 2.500 0 0 1 3 8.500v-2A2.500 2.500 0 0 1 5.500 4zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM5.500 13h13a2.500 2.500 0 0 1 2.500 2.500v2a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-2A2.500 2.500 0 0 1 5.500 13zm11.200 2.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z"/></svg>disk</dt><dd><button id="splitMore" class="plain" type="button" aria-controls="split"><span id="disk"></span></button></dd><dd id="diskBar" class="names" hidden></dd></div>
     </dl>
-    <div id="dayRow" class="day-row" hidden><button id="dayFlip" class="plain words" type="button"><span>last 24 hours</span><span>back to now</span></button><span id="daySays" role="status"></span></div>
+    <div id="dayRow" class="day-row" hidden><span id="daySays" role="status"></span><div id="dayPick" class="switch" role="group" aria-label="Which moment the cards show"><i class="slider" aria-hidden="true" hidden></i><button id="dayNow" type="button" aria-pressed="true">now</button><button id="dayPast" type="button" aria-pressed="false">24 hours</button></div></div>
     <div id="splitFold" class="names-fold"><div id="split" class="roombar" role="group" aria-label="What fills the disk"></div></div>
     <div id="namesFold" class="names-fold"><div id="names" role="group" aria-label="Who's online"></div></div>
     </section>
@@ -220,7 +222,7 @@
           <div class="feed"><div id="log" tabindex="0" role="log" aria-label="Server console"></div><button id="logJump" class="plain round jump" type="button" aria-label="jump to newest" title="jump to newest" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M6.5 13l5.5 5.5 5.5-5.5"/></svg></button></div>
           <form id="commandForm">
             <div id="hints" class="hints" role="listbox" aria-label="Suggestions" hidden></div>
-            <input id="command" role="combobox" aria-autocomplete="list" aria-controls="hints" aria-expanded="false" aria-label="Console command" placeholder="type a command, like list" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="1000">
+            <input id="command" role="combobox" aria-autocomplete="list" aria-controls="hints" aria-expanded="false" aria-label="Console command" placeholder="a command, like list" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="1000">
             <button id="send" class="btn small" type="submit">send</button>
           </form>
         </div>
@@ -239,7 +241,8 @@
       <section id="backups">
         <div class="row"><h2>backups</h2><button id="backup" class="btn small">back up now</button></div>
         <div class="glass box">
-          <p id="copy" hidden></p>
+          <p id="backupNext" hidden></p>
+          <p id="copy" class="bad" hidden></p>
           <p id="backupProblem" class="bad" hidden></p>
           <p id="backupTest" class="bad" hidden>the monthly test of the newest backup failed. make a new one with "back up now". the history says more.</p>
           <div id="backupList"></div>
@@ -270,7 +273,8 @@
     <div id="playersPage" class="page" hidden>
       <section id="person" class="inside" aria-labelledby="personName" hidden>
         <button id="personBack" class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg><span id="personFrom">players</span></button>
-        <div class="hello"><span id="personFace"></span><div><h2 id="personName" tabindex="-1"></h2><small id="personFacts"></small></div><span id="personMore"></span></div>
+        <div class="hello"><span id="personFace"></span><div><h2 id="personName" tabindex="-1"></h2><small id="personFacts"></small></div></div>
+        <div id="personDo" class="actions" role="group" aria-label="What you can do"></div>
         <div class="about">
         <button id="personWhole" class="plain glass" type="button" aria-label="How they look in the game" hidden></button>
         <div>
@@ -290,39 +294,8 @@
       </section>
       <div id="playersHome" class="columns">
         <section class="half">
-          <div class="row"><h2>players</h2><button id="joinOpen" class="btn small" type="button" aria-expanded="false" aria-controls="joinBox" hidden></button></div>
-          <div id="joinBox" class="flap" role="group" aria-labelledby="joinTitle" hidden>
-            <div class="about"><h3 id="joinTitle">invite friends to play</h3><p id="joinNote"></p></div>
-            <div class="list">
-              <div id="farNone" class="item owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn small" type="button"></button></div>
-              <div id="farRow" class="item" hidden><div><div class="title">address for your friends</div><small id="farAddress" class="given"></small><small id="farState" class="owner-only"></small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
-              <div id="joinPortRow" class="item"><div><div class="title">port</div><small id="joinPort" class="given"></small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
-              <div class="item"><div><div class="title">message with all the steps</div><small id="sendWhat"></small></div><button id="sendCopy" class="plain pill" type="button" aria-label="Copy the message with all the steps">copy</button></div>
-              <div class="item"><div><div class="title">address in your own home</div><small id="joinAddress" class="given"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your own home">copy</button></div>
-              <div id="far" class="owner-only">
-                <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>connection from outside<small id="farWhat">looking at your router…</small></span></button>
-                <div id="farRest" class="pad" hidden>
-                  <button id="farAgain" class="btn small" type="button"></button>
-                  <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
-                  <form id="farForm" class="add" hidden>
-                    <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
-                    <button id="farSave" class="btn small" type="submit">save</button>
-                  </form>
-                  <button id="farOff" class="plain words" type="button" hidden>block everyone outside my home again</button>
-                  <p id="farCare" class="small"></p>
-                  <p id="farAsks" class="small"></p>
-                </div>
-              </div>
-            </div>
-            <div id="farGuide" hidden>
-              <div id="guideAt"><span id="guideStep"></span><span id="guideBars" aria-hidden="true"></span></div>
-              <h3 id="guideTitle" tabindex="-1"></h3>
-              <div id="guideBody"></div>
-              <div id="guideDo"></div>
-              <button id="guideLater" class="plain words" type="button">finish this later</button>
-            </div>
-          </div>
-          <div class="glass box"><p id="peopleNote" hidden></p><div id="people"></div>
+          <div class="row"><h2>players</h2><small id="peopleSum" class="tally"></small></div>
+                    <div class="glass box"><p id="peopleNote" hidden></p><div id="people"></div>
             <button id="bannedMore" class="plain fold" aria-expanded="false" aria-controls="banned" hidden></button>
             <div id="banned" hidden></div>
           </div>
@@ -341,7 +314,7 @@
         <section>
           <div class="row"><h2>whitelist</h2></div>
           <div class="glass box">
-            <label class="setting"><span><span>only let these players in</span><small id="listText"></small></span><input id="listToggle" type="checkbox" role="switch" class="switch-box" aria-label="only let these players in" aria-describedby="listText"></label>
+            <label class="setting"><span><span>only these players can join</span><small id="listText"></small></span><input id="listToggle" type="checkbox" role="switch" class="switch-box" aria-label="only these players can join" aria-describedby="listText"></label>
             <form id="allowForm">
               <input id="allowName" aria-label="Player name" placeholder="player name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="50" required>
               <button id="allow" class="btn small" type="submit">add player</button>
@@ -355,99 +328,24 @@
     </div>
 
     <div id="modsPage" class="page" hidden>
+      <section id="fixes" aria-labelledby="fixesTitle" hidden>
+        <div class="row"><h2 id="fixesTitle" tabindex="-1">solve this first</h2></div>
+        <div class="glass box"><div id="problems" class="problems" hidden></div><div id="packProblems" class="problems" hidden></div></div>
+      </section>
       <section class="version">
-        <div class="row"><h2>version</h2></div>
+        <div class="row"><h2>setup</h2></div>
         <div class="glass box">
           <dl class="running">
-            <div><dt>game</dt><dd id="versionText"></dd></div>
-            <div id="modeBox"><dt id="modeWhat">mods and datapacks</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Which ones the game uses"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="packNow" class="names" hidden></dd><dd id="someOff" class="names" hidden><button id="someOffMore" class="plain alert" type="button" aria-expanded="false" aria-controls="someOffBox"></button></dd></div>
-            <div id="someOffBox" class="flap" role="group" aria-labelledby="someOffTitle" hidden>
-              <div class="about"><h3 id="someOffTitle">disabled mods</h3><p>they're installed, but not used. one you enable is back after the next restart.</p></div>
-              <div id="someOffList" class="list"></div>
-            </div>
-            <div id="worldsBox" hidden><dt id="worldsTitle">world</dt><dd><span id="worldNow"></span><button id="worldsOpen" class="btn small pick" type="button" aria-expanded="false" aria-controls="worldsRest">change</button></dd><dd id="worldsNote" class="names" hidden><button id="worldsMore" class="plain alert" type="button" aria-expanded="false" aria-controls="worldsRest"></button></dd></div>
+            <div><dt>game version</dt><dd id="versionText"></dd></div>
+            <div id="modeBox"><dt id="modeWhat">kind of server</dt><dd><span id="versionMode"></span><span id="modePick" class="btn small pick">change<select id="mode" aria-label="Kind of server"></select></span></dd><dd id="modeNote" class="names"></dd><dd id="packNow" class="names" hidden></dd></div>
+            <div id="worldsBox" hidden><dt id="worldsTitle">world</dt><dd><span id="worldNow"></span><button id="worldsOpen" class="btn small pick" type="button" aria-haspopup="dialog">change</button></dd><dd id="worldsNote" class="names" hidden></dd></div>
           </dl>
-          <div id="worldsRest" class="flap" role="group" aria-labelledby="worldsPick" hidden>
-            <div class="about"><h3 id="worldsPick">choose a world</h3><p id="worldsHow"></p>
-              <div id="worldOn"><span class="who"><span id="worldOnDot" class="dot off"></span><span id="worldOnName"></span></span><small id="worldOnNote"></small></div></div>
-            <div class="list">
-            <div id="worlds"></div>
-            <div id="worldStart" class="item"><div><div id="worldStartTitle" class="title"></div><small id="worldAbout"></small></div><div class="buttons"><button id="worldNew" class="btn small" type="button" aria-expanded="false" aria-controls="worldForm">new world</button></div></div>
-            </div>
-            <form id="worldForm" class="flap" aria-labelledby="worldFormTitle" hidden>
-              <div class="about"><h3 id="worldFormTitle">set up your new world</h3><p id="worldFormHow"></p></div>
-              <div class="list fresh">
-                <input id="worldName" aria-label="name of the world" placeholder="name of the world" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40" required>
-                <input id="worldSeed" aria-label="Seed" placeholder="seed (optional)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40">
-                <div id="worldKinds">
-                <label id="worldGameLine" class="setting picks"><span><span>minecraft version</span></span><span class="pop"><select id="worldGame" aria-label="Minecraft version"></select></span></label>
-                <label id="worldKindLine" class="setting picks" hidden><span><span>mods</span><small id="worldKindNote"></small></span><span class="pop"><select id="worldKind" aria-label="Mods"></select></span></label>
-                <label class="setting picks"><span><span>kind of world</span></span><span class="pop"><select id="worldType" aria-label="Kind of world"><option value="minecraft:normal">normal</option><option value="minecraft:flat">flat</option><option value="minecraft:large_biomes">large biomes</option><option value="minecraft:amplified">amplified, with huge mountains</option><option value="">what server.properties says</option></select></span></label>
-                <label class="setting"><span><span>villages and other structures</span></span><input id="worldPlaces" type="checkbox" role="switch" class="switch-box" checked></label>
-                <label class="setting"><span><span>hardcore</span><small>one life, and always on hard.</small></span><input id="worldHard" type="checkbox" role="switch" class="switch-box"></label>
-                <label id="worldPacksLine" class="setting"><span><span>copy the datapacks from your current world</span><small>every world has its own datapacks. if this is off, the new world starts without any.</small></span><input id="worldPacks" type="checkbox" role="switch" class="switch-box" checked></label>
-                </div>
-                <button id="worldMake" class="btn small solid" type="submit">create world</button>
-              </div>
-            </form>
-          </div>
           <p id="versionNext" class="wait" hidden></p>
           <div id="upgradeRow" class="item" hidden><div id="upgradeText"></div><button id="upgrade" class="btn small"></button></div>
           <div id="updateRow" class="item"><div><span id="updateText" class="title" role="status"></span><small><span id="updateNote"></span> <button id="checkAgain" class="plain words" hidden>check again</button></small></div>
             <button id="checkUpdates" class="btn small turns">check for updates</button></div>
           <div id="behind" class="item" hidden><div><span id="behindText" class="title"></span><small>older packs often still work, and the test start checks them. to update them, pick the same packs on <a href="https://vanillatweaks.net/picker/datapacks/" target="_blank" rel="noopener noreferrer">vanilla tweaks</a> and add the zip you get here, as it is.</small></div></div>
           <p id="undoRow" hidden>not happy with the last changes? <button id="undo" class="plain words">undo them</button></p>
-          <div id="pending" class="notice" role="region" aria-label="Waiting changes" hidden>
-            <div id="problems" class="problems" hidden></div>
-            <div id="packProblems" class="problems" hidden></div>
-            <span id="pendingText"></span>
-            <button id="pendingRestart" class="btn fills">back up, test and restart</button>
-            <button id="pendingClear" class="btn danger">cancel</button>
-          </div>
-        </div>
-      </section>
-      <section id="linkBox" hidden>
-        <div class="row"><h2>add from the workshop</h2><button id="linkClose" class="btn small">close</button></div>
-        <div class="glass box">
-          <form id="linkForm">
-            <input id="linkText" aria-label="Steam Workshop link" placeholder="paste a workshop link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="6000" required>
-            <button id="linkLook" class="btn small" type="submit">look it up</button>
-          </form>
-          <p id="linkHelp">find something on the <a href="https://steamcommunity.com/app/108600/workshop/" target="_blank" rel="noopener noreferrer">steam workshop</a>, made for build 42, and copy its link. a collection works too. your players don't have to install anything: steam gives them the same mods when they join.</p>
-          <div id="linkFound" hidden></div>
-          <div id="linkGo" class="notice" hidden><span id="linkSum" role="status"></span> <button id="linkAdd" class="btn fills">add</button></div>
-        </div>
-      </section>
-      <section id="modSetBox" hidden>
-        <div class="row"><h2 id="modSetTitle"></h2><button id="modSetClose" class="btn small">close</button></div>
-        <div class="glass box">
-          <label id="modSetFiles" class="setting picks"><span><span>file</span></span><span class="pop"><select id="modSetPick" aria-label="File"></select></span></label>
-          <div class="pad">
-            <textarea id="modSetText" aria-label="The mod's settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
-            <p id="modSetNote" role="status"></p>
-            <div class="get"><button id="modSetSave" class="btn small solid" type="button">save</button><button id="modSetOld" class="btn small" type="button" hidden>bring back the version before</button></div>
-          </div>
-        </div>
-      </section>
-      <section id="forgeBox" aria-labelledby="forgeTitle" hidden>
-        <div class="row"><h2 id="forgeTitle">get forge</h2><button id="forgeClose" class="btn small">close</button></div>
-        <div class="glass box">
-          <div class="item"><div><span class="title">download it from forge</span><small id="forgePick"></small></div><a id="forgePage" class="btn small" target="_blank" rel="noopener noreferrer">open forge's page</a></div>
-          <div class="item"><div><span class="title">give it to the panel</span><small>pick the file you got, and the rest goes by itself.</small></div><button id="forgeFile" class="btn small turns">choose the file</button></div>
-          <p>the ads on that page pay for forge, so the panel doesn't download it for you.</p>
-        </div>
-      </section>
-      <section id="findBox" hidden>
-        <div class="row"><h2 id="findTitle">add mods</h2><button id="findFile" class="btn small">use a file</button><button id="findClose" class="btn small">close</button></div>
-        <div class="glass box">
-          <form id="findForm">
-            <input id="findText" aria-label="Search Modrinth" placeholder="search modrinth, or paste a link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="200">
-            <button id="findGo" class="btn small" type="submit">search</button>
-          </form>
-          <label id="findEasyLine" class="setting"><span><span>show server-side mods only</span><small>only what friends don't have to install.</small></span><input id="findEasy" type="checkbox" role="switch" class="switch-box"></label>
-          <p id="findSay" role="status"></p>
-          <div id="findList"></div>
-          <button id="findMore" class="plain fold" hidden>show more</button>
         </div>
       </section>
       <section id="packsBox" hidden>
@@ -456,24 +354,24 @@
       </section>
       <div class="columns">
         <section id="workshopBox" class="half" hidden>
-          <div class="row"><h2>mods</h2><button id="addWorkshop" class="btn small turns">add mods</button></div>
-          <div class="glass box"><div id="workshop"></div><div id="workshopRest" hidden></div><button id="workshopMore" class="plain fold" aria-expanded="false" aria-controls="workshopRest" hidden></button></div>
+          <div class="row"><h2>mods</h2><small id="sumWorkshop" class="tally"></small><button id="addWorkshop" class="btn small turns">add mods</button></div>
+          <div class="glass box"><p id="workshopNote" hidden></p><div id="workshop"></div><div id="workshopRest" hidden></div><button id="workshopMore" class="plain fold" aria-expanded="false" aria-controls="workshopRest" hidden></button></div>
         </section>
         <section id="modsBox" class="half">
-          <div class="row"><h2>mods</h2><button id="addMods" class="btn small turns">add mods</button></div>
-          <div class="glass box"><div id="mods"></div><div id="modsRest" hidden></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button></div>
+          <div class="row"><h2>mods</h2><small id="sumMods" class="tally"></small><button id="addMods" class="btn small turns">add mods</button></div>
+          <div class="glass box"><p id="modsNote" hidden></p><div id="mods"></div><div id="modsRest" hidden></div><button id="modsMore" class="plain fold" aria-expanded="false" aria-controls="modsRest" hidden></button></div>
         </section>
         <section id="pluginsBox" class="half" hidden>
-          <div class="row"><h2>plugins</h2><button id="addPlugins" class="btn small turns">add plugins</button></div>
+          <div class="row"><h2>plugins</h2><small id="sumPlugins" class="tally"></small><button id="addPlugins" class="btn small turns">add plugins</button></div>
           <div class="glass box"><div id="plugins"></div><div id="pluginsRest" hidden></div><button id="pluginsMore" class="plain fold" aria-expanded="false" aria-controls="pluginsRest" hidden></button><button id="pluginsFiles" class="plain fold ahead" hidden>paper's own settings</button></div>
         </section>
         <div class="half">
         <section id="mapsBox" hidden>
-          <div class="row"><h2>maps</h2><button id="addMaps" class="btn small turns">add maps</button></div>
+          <div class="row"><h2>maps</h2><small id="sumMaps" class="tally"></small><button id="addMaps" class="btn small turns">add maps</button></div>
           <div class="glass box"><div id="maps"></div></div>
         </section>
         <section id="datapacksBox">
-          <div class="row"><h2>datapacks</h2><button id="addDatapacks" class="btn small turns">add datapacks</button></div>
+          <div class="row"><h2>datapacks</h2><small id="sumDatapacks" class="tally"></small><button id="addDatapacks" class="btn small turns">add datapacks</button></div>
           <div class="glass box"><p id="packNote" role="status" hidden></p><div id="datapacks"></div><div id="datapacksRest" hidden></div><button id="datapacksMore" class="plain fold" aria-expanded="false" aria-controls="datapacksRest" hidden></button></div>
         </section>
         </div>
@@ -489,6 +387,12 @@
         </div>
       </section>
       <input id="picker" type="file" multiple hidden>
+      <div id="pending" class="save-bar" role="region" aria-label="Waiting changes" hidden>
+        <span><b id="pendingTitle" role="status"></b><small id="pendingText"></small></span>
+        <button id="pendingClear" class="btn danger" type="button">discard</button>
+        <button id="pendingFix" class="btn solid" type="button" hidden>show the problem</button>
+        <button id="pendingRestart" class="btn solid" type="button">apply and restart</button>
+      </div>
     </div>
 
     <div id="configPage" class="page" hidden>
@@ -794,6 +698,119 @@
   <form id="sureBox" hidden><label for="sure"></label><input id="sure" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="40"></form>
   <div class="actions"><button id="confirmYes" class="btn solid"></button><button id="confirmLater" class="btn" hidden></button><button id="confirmNo" class="btn">cancel</button></div>
 </dialog>
+<!-- tasks: each opens as one window, over the page it belongs to. see showTask() in app.js -->
+<dialog id="joinBox" class="task" aria-labelledby="joinTitle"><div class="glass sheet">
+  <div class="sheet-top"><h2 id="joinTitle" tabindex="-1">invite friends</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="joinHome">
+  <div id="joinPath" class="path owner-only" hidden>
+    <span class="node" id="pathServer"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.500" width="16" height="6.500" rx="2"/><rect x="4" y="13" width="16" height="6.500" rx="2"/><path d="M8 7.750h.010M8 16.250h.010"/></svg><b>your server</b></span><i id="pathA" class="wire"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="yes" d="M5 12.5l4.500 4.500 10-10"/></svg></i><span class="node" id="pathRouter"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="13" width="17" height="6.500" rx="2"/><path d="M7.500 16.250h.010M8.500 9.500a5 5 0 0 1 7 0M6 6.800a8.500 8.500 0 0 1 12 0M12 13v-1"/></svg><b>your router</b></span><i id="pathB" class="wire"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="yes" d="M5 12.5l4.500 4.500 10-10"/><path class="no" d="M6 6l12 12M18 6L6 18"/></svg></i><span class="node" id="pathFriends"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.200"/><path d="M3 19c0-3.200 2.700-5 6-5s6 1.800 6 5"/><path d="M15.500 5.700a3 3 0 0 1 0 5.600M17.500 14.400c2.100.6 3.500 2.200 3.500 4.600"/></svg><b>your friends</b></span>
+    <p id="pathSays" role="status"></p>
+  </div>
+  <div id="farNone" class="stop owner-only" hidden><div><div id="farTitle" class="title"></div><small id="farWhy"></small></div><button id="farGo" class="btn solid" type="button"></button></div>
+  <h3 id="sendTitle">send them this</h3>
+  <div class="send" id="sendText"></div>
+  <button id="sendCopy" class="btn solid wide" type="button">copy the message</button>
+  <p id="joinNote" class="aside"></p>
+  <div class="box list">
+    <div id="farRow" class="item" hidden><div><div class="title">only the address</div><small id="farAddress" class="given"></small><small id="farState" class="owner-only"></small></div><button id="farCopy" class="plain pill" type="button" aria-label="Copy the address for your friends">copy</button></div>
+    <div id="joinPortRow" class="item"><div><div class="title">port</div><small id="joinPort" class="given"></small></div><button id="joinPortCopy" class="plain pill" type="button" aria-label="Copy the port">copy</button></div>
+    <div id="homeRow" class="item"><div><div class="title">for someone in your own home</div><small id="joinAddress" class="given"></small></div><button id="joinCopy" class="plain pill" type="button" aria-label="Copy the address for people in your own home">copy</button></div>
+    <div id="far" class="owner-only">
+                <button id="farMore" class="folder" type="button" aria-expanded="false" aria-controls="farRest"><span>connection from outside<small id="farWhat">looking at your router…</small></span></button>
+                <div id="farRest" class="pad" hidden>
+                  <button id="farAgain" class="btn small" type="button"></button>
+                  <button id="farOwn" class="plain words" type="button" aria-expanded="false" aria-controls="farForm">use a web address of your own</button>
+                  <form id="farForm" class="add" hidden>
+                    <input id="farName" aria-label="The address friends type" placeholder="play.example.net" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="253">
+                    <button id="farSave" class="btn small" type="submit">save</button>
+                  </form>
+                  <button id="farOff" class="plain words" type="button" hidden>block everyone outside my home again</button>
+                  <p id="farCare" class="small"></p>
+                  <p id="farAsks" class="small"></p>
+                </div>
+              </div>
+  </div>
+  </div>
+  <div id="farGuide" hidden>
+              <div id="guideAt"><span id="guideStep"></span><span id="guideBars" aria-hidden="true"></span></div>
+              <div id="guideTick" class="way-tick" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" pathLength="1"/><path d="M14.5 25l6.5 6.5 13-15" pathLength="1"/></svg></div>
+              <h3 id="guideTitle" tabindex="-1"></h3>
+              <div id="guideBody"></div>
+              <div id="guideDo"></div>
+              <button id="guideLater" class="plain words" type="button">finish this later</button>
+            </div>
+</div></dialog>
+<dialog id="worldsRest" class="task" aria-labelledby="worldsPick"><div class="glass sheet">
+  <div class="sheet-top"><h2 id="worldsPick" tabindex="-1">worlds</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div id="worldList">
+    <p id="worldsHow" class="aside"></p>
+    <div class="box list">
+      <div id="worldOn" class="item"><div><div class="title"><span id="worldOnDot" class="dot off"></span><span id="worldOnName" class="name"></span></div><small id="worldOnNote"></small></div></div>
+      <div id="worlds"></div>
+    </div>
+    <button id="worldNew" class="btn wide" type="button">new world</button>
+  </div>
+  <form id="worldForm" hidden>
+    <p id="worldAbout" class="aside"></p>
+    <label for="worldName" class="over">name</label>
+    <input id="worldName" aria-label="name of the world" placeholder="name of the world" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40" required>
+    <div class="box list">
+      <label id="worldGameLine" class="setting picks"><span><span>minecraft version</span></span><span class="pop"><select id="worldGame" aria-label="Minecraft version"></select></span></label>
+      <label id="worldKindLine" class="setting picks" hidden><span><span>mods</span><small id="worldKindNote"></small></span><span class="pop"><select id="worldKind" aria-label="Mods"></select></span></label>
+      <button id="worldMore" class="plain fold" type="button" aria-expanded="false" aria-controls="worldKinds">more options</button>
+      <div id="worldKinds" hidden>
+      <label class="setting picks"><span><span>seed</span><small>the same seed makes the same land.</small></span><input id="worldSeed" aria-label="Seed" placeholder="any seed" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="40"></label>
+      <label class="setting picks"><span><span>kind of world</span></span><span class="pop"><select id="worldType" aria-label="Kind of world"><option value="minecraft:normal">normal</option><option value="minecraft:flat">flat</option><option value="minecraft:large_biomes">large biomes</option><option value="minecraft:amplified">amplified, with huge mountains</option><option value="">what server.properties says</option></select></span></label>
+      <label class="setting"><span><span>villages and other structures</span></span><input id="worldPlaces" type="checkbox" role="switch" class="switch-box" checked></label>
+      <label class="setting"><span><span>hardcore</span><small>one life, and always on hard.</small></span><input id="worldHard" type="checkbox" role="switch" class="switch-box"></label>
+      <label id="worldPacksLine" class="setting"><span><span>copy the datapacks from your current world</span><small>every world has its own datapacks. if this is off, the new world starts without any.</small></span><input id="worldPacks" type="checkbox" role="switch" class="switch-box" checked></label>
+      </div>
+    </div>
+    <p id="worldFormHow" class="aside"></p>
+    <div class="actions"><button id="worldMake" class="btn solid" type="submit">create world</button><button id="worldBack" class="btn" type="button">back</button></div>
+  </form>
+</div></dialog>
+<dialog id="findBox" class="task" aria-labelledby="findTitle"><div class="glass sheet">
+  <div class="sheet-top"><h2 id="findTitle" tabindex="-1">add mods</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <form id="findForm">
+            <input id="findText" aria-label="Search Modrinth" placeholder="search modrinth, or paste a link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="200">
+            <button id="findGo" class="btn small" type="submit">search</button>
+          </form>
+  <p id="findOr" class="aside"><button id="findFile" class="plain words" type="button">use a file you have</button></p>
+  <div class="box list"><label id="findEasyLine" class="setting"><span><span>show server-side mods only</span><small>only what friends don't have to install.</small></span><input id="findEasy" type="checkbox" role="switch" class="switch-box"></label><p id="findSay" role="status"></p><div id="findList"></div><button id="findMore" class="plain fold" hidden>show more</button></div>
+  <div id="findDone" class="save-bar" hidden><span><b id="findCount" role="status"></b><small id="findWhat"></small></span><button id="findClose" class="btn solid" type="button">done</button></div>
+</div></dialog>
+<dialog id="linkBox" class="task" aria-labelledby="linkTitle"><div class="glass sheet">
+  <div class="sheet-top"><h2 id="linkTitle" tabindex="-1">add from the workshop</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div class="steps" id="linkHelp">
+    <p><b>1</b><span>find what you want on the steam workshop. pick things made for build 42.<a class="btn small" href="https://steamcommunity.com/app/108600/workshop/" target="_blank" rel="noopener noreferrer">open the workshop</a></span></p>
+    <p><b>2</b><span>copy its link, and paste it here. a whole collection works too.</span></p>
+  </div>
+  <form id="linkForm">
+            <input id="linkText" aria-label="Steam Workshop link" placeholder="paste a workshop link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="6000" required>
+            <button id="linkLook" class="btn small" type="submit">look it up</button>
+          </form>
+  <div id="linkFound" class="box list" hidden></div>
+  <div id="linkGo" hidden><p id="linkSum" class="aside" role="status"></p><button id="linkAdd" class="btn solid wide">add</button></div>
+  <p class="aside">your players don't have to install anything. steam gives them the same mods when they join.</p>
+</div></dialog>
+<dialog id="modSetBox" class="task" aria-labelledby="modSetTitle"><div class="glass sheet">
+  <div class="sheet-top"><h2 id="modSetTitle" tabindex="-1"></h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <div class="box list bare"><label id="modSetFiles" class="setting picks"><span><span>file</span></span><span class="pop"><select id="modSetPick" aria-label="File"></select></span></label>
+          <div class="pad">
+            <textarea id="modSetText" aria-label="The mod's settings" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="off"></textarea>
+            <p id="modSetNote" role="status"></p>
+            <div class="get"><button id="modSetSave" class="btn small solid" type="button">save</button><button id="modSetOld" class="btn small" type="button" hidden>bring back the version before</button></div>
+          </div></div>
+</div></dialog>
+<dialog id="forgeBox" class="task" aria-labelledby="forgeTitle"><div class="glass sheet">
+  <div class="sheet-top"><h2 id="forgeTitle" tabindex="-1">get forge</h2><button class="plain round shut" type="button" aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+  <p class="aside">the ads on forge's page pay for forge, so the panel doesn't download it for you. it's two steps.</p>
+  <div class="steps">
+    <p><b>1</b><span><span id="forgePick"></span><a id="forgePage" class="btn small" target="_blank" rel="noopener noreferrer">open forge's page</a></span></p>
+    <p><b>2</b><span>give the file you got to the panel. the rest goes by itself.<button id="forgeFile" class="btn small turns" type="button">choose the file</button></span></p>
+  </div>
+</div></dialog>
 <!-- the steps of a passkey, another password or two-step sign-in. each one ends with the same page, that says it worked -->
 <dialog id="way" class="glass" aria-labelledby="wayTitle">
   <div id="wayTick" class="way-tick" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" pathLength="1"/><path d="M14.5 25l6.5 6.5 13-15" pathLength="1"/></svg></div>

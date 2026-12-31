@@ -966,6 +966,7 @@ class PanelTest(unittest.TestCase):
         self.sign_in()
         self.put("show-minecraft.service", f"Id=minecraft.service\nActiveState=inactive\nMemoryMax={2 ** 50}\n")
         self.put("show-zomboid.service", f"Id=zomboid.service\nActiveState=active\nMemoryMax={2 ** 50}\n")
+        self.assertEqual([one["on"] for one in self.ask("/api/state")[1]["servers"]], [False, True])  # the lights next to their names
         status, answer = self.ask("/api/minecraft/start", {})
         self.assertEqual(status, 409, answer)
         self.assertRegex(answer["error"], r"isn't enough memory for .* right now.* while .* is on")

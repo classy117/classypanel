@@ -7587,7 +7587,7 @@ class HelpersTest(unittest.TestCase):
                  line(f"did all: by owner: gave <{ident}/Alex> the console"))
         told = lambda cookie: [e["text"] for e in self.as_(cookie, "/api/minecraft/events")[1]["events"]]
         self.assertEqual(sorted(told(self.cookie)), ["Alex kicked Some_1", "Sam started the server", "backup made", "you gave Alex the console", "you restarted the server"])
-        self.ask("/api/helpers", {"do": "name", "id": ident, "name": "Lex"})  # the newest name, also in what happened before
+        self.as_(helper, "/api/name", {"name": "Lex"})  # the newest name, also in what happened before
         self.assertEqual(sorted(told(self.cookie))[:2], ["Lex kicked Some_1", "Sam started the server"])
         self.assertIn("you gave Lex the console", told(self.cookie))
         self.assertEqual({"Sam started the server", "backup made", "the owner restarted the server", "you kicked Some_1"}, set(told(helper)))  # nothing about accounts
@@ -7619,7 +7619,7 @@ class HelpersTest(unittest.TestCase):
                 return self.ask("/api/login", {"name": name, "password": password})[0]
             finally:
                 self.cookie = owner
-        self.assertEqual(self.ask("/api/helpers", {"do": "name", "id": ident, "name": "Lexie"})[0], 200)
+        self.assertEqual(self.as_(helper, "/api/name", {"name": "Lexie"})[0], 200)
         self.assertEqual(self.as_(helper, "/api/state?server=minecraft")[1]["me"]["name"], "Lexie")  # still signed in
         self.assertEqual((enters("lexie"), enters("alex"), enters("alex", "a wrong password")), (200, 200, 403))  # the one they know works too
         self.assertEqual(self.as_(helper, "/api/name", {"name": " Lex  2 "}), (200, {"name": "Lex 2"}))
@@ -7636,13 +7636,25 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual((enters("alex"), enters("alex", "another long one"), enters("lexie")), (403, 200, 200))
         for bad, status in (("alex", 409), ("owner", 409), ("", 400), ("<b>", 400)):
             self.assertEqual(self.as_(helper, "/api/name", {"name": bad})[0], status, bad)
-            self.assertEqual(self.ask("/api/helpers", {"do": "name", "id": ident, "name": bad})[0], status, bad)
         self.assertEqual(self.as_(helper, "/api/helpers", {"do": "name", "id": other, "name": "x"})[0], 403)
         self.assertEqual(self.as_(helper, "/api/name", {"name": "x", "id": other})[1], {"name": "x"})  # only ever their own
         self.assertEqual({h["id"]: h["name"] for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}, {ident: "x", other: "Alex"})
         self.assertNotEqual(self.ask("/api/name", {"name": "boss"})[0], 200)  # the owner is the owner
-        self.assertEqual([self.as_(helper, "/api/name", {"name": name})[0] for name in ("y", "z")], [200, 429])  # not all day long, but the owner can
-        self.assertEqual(self.ask("/api/helpers", {"do": "name", "id": ident, "name": "z"})[0], 200)
+        self.assertEqual(self.as_(helper, "/api/name", {"name": "y"})[0], 429)  # not all day long
+
+    def test_a_name_is_theirs_once_they_joined(self):
+        self.sign_in()
+        code, ident = self.invite("Alx")
+        name = lambda new: self.ask("/api/helpers", {"do": "name", "id": ident, "name": new})
+        self.assertEqual((name("owner")[0], name("")[0]), (409, 400))
+        status, answer = name("Alex")  # a typo on the invite
+        self.assertEqual((status, [(h["name"], h["named"]) for h in answer["helpers"]]), (200, [("Alex", False)]))
+        _, helper = self.join(code)
+        self.assertEqual(self.as_(helper, "/api/state?server=minecraft")[1]["me"]["name"], "Alex")
+        self.assertEqual(name("Bob")[0], 403)
+        self.ask("/api/helpers", {"do": "invite", "id": ident})  # a new link doesn't give it back
+        self.assertEqual(name("Bob")[0], 403)
+        self.assertEqual([(h["name"], h["named"]) for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]], [("Alex", True)])
 
     def test_names_and_roles_are_checked(self):
         self.sign_in()
@@ -8547,7 +8559,7 @@ class DoorTest(unittest.TestCase):
     def test_a_link_and_a_passkey(self):
         for number, kind in enumerate(("ec", "ed", "rsa")):
             code, ident = self.link(f"sam{number}")
-            self.assertEqual(self.knock("/api/invite", {"code": code}), (200, {"name": f"sam{number}", "role": "moderator", "host": "homebase", "letters": 8}))
+            self.assertEqual(self.knock("/api/invite", {"code": code}), (200, {"name": f"sam{number}", "role": "moderator", "host": "homebase", "letters": 8, "named": False}))
             self.assertEqual(self.knock("/api/invite", {"code": code})[0], 200)  # looking doesn't use it up
             phone = FakePhone(kind)
             status, answer = self.join_with(phone, code)

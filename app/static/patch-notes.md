@@ -1,5 +1,13 @@
 # Patch notes
 
+## 2.15.0: Room to scroll (2026-12-31)
+- Changed: on a computer, the list of settings and the settings you're working on scroll by themselves. One stays where it is while you scroll the other.
+- Changed: with a mouse, scroll bars are a thin line that's only there while you scroll, everywhere in the panel. While it's there, you can drag it.
+- Changed: "edit as text" is at the end of each section that has a file, on a computer and on a phone. It opens the file at that section, and "back to the normal view" brings you back.
+- Improved: the box with what you changed folds up when you search or pick a section, so it isn't in front of what you're looking for.
+- Changed: once a friend has joined, only they can change their name, in the settings under "sign-in". Until then you can still fix the name on the invite.
+- Fixed: the ⋯ menu of a player closed by itself when someone else joined or left.
+
 ## 2.14.0: Safer, and everyone by name (2026-12-31)
 - Security: people who help run your server see less that's only yours. Passwords, keys and addresses that a game or a mod writes in its log are hidden from them, also in the answers of the full console. If you have helpers, please update.
 - Security: the history shows helpers what happened with the server. Sign-ins, invites, devices and the computers that keep your copies are only for you.

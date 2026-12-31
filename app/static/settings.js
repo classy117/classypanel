@@ -380,6 +380,8 @@ function drawSearch() {
 }
 function seek(text) {
   sought = text.trim();
+  if (sought && !$('glanceRest').hidden) openGlance(false);  // or it's in front of what you're looking for
+  if (sought && apart.matches) $('configMain').scrollTop = 0;
   if ($('setFind').value.trim() !== sought) $('setFind').value = text;
   placeParts();
   drawSearch();
@@ -389,7 +391,7 @@ function seek(text) {
 function drawState() {
   const game = games(), sections = sectionList(), edits = book ? [...new Set([...book.edits.keys(), ...book.wrong])] : [], early = Boolean(book && book.early);
   $('groupServer').closest('section').hidden = !game && $('backupsBox').hidden;
-  $('setBox').hidden = $('setSeek').hidden = $('editRaw').hidden = !game || early;
+  $('setBox').hidden = $('setSeek').hidden = !game || early;
   $('setEarly').hidden = !early;
   if (!game) { $('glanceBox').hidden = true; return; }
   if ($('setList').children.length !== sections.length || $('setList').dataset.game !== game) {
@@ -418,11 +420,12 @@ function drawState() {
   drawPreset();
   drawGlance();
   drawBar(edits.filter((one) => one !== 'the text').length);
+  drawTextLine();
 }
 
 function drawGlance() {
   const n = changedOnes().length, box = $('glanceBox'), open = !$('glanceRest').hidden;
-  box.hidden = !(book || bookAsked) || Boolean(book && book.early) || (Boolean(partShown) && !wide.matches);
+  box.hidden = !(book || bookAsked) || Boolean(book && book.early) || (Boolean(partShown) && !wide.matches) || partShown === 'text';
   $('glance').disabled = !n && !open;
   box.classList.toggle('calm', !n);
   if (!book) {  // its place is there from the start, so the page doesn't jump
@@ -449,7 +452,9 @@ let justSaved = null;  // just saved: { restart }. the bar says so, until you've
 function drawBar(n) {
   const changed = settingsDirty();
   if (changed) justSaved = null;
+  const came = $('saveBar').hidden;
   $('saveBar').hidden = !changed && !justSaved;
+  if (came && !$('saveBar').hidden && apart.matches && $('configMain').contains(document.activeElement)) document.activeElement.closest('.setting')?.scrollIntoView({ block: 'nearest' });  // it takes some of the room, and what you just changed stays in view
   $('saveBar').classList.toggle('kept', Boolean(justSaved));
   $('editDiscard').hidden = $('editSave').hidden = Boolean(justSaved);
   $('editRestart').hidden = $('editLater').hidden = !(justSaved && justSaved.restart);
@@ -499,7 +504,7 @@ function growGlance() {
   if (!fresh.length) return;
   $('changedRows').append(...fresh.map((id) => settingRow(id, 'changed')));
   feel();
-  if (view === 'config') scrollBy(0, $('glanceBox').offsetHeight - tall);
+  if (view === 'config') roller().scrollBy(0, $('glanceBox').offsetHeight - tall);
 }
 
 // ---------- getting them ----------
@@ -707,7 +712,7 @@ function discardSettings() {
 
 // For who's used to it. It's always the same settings: what you change here shows in the controls, and the other way around.
 const TEXTS = { file: 'server.properties', game: 'server', world: 'world' };
-async function openText(which) {
+async function openText(which, arrived) {
   const page = book;
   if (!page) return looks('textNote', 'getting the settings…');
   if (page.early) return;
@@ -716,18 +721,40 @@ async function openText(which) {
   $('textFiles').hidden = Boolean(page.file);
   for (const button of $('textFiles').children) button.setAttribute('aria-pressed', String(button.dataset.file === which));
   $('editText').setAttribute('aria-label', 'the ' + TEXTS[which] + ' settings as text');
-  const note = () => setText('textNote', page.file ? 'this is server.properties. the game rules aren\'t in it, because minecraft keeps those in the world.' : 'lines that start with ' + (which === 'game' ? '#' : '--') + ' are zomboid\'s own notes, and it writes those again by itself.');
+  const note = () => setText('textNote', page.file ? 'this is the whole server.properties file, with the settings of every section. game rules aren\'t in it, because minecraft keeps those inside the world.' : 'this is the whole file, with the settings of other sections too. lines that start with ' + (which === 'game' ? '#' : '--') + ' are zomboid\'s own notes, and it writes those again by itself.');
   if (kept || page.file) note(); else looks('textNote', 'getting the text…');
   if (kept) return;
-  if (page.file) { page.raw = which; keepPlace(wholeFile()); return; }
+  if (page.file) { page.raw = which; keepPlace(wholeFile()); if (arrived) findPlace(); return; }
   try {
     const { text } = await api('/api/' + page.of + '/options', { op: 'text', which });
     if (page !== book) return;
     page.raw = which;
     page.text = text;
     keepPlace(writeText(which, text));
+    if (arrived) findPlace();
   } catch (error) { failed(error); }
   if (page === book) note();
+}
+// At the end of a section is the way to its text, and at the end of the text the way back. A section with only game rules has no text:
+// minecraft keeps those inside the world, and not in a file you can read.
+const inSection = (id) => (book && book.sections[id] || []).flatMap((group) => [...group.top, ...group.rest]).map((one) => book.items.get(one)).filter((item) => showable(item) && item.which !== 'rule');
+function textFor(id) {  // the file with most of its settings
+  const has = {};
+  for (const { which } of inSection(id)) has[which] = (has[which] || 0) + 1;
+  return Object.keys(has).sort((a, b) => has[b] - has[a])[0] || '';
+}
+function drawTextLine() {
+  const on = partShown === 'text';
+  $('editRaw').hidden = on || !book || Boolean(book.early) || !textFor(partShown);
+  $('editBack').hidden = !on;
+}
+// It's the whole file, so it opens at the first setting of the section you came from.
+function findPlace() {
+  const box = $('editText'), lines = box.value.split('\n'), keys = new Set(inSection(fromPart).filter((item) => item.which === book.raw).map((item) => item.key.split('.').pop()));
+  const at = lines.findIndex((line) => keys.has(/^\s*([\w.-]+)\s*=/.exec(line)?.[1])), from = lines.slice(0, Math.max(0, at)).join('\n').length + (at > 0 ? 1 : 0);
+  if (at < 0) return;
+  if (mouse.matches) { box.focus({ preventScroll: true }); box.setSelectionRange(from, from + lines[at].length); }  // on a phone that opens the keyboard
+  box.scrollTop = Math.max(0, at - 1) * (parseFloat(getComputedStyle(box).lineHeight) || 20);
 }
 function typedText() {
   const text = $('editText').value;
@@ -760,6 +787,7 @@ function startSettings() {
     $('confirmNo').textContent = 'keep ' + (many === 1 ? 'it' : 'them');
   };
   $('editRaw').onclick = () => openPart('text');
+  $('editBack').onclick = () => { if (partPushed) leavePart(); else openPart(fromPart); };
   $('editText').oninput = typedText;
   for (const button of $('textFiles').children) button.onclick = () => { if (book.wrong.has('the text')) $('editText').focus(); else openText(button.dataset.file); };  // the problem is right below it
   document.addEventListener('keydown', (event) => { if (event.key === 's' && (event.ctrlKey || event.metaKey) && view === 'config' && settingsDirty()) { event.preventDefault(); saveSettings(); } });

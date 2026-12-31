@@ -69,7 +69,9 @@ Before something ships:
 - What belongs to a line unfolds under it, with an arrow. A task gets a window, see below.
 - Something with steps, like a passkey, is a line that says how it is now, with one button. The button opens one window with one step at a time (`openWay`), and it
   ends with a big tick: what just happened, and what's different from now on (`wayDone`). Nobody should have to guess if it worked.
-- "edit as text" is a small link at the bottom, for who's used to the files.
+- "edit as text" is a small link at the end of each section that has a file, on every size. It opens the whole file at the first setting of that section, and in its place comes the way back. A section with only game rules has none.
+- On a computer the list and the section scroll by themselves (`apart`, `roller()`), on a phone it's one page. What moves or gets another name on one size, does on the other too.
+- With a mouse, scroll bars are the page's own (`.bar`): a thin line on top of what scrolls, there while you scroll, and gone right after unless the mouse is on it. A mouse that only passes by never brings it up. Never give something a bar of its own.
 - Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. After saving it turns green, and offers the restart. A switch that works
   right away, like the whitelist on the players page, doesn't use the bar.
 - The box with changed settings is about how the game plays, next to how its makers ship it: a new world of the official Minecraft server, and

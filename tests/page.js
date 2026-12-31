@@ -65,7 +65,7 @@ class Node extends Target {
   focus() { const old = document.activeElement; if (old === this || this.disabled) return; document.activeElement = this; if (old) old.fire('blur', { bubbles: false }); this.fire('focus', { bubbles: false }); }
   blur() { if (document.activeElement === this) { document.activeElement = document.body; this.fire('blur', { bubbles: false }); } }
   click() { if (!this.disabled) this.fire('click'); }
-  setSelectionRange(a) { this.selectionStart = a; } select() {} scrollIntoView() {} scrollTo() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
+  setSelectionRange(a) { this.selectionStart = a; } select() {} scrollIntoView() {} scrollTo() {} scrollBy() {} setPointerCapture() {} showModal() { this.open = true; } close() { this.open = false; this.fire('close'); }
   requestSubmit() { this.fire('submit'); } getContext() { return this.pen ||= new Proxy({}, PEN); }
 }
 for (const [name, key] of Object.entries({ id: 'id', className: 'class', role: 'role', title: 'title', type: 'type', htmlFor: 'for', src: 'src', href: 'href' })) Object.defineProperty(Node.prototype, name, { get() { return this.attributes[key] || ''; }, set(v) { this.attributes[key] = String(v); } });
@@ -88,6 +88,7 @@ document.createElement = (tag) => new Node(tag);
 document.createElementNS = (_, tag) => new Node(tag);
 document.documentElement = new Node('html');
 document.append(document.documentElement);
+document.scrollingElement = document.documentElement;
 document.getElementById = (id) => document.querySelector('#' + id);
 document.hidden = false;
 let open = document.documentElement;
@@ -462,6 +463,13 @@ async function morePcs($) {
   $('personBack').click(); $('people').querySelector('.item.opens').querySelector('button').click(); await settle(); assert.equal($('personName').textContent, 'CaveDave', 'the face opens the page too');
   $('personBack').click(); assert.deepEqual([$('person').hidden, $('playersHome').hidden], [true, false]);
   openPage('main'); drawHere('minecraft', { names: ['MossyMo'], ids: {} }); $('names').children[0].click(); await settle(); assert.match($('menu').textContent, /opadd to the whitelistkickban/); closeMenu();
+  // Someone joins while the menu of someone else is open: it stays, and the list changes once it's closed.
+  openPage('players'); await settle(); drawPeople({ whitelist: false, players: [person('CaveDave')] });
+  $('people').querySelector('.dots').click(); const opened = menu.from, rows = $('people').children.length; assert.equal($('menu').hidden, false);
+  drawPeople({ whitelist: false, players: [person('AnnaBanana'), person('CaveDave')] });
+  assert.deepEqual([$('menu').hidden, opened.isConnected, $('people').children.length], [false, true, rows], 'the menu stays');
+  closeMenu(true); await settle(); assert.deepEqual([$('menu').hidden, opened.isConnected, $('people').children.length], [true, false, rows + 1], 'and then the list is drawn');
+  openPage('main');
   assert.doesNotMatch(text('style.css'), /(^|\n|,)\.(inside )?back\{display:none/, 'only settings can do without a way back');
   // In the chat, a player's name and face open their page, and a creeper's name doesn't.
   ids.CaveDave = 'a'.repeat(32); drawPeople({ whitelist: false, players: [person('CaveDave', { id: ids.CaveDave })] }); addChat([{ time: 1, chat: { who: 'CaveDave', text: 'hi', kind: 'says' } }, { time: 2, chat: { text: 'CaveDave was blown up by Creeper' } }]);
@@ -763,6 +771,10 @@ async function morePcs($) {
   openPart('basics'); await settle(); { const list = field('whitelist', 'input'); assert.equal(list.checked, true); asked.length = 0; list.checked = false; list.fire('input'); assert.equal($('editWhen').textContent, 'not saved yet. works right away.');
     $('editSave').click(); await new Promise((done) => setTimeout(done, 900)); assert.equal($('editNote').textContent, 'saved'); assert.deepEqual(asked.filter(([end, r]) => end === 'player' || (end === 'files' && r.op === 'write')), [['player', { do: 'whitelist-off' }]]); assert.match(book.file.shown, /white-list=false/);
     assert.deepEqual([$('editRestart').hidden, nowOf('file:white-list')], [true, 'false']); closeKept(); }
+  // The text is at the end of each section that has a file, and in its place comes the way back. Only game rules have no file.
+  openPart('joining'); await settle(); { const line = () => [$('rawLine').hidden, $('editRaw').hidden, $('editBack').hidden]; assert.deepEqual(line(), [false, false, true]);
+    $('editRaw').click(); await settle(); assert.deepEqual([partShown, $('setTitle').textContent, ...line()], ['text', 'joining as text', false, true, false]); $('editBack').click(); if (!wide.matches) showPart('joining');  /* what the browser's own back does */ await settle(); assert.deepEqual([partShown, ...line()], ['joining', false, false, true]);
+    assert.deepEqual(['basics', 'joining', 'loot'].map(textFor), ['file', 'file', '']); openPart('loot'); await settle(); assert.deepEqual(line(), [false, true, true]); openPart('sign'); assert.equal($('rawLine').hidden, true); }
   // An expert's setting only shows once it's not normal.
   { const spare = [...book.items.values()].find((item) => item.spare && item.kind === 'switch'); assert.equal(showable(spare), false); setItem(spare.id, spare.usual === 'true' ? 'false' : 'true'); assert.equal(showable(spare), true); discardSettings(); await settle(); }
   leavePart(); seek('distance'); assert.match($('setFound').textContent, /^\d settings$/); seek('level-name'); assert.equal($('setFound').textContent, 'level-name is under "edit as text".');

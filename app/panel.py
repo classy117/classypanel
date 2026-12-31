@@ -487,6 +487,11 @@ def plain_name(name):
     return re.sub(r"[ ._-]", "", name).lower()
 
 
+def is_theirs(helper):
+    """Whether someone's name is their own by now: they've joined with it, also if they've had a new link since."""
+    return bool(helper.get("named") or helper.get("joined"))
+
+
 def name_of(person):
     """What someone in the journal, as id/name, is called now."""
     ident, _, then = person.partition("/")
@@ -1201,7 +1206,7 @@ class Panel:
         if not helper:
             self.murmur("someone tried an invite link that doesn't work")
             raise Problem("this link doesn't work any more. joined with it before? then sign in here. if not, ask for a new one.", 403)
-        return {"name": helper["name"], "role": helper["role"], "host": self.name, "letters": WITH_CODE if helper["role"] == "moderator" else ALONE}
+        return {"name": helper["name"], "role": helper["role"], "host": self.name, "letters": WITH_CODE if helper["role"] == "moderator" else ALONE, "named": is_theirs(helper)}
 
     def join(self, code, password, app_code="", door=False, name=""):
         """A helper's first visit: the invite code the owner gave them, the password they choose, and their name if they want another one.
@@ -1544,11 +1549,13 @@ class Panel:
         helper["name"] = name
 
     def rename(self, ident, name):
-        """The owner gives someone another name, or they do that themselves."""
+        """Someone who helps gives themselves another name. Until they've joined, the owner can still fix the one on the invite."""
         with self.lock:
             helper = self.helpers.get(ident)
             if not helper:
                 raise Problem("that person isn't there any more", 404)
+            if doer() == OWNER_KEY and is_theirs(helper):
+                raise Problem("they've joined, so only they can change their name", 403)
             name, before = self.fit_name(name, ident), helper["name"]
             if name == before:
                 return name
@@ -1587,7 +1594,7 @@ class Panel:
 
     def helper_list(self):
         now, here = time.time(), self.choices()
-        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"),
+        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "named": is_theirs(h), "how": h.get("how"),
                         "console": h["role"] == "moderator" and h.get("console") is True,
                         "invited": bool(h.get("invite")) and h.get("invite_until", 0) > now, "expired": bool(h.get("invite")) and h.get("invite_until", 0) <= now,
                         "invite_until": int(h.get("invite_until", 0) * 1000) or None}
@@ -1628,6 +1635,7 @@ class Panel:
         if what == "invite":  # a lost password, or a code that ran out: the old password and passkey stop working
             code = invite_code()
             with self.lock:
+                helper["named"] = is_theirs(helper)
                 for old in ("hash", "strong", "passkeys", "joined", "how"):
                     helper.pop(old, None)
                 helper.update(invite=invite_digest(code), invite_until=time.time() + invite_seconds(helper["role"]))

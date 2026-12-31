@@ -867,6 +867,7 @@ function draw(data) {
     button.setAttribute('aria-label', s.tab + (on ? ', online' : ', off'));
   }
   $('server').hidden = !data.installed;
+  placeFoot();
   $('missing').hidden = data.installed;
   setText('name', data.name);
   setText('groupServer', data.name);
@@ -1873,13 +1874,13 @@ $('twoStepForm').onsubmit = async (event) => {
 };
 
 // Another password for the owner. This device stays signed in, all others have to sign in again.
-// What someone who helps is called. They can change it themselves, and so can the owner. The newest one shows everywhere, and the one from before
-// still signs them in, so nobody is locked out: see who_is() in panel.py.
+// What someone who helps is called. Only they can change it once they've joined. Until then the owner can still fix the one on
+// the invite. The newest one shows everywhere, and the one from before still signs them in, because a browser may have kept it: see who_is() in panel.py.
 let naming = null;  // whose name it is, or null for your own
 function changeName(h) {
   naming = h;
   openWay('nameForm', h ? 'change ' + h.name + '\'s name' : 'change your name');
-  setText('nameText', h ? 'they see it too, and can change it again.' : 'everyone in this panel sees it next to what you do. the owner can change it too.');
+  setText('nameText', h ? 'it\'s the name on their invite. once they\'ve joined, only they can change it.' : 'everyone in this panel sees it next to what you do. only you can change it.');
   $('nameNew').value = h ? h.name : last.me.name;
   $('nameNew').select();
 }
@@ -1891,7 +1892,7 @@ $('nameForm').onsubmit = async (event) => {
     const h = naming, name = $('nameNew').value.trim().replace(/\s+/g, ' ');
     try {
       if (h) drawHelpers(await api('/api/helpers', { do: 'name', id: h.id, name })); else await api('/api/name', { name });
-      if (!h || h.joined) wayDone(h ? 'they\'re called ' + name + ' now' : 'you\'re called ' + name + ' now', 'it shows everywhere, also in the history. ' + (h ? 'if they sign in with a password, the name they had still works too.' : 'if you sign in with a password, use this name. the one from before still works too.'));
+      if (!h) wayDone('you\'re called ' + name + ' now', 'it shows everywhere, also in the history. if you sign in with a password, use this name. the one from before still works too.');
       else { $('way').close(); toast('saved'); }
       cursor = shown = '';  // the chat has names in it too
       loadLogs(false);
@@ -2123,7 +2124,8 @@ function friendWay(password) {
   $('friendPasskey').hidden = password;
   $('friendPassword').hidden = !password;
   $('friendWord').required = password;
-  setText('friendNameNote', password ? 'your friend typed this name for you. change it if you like. you sign in with it and your password, and your friend never sees the password.' : 'your friend typed this name for you. change it if you like. it\'s what everyone in this panel sees next to what you do.');
+  const whose = friend && friend.named ? 'this is your name here.' : 'your friend typed this name for you.';
+  setText('friendNameNote', password ? whose + ' change it if you like. you sign in with it and your password, and your friend never sees the password.' : whose + ' change it if you like. it\'s what everyone in this panel sees next to what you do.');
   $('friendError').textContent = '';
   (password ? $('friendWord') : $('friendGo')).focus();
 }
@@ -2252,7 +2254,7 @@ function drawHelpers(data) {
     text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ' with the full console' : '') + (all.length > (h.servers || []).length ? h.servers.length ? ', only for ' + together(all.filter((one) => h.servers.includes(one.id)).map((one) => one.tab)) : ', sees no server' : '') + ', ' + state));
     const more = dots('Options for ' + h.name, () => [
       link('what they can do', 'What ' + h.name + ' can do', () => openRole(h)),
-      link('change name', 'Change the name of ' + h.name, () => changeName(h)),
+      !h.named && link('change name', 'Change the name of ' + h.name, () => changeName(h)),
       all.length && link('choose servers', 'Choose which servers ' + h.name + ' can see', () => { seeing = h.id; drawHelpers(data); moves($('helperList').querySelector('.sees'), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 200); }),
       link(h.joined ? 'new sign-in link' : 'new link', 'A new invite for ' + h.name, () => spin(more, () => invite(h.name, { do: 'invite', id: h.id }, h.joined))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));
@@ -3119,7 +3121,7 @@ window.addEventListener('click', (event) => {  // on the window, so it's before 
 document.addEventListener('touchstart', (event) => {
   cancelAnimationFrame(glide);
   const box = event.touches.length === 1 && event.target.closest && event.target.closest(SWITCHES + ',.tap');
-  swipe = box ? { y: event.touches[0].clientY, x: event.touches[0].clientX, top: scrollY, moved: false, ours: false, marks: [] } : null;
+  swipe = box ? { y: event.touches[0].clientY, x: event.touches[0].clientX, box: roller(), top: roller().scrollTop, moved: false, ours: false, marks: [] } : null;
 }, { passive: true, capture: true });
 document.addEventListener('touchmove', (event) => {
   if (!swipe || event.touches.length !== 1) return;
@@ -3132,7 +3134,7 @@ document.addEventListener('touchmove', (event) => {
   }
   if (!swipe.ours) return;
   event.preventDefault();  // the switch doesn't follow the finger, and gives no haptics
-  scrollTo(0, swipe.top - dy);
+  swipe.box.scrollTop = swipe.top - dy;
   swipe.marks.push([event.timeStamp, y]);
   if (swipe.marks.length > 6) swipe.marks.shift();
 }, { passive: false, capture: true });
@@ -3143,14 +3145,14 @@ document.addEventListener('touchend', (event) => {
   if (across(up.clientY - swipe.y, up.clientX - swipe.x)) swipe.moved = true;
   if (!swipe.moved) { document.documentElement.classList.remove('swiping'); swipe = null; return; }
   document.documentElement.classList.remove('swiping');
-  const marks = swipe.marks, first = marks[0], last = marks[marks.length - 1];
+  const { marks, box } = swipe, first = marks[0], last = marks[marks.length - 1];
   if (swipe.ours && first && last[0] - first[0] > 0 && !calm.matches) {
     let speed = (first[1] - last[1]) / (last[0] - first[0]) * 16.7, before = performance.now();  // pixels a frame
     const step = (now) => {
       speed *= Math.pow(.95, Math.max(0, now - before) / 16.7);
       before = now;
       if (Math.abs(speed) < .4) return;
-      scrollBy(0, speed);
+      box.scrollBy(0, speed);
       glide = requestAnimationFrame(step);
     };
     glide = requestAnimationFrame(step);
@@ -3189,7 +3191,7 @@ function address(name, how, inside) {
 function openPage(name) {
   if (name === view && name === 'config' && part && !wide.matches) return leavePart();  // and out of what's open in it
   if (name === view && name === 'players' && person) return leavePerson();
-  if (name === view) return scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });  // pressing the page you're on goes to its top
+  if (name === view) return roller().scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });  // pressing the page you're on goes to its top
   address(name, 'push');
   showView(name);
 }
@@ -3224,6 +3226,7 @@ if (pageBuild && navigator.serviceWorker) navigator.serviceWorker.addEventListen
 
 // The buttons are always in reach, so you may be far down. Start a new page at its top.
 function toTop(name) {
+  if (roller() !== document.scrollingElement) roller().scrollTop = 0;
   const top = $(name + 'Page').getBoundingClientRect().top + scrollY - (small.matches ? 90 : 160);
   if (scrollY > top) scrollTo(0, Math.max(0, top));
 }
@@ -3238,6 +3241,7 @@ function showView(name) {
     button.setAttribute('aria-pressed', String(button.dataset.view === name));
     $(button.dataset.view + 'Page').hidden = button.dataset.view !== name;
   }
+  placeFoot();
   bar.place();
   hold();
   if (sought) seek('');
@@ -3376,18 +3380,119 @@ const spotOf = (name) => PARTS[name] || name, partAt = (spot) => Object.keys(PAR
 const wide = matchMedia('(min-width: 900px)');  // style.css has the same number
 let part = '', partShown = '', partPushed = false;  // the one you picked, the one you see, and whether the browser's back button leads out of it
 localStorage.removeItem('parts');  // where they were kept before 1.25.10
+// Next to each other, the list and what you picked each scroll by themselves, and the page stays where it is. A low window has no room for that.
+const apart = matchMedia('(min-width: 900px) and (min-height: 540px)');  // the same in style.css
+const roller = () => (view === 'config' && apart.matches ? $('configMain') : document.scrollingElement);  // what the page's own scrolling moves
+// The version and the patch notes are at the end of the page. When the page itself doesn't scroll, that's the end of the list.
+function placeFoot() {
+  const foot = $('notesOpen').parentNode, end = view === 'config' && apart.matches && !$('server').hidden ? $('configHome') : $('panel');
+  if (foot.parentNode !== end) end.append(foot);
+}
+apart.addEventListener('change', placeFoot);
+// Scroll bars that stay out of the way: a thin line on top of what scrolls, there while you scroll it and gone right after. It waits
+// while the mouse is on it, to drag it. Fingers have the phone's own, and a browser that can't put it on top keeps its own bars.
+const mouse = matchMedia('(hover: hover) and (pointer: fine)');
+if ('popover' in document.documentElement) {
+  const page = document.scrollingElement, sizes = (box, across) => (across ? { at: box.scrollLeft, all: box.scrollWidth, see: box.clientWidth } : { at: box.scrollTop, all: box.scrollHeight, see: box.clientHeight });
+  const rolls = (box, across) => { const { all, see } = sizes(box, across), how = getComputedStyle(box)[across ? 'overflowX' : 'overflowY']; return see > 40 && all > see + 1 && (how === 'auto' || how === 'scroll' || (box === page && how !== 'hidden')); };
+  const area = (box) => (box === page ? new DOMRect(0, 0, page.clientWidth, innerHeight) : box.getBoundingClientRect());
+  let moved = { at: 0, on: null };  // what you did last that can scroll. text that comes in scrolls the console too, and that shows nothing
+  const heard = (event) => { if (event.type !== 'keydown' || /^(Arrow|Page|Home|End| )/.test(event.key)) moved = { at: performance.now(), on: event.target }; };
+  for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, heard, { capture: true, passive: true });
+  const bars = [false, true].map((across) => {
+    const bar = make('div', across ? 'bar across' : 'bar');
+    let box = null, timer = 0, held = null, room = 0;
+    bar.popover = 'manual';
+    bar.setAttribute('aria-hidden', 'true');
+    const gone = () => { if (held || !box) return; if (bar.matches(':hover')) return later(300); bar.classList.remove('on'); clearTimeout(timer); timer = setTimeout(() => { bar.remove(); box = null; }, 260); };
+    const later = (wait) => { clearTimeout(timer); timer = setTimeout(gone, wait); };
+    const place = () => {
+      const { at, all, see } = sizes(box, across), edge = area(box), inset = box === page ? 3 : Math.min(12, see / 10), long = (across ? edge.width : edge.height) - 2 * inset, size = Math.max(32, long * see / all);
+      room = long - size;
+      const from = inset + room * Math.max(0, Math.min(1, at / (all - see)));
+      Object.assign(bar.style, across ? { left: edge.left + from + 'px', top: edge.bottom - 14 + 'px', width: size + 'px', height: '14px' } : { left: edge.right - 14 + 'px', top: edge.top + from + 'px', width: '14px', height: size + 'px' });
+    };
+    const show = (one, wait) => {
+      const home = one.closest('dialog') || document.body;  // under an open window nothing can be pressed
+      if (box !== one || bar.parentNode !== home) { bar.classList.remove('on'); home.append(bar); bar.showPopover(); }
+      box = one;
+      place();
+      void bar.offsetWidth;  // so it also fades in the first time
+      bar.classList.add('on');
+      later(wait);
+    };
+    bar.onpointerdown = (event) => {
+      if (event.button || !box) return;
+      event.preventDefault();
+      held = { from: across ? event.clientX : event.clientY, at: sizes(box, across).at };
+      bar.setPointerCapture(event.pointerId);
+      bar.classList.add('held');
+      clearTimeout(timer);
+    };
+    bar.onpointermove = (event) => {
+      if (!held) return;
+      const { all, see } = sizes(box, across), to = held.at + ((across ? event.clientX : event.clientY) - held.from) / Math.max(1, room) * (all - see);
+      if (across) box.scrollLeft = to; else box.scrollTop = to;
+      place();
+    };
+    bar.onpointerup = bar.onpointercancel = () => { held = null; bar.classList.remove('held'); later(500); };
+    bar.addEventListener('wheel', (event) => { if (box) box.scrollBy(across ? { left: event.deltaX || event.deltaY } : { top: event.deltaY }); }, { passive: true });
+    let was = new WeakMap();
+    return { scrolled(one) {
+      const { at } = sizes(one, across), before = was.get(one) ?? 0;
+      was.set(one, at);
+      if (at === before || !rolls(one, across)) return;
+      if (box === one && bar.classList.contains('on')) { place(); if (!held) later(500); return; }
+      if (!held && performance.now() - moved.at < 400 && (one === page || one.contains(moved.on))) show(one, 500);
+    }, near(one) { if (!held && (box !== one || !bar.classList.contains('on')) && rolls(one, across)) show(one, 700); }, away: gone };
+  });
+  document.addEventListener('scroll', (event) => { if (mouse.matches) for (const one of bars) one.scrolled(event.target === document ? page : event.target); }, { capture: true, passive: true });
+  // Without a wheel: a mouse that rests at the edge for a moment gets it too. One that only passes by never does.
+  let rest = 0, spot = null;
+  const passes = () => { clearTimeout(rest); spot = null; };
+  document.addEventListener('pointermove', (event) => {
+    const { clientX: x, clientY: y, target } = event;
+    if (spot && Math.abs(x - spot.x) < 4 && Math.abs(y - spot.y) < 4) return;
+    passes();
+    if (event.buttons || event.pointerType !== 'mouse' || !mouse.matches) return;
+    spot = { x, y };
+    rest = setTimeout(() => {
+      for (let box = target; box && box.nodeType === 1; box = box === page ? null : box.parentElement) {
+        if (box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1) continue;
+        const edge = area(box);
+        if (edge.right - x < 12 && edge.right >= x) bars[0].near(box);
+        if (edge.bottom - y < 8 && edge.bottom >= y && box !== page) bars[1].near(box);
+      }
+    }, 800);
+  }, { passive: true });
+  for (const type of ['wheel', 'pointerdown', 'keydown']) document.addEventListener(type, passes, { capture: true, passive: true });
+  document.documentElement.addEventListener('pointerleave', passes);
+  window.addEventListener('resize', () => { for (const one of bars) one.away(); });
+  const own = () => document.documentElement.classList.toggle('bars', mouse.matches);
+  mouse.addEventListener('change', own);
+  own();
+}
+// Next to the columns there's nothing to scroll, so the wheel moves what you're working in.
+window.addEventListener('wheel', (event) => {
+  if (roller() === document.scrollingElement || event.ctrlKey || event.target.closest('#configHome,#configMain,dialog,.menu,.lay,#problem,textarea,select') || document.scrollingElement.scrollHeight > innerHeight + 1) return;
+  $('configMain').scrollBy({ top: event.deltaY * (event.deltaMode === 1 ? 30 : event.deltaMode === 2 ? $('configMain').clientHeight : 1) });
+}, { passive: true });
 // What's in view: a search goes over what was open, and what was open is back when the search is empty.
 function placeParts() {
   const over = seeking() && wide.matches, section = isSection(partShown);
   $('configHome').hidden = Boolean(partShown) && !wide.matches;
+  const glanceIn = $(wide.matches ? 'configMain' : 'configPage');  // on a phone it's above the list
+  if ($('glanceBox').parentNode !== glanceIn) glanceIn.prepend($('glanceBox'));
   $('setSearch').hidden = !over;
   $('setRest').hidden = over || !section;
   $('setBody').hidden = $('setIntro').hidden = partShown === 'text';
   $('setText').hidden = partShown !== 'text';
   for (const key of Object.keys(PARTS)) $(key + 'Rest').hidden = over || key !== partShown;
-  for (const button of document.querySelectorAll('#configHome .folder')) button.setAttribute('aria-current', String(!over && (button.dataset.part || button.id.replace(/More$/, '')) === partShown));
-  $('rawLine').hidden = partShown === 'text' || (Boolean(partShown) && !wide.matches);
+  for (const button of document.querySelectorAll('#configHome .folder')) button.setAttribute('aria-current', String(!over && (button.dataset.part || button.id.replace(/More$/, '')) === (partShown === 'text' ? fromPart : partShown)));
+  $('rawLine').hidden = over || !section;
+  drawTextLine();
 }
+let fromPart = 'basics';  // where you were before the text
 function showPart(name) {
   const mine = (key) => (isSection(key) ? owner() : key in PARTS && (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(['backups', 'memory', 'pair'].includes(key) && $(key + 'Box').hidden));
   if (name && !mine(name)) name = '';
@@ -3395,13 +3500,16 @@ function showPart(name) {
   part = name;
   partShown = name || (wide.matches && view === 'config' && ['basics', ...Object.keys(PARTS)].find(mine)) || '';
   if (!name) partPushed = false;
+  if (partShown === 'text' && was !== 'text') fromPart = isSection(was) ? was : 'basics';
   if (was !== partShown && sought) seek('');
   placeParts();
   if (games() && owner()) drawState();
   if (was === partShown) return;
   closeMenu();
   toTop('config');
-  if (partShown === 'text') { $('presetBox').hidden = true; setText('setTitle', 'edit as text'); openText(); } else if (isSection(partShown)) drawSection(partShown);
+  if (wide.matches && !$('glanceRest').hidden) openGlance(false);  // or it's in front of what you picked
+  if (apart.matches && view === 'config') document.querySelector('#configHome .folder[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+  if (partShown === 'text') { $('presetBox').hidden = true; setText('setTitle', sectionList().find(({ id }) => id === fromPart).name + ' as text'); openText(textFor(fromPart), true); } else if (isSection(partShown)) drawSection(partShown);
   const back = $(was + 'More') || $('setList').querySelector('[data-part="' + was + '"]') || $('editRaw');
   if (!wide.matches) (partShown ? $(isSection(partShown) ? 'setTitle' : partShown + 'Title') : back).focus({ preventScroll: true });  // next to each other, you stay in the list
   if (partShown === 'pair' && owner()) loadPair();
@@ -4704,7 +4812,19 @@ $('sendCopy').onclick = async () => {
 };
 $('joinPortCopy').onclick = () => copyText('joinPort', $('joinPortCopy'));
 
+let peopleWait = false;  // the list changed while the menu of someone in it was open
+function drawWaiting(from) {
+  if (!peopleWait || !roster || roster.id !== current || !last) return;
+  if (from.classList.contains('busy')) return setTimeout(drawWaiting, 700, from);  // what was picked is still being done, and its wheel is on those dots
+  const back = document.activeElement === from && from.getAttribute('aria-label');
+  drawPeople(roster);
+  const now = back && [...$('people').querySelectorAll('.dots')].find((one) => one.getAttribute('aria-label') === back);
+  if (now) now.focus({ preventScroll: true });
+}
 function drawPeople(data) {
+  // Rows that move or go under an open menu would close it, or leave it next to someone else. So they wait until it's closed.
+  if (menu && $('people').contains(menu.from) && peopleOf === current && last.status === 'online') { roster = { ...data, id: current }; peopleWait = true; return; }
+  peopleWait = false;
   came($('playersHome'));
   roster = { ...data, id: current };
   peopleOf = current;
@@ -5256,6 +5376,7 @@ function closeMenu(back) {
   sheet.hidden = true;
   from.setAttribute('aria-expanded', 'false');
   if (back) from.focus({ preventScroll: true });
+  if (peopleWait) setTimeout(drawWaiting, 0, from);
 }
 sheet.addEventListener('click', (event) => { if (event.target.closest('.choice')) closeMenu(true); }, true);  // before the choice does its work, which may open a question
 sheet.onkeydown = (event) => {
@@ -5267,7 +5388,7 @@ sheet.onkeydown = (event) => {
 };
 document.addEventListener('pointerdown', (event) => { if (menu && !sheet.contains(event.target) && !menu.from.contains(event.target)) closeMenu(); });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && menu) { event.preventDefault(); closeMenu(true); } });  // only the menu, and not the window under it
-document.addEventListener('scroll', (event) => { if (menu && event.target.classList?.contains('sheet')) closeMenu(); }, { capture: true, passive: true });
+document.addEventListener('scroll', (event) => { if (menu && event.target.matches?.('.sheet,#configMain,#configHome')) closeMenu(); }, { capture: true, passive: true });
 window.addEventListener('scroll', () => { if (menu && Math.abs(scrollY - menu.at) > 8) closeMenu(); }, { passive: true });
 window.addEventListener('resize', () => closeMenu());
 

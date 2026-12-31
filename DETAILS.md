@@ -190,7 +190,7 @@ The owner can let other people in: press "invite friends", then "to help run it"
 one-time invite: for a day if it's a moderator, a week if it's a viewer. It's a link that works [from anywhere](#friends-from-anywhere). For someone at your home or on your tailscale, it
 can be a code instead: they press "i have an invite code" on the sign-in page, type it, and pick a name and a password. After that they sign in under "i'm not the owner", with that name.
 
-The name is whatever you call them. They see it when they open the link, and can change it. You can both change it later too, with "change name" behind the ⋯ or on their own sign-in page. The newest name shows everywhere, also in
+The name is whatever you call them. They see it when they open the link, and can change it. From then on it's theirs: they can change it later under "sign-in" in the settings, and the owner can't. Until they've joined, you can still fix it with "change name" behind the ⋯. The newest name shows everywhere, also in
 older lines of the history, which keep track of the person and not of the name. Whoever signs in with a password can use the name from before too, until someone else takes it. They choose a passkey or a password themselves, and you never see it.
 
 - **moderator:** writes in the chat, kicks and bans players and undoes bans, changes the whitelist, and starts and restarts the server, with the usual countdown for

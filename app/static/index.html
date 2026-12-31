@@ -434,6 +434,7 @@
       </section>
       </div>
       </nav>
+      <div id="configMain">
       <section id="setSearch" class="inside owner-only" aria-label="found" hidden></section>
       <section id="setRest" class="inside owner-only" aria-labelledby="setTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
@@ -617,7 +618,8 @@
           </div>
         </div>
       </section>
-      <p id="rawLine" class="raw owner-only"><button id="editRaw" class="plain" type="button" hidden>rather use the text file? <u>edit as text</u></button></p>
+      <p id="rawLine" class="raw owner-only" hidden><button id="editRaw" class="plain" type="button" hidden>rather use the text file? <u>edit as text</u></button><button id="editBack" class="plain" type="button" hidden>done with the text? <u>back to the normal view</u></button></p>
+      </div>
       <div id="saveBar" class="save-bar" hidden>
         <p id="editProblem" class="bad" role="alert" hidden></p>
         <span><b id="editNote" role="status"></b><small id="editWhen"></small></span>
@@ -704,7 +706,7 @@
   <form id="helperForm">
     <div id="helperWho"><label for="helperNew" class="over">their name</label>
     <input id="helperNew" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30" aria-describedby="helperNote">
-    <p id="helperNote" class="aside">a real name or a nickname. they see it when they open your link, and can change it. so can you, and the newest name shows everywhere.</p></div>
+    <p id="helperNote" class="aside">a real name or a nickname. they see it when they open your link, and can change it. from then on it's theirs, and only they can change it.</p></div>
     <div id="rolePick" role="radiogroup" aria-label="What they can do"><label class="role"><input type="radio" name="role" value="viewer"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>viewer</b><small id="viewerLine"></small></span></label><label class="role"><input type="radio" name="role" value="moderator" checked><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>moderator</b><small id="moderatorLine"></small></span></label></div>
     <div id="roleCan" aria-live="polite"></div>
     <div id="consoleBox" class="box list"><label class="setting"><span><span>the full console too</span><small id="consoleNote"></small></span><input id="helperConsole" type="checkbox" role="switch" class="switch-box" aria-describedby="consoleNote"></label></div>

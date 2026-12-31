@@ -1,204 +1,101 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>classypanel, step by step</title>
-<meta name="description" content="Put classypanel on your own Linux computer, build a Minecraft or Project Zomboid server, and open it from your PC and your phone.">
-<!-- The guide: putting classypanel on your own computer, step by step, and what's new. BETA.md says the same for GitHub. -->
-<style>
-@font-face{font-family:"Inter";font-weight:300 600;font-display:swap;src:url(../app/static/inter.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:500 600;font-display:swap;src:url(../app/static/inter-tight.woff2) format("woff2")}
-@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(../app/static/jetbrains-mono.woff2) format("woff2")}
-:root{color-scheme:dark;--ink:#efeeea;--soft:#d9d8d3;--dim:#b9b8b3;--faint:#9f9e98;--brand:#ff8a2a;--head:"Inter Tight",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
-*{box-sizing:border-box}
-html{background:#000}
-body{margin:0;min-height:100vh;color:var(--ink);font:350 17px/1.6 Inter,system-ui,sans-serif;text-transform:lowercase;-webkit-font-smoothing:antialiased;
-  background:radial-gradient(900px 520px at 78% -120px,rgb(255 138 42/.16),transparent 70%),radial-gradient(700px 600px at -10% 40%,rgb(255 255 255/.035),transparent 70%),#000}
-main{width:min(760px,100%);margin:0 auto;padding:56px 24px 96px}
-h1,h2,h3{margin:0;font-family:var(--head);font-weight:600;letter-spacing:-.03em}
-a{color:var(--ink);text-decoration-color:rgb(255 138 42/.6);text-underline-offset:3px}
-a:hover{text-decoration-color:var(--brand)}
-code,pre{font-family:var(--mono);text-transform:none}
-.top{display:flex;align-items:center;gap:14px;margin-bottom:44px}
-.top svg{width:44px;height:36px}
-.top a{color:inherit;text-decoration:none;font:600 22px/1 var(--head);letter-spacing:-.03em}
-.top .tag{margin-left:auto;letter-spacing:0;padding:6px 12px;border:1px solid rgb(255 138 42/.45);border-radius:999px;color:var(--brand);font:400 13px/1 var(--mono)}
-.hero h1{font-size:clamp(40px,7vw,60px);line-height:1.02}
-.hero h1 b{color:var(--brand);font-weight:600}
-.hero p{max-width:600px;margin:18px 0 0;color:var(--soft);font-size:19px}
-nav{display:flex;flex-wrap:wrap;gap:10px;margin:30px 0 56px}
-nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1px solid rgb(255 255 255/.14);border-radius:999px;background:rgb(255 255 255/.06);box-shadow:inset 0 1px 0 rgb(255 255 255/.14);text-decoration:none;color:var(--soft)}
-nav a.solid{background:var(--ink);border-color:var(--ink);color:#000;font-weight:450}
-.glass{border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(255 255 255/.045);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35)}
-section{margin:0 0 72px}
-section>h2{font-size:30px;line-height:1.2;margin-bottom:8px}
-section>p.lead{margin:0 0 26px;color:var(--dim)}
-.need{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-.need div{padding:18px 20px}
-.need b{display:block;margin-bottom:4px;font:600 17px/1.3 var(--head);letter-spacing:-.02em}
-.need span{color:var(--dim);font-size:15px}
-ol.steps{list-style:none;margin:0;padding:0;counter-reset:step}
-ol.steps>li{position:relative;margin:0 0 14px;padding:22px 24px 22px 76px;counter-increment:step}
-ol.steps>li::before{content:counter(step);position:absolute;left:22px;top:21px;display:grid;place-items:center;width:34px;height:34px;border:1px solid rgb(255 138 42/.5);border-radius:50%;color:var(--ink);font:600 14px/1 var(--mono);box-shadow:0 0 0 5px rgb(255 138 42/.06)}
-ol.steps h3{font-size:20px;line-height:1.4;margin-bottom:6px}
-ol.steps p{margin:0 0 12px;color:var(--soft);font-size:16px}
-ol.steps p:last-child{margin-bottom:0}
-ol.steps p.small{color:var(--dim);font-size:14px}
-pre{margin:0 0 12px;padding:14px 16px;border:1px solid rgb(255 255 255/.1);border-radius:14px;background:rgb(0 0 0/.45);box-shadow:inset 0 2px 5px rgb(0 0 0/.4);color:var(--ink);font-size:13.5px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
-pre .c{color:var(--faint)}
-p code,li code{padding:2px 7px;border-radius:7px;background:rgb(255 255 255/.07);font-size:.86em}
-.note{margin:0 0 14px;padding:16px 20px;border:1px solid rgb(255 138 42/.35);border-radius:16px;background:rgb(255 138 42/.06);color:var(--soft);font-size:15px}
-.note b{color:var(--ink);font-weight:500}
-.new{display:grid;gap:12px}
-.new article{padding:22px 24px}
-.new .v{display:inline-block;margin-bottom:8px;color:var(--brand);font:400 13px/1 var(--mono)}
-.new h3{font-size:21px;line-height:1.3;margin-bottom:6px}
-.new p{margin:0;color:var(--soft);font-size:16px}
-ul.plain{margin:0;padding:0 0 0 20px;color:var(--soft)}
-ul.plain li{margin:0 0 8px}
-ul.plain li::marker{color:var(--brand)}
-footer{padding-top:28px;border-top:1px solid rgb(255 255 255/.1);color:var(--faint);font-size:13px;line-height:1.6}
-footer p{margin:0 0 8px}
-footer .legal{text-transform:none}
-@media(max-width:560px){.need{grid-template-columns:1fr}main{padding:36px 18px 72px}ol.steps>li{padding:20px 18px 20px 64px}ol.steps>li::before{left:16px}}
-</style>
+<title>set up your server: classypanel</title>
+<meta name="description" content="Set up a Minecraft or Project Zomboid server on your own computer, one step at a time. You don't need to know Linux.">
+<!-- The guide, one step at a time. BETA.md on GitHub points here. -->
+<link rel="icon" href="../app/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="mark" viewBox="10.7704 14.4715 42.4696 35.0585"><path d="M39.09 18.19A17.53 17.53 0 1 0 28.30 49.53L28.30 49.53A4.99 4.99 0 0 0 28.30 39.55L28.30 39.55A7.55 7.55 0 1 1 32.95 26.05L32.95 26.05A4.99 4.99 0 0 0 39.09 18.19Z" fill="#efeeea"/><rect x="36.79" y="39.55" width="16.45" height="9.98" rx="4.99" fill="#ff8a2a"/></symbol></svg>
+<div class="all">
+<header>
+  <a class="logo" href="../"><svg aria-hidden="true"><use href="#mark"/></svg>classypanel</a>
+  <nav><a href="../guide/">guide</a><a href="../demo/">demo</a><a href="../#app">windows app</a></nav>
+</header>
 <main>
-  <div class="top">
-    <svg viewBox="10.7704 14.4715 42.4696 35.0585" aria-hidden="true"><path d="M39.09 18.19A17.53 17.53 0 1 0 28.30 49.53L28.30 49.53A4.99 4.99 0 0 0 28.30 39.55L28.30 39.55A7.55 7.55 0 1 1 32.95 26.05L32.95 26.05A4.99 4.99 0 0 0 39.09 18.19Z" fill="#efeeea"/><rect x="36.79" y="39.55" width="16.45" height="9.98" rx="4.99" fill="#ff8a2a"/></svg>
-    <a href="../">classypanel</a>
-    <span class="tag">beta</span>
+  <div class="title">
+    <h1>set up your server</h1>
+    <p>about twenty minutes, once that computer has ubuntu. every line to type is here.</p>
   </div>
-
-  <div class="hero">
-    <h1>your server,<br>from your <b>pc</b><br>and your <b>phone</b>.</h1>
-    <p>set up a minecraft or project zomboid server on your own computer, step by step. you don't need to know linux: every line to type is here. it takes about twenty minutes, plus an hour or so if that computer doesn't have linux yet.</p>
+  <div class="bar" role="status"><p></p><div aria-hidden="true"></div></div>
+  <div class="guide">
+    <nav class="list" aria-label="steps"><a href="#need"><i>1</i>get a computer</a><a href="#terminal"><i>2</i>open a terminal</a><a href="#install"><i>3</i>install classypanel</a><a href="#open"><i>4</i>open the panel</a><a href="#build"><i>5</i>build your server</a><a href="#friends"><i>6</i>let friends play</a><a href="#done" class="help">more you can do</a><a href="#help" class="help" style="margin-top:0">something went wrong</a></nav>
+    <div class="steps">
+    <section class="card step" id="need">
+      <h2 tabindex="-1">get a computer ready</h2><p>the game runs on a computer that stays on. we'll call it <b>the server</b>. an old pc or laptop is fine, but not the pc you use every day.</p>
+      <ul class="facts">
+        <li><b>4 gb memory</b>8 gb is better for mods or more than a few players.</li>
+        <li><b>10 gb free</b>15 gb for zomboid, which also needs an intel or amd computer.</li>
+        <li><b>ubuntu</b>24.04 or newer. it's free, and takes the place of windows.</li>
+      </ul>
+      <div class="more"><details><summary>it doesn't have ubuntu yet</summary><div><p>this takes about an hour, and <b>erases everything on that computer</b>. save your files first.</p><ol class="todo" style="margin-top:14px"><li>follow <a href="https://ubuntu.com/tutorials/install-ubuntu-server">ubuntu's own guide</a>. you put ubuntu on a usb stick with your normal pc, and start the other computer from it.</li><li>on the way, tick <b>install openssh server</b>. the next step needs it.</li><li>write down the name and password you choose.</li></ol></div></details><details><summary>does debian work?</summary><div><p>debian 12 or newer should, but nobody has tried it yet. <a href="https://github.com/classy117/classypanel/issues/new/choose">tell me</a> if you do.</p></div></details></div>
+      <div class="ends"><a class="btn solid" href="#terminal">next</a></div>
+    </section>
+    <section class="card step" id="terminal">
+      <h2 tabindex="-1">open a terminal</h2><p>a terminal is a window where you type a line and press enter. you use it from your own pc, so you can paste.</p><ol class="todo"><li><p><b>on the server,</b> sign in and type this. it shows the server's address, like <code>192.168.1.20</code>.</p><div class="type"><pre>hostname -I</pre></div></li><li><p><b>on your own pc,</b> open the start menu, type "terminal" and open it.</p></li><li><p>type this there, with your name on the server and its address.</p><div class="type"><pre>ssh you@192.168.1.20</pre></div></li><li><p>type <b>yes</b> if it asks whether you trust it, then your password. nothing shows while you type it. that's normal.</p></li></ol>
+      <div class="more"><details><summary>i have a mac, linux or windows 10</summary><div><p>a mac and linux have an app called terminal too. on windows 10, open "powershell".</p></div></details><details><summary>it can't connect</summary><div><p>check that the server is on, on the same network, and that you typed its address right. still nothing? then ssh isn't on it yet. type this on the server itself:</p><div class="type"><pre>sudo apt install -y openssh-server</pre><button class="btn copy" type="button">copy</button></div></div></details></div>
+      <div class="ends"><a class="btn" href="#need">back</a><a class="btn solid" href="#install">next</a></div>
+    </section>
+    <section class="card step" id="install">
+      <h2 tabindex="-1">install classypanel</h2><p>nothing that already runs on that computer stops.</p><ol class="todo"><li><p>paste this line in the terminal and press enter. it asks for your password.</p><div class="type"><pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre><button class="btn copy" type="button">copy</button></div></li><li><p>it asks if you want <b>tailscale</b>. press enter for yes, open the link it shows, and make an account.</p><p class="quiet">tailscale is free for personal use. it lets your own devices open the panel from anywhere, and keeps strangers out.</p></li></ol><p class="after">it ends with <b>an address</b> and <b>a one-time code</b>. leave that window open for the next step.</p>
+      <div class="more"><details><summary>it says "curl: command not found"</summary><div><p>type this first, then paste the line again.</p><div class="type"><pre>sudo apt install -y curl</pre><button class="btn copy" type="button">copy</button></div></div></details><details><summary>what does that line do?</summary><div><p>it runs <a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">this short script</a>. that gets the newest release, checks that it's signed and that no file was changed, and installs it. to read everything first, do it by hand:</p><div class="type"><pre>sudo apt update &amp;&amp; sudo apt install -y git
+git clone https://github.com/classy117/classypanel.git ~/classypanel
+bash ~/classypanel/site/get.sh</pre><button class="btn copy" type="button">copy</button></div></div></details></div>
+      <div class="ends"><a class="btn" href="#terminal">back</a><a class="btn solid" href="#open">next</a></div>
+    </section>
+    <section class="card step" id="open">
+      <h2 tabindex="-1">open the panel</h2><p>from your own pc, in your browser.</p><ol class="todo"><li><p>put <a href="https://tailscale.com/download">tailscale</a> on your own pc too, and sign in with <b>the same account</b>.</p></li><li><p>go to the address from the last step. it looks like <code>https://your-server.tail1234.ts.net</code>.</p></li><li><p>type the one-time code, and choose a password of ten letters or more.</p></li></ol>
+      <div class="more"><details><summary>the page doesn't open</summary><div><p>check that tailscale is on, on your own pc, and signed in with the same account as the server.</p></div></details><details><summary>i said no to tailscale</summary><div><p>type the <code>ssh -L</code> line it printed in a terminal on your own pc, and leave that window open. then go to <code>http://localhost:8090</code>.</p><p>to set tailscale up after all, type this on the server:</p><div class="type"><pre>sudo bash ~/classypanel/deploy/tailscale.sh</pre><button class="btn copy" type="button">copy</button></div></div></details></div>
+      <div class="ends"><a class="btn" href="#install">back</a><a class="btn solid" href="#build">next</a></div>
+    </section>
+    <section class="card step" id="build">
+      <h2 tabindex="-1">build your server</h2><p>the panel gets the game and sets it up for you.</p><ol class="todo"><li><p>pick <b>minecraft</b> or <b>zomboid</b> at the top.</p></li><li><p>not sure about a question? leave it the way it is.</p></li><li><p>say yes to the game's terms, and press <b>build it</b>.</p></li></ol><p class="after">it shows how far it is. minecraft takes a few minutes and starts by itself. zomboid is a 7 gb download: when it's done, press <b>start</b>, and give it a few minutes to make the world.</p>
+      <div class="more"><details><summary>which kind of minecraft server?</summary><div><p><b>fabric</b> or <b>neoforge</b> for mods, <b>paper</b> for plugins, <b>vanilla</b> for the plain game. fabric is a good choice if you don't know yet.</p></div></details><details><summary>i already have a minecraft server</summary><div><p>stop it, then type this on the server, with the folder it's in. the panel runs a copy, and your folder stays as it was.</p><div class="type"><pre>sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server</pre><button class="btn copy" type="button">copy</button></div><p style="margin-top:10px">vanilla, fabric, neoforge, paper, spigot and purpur work. forge and quilt don't yet, and it says so before it changes anything.</p></div></details></div>
+      <div class="ends"><a class="btn" href="#open">back</a><a class="btn solid" href="#friends">next</a></div>
+    </section>
+    <section class="card step" id="friends">
+      <h2 tabindex="-1">let your friends play</h2><p>a new server lets nobody in until you say who. not even you.</p><ol class="todo"><li><p>open the <b>players</b> page, and add your own name in the game to the whitelist. then your friends' names.</p></li><li><p>press <b>invite friends</b>, then <b>check now</b>. it tries your server from outside. for zomboid, you ask a friend to try.</p></li><li><p>most home routers block friends at first. if yours does, the panel takes you through it, one step at a time.</p></li></ol><p class="after">at the end you get a message to send, with the address to type in the game. this only opens the game. nobody gets into your computer or the panel.</p>
+      <div class="more"><details><summary>my friend lives in the same house</summary><div><p>they type the smaller address under it, which only works at home.</p></div></details><details><summary>i'd rather set up my router myself</summary><div><p>forward these to your server's address from step 2:</p><p>minecraft: port <code>25565</code>, tcp.<br>zomboid: ports <code>16261</code> and <code>16262</code>, udp.</p></div></details></div>
+      <div class="ends"><a class="btn" href="#build">back</a><a class="btn solid" href="#done">done</a></div>
+    </section>
+    <section class="card step" id="done">
+      <svg class="tick" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><path d="M14.5 25l6.5 6.5 13-15"/></svg>
+      <h2 tabindex="-1">your server is yours to run</h2><p>that's everything you need. these are for later, if you like.</p>
+      <div class="more">
+        <details id="phone"><summary>open it on your phone</summary><div><ol class="todo"><li>put the tailscale app on your phone, with the same account.</li><li>in the panel on your pc, open settings, then <b>devices</b>, and press <b>show a code</b>.</li><li>scan it with the phone&#39;s camera. it opens signed in.</li><li>to keep it as an app, open the browser&#39;s menu (<b>share</b> on an iphone) and choose <b>add to home screen</b>.</li></ol></div></details>
+        <details id="windows"><summary>get the windows app</summary><div><ol class="todo"><li><a href="../#app">download it</a> and open the file. if windows warns you, press <b>more info</b>, then <b>run anyway</b>.</li><li>in the panel, open settings, then <b>devices</b>. press <b>show a code</b>, then <b>copy link</b>.</li><li>paste that link in the app. it opens signed in.</li></ol></div></details>
+        <details id="help-run"><summary>let someone help you run it</summary><div><p>in settings, open <b>panel access</b> and invite them. the first time, it asks if it may open an address on the internet for them. say yes, and you get a link to send.</p><p>a <b>viewer</b> only looks. a <b>moderator</b> can chat, look after players, and start or restart the server. the console is a switch of its own: it lets them type any command, so keep it for people you fully trust.</p><p>send them <a href="../friend/">this page</a> if they wonder what to do.</p></div></details>
+        <details id="backups"><summary>keep copies of your backups</summary><div><p>backups are made by themselves. in settings, open <b>backups</b> to choose when, and to keep copies on another windows, mac or linux computer.</p></div></details>
+      </div>
+      <p class="after">was something confusing or broken? <a href="https://github.com/classy117/classypanel/issues/new/choose">tell me</a>. i'm looking for the first 5 people to try this, and small things count too.</p>
+      <div class="ends"><a class="btn" href="#friends">back</a></div>
+    </section>
+    <section class="card step" id="help">
+      <h2 tabindex="-1">something went wrong</h2><p>if the panel breaks, your game keeps running. these are typed on the server, <a href="#terminal">in a terminal</a>.</p>
+      <div class="more">
+        <details><summary>repair or update the panel</summary><div><p>always safe, and it keeps your settings.</p><div class="type"><pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre><button class="btn copy" type="button">copy</button></div></div></details>
+        <details><summary>i forgot my password</summary><div><p>this asks for a new one.</p><div class="type"><pre>sudo python3 /opt/classypanel/panel.py set-password</pre><button class="btn copy" type="button">copy</button></div></div></details>
+        <details><summary>see what the panel says is wrong</summary><div><div class="type"><pre>journalctl -u classypanel -n 50</pre><button class="btn copy" type="button">copy</button></div></div></details>
+        <details><summary>take classypanel out</summary><div><p>your games, their worlds and their backups stay.</p><div class="type"><pre>sudo bash ~/classypanel/uninstall.sh</pre><button class="btn copy" type="button">copy</button></div></div></details>
+      </div>
+      <p class="after"><b>still stuck?</b> <a href="https://github.com/classy117/classypanel/issues/new/choose">report it</a>: what you did, what it said, and a screenshot if you can. leave out passwords, codes and your panel's address.</p>
+    </section>
+    <p class="whole"><button id="whole" type="button" hidden>show all steps on one page</button></p>
+    </div>
   </div>
-  <nav><a class="solid" href="#install">start installing</a><a href="../">get the windows app</a><a href="#new">what's new</a><a href="#help">if something goes wrong</a></nav>
-  <div class="note" style="margin:-28px 0 56px"><b>invited to help with a friend's server?</b> then you don't need any of this. <a href="../#invited">your three steps are here</a>.</div>
-
-  <section id="need">
-    <h2>what you need</h2>
-    <p class="lead">two computers: one that runs the game and stays on, and the pc or phone you already use, to open the panel from.</p>
-    <div class="need">
-      <div class="glass"><b>a computer that stays on</b><span>an old pc, a laptop or a mini pc is fine. we'll call it the server. it doesn't need a screen once it's set up.</span></div>
-      <div class="glass"><b>4 gb of memory</b><span>8 gb or more is better, for mods or more than a few players.</span></div>
-      <div class="glass"><b>10 gb free</b><span>for the server, its world and twelve backups. project zomboid needs 15 gb, and an intel or amd computer.</span></div>
-      <div class="glass"><b>ubuntu or debian on it</b><span>free kinds of linux, instead of windows. it's tested on ubuntu 24.04. debian should work, but nobody has tried it yet.</span></div>
-    </div>
-    <div class="note" style="margin-top:20px"><b>no ubuntu on it yet?</b> follow <a href="https://ubuntu.com/tutorials/install-ubuntu-server">ubuntu's own guide</a> first. you put it on a usb stick with your normal pc, and start the other computer from that. it <b>erases everything on that computer</b>, so save your files. on the way, tick "install openssh server", and write down the name and password you choose.</div>
-  </section>
-
-  <section id="install">
-    <h2>install it</h2>
-    <p class="lead">one step at a time. you can stop after any of them and go on later.</p>
-    <ol class="steps">
-      <li class="glass">
-        <h3>open a terminal on the server</h3>
-        <p>a terminal is a window where you type a line and press enter. ubuntu server shows one by itself once you sign in with the name and password you chose.</p>
-        <p>it's easier from the pc you normally use, because there you can paste. look up the server's address first, by typing this on the server. it's the first number, like 192.168.1.20:</p>
-<pre>hostname -I</pre>
-        <p>then on your own pc, open the start menu, type "terminal" and open it (on windows 10 it's "powershell", and a mac has terminal too). type this, with your name on the server and its address:</p>
-<pre>ssh you@192.168.1.20</pre>
-        <p class="small">the first time it asks if you trust it: type yes. then type your password. nothing shows while you type it, and that's normal.</p>
-      </li>
-      <li class="glass">
-        <h3>install classypanel</h3>
-        <p>paste this line in that terminal and press enter. nothing that's already running on that computer stops.</p>
-<pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre>
-        <p>it asks for your password, and then if you want <b>tailscale</b>. press enter for yes. tailscale is a free app that connects your own devices to each other, so you can open the panel from anywhere and strangers can't. open the link it shows and make an account.</p>
-        <p>at the end it prints two things you need next: <b>the panel's address</b> and <b>a one-time code</b>. leave the window open.</p>
-        <p class="small">"curl not found"? type <code>sudo apt install -y curl</code> first. here's <a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">what the line does</a>, and <a href="https://github.com/classy117/classypanel#1-put-the-panel-on-your-server">how to do it by hand</a>.</p>
-      </li>
-      <li class="glass">
-        <h3>open the panel</h3>
-        <p>put <a href="https://tailscale.com/download">tailscale</a> on your own pc too, and sign in with <b>the same account</b>. then open your browser and go to the address it printed. it looks like this:</p>
-<pre>https://your-server.tail1234.ts.net</pre>
-        <p>type the one-time code, and choose your password: ten letters or more.</p>
-        <p class="small">the page doesn't open? check that tailscale is on, on your pc, with the same account. said no to tailscale? type the <code>ssh -L</code> line it printed on your own pc, leave that window open, and go to http://localhost:8090.</p>
-      </li>
-      <li class="glass">
-        <h3>build your server</h3>
-        <p>pick <b>minecraft</b> or <b>zomboid</b> at the top. not sure about a question? leave it the way it is. say yes to the game's terms, and press <b>build it</b>. it takes a few minutes and shows how far it is.</p>
-        <p><b>minecraft</b> starts by itself when it's done. fabric is for mods, paper is for plugins, and vanilla is the plain game.</p>
-        <p><b>project zomboid</b> is about 7 gb to download, and you don't need a steam account for it. when it's done, press start. the first start makes the world, so give it a few minutes.</p>
-        <p class="small"><b>already have a minecraft server?</b> stop it, then type this on the server, with the folder it's in. the panel runs a copy, and your folder stays exactly as it was. forge, neoforge and quilt servers aren't supported yet, and it says so before it changes anything.</p>
-<pre>sudo bash ~/classypanel/deploy/minecraft/new-minecraft.sh --adopt /path/to/your/server</pre>
-      </li>
-      <li class="glass" id="friends">
-        <h3>let your friends play</h3>
-        <p><b>first, say who may join.</b> a new server only lets in the players on its whitelist, and that list starts empty, so not even you get in. open the <b>players</b> page and add your own name in the game, then your friends' names.</p>
-        <p><b>then get past your router.</b> friends play from their own homes, and most home routers block everyone outside until you change that. at the top of the panel, "invite friends" says if yours does, and helps you fix it:</p>
-        <ul class="plain">
-          <li><b>press "check now".</b> it tries your server from outside. if friends can already get in, you're done.</li>
-          <li><b>if they can't, the panel takes you through it,</b> one step at a time. some routers let the panel do it, and then it's one press. for others you do it by hand: open your router's page, find "port forwarding", and copy the numbers the panel shows you.</li>
-          <li><b>then it checks again.</b> it says "done. your friends can play", with a message to send them, or what to try next if it doesn't work yet. for zomboid, you ask a friend to join, and press whether they got in.</li>
-        </ul>
-        <p>this only opens your game. nobody gets into your computer or the panel. someone in the same house as the server types the smaller address under it.</p>
-        <p class="small">want to do it without the steps? in your router, forward these to your server's address from the first step. for minecraft: port <code>25565</code>, tcp. for zomboid: ports <code>16261</code> and <code>16262</code>, udp.</p>
-      </li>
-      <li class="glass">
-        <h3>put the app on your windows pc</h3>
-        <p>the app is optional, because any browser can open the panel. it gives your panels a window of their own, and tells you when something is wrong.</p>
-        <p><a href="../">download it</a> and open the file. windows warns about it, because the app is new and isn't signed: press "more info", then "run anyway".</p>
-        <p>in the panel, open settings, then <b>devices</b>. press <b>show a code</b>, then <b>copy link</b>. paste that link into the app, and it opens signed in.</p>
-        <p class="small">some pcs have "smart app control" on, which blocks the app completely. use your browser there. in the app, settings, then notifications, has the switches, and a test to see what one looks like.</p>
-      </li>
-      <li class="glass">
-        <h3>put it on your phone</h3>
-        <p>put the tailscale app on your phone and sign in with the same account. in the panel, open settings, then <b>devices</b>, and press <b>show a code</b>. scan it with the phone's camera, and it opens signed in.</p>
-        <p class="small">to keep it as an app on an iphone, with notifications: share, then add to home screen. skipped tailscale before? <code>sudo bash ~/classypanel/deploy/tailscale.sh</code> on the server sets it up.</p>
-      </li>
-      <li class="glass">
-        <h3>make it yours</h3>
-        <p>all in settings:</p>
-        <ul class="plain">
-          <li><b>backups and restarts:</b> when backups are made, copies on another windows, mac or linux computer, and restarts when nobody is online.</li>
-          <li><b>panel access:</b> someone to help you run the server, with an account of their own. a viewer only looks. a moderator can chat, look after players, and start or restart the server. neither gets into your computer. the console is a switch of its own: it lets a moderator type any command in the game and stop the server, so keep that for people you fully trust. the first time, it asks if it may open an address on the internet for them. say yes, and you get a link they only have to open. that part is new, so please report it if it gives trouble.</li>
-          <li><b>notifications:</b> when the server is down or a backup fails.</li>
-          <li><b>sign-in:</b> another password, passkeys to sign in with your face or fingerprint, and two-step sign-in with any authenticator app.</li>
-          <li><b>updates:</b> says when a new classypanel is out. every release is signed and checked file by file before it goes in, and your games keep running.</li>
-        </ul>
-      </li>
-    </ol>
-  </section>
-
-  <section id="new">
-    <h2>what's new</h2>
-    <p class="lead">the newest things worth knowing. all of it is in the <a href="https://github.com/classy117/classypanel/blob/main/app/static/patch-notes.md">patch notes</a>.</p>
-    <div class="new">
-      <article class="glass"><span class="v">2.2</span><h3>straight to the console</h3><p>the numbers, who's on, the console and the backups on one screen. the console finds a command by what it does.</p></article>
-      <article class="glass"><span class="v">2.0</span><h3>two games, one panel</h3><p>minecraft and project zomboid are both complete. backup copies on another computer are easier to set up, and you see when a download is done.</p></article>
-      <article class="glass"><span class="v">zomboid</span><h3>a second game</h3><p>the same pages as minecraft, with mods and maps from the steam workshop, every setting, saves, and players the way they look in the game.</p></article>
-      <article class="glass"><span class="v">windows</span><h3>an app of its own</h3><p>your panels in one window, with notifications. it can start with windows and keep watch by the clock, and a pressed notification opens the server it's about.</p></article>
-      <article class="glass"><span class="v">1.37</span><h3>regulars</h3><p>a page for each player, console search, restarts on a schedule, and backups to download.</p></article>
-      <article class="glass"><span class="v">1.34</span><h3>friends from anywhere</h3><p>one link lets a friend in with an account of their own.</p></article>
-    </div>
-  </section>
-
-  <section id="help">
-    <h2>if something goes wrong</h2>
-    <p class="lead">if the panel breaks, the server keeps running. you can always fix things over ssh.</p>
-    <ol class="steps">
-      <li class="glass"><h3>see what the panel said</h3>
-<pre>journalctl -u classypanel -n 50</pre></li>
-      <li class="glass"><h3>repair or update it</h3><p>running the installer again is always safe. it keeps your settings.</p>
-<pre>curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre></li>
-      <li class="glass"><h3>forgot the password</h3>
-<pre>sudo python3 /opt/classypanel/panel.py set-password</pre></li>
-      <li class="glass"><h3>still stuck?</h3><p><a href="https://github.com/classy117/classypanel/issues/new/choose">report it</a>: what you did, what it said, and a screenshot if there is one. leave out passwords, setup codes and your panel's address. you're helping make it better for everyone.</p></li>
-    </ol>
-    <p class="small" style="color:var(--dim);font-size:15px">to take it all out: <code>sudo bash ~/classypanel/uninstall.sh</code>. your games, their worlds and their backups stay.</p>
-  </section>
-
-  <footer>
-    <p>classypanel is free software under the agpl-3.0.</p>
-    <p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
-    <p>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</p>
-  </footer>
 </main>
+<footer>
+  <nav><a href="https://github.com/classy117/classypanel">github</a><a href="https://github.com/classy117/classypanel/blob/main/app/static/patch-notes.md">what's new</a><a href="../guide/#help">help</a><a href="https://github.com/classy117/classypanel/blob/main/SECURITY.md">security</a></nav>
+  <p>classypanel is free software under the agpl-3.0. it's built with <a href="https://claude.com/claude-code">claude</a>, which writes the code, and it runs my own servers.</p>
+  <p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
+  <p>project zomboid is made by the indie stone, who have nothing to do with classypanel.</p>
+</footer>
+</div>
+<script src="../site.js"></script>
 </body>
 </html>

@@ -3,9 +3,16 @@
 # how it works
 
 Every part in detail: what runs, where its files are, and how to do things by hand. You don't need any of this to use
-classypanel. To put it on your computer, start with the [guide](BETA.md).
+classypanel. To put it on your computer, start with the [guide](https://classy117.github.io/classypanel/guide/).
 
-[installing, opening and removing](#installing-opening-and-removing) &nbsp;·&nbsp; [this computer's settings](#this-computers-settings) &nbsp;·&nbsp; [versions](#versions) &nbsp;·&nbsp; [updates of the panel](#updates-of-the-panel) &nbsp;·&nbsp; [security](#security) &nbsp;·&nbsp; [reaching it from anywhere](#reaching-it-from-anywhere) &nbsp;·&nbsp; [two-step sign-in](#two-step-sign-in) &nbsp;·&nbsp; [panel access](#panel-access) &nbsp;·&nbsp; [suggestions in the console](#suggestions-in-the-console) &nbsp;·&nbsp; [vibration](#vibration) &nbsp;·&nbsp; [players](#players) &nbsp;·&nbsp; [backups](#backups) &nbsp;·&nbsp; [restores](#restores) &nbsp;·&nbsp; [files, mods, plugins and datapacks](#files-mods-plugins-and-datapacks) &nbsp;·&nbsp; [mod updates](#mod-updates) &nbsp;·&nbsp; [history](#history) &nbsp;·&nbsp; [what players see](#what-players-see) &nbsp;·&nbsp; [minecraft versions and modes](#minecraft-versions-and-modes) &nbsp;·&nbsp; [copies on another computer](#copies-on-another-computer) &nbsp;·&nbsp; [adding a server, such as Zomboid](#adding-a-server-such-as-zomboid) &nbsp;·&nbsp; [zomboid](#zomboid) &nbsp;·&nbsp; [the windows app](#the-windows-app) &nbsp;·&nbsp; [for other apps](#for-other-apps)
+| about | parts |
+| --- | --- |
+| **setting up** | [installing, opening and removing](#installing-opening-and-removing), [this computer's settings](#this-computers-settings), [versions](#versions), [updates of the panel](#updates-of-the-panel) |
+| **getting in** | [reaching it from anywhere](#reaching-it-from-anywhere), [more pcs in one phone app](#more-pcs-in-one-phone-app), [the windows app](#the-windows-app), [passkeys](#passkeys), [two-step sign-in](#two-step-sign-in), [panel access](#panel-access), [friends from anywhere](#friends-from-anywhere), [security](#security) |
+| **every day** | [suggestions in the console](#suggestions-in-the-console), [players](#players), [letting players in from anywhere](#letting-players-in-from-anywhere), [what players see](#what-players-see), [history](#history), [memory](#memory), [vibration](#vibration) |
+| **backups** | [backups](#backups), [backup downloads](#backup-downloads), [restores](#restores), [copies on another computer](#copies-on-another-computer) |
+| **the game** | [minecraft versions and modes](#minecraft-versions-and-modes), [files, mods, plugins and datapacks](#files-mods-plugins-and-datapacks), [mod updates](#mod-updates), [worlds](#worlds), [settings](#settings), [why it crashed](#why-it-crashed), [zomboid](#zomboid) |
+| **building on it** | [adding a server, such as Zomboid](#adding-a-server-such-as-zomboid), [for other apps](#for-other-apps) |
 
 ## installing, opening and removing
 

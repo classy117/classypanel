@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>classypanel: run your own minecraft or zomboid server</title>
 <meta name="description" content="A free control panel for your own Minecraft or Project Zomboid server. Start it, see who's online, back it up and add mods with buttons, from your PC or your phone.">
@@ -16,171 +16,72 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="classypanel on a computer and a phone">
 <meta name="twitter:card" content="summary_large_image">
+<!-- The home page, at https://classy117.github.io/classypanel/. site/build.sh puts it together with the files it uses. -->
 <link rel="icon" href="app/static/favicon.svg" type="image/svg+xml">
-<!-- The download page, at https://classy117.github.io/classypanel/. site/build.sh puts it together with the files it uses. -->
-<style>
-@font-face{font-family:"Inter";font-weight:300 600;font-display:swap;src:url(app/static/inter.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:500 600;font-display:swap;src:url(app/static/inter-tight.woff2) format("woff2")}
-@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(app/static/jetbrains-mono.woff2) format("woff2")}
-:root{color-scheme:dark;--ink:#efeeea;--soft:#d9d8d3;--dim:#b9b8b3;--brand:#ff8a2a;--head:"Inter Tight",Inter,system-ui,sans-serif}
-*{box-sizing:border-box;min-width:0}
-html{background:#000;scroll-behavior:smooth}
-body{position:relative;margin:0;color:var(--ink);font:350 17px/1.55 Inter,system-ui,sans-serif;text-transform:lowercase;-webkit-font-smoothing:antialiased}
-.behind{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.behind img{position:absolute;left:50%;top:120px;width:1300px;translate:-50%}
-.all{position:relative;display:flex;flex-direction:column;gap:64px;max-width:1120px;margin:0 auto;padding:28px 24px 56px}
-h1,h2{margin:0;font-family:var(--head);font-weight:600;letter-spacing:-.03em}
-h1{font-size:clamp(48px,8vw,88px);line-height:1;letter-spacing:-.05em}
-h2{font-size:36px;line-height:1.15}
-p,dl,dd{margin:0}
-a{color:var(--ink);text-underline-offset:3px}
-a:hover{color:var(--brand)}
-:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 28px}
-header a{line-height:44px;text-decoration:none}
-nav{display:flex;flex-wrap:wrap;gap:4px 26px;font-size:16px}
-.logo{display:flex;align-items:center;gap:16px;font:600 20px/44px var(--head);letter-spacing:-.03em}
-.logo svg{width:29px;height:24px}
-.words{display:flex;flex-direction:column;gap:18px;max-width:760px}
-.words p{color:var(--soft)}
-.hero p{font-size:20px}
-pre{margin:0;padding:16px 18px;border:1px solid rgb(255 255 255/.14);border-radius:16px;background:rgb(0 0 0/.5);font:400 13.5px/1.75 "JetBrains Mono",ui-monospace,Consolas,monospace;text-transform:none;white-space:pre-wrap;overflow-wrap:anywhere}
-.do{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:auto}
-.do a:not(.btn){line-height:44px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:46px;padding:0 22px;border:1px solid rgb(255 255 255/.16);border-radius:999px;background:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.24);color:var(--ink);font:500 16px/1 Inter,system-ui,sans-serif;text-transform:inherit;text-decoration:none;cursor:pointer}
-.btn:hover{background:rgb(255 255 255/.16);color:var(--ink)}
-.btn.solid,.btn.solid:hover{border-color:var(--ink);background:var(--ink);box-shadow:none;color:#000}
-.btn.solid:hover{background:#fff}
-.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.ways a{display:flex;flex-direction:column;gap:6px;padding:22px 24px;border:1px solid rgb(255 255 255/.16);border-radius:20px;background:rgb(255 255 255/.06);box-shadow:inset 0 1px 0 rgb(255 255 255/.2);text-decoration:none}
-.ways a:hover{background:rgb(255 255 255/.12);color:var(--ink)}
-.ways b{font:600 21px/1.2 var(--head);letter-spacing:-.02em}
-.ways span{color:var(--dim);font-size:16px}
-.part{scroll-margin-top:20px}
-.card{display:flex;flex-direction:column;gap:18px;padding:32px;border:1px solid rgb(255 255 255/.11);border-radius:20px;background:rgb(18 18 18/.82);box-shadow:inset 0 1px 0 rgb(255 255 255/.13),0 18px 50px rgb(0 0 0/.35);color:var(--soft)}
-.card>*{max-width:760px}
-.card h3{margin:0 0 4px;color:var(--ink);font:600 21px/1.3 var(--head);letter-spacing:-.02em}
-.card b{color:var(--ink);font-weight:500}
-ol{display:flex;flex-direction:column;gap:26px;margin:0;padding:0;list-style:none;counter-reset:step}
-ol>li{position:relative;padding-left:56px;counter-increment:step}
-ol>li::before{content:counter(step);position:absolute;left:0;top:-3px;display:grid;place-items:center;width:36px;height:36px;border:1px solid rgb(255 138 42/.6);border-radius:50%;color:var(--brand);font:600 17px/1 var(--head)}
-li p+p,li pre,li .do,li .do+p{margin-top:12px}
-.can{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 28px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:16px}
-.can b{display:block;color:var(--ink);font-weight:500}
-.quiet{color:var(--dim);font-size:15px}
-.note{padding:18px 24px;border:1px solid rgb(255 138 42/.4);border-radius:18px;background:rgb(28 18 10/.85);color:var(--soft)}
-.note b{color:var(--ink);font-weight:500}
-section{display:flex;flex-direction:column;gap:22px}
-.shots{display:grid;grid-template-columns:minmax(0,1fr) 24%;align-items:center;gap:28px}
-.shots img{display:block;width:100%;height:auto}
-.window{overflow:hidden;border:1px solid rgb(255 255 255/.16);border-radius:12px;box-shadow:0 30px 80px rgb(0 0 0/.6)}
-.cap{display:flex;align-items:center;gap:12px;height:32px;padding-left:16px;border-bottom:1px solid rgb(255 255 255/.07);background:#000;font-size:13px}
-.cap svg:first-child{width:16px;height:13px}
-.cap span{flex:1}
-.cap .three{width:138px;height:10px;fill:none;stroke:currentColor}
-video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000}
-.hero .do{color:var(--dim)}
-.phone{border:1px solid rgb(255 255 255/.16);border-radius:24px;box-shadow:0 30px 80px rgb(0 0 0/.6)}
-details{padding:18px 0;border-top:1px solid rgb(255 255 255/.12)}
-summary{min-height:28px;font-weight:500;font-size:18px;cursor:pointer}
-details p{max-width:680px;padding-top:10px;color:var(--soft)}
-footer{display:flex;flex-direction:column;gap:8px;padding-top:24px;border-top:1px solid rgb(255 255 255/.12);color:var(--dim);font-size:14px}
-.legal{text-transform:none}
-@media(max-width:640px){.all{gap:48px}.ways{grid-template-columns:1fr;gap:12px}.ways a{padding:18px 20px}.can{grid-template-columns:1fr 1fr}.card{padding:24px 20px}ol>li{padding-left:0}ol>li::before{position:static;margin-bottom:10px}.shots{grid-template-columns:1fr}.phone{width:min(70%,280px)!important;margin:0 auto}h2{font-size:30px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="mark" viewBox="10.7704 14.4715 42.4696 35.0585"><path d="M39.09 18.19A17.53 17.53 0 1 0 28.30 49.53L28.30 49.53A4.99 4.99 0 0 0 28.30 39.55L28.30 39.55A7.55 7.55 0 1 1 32.95 26.05L32.95 26.05A4.99 4.99 0 0 0 39.09 18.19Z" fill="#efeeea"/><rect x="36.79" y="39.55" width="16.45" height="9.98" rx="4.99" fill="#ff8a2a"/></symbol></svg>
-<div class="behind"><img src="app/static/glow.png" alt=""></div>
 <div class="all">
 <header>
   <a class="logo" href="./"><svg aria-hidden="true"><use href="#mark"/></svg>classypanel</a>
-  <nav><a href="demo/">demo</a><a href="guide/">guide</a><a href="https://github.com/classy117/classypanel/blob/main/SECURITY.md">security</a><a href="https://github.com/classy117/classypanel">github</a></nav>
+  <nav><a href="guide/">guide</a><a href="demo/">demo</a><a href="#app">windows app</a></nav>
 </header>
-<main class="all" style="padding:0;margin:0;max-width:none">
-<div class="words hero">
+<main>
+<section class="hero">
   <h1>run your own game server.</h1>
-  <p>classypanel is a free control panel for your own minecraft or project zomboid server. start it, see who's online, back it up and add mods with buttons, from your pc or your phone.</p>
-</div>
-<nav class="ways" aria-label="what do you want to do?">
-  <a href="#set-up"><b>set up my own server</b><span>on a spare computer, so friends can play in your world.</span></a>
-  <a href="#invited"><b>help run a friend's server</b><span>they invited you. there's nothing to set up.</span></a>
-  <a href="demo/"><b>just look around</b><span>the real panel with made-up servers, in your browser.</span></a>
-</nav>
-<video class="window" src="brand/screens/clip.mp4" poster="brand/screens/clip.png" width="1920" height="1080" muted loop playsinline controls preload="none" aria-label="a short look at the panel on a computer and a phone"></video>
-<ul class="can">
-  <li><b>run it</b>start, stop, restart, and see how it's doing.</li>
-  <li><b>keep it safe</b>backups that are checked, and a way back when something breaks.</li>
-  <li><b>look after players</b>who's on, the chat, kick, ban and the whitelist.</li>
-  <li><b>make it yours</b>find mods and add them, switch worlds and change every setting, all from the page.</li>
-</ul>
-<section id="invited" class="part">
-  <div class="words"><h2>help run a friend's server</h2><p>your friend has classypanel on their computer, and wants you to keep an eye on their server or look after it with them.</p></div>
-  <div class="card"><ol>
-    <li><h3>get your invite link</h3><p>your friend sends it to you. it's yours alone, and works once. no link yet? send them this:</p>
-      <pre id="askFor">can you send me an invite link? in classypanel, open settings, then "panel access", and invite me. the link is what i need.</pre>
-      <div class="do"><button class="btn copy" type="button" data-from="askFor">copy the message</button></div></li>
-    <li><h3>open it</h3><p>on your pc or your phone, in your normal browser. choose a passkey (your fingerprint, face or pin) or a password, and you're in. next time, the same link opens the panel.</p></li>
-    <li><h3>want it as an app? <span class="quiet">you don't have to.</span></h3>
-      <p><b>on a windows pc:</b> download the app, open the file, and paste your invite link in it. joined in your browser already? paste the same link, and sign in the way you chose. the app opens your friend's panel in a window of its own, and tells you when something is wrong.</p>
-      <div class="do"><a class="btn" href="https://github.com/classy117/classypanel/releases/latest/download/classypanel-setup.exe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>download for windows</a><a href="#windows-says">windows shows a warning. why?</a></div>
-      <p><b>on a phone:</b> open the browser's menu (on an iphone, press share), then "add to home screen".</p></li>
-  </ol></div>
-  <p class="note"><b>only want to play?</b> then you don't need classypanel. ask your friend for the server's address, and type it in the game.</p>
+  <p>a free control panel for minecraft and project zomboid, on your pc and your phone.</p>
+  <nav class="doors" aria-label="where do you want to start?">
+    <a href="guide/" id="set-up"><b>set up my server</b><span>on a spare computer, step by step.</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <a href="friend/" id="invited"><b>a friend invited me</b><span>help run their server. nothing to set up.</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+  </nav>
+  <p class="look quiet">just looking? <a href="demo/">try it in your browser</a>, with made-up servers.</p>
+  <video class="window" src="brand/screens/clip.mp4" poster="brand/screens/clip.png" width="1920" height="1080" muted loop playsinline controls preload="none" aria-label="a short look at the panel on a computer and a phone"></video>
+  <ul class="can">
+    <li><b>run it</b>start, stop, restart, and see how it's doing.</li>
+    <li><b>keep it safe</b>checked backups, and a way back.</li>
+    <li><b>look after players</b>who's on, the chat, kick, ban and whitelist.</li>
+    <li><b>make it yours</b>mods, worlds and every setting.</li>
+  </ul>
 </section>
-<section id="set-up" class="part">
-  <div class="words"><h2>set up my own server</h2><p>the game runs on a computer of yours that stays on, so friends can play even when you don't. it takes about twenty minutes, once that computer has linux on it.</p></div>
-  <div class="card"><ol>
-    <li><h3>find a computer for it</h3><p>an old pc or laptop is fine. it needs 4 gb of memory and 10 gb free, or 15 gb for zomboid, and <b>ubuntu</b> 24.04 or newer, which is a free kind of linux. debian 12 or newer should work too. it can't be the windows pc you use every day.</p>
-      <p>starting with an empty or old pc? <a href="https://ubuntu.com/tutorials/install-ubuntu-server">ubuntu's own guide</a> shows how to put it on. <b>that erases what's on the computer</b>, so save your files first.</p></li>
-    <li><h3>paste one line</h3><p>in a terminal on that computer. it installs the panel, and offers tailscale, a free way to open it from your other devices.</p>
-      <pre id="lines">curl -fsSL https://classy117.github.io/classypanel/get.sh | bash</pre>
-      <div class="do"><button class="btn copy" type="button" data-from="lines">copy the line</button><a href="https://github.com/classy117/classypanel/blob/main/site/get.sh">what does it do?</a></div></li>
-    <li><h3>open the panel</h3><p>it ends with an address and a one-time code. open the address on your pc, type the code, and choose your password.</p></li>
-    <li><h3>build your server</h3><p>pick minecraft or zomboid, and press "build it". the panel gets the game for you. then add yourself and your friends on the players page, and play.</p></li>
-  </ol>
-  <div class="do"><a class="btn solid" href="guide/">show me every step</a><span class="quiet">you don't need to know linux: every line to type is in it.</span></div></div>
-  <p class="note"><b>i'm looking for the first 5 people to try this.</b> do you run a minecraft or zomboid server for friends, or want to? <a href="https://github.com/classy117/classypanel/issues/new/choose">tell me what was confusing or broken</a>. small things count too.</p>
-</section>
-<section>
-  <div class="words"><h2>the same panel, on your pc and your phone</h2><p>your server and a friend's in one window, and a windows notification when a server goes down or a backup fails.</p></div>
-  <div class="shots">
-    <div class="window"><div class="cap"><svg aria-hidden="true"><use href="#mark"/></svg><span>homebase</span><svg class="three" viewBox="0 0 138 10" aria-hidden="true"><path d="M18 5h10M66 .5h6A1.5 1.5 0 0 1 73.5 2v6A1.5 1.5 0 0 1 72 9.5h-6A1.5 1.5 0 0 1 64.5 8V2A1.5 1.5 0 0 1 66 .5zM110 0l10 10M120 0l-10 10"/></svg></div><img src="brand/screens/overview.png" alt="the windows app showing a server that's online, its performance, players, memory, disk, console and backups"></div>
-    <img class="phone" src="brand/screens/phone.png" alt="the same panel on a phone">
+<section id="app" class="part app">
+  <div class="words">
+    <h2>the windows app</h2>
+    <p>your panel, and your friends' panels, in a window of their own. it tells you when something is wrong.</p>
+    <div class="do"><a class="btn solid" href="https://github.com/classy117/classypanel/releases/latest/download/classypanel-setup.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>download for windows</a></div>
+    <p class="quiet">optional, for windows 10 and 11. it opens a panel you already have or were invited to. on a phone or a mac, use your browser.</p>
   </div>
+  <div class="window"><img src="brand/screens/overview.png" width="2560" height="1800" loading="lazy" alt="a server that's online, with its performance, memory, players, disk, console and backups"></div>
 </section>
-<section>
+<section class="part">
   <h2>good to know</h2>
-  <div>
-    <details id="windows-says"><summary>windows says it protected my pc</summary><p>windows shows this for apps it hasn't seen often, and this one is new, free and not signed. signing costs money every month and wouldn't take the warning away at first. if you downloaded it from this page, press "more info", then "run anyway". some pcs have "smart app control" on, and that blocks unsigned apps with no way around it. the panel works just as well in your browser there.</p></details>
-    <details><summary>can i check what i downloaded?</summary><p>yes. github builds the app from <a href="https://github.com/classy117/classypanel/tree/main/desktop">the public code</a>, and <a href="https://github.com/classy117/classypanel/releases/latest">the release</a> lists the file's fingerprint (sha-256) to compare.</p></details>
-    <details><summary>do i need the windows app?</summary><p>no. any browser on a pc, a mac or a phone can open the panel. the app gives it a window of its own, and windows notifications.</p></details>
-    <details><summary>what does it cost?</summary><p>nothing. classypanel is free, and there's no account to make with me. the game server runs on your own computer, so there's no monthly bill either, only its electricity. your players still need the game itself.</p></details>
-    <details><summary>can my windows pc run the game server?</summary><p>not with classypanel. the servers run on ubuntu or debian, and you open the panel from windows.</p></details>
-    <details><summary>can i look around first?</summary><p>yes. <a href="demo/">the demo</a> is the real panel with a made-up minecraft server and a made-up zomboid server, so you can't break anything. it's in the app too.</p></details>
-    <details><summary>how do i take the app out again?</summary><p>in windows, open settings, then apps, and uninstall classypanel. your servers and the panel don't notice.</p></details>
+  <div class="faq">
+    <details id="windows-says"><summary>windows says it protected my pc</summary><div><p>windows shows this for apps it hasn't seen often. this one is new and isn't signed, because signing costs money every month. if you downloaded it from this page, press <b>more info</b>, then <b>run anyway</b>.</p><p>some pcs have "smart app control" on, which blocks it completely. use your browser there: it does the same.</p></div></details>
+    <details><summary>what does it cost?</summary><div><p>nothing. there is no account to make with me, and no monthly bill, because the game runs on your own computer. players still need the game itself.</p></div></details>
+    <details><summary>can my windows pc run the game server?</summary><div><p>no. the server needs a computer with ubuntu or debian, which are free kinds of linux. you open the panel from windows.</p></div></details>
+    <details><summary>can strangers get in?</summary><div><p>nothing is open to the internet until you say so. you reach the panel through tailscale, a free app that only lets in your own devices. if you invite someone to help, one address opens for them, with a sign-in of their own.</p></div></details>
+    <details><summary>can i check what i download?</summary><div><p>yes. github builds the app from <a href="https://github.com/classy117/classypanel/tree/main/desktop">the public code</a>, and <a href="https://github.com/classy117/classypanel/releases/latest">the release</a> lists its fingerprint (sha-256) to compare.</p></div></details>
+    <details><summary>how do i remove the app?</summary><div><p>in windows, open settings, then apps, and uninstall classypanel. your servers and the panel keep running.</p></div></details>
   </div>
+  <p class="ask"><b>i'm looking for the first 5 people to try this.</b> if you set it up, <a href="https://github.com/classy117/classypanel/issues/new/choose">tell me what was confusing or broken</a>. small things count too.</p>
 </section>
 </main>
-<footer><p>classypanel is free software under the agpl-3.0. it's built with <a href="https://claude.com/claude-code">claude</a>, which writes the code, and it runs my own servers.</p><p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p><p>Project Zomboid is made by The Indie Stone, who have nothing to do with classypanel.</p></footer>
+<footer>
+  <nav><a href="https://github.com/classy117/classypanel">github</a><a href="https://github.com/classy117/classypanel/blob/main/app/static/patch-notes.md">what's new</a><a href="guide/#help">help</a><a href="https://github.com/classy117/classypanel/blob/main/SECURITY.md">security</a></nav>
+  <p>classypanel is free software under the agpl-3.0. it's built with <a href="https://claude.com/claude-code">claude</a>, which writes the code, and it runs my own servers.</p>
+  <p class="legal">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
+  <p>project zomboid is made by the indie stone, who have nothing to do with classypanel.</p>
+</footer>
 </div>
+<script src="site.js"></script>
 <script>
-for (const button of document.querySelectorAll('.copy')) {
-  const says = button.textContent, from = document.getElementById(button.dataset.from);
-  button.onclick = async () => {
-    try { await navigator.clipboard.writeText(from.textContent); button.textContent = 'copied'; }
-    catch { getSelection().selectAllChildren(from); button.textContent = 'now copy what\'s selected'; }
-    setTimeout(() => { button.textContent = says; }, 1600);
-  };
-}
 // the clip plays by itself while it's in view, unless you asked for less movement
 const clip = document.querySelector('video');
 if (!matchMedia('(prefers-reduced-motion:reduce)').matches) new IntersectionObserver((all) => { if (all.at(-1).isIntersecting) clip.play().catch(() => {}); else clip.pause(); }, { threshold: .3 }).observe(clip);
-// the link next to the download opens the answer too
-const answer = () => { if (location.hash === '#windows-says') document.getElementById('windows-says').open = true; };
-addEventListener('hashchange', answer);
-answer();
+// links from before these had pages of their own, and the one to the answer about windows
+const go = { '#invited': 'friend/', '#set-up': 'guide/' }[location.hash];
+if (go) location.replace(go);
+if (location.hash === '#windows-says') document.getElementById('windows-says').open = true;
 </script>
 </body>
 </html>

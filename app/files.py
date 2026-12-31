@@ -262,6 +262,15 @@ def check(path, text):
         raise Problem(f"not saved, there's a mistake in it: {error}", 422)
 
 
+def keep_version(path, data):
+    """An older version of a settings file, for when someone wants it back."""
+    folder = versions_folder(path)
+    os.makedirs(folder, mode=0o750, exist_ok=True)
+    replace_file(os.path.join(folder, str(time.time_ns() // 1_000_000)), data)
+    for name in sorted((n for n in os.listdir(folder) if n.isdigit()), key=int)[:-KEEP_VERSIONS]:
+        os.remove(os.path.join(folder, name))
+
+
 def write(path, text, mark):
     if not isinstance(text, str) or len(text.encode()) > MAX_TEXT:
         raise Problem("that's too big to save here", 413)
@@ -289,11 +298,7 @@ def write(path, text, mark):
         text = text.rstrip("\n") + "\n" + "".join(line + "\n" for line in locked)
     data = text.encode()
     if data != old:
-        folder = versions_folder(path)
-        os.makedirs(folder, mode=0o750, exist_ok=True)
-        replace_file(os.path.join(folder, str(time.time_ns() // 1_000_000)), old)
-        for name in sorted((n for n in os.listdir(folder) if n.isdigit()), key=int)[:-KEEP_VERSIONS]:
-            os.remove(os.path.join(folder, name))
+        keep_version(path, old)
         replace_file(real, data, os.stat(real).st_mode & 0o777)
     return read(path)
 
@@ -574,6 +579,8 @@ def extras():
     going = load("world.json", None)
     if going:
         result["pending"].append({"do": going["do"], "kind": "worlds", "file": going["name"]})
+    if result["packs"].pop("waits") and not any(c["kind"] == "mods" for c in changes):  # else they go in with those
+        result["pending"].append({"do": "change", "kind": "settings", "file": "the settings of a modpack"})
     trash = []
     for kind in KINDS:
         folder = os.path.join(STORE, "trash", kind)
@@ -1003,8 +1010,365 @@ def packs_here():
         pack, choice = belongs[names[0]], now if ident == modpacks.ident(now) else (modpacks.waiting(SERVER, ident) or {}).get("choice")
         if choice:
             packs.append({"id": ident, **{k: pack.get(k) for k in ("name", "version", "page")}, "on": choice is now, "game": choice["version"], "loader": start.loader(choice), "world": best(ident, names), "worlds": len(names)})
+    here, waits = packs_in_world()
     own = [name for name in folders if (belongs.get(name) or {}).get("id", modpacks.OWN) == modpacks.OWN] or [name for name in folders if not (belongs.get(name) or {}).get("name")]
-    return {"list": sorted(packs, key=lambda pack: (not pack["on"], pack["name"].lower())), "home": best(modpacks.OWN, own)}
+    return {"list": sorted(packs, key=lambda pack: (not pack["on"], pack["name"].lower())), "home": best(modpacks.OWN, own), "here": here, "waits": waits}
+
+
+# The mods of a modpack can also go in the world that's here, between your own. This file in the mods folder says which ones came with it, so
+# it goes along when the world gets other mods, and into every backup:
+#   {id: {"name", "version", "page", "game", "loader", "mods": [every mod of it], "brought": [the ones that weren't here before],
+#         "settings": {path: fingerprint of the file as its maker made it}, "fresh": it waits for the restart, "waits": [its files in the queue],
+#         "before": what it said until then, "leaves": it goes at the restart}}
+# If a mod is on or off is never in there. That's only in the mods folder and the queue, so the two can't disagree.
+JOINED = ".classypanel-packs.json"
+IN_PACK = ("name", "version", "page", "game", "loader")
+# A pack's own settings are in use while it's on. Next to that file, this folder has what isn't in use now:
+#   .own/      your settings, from before a pack's took their place. ID/ has a pack's while it's off, and ID.new/ what a new version brings
+#   state.json {"on": [packs whose settings are in, the last one wins], "held": {path: the pack it's from now}, "moving": only while they change places}
+ASIDE = ".classypanel-packs"
+
+
+def joined():
+    """The modpacks in this world. One whose files were taken back before the restart is what it was before, or gone."""
+    try:
+        with open(os.path.join(home("mods"), JOINED), encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    here, coming, packs = installed("mods"), {c["file"] for c in load("pending.json", []) if c["kind"] == "mods" and c["do"] == "add"}, {}
+    names = {thing(name, home_of(name, item)) for name, item in here.items()} | {thing(name, waiting("mods", name)) for name in coming}
+    for ident, pack in found.items() if isinstance(found, dict) else []:
+        if pack.get("waits") and not any(name in here or name in coming for name in pack["waits"]):
+            pack = pack.get("before")
+        if pack and any(one in names for one in pack["brought"] or pack["mods"]):
+            packs[ident] = pack
+    return packs
+
+
+def home_of(name, item):
+    return os.path.join(home("mods"), name + ("" if item["on"] else OFF))
+
+
+def thing(name, path):
+    """What a mod is called in every version of it."""
+    return (describe(path).get("id") if os.path.isfile(path) else None) or name
+
+
+def save_joined(packs):
+    """Also forgets the settings of packs that aren't in it."""
+    os.makedirs(home("mods"), exist_ok=True)
+    replace_file(os.path.join(home("mods"), JOINED), json.dumps(packs).encode())
+    held = set(aside_state()["held"].values())
+    for name in os.listdir(aside()) if os.path.isdir(aside()) else []:
+        ident, new = name.removesuffix(".new"), name.endswith(".new")
+        if modpacks.IDENT.fullmatch(ident) and (not packs.get(ident, {}).get("fresh") if new else ident not in packs and ident not in held):
+            shutil.rmtree(aside(name), ignore_errors=True)
+
+
+def before_join(packs, ident):
+    """A pack that waits for the restart, or that leaves then, is what it was before."""
+    pack = packs.pop(ident)
+    pack = pack.get("before") if pack.get("fresh") else {k: v for k, v in pack.items() if k != "leaves"}
+    if pack:
+        packs[ident] = pack
+
+
+def not_needed(files, spare, setup):
+    """Which of a modpack's mods a server has nothing to do with: libraries that no other mod here says it needs, and what only runs in the players'
+    own game. The mods themselves say that, so this is sure. {name: path} is everything that will be on."""
+    whose = start.loader(setup)
+    client = {name for name in files if name in spare and (look(files[name], whose)[1] or {}).get("client")}
+    rest = {name: path for name, path in files.items() if name not in client}
+    unused = {name for name in rest if name in spare and spare[name]}
+    return client | (unused - held(rest, unused, setup) if unused else set())
+
+
+def join_pack(wanted):
+    """A modpack in the world that's here. Its new files are in the queue already, and what's here but off goes on. Its settings go in at the restart."""
+    ident, files, marks = wanted.get("id"), wanted.get("files") or [], set(wanted.get("here") or [])
+    if not isinstance(ident, str) or not modpacks.IDENT.fullmatch(ident) or not all(isinstance(wanted.get(k), str) for k in IN_PACK):
+        raise Problem("bad request", 400)
+    no_swap()
+    packs = joined()
+    if packs.get(ident, {}).get("fresh"):
+        before_join(packs, ident)
+    old = packs.get(ident)
+    try:
+        settings = bring_settings(ident, (old or {}).get("settings") or {})
+    finally:
+        shutil.rmtree(pack_file(), ignore_errors=True)
+    fresh = [name for name in files if os.path.isfile(waiting("mods", name))]
+    setup, unused = load("setup.json", None) or setup_now(), set(wanted.get("spare") or [])
+    out = not_needed(mods_after(), {name: describe(waiting("mods", name))["sha512"] in unused for name in fresh}, setup)
+    if out:
+        for name in out:
+            os.remove(waiting("mods", name))
+        save("pending.json", [c for c in load("pending.json", []) if c["kind"] != "mods" or c["file"] not in out and c.get("replaced") not in out])
+        fresh = [name for name in fresh if name not in out]
+    new = {thing(name, waiting("mods", name)) for name in fresh}
+    here = {name: thing(name, home_of(name, item)) for name, item in installed("mods").items()}
+    has = {here[name] for name, item in installed("mods").items() if item["info"]["sha512"] in marks}
+    for name, item in installed("mods").items():
+        if here[name] in has and not item["on"] and here[name] not in new:
+            queue("on", "mods", name)
+    pack = {**{k: wanted[k][:200] for k in IN_PACK}, "mods": sorted(new | has), "brought": sorted(new - set(here.values()) | set((old or {}).get("brought") or [])), "settings": settings}
+    save_joined({**packs, ident: {**pack, "fresh": True, "waits": fresh, "before": old}})
+    settle_quiet()
+
+
+def settle_packs():
+    """After the restart: what came with a modpack is in now, and one that left is gone."""
+    if os.path.isfile(os.path.join(home("mods"), JOINED)):
+        save_joined({ident: {k: v for k, v in pack.items() if k not in ("fresh", "waits", "before")} for ident, pack in joined().items() if not pack.get("leaves")})
+
+
+def settle_quiet():
+    """If nothing has to wait for the restart, it's done already."""
+    if not load("pending.json", []) and not settings_plan(joined())[1]:
+        settle_packs()
+
+
+def aside(*path):
+    return os.path.join(home("mods"), ASIDE, *path)
+
+
+def aside_state():
+    try:
+        with open(aside("state.json"), encoding="utf-8") as f:
+            return {"on": [], "held": {}, **json.load(f)}
+    except (OSError, ValueError):
+        return {"on": [], "held": {}}
+
+
+def save_aside(state):
+    os.makedirs(aside(), mode=0o750, exist_ok=True)
+    replace_file(aside("state.json"), json.dumps(state).encode())
+
+
+def print_of(path):
+    """A short fingerprint of a file, or None if it isn't there."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()[:20]
+    except OSError:
+        return None
+
+
+def bring_settings(ident, old):
+    """Take the settings out of the modpack that was downloaded. What its maker didn't change since the version that's here stays the way it is now."""
+    new, found = aside(ident + ".new"), {}
+    shutil.rmtree(new, ignore_errors=True)
+    if not os.path.isfile(pack_file("pack.mrpack")):
+        return found
+    try:
+        modpacks.unpack(pack_file("pack.mrpack"), new, modpacks.SETTINGS)
+    except modpacks.Refused as problem:
+        raise Problem(str(problem), 422)
+    except Exception:  # damaged data raises all kinds
+        shutil.rmtree(new, ignore_errors=True)
+        raise Problem("the settings of that modpack are damaged, so it can't go in.", 422)
+    held = aside_state()["held"]
+    for folder, _, names in os.walk(new):
+        for name in names:
+            real = os.path.join(folder, name)
+            path = os.path.relpath(real, new)
+            if not settings_fit(path):
+                os.remove(real)
+                continue
+            found[path] = print_of(real)
+            if old.get(path) == found[path] and (held.get(path) == ident or os.path.isfile(aside(ident, path))):
+                os.remove(real)
+    return found
+
+
+def settings_fit(path):
+    """Can this file go in the server's folder? Not through a link, or where there's a folder or a file in the way."""
+    parts = path.split("/")
+    for n in range(1, len(parts) + 1):
+        here = os.path.join(SERVER, *parts[:n])
+        if os.path.islink(here) or os.path.lexists(here) and os.path.isdir(here) == (n == len(parts)):
+            return False
+    return True
+
+
+def settings_plan(packs, rows=None):
+    """Whose settings are in after the restart: which packs, in order, and {path: the pack it's from then, or None for your own} for what changes."""
+    state = aside_state()
+    if not packs and not state["held"]:
+        return [], {}
+    will = {row["id"] for row in (rows if rows is not None else pack_rows(packs)) if row["will"]}
+    held, wanted = state["held"], {}
+    on = [ident for ident in state["on"] if ident in will] + [ident for ident in packs if ident in will and ident not in state["on"]]
+    for ident in on:
+        for path in packs[ident].get("settings") or {}:
+            if held.get(path) == ident or os.path.isfile(aside(ident, path)) or os.path.isfile(aside(ident + ".new", path)):
+                wanted[path] = ident
+    return on, {path: wanted.get(path) for path in {**held, **wanted}
+                if (held.get(path) != wanted.get(path) or path in wanted and os.path.isfile(aside(wanted[path] + ".new", path))) and settings_fit(path)}
+
+
+def settle_settings(testing=False):
+    """Minecraft is off, or this is the test's copy. The settings of the packs that are on after this start go in, and yours come back for the ones that
+    aren't. Every file is written before the old one is forgotten, so this can always be done again after a power cut."""
+    state = aside_state()
+    if not os.path.isfile(os.path.join(home("mods"), JOINED)) and not state["held"]:
+        return
+    if not state.get("moving"):
+        on, moves = settings_plan(joined())
+        for path in moves:
+            live, whose = os.path.join(SERVER, path), state["held"].get(path)
+            if whose and os.path.isfile(aside(whose + ".new", path)):  # a new version of it takes its place, for good
+                if os.path.isfile(live) and not testing and path.lower().endswith(TEXT) and os.path.getsize(live) <= MAX_TEXT:
+                    with open(live, "rb") as f:
+                        keep_version(path, f.read())
+            elif os.path.isfile(live):
+                put_file(live, aside(whose or ".own", path))
+            elif os.path.isfile(aside(whose or ".own", path)):
+                os.remove(aside(whose or ".own", path))
+        state.update(on=on, moving=moves)
+        save_aside(state)
+    for ident in joined():
+        new = aside(ident + ".new")
+        for folder, _, names in os.walk(new):
+            for name in names:
+                put_file(os.path.join(folder, name), aside(ident, os.path.relpath(os.path.join(folder, name), new)))
+        shutil.rmtree(new, ignore_errors=True)
+    for path, who in state["moving"].items():
+        live, source = os.path.join(SERVER, path), aside(who or ".own", path)
+        if os.path.isfile(source):
+            put_file(source, live)
+        elif os.path.isfile(live):
+            os.remove(live)
+            with contextlib.suppress(OSError):  # a folder that's empty now goes too, but never the config folder itself
+                folder = os.path.dirname(path)
+                while "/" in folder:
+                    os.rmdir(os.path.join(SERVER, folder))
+                    folder = os.path.dirname(folder)
+    moving = state.pop("moving")
+    state["held"] = {path: who for path, who in {**state["held"], **moving}.items() if who}
+    save_aside(state)
+    for path, who in moving.items():
+        with contextlib.suppress(OSError):
+            os.remove(aside(who or ".own", path))
+    if not state["held"]:
+        shutil.rmtree(aside(".own"), ignore_errors=True)
+    if moving:
+        print(f"panel: settings files that changed because of a modpack: {len(moving)}", flush=True)
+
+
+def put_file(source, target):
+    """A copy that's there whole or not at all."""
+    os.makedirs(os.path.dirname(target), mode=0o750, exist_ok=True)
+    temp = os.path.join(os.path.dirname(target), f".panel-{time.time_ns()}")
+    try:
+        shutil.copyfile(source, temp)
+        os.chmod(temp, 0o640)
+        os.replace(temp, target)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def held(files, going, setup):
+    """Which of the files that would go off have to stay, because a mod that stays on needs them."""
+    stay, names = set(), {}
+    for name in going:
+        parts = [look(files[name], start.loader(setup))[1]]
+        while parts:
+            mod = parts.pop()
+            for ident in [mod["id"], *mod.get("provides", [])] if mod else []:
+                names.setdefault(ident, name)
+            parts += mod.get("inside", []) if mod else []
+    before = {(p["file"], p["id"]) for p in check_set(files, setup) if p["kind"] == "missing"}
+    while True:
+        left = {name: path for name, path in files.items() if name not in going or name in stay}
+        more = {names[p["id"]] for p in check_set(left, setup) if p["kind"] == "missing" and p["id"] in names and (p["file"], p["id"]) not in before} - stay
+        if not more:
+            return stay
+        stay |= more
+
+
+def pack_parts(packs, ident, files):
+    """The files of one pack that go off with it: without what another mod needs, and without what's in another pack that's on."""
+    setup = load("setup.json", None) or setup_now()
+    mine = {name for name, path in files.items() if thing(name, path) in packs[ident]["mods"]}
+    going = set(mine)
+    for other, pack in packs.items():
+        theirs = {name for name, path in files.items() if thing(name, path) in pack["mods"]}
+        if other != ident and theirs - mine:  # it has something of its own that's on, so it's on
+            going -= theirs
+    return mine, going - held(files, going, setup)
+
+
+def packs_in_world():
+    """The modpacks between your own mods, for the page, and if something about them waits for the restart."""
+    packs = joined()
+    rows = pack_rows(packs)
+    held, moves = aside_state()["held"], settings_plan(packs, rows)[1]
+    owners, names = owners_of("mods") if packs else {}, {file: item["info"].get("name") or file for file, item in installed("mods").items()}
+    for row in rows:
+        settings, yours = packs[row["id"]].get("settings") or {}, set()
+        for path, mark in settings.items():
+            mine = aside(".own", path) if held.get(path) == row["id"] else os.path.join(SERVER, path) if moves.get(path) == row["id"] and path not in held else None
+            of = mine and path.startswith("config/") and owner_of(path.split("/")[1] if path.count("/") > 1 else path.split("/")[1].rsplit(".", 1)[0], owners)
+            if of and print_of(mine) not in (None, mark):
+                yours.add(names.get(of, of))
+        row.update(settings=bool(settings), yours=sorted(yours, key=str.lower))
+    return sorted(rows, key=lambda row: row["name"].lower()), bool(moves) or any(pack.get("fresh") or pack.get("leaves") for pack in packs.values())
+
+
+def pack_rows(packs):
+    found = []
+    if not packs:
+        return found
+    items = installed("mods")
+    today, after = {name: home_of(name, item) for name, item in items.items() if item["on"]}, mods_after()
+    whose = {name: thing(name, home_of(name, item)) for name, item in items.items()} | {name: thing(name, path) for name, path in after.items()}
+    for ident, pack in packs.items():
+        (_, now_free), (then, then_free) = pack_parts(packs, ident, today), pack_parts(packs, ident, after)
+        found.append({"id": ident, **{k: pack[k] for k in IN_PACK}, "on": bool(now_free), "will": bool(then_free) and not pack.get("leaves"), "fresh": bool(pack.get("fresh") and not pack.get("before")),
+                      "from": pack["before"]["version"] if pack.get("fresh") and pack.get("before") else None, "leaves": bool(pack.get("leaves")),
+                      "mods": len({mod for mod in whose.values() if mod in pack["mods"]}), "used": len({whose[name] for name in then}),
+                      "held": sorted(describe(after[name]).get("name") or name for name in then - then_free) if not then_free else [], "brought": len({mod for mod in whose.values() if mod in pack["brought"]})})
+    return found
+
+
+def switch_pack(wanted):
+    """All of a modpack on or off, or out of this world. "cancel" takes back what waits."""
+    do, ident, packs = wanted.get("do"), wanted.get("id"), joined()
+    if ident not in packs or do not in ("on", "off", "remove", "cancel"):
+        raise Problem("that modpack isn't in this world any more. load the page again.", 404)
+    no_swap()
+    pack, items = packs[ident], installed("mods")
+    if do == "cancel" or pack.get("fresh"):  # a version that didn't go in yet goes first
+        changes = load("pending.json", [])
+        for change in [c for c in changes if c["kind"] == "mods" and (c["file"] in pack.get("waits", []) or c["do"] != "add" and not c.get("replaced") and c["file"] in items and
+                                                                     thing(c["file"], home_of(c["file"], items[c["file"]])) in pack["mods"])]:
+            drop_change(changes, "mods", change["file"])
+        save("pending.json", changes)
+    if pack.get("fresh") or pack.get("leaves"):
+        before_join(packs, ident)
+        save_joined(packs)
+    if do == "cancel" or ident not in packs:
+        return
+    pack, after = packs[ident], mods_after()
+    if do == "on":
+        for name, item in items.items():
+            if name not in after and thing(name, home_of(name, item)) in pack["mods"]:
+                queue("on", "mods", name)
+        return
+    _, free = pack_parts(packs, ident, after)
+    if do == "off":
+        for name in free & set(items):
+            queue("off", "mods", name)
+        return
+    # What was here before the pack stays. What came with it goes, except for what another mod needs now.
+    for name, item in items.items():
+        if thing(name, home_of(name, item)) in pack["brought"] and (name in free or name not in after):
+            queue("remove", "mods", name)
+    save_joined({**packs, ident: {**pack, "leaves": True}})
+    settle_quiet()
 
 
 def own_mods():
@@ -1076,7 +1440,7 @@ def queue_world(wanted):
 
 def queue_set(name):
     """To a world with other mods and maybe another Minecraft: a modpack's, or back to the owner's own."""
-    if load("pending.json", []) or load("setup.json", None) and not swapping():
+    if load("pending.json", []) or packs_in_world()[1] or load("setup.json", None) and not swapping():
         raise Problem("other changes are waiting. restart first, or cancel those.")
     which = (modpacks.packs_of(SERVER).get(name) or {}).get("id", modpacks.OWN)
     kept = modpacks.waiting(SERVER, which)
@@ -1112,6 +1476,10 @@ def set_pack(wanted):
         if not os.path.isfile(os.path.join(files, file["path"])):
             raise Problem(f"{file['path']} isn't here yet", 422)
     modpacks.unpack(pack_file("pack.mrpack"), files)
+    unused, setup = set(wanted.get("spare") or []), {"version": pack["game"], "mode": pack["mode"], "loader": pack["loader"]}
+    mods = {entry.name: entry.path for entry in os.scandir(os.path.join(files, "mods")) if entry.name.endswith(KINDS["mods"]) and entry.is_file()} if unused and os.path.isdir(os.path.join(files, "mods")) else {}
+    for name in not_needed(mods, {name: True for name, path in mods.items() if look(path, start.loader(setup))[0]["sha512"] in unused}, setup):
+        os.remove(mods[name])
     ours = modpacks.belongs(setup_now())
     folders = [f for f in sorted(os.listdir(files)) if f not in modpacks.FOLDERS]
     if clash := next((f for f in folders if f not in ours and os.path.lexists(os.path.join(SERVER, f))), None):
@@ -1137,7 +1505,7 @@ def set_fresh(wanted):
     now = setup_now()
     if not now or now["mode"] == "paper":
         raise Problem("a paper server only has worlds for its own version.", 422)
-    if load("pending.json", []) or load("setup.json", None) or load("world.json", None):
+    if load("pending.json", []) or packs_in_world()[1] or load("setup.json", None) or load("world.json", None):
         raise Problem("other changes are waiting. restart first, or cancel those.")
     name, seed, mode, version, launcher = (wanted.get(k) for k in ("name", "seed", "mode", "version", "launcher"))
     queue_world({**{k: wanted[k] for k in ("type", "hardcore", "structures") if k in wanted}, "do": "new", "name": name, "seed": seed, "packs": False, "version": version})  # it says what's wrong with the name
@@ -1311,6 +1679,7 @@ def mark():
         parts.append(sorted((name, item["on"], item["info"]["sha512"]) for name, item in installed(kind).items()))
         folder = os.path.join(STORE, "pending", kind)
         parts.append(sorted((n, describe(os.path.join(folder, n))["sha512"]) for n in (os.listdir(folder) if os.path.isdir(folder) else [])))
+    parts.append({ident: {k: pack.get(k) for k in ("settings", "fresh", "leaves")} for ident, pack in joined().items()})
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
@@ -1398,6 +1767,11 @@ def clear():
     save("pending.json", [])
     save("setup.json", None)
     save("world.json", None)
+    packs = joined()
+    if waits := [ident for ident, pack in packs.items() if pack.get("fresh") or pack.get("leaves")]:
+        for ident in waits:
+            before_join(packs, ident)
+        save_joined(packs)
     for folder in ("server", "pack"):
         shutil.rmtree(os.path.join(STORE, "pending", folder), ignore_errors=True)
 
@@ -1455,7 +1829,7 @@ def undo_last():
 
 
 def arm():
-    if not any(load(name, None) for name in ("pending.json", "setup.json", "world.json")):
+    if not any(load(name, None) for name in ("pending.json", "setup.json", "world.json")) and not packs_in_world()[1]:
         raise Problem("there are no changes waiting")
     save("armed.json", time.time())
 
@@ -1494,6 +1868,14 @@ def rehearse():
         swap_sets(setup, load("world.json", None), copy=True)
     elif load("world.json", None):
         enter_world(load("world.json", None))
+    real = os.path.join(BASE, "server", "mods")
+    if not swapping() and os.path.isfile(os.path.join(real, JOINED)):  # the backup may be from before these changed
+        shutil.rmtree(aside(), ignore_errors=True)
+        os.makedirs(home("mods"), exist_ok=True)
+        shutil.copyfile(os.path.join(real, JOINED), os.path.join(home("mods"), JOINED))
+        if os.path.isdir(os.path.join(real, ASIDE)):
+            shutil.copytree(os.path.join(real, ASIDE), aside())
+    settle_settings(testing=True)
     for change in sorted(load("pending.json", []), key=lambda c: c["do"] == "add"):
         do, kind, name = change["do"], change["kind"], change["file"]
         need_name(kind, name)
@@ -1521,7 +1903,12 @@ def apply():
         with Locked():
             undo_swap()
     setup, going = load("setup.json", None), load("world.json", None)
-    if not load("pending.json", []) and not setup and not going:
+    try:
+        waits = packs_in_world()[1] or bool(aside_state().get("moving"))
+    except Exception as error:  # minecraft still has to start
+        waits = False
+        print(f"ERROR: the panel could not read which mods are from a modpack: {error}", flush=True)
+    if not load("pending.json", []) and not setup and not going and not waits:
         return
     with Locked():
         armed = load("armed.json", 0)
@@ -1554,6 +1941,10 @@ def apply():
                 save("world.json", None)
             except (OSError, shutil.Error, Problem) as error:
                 print(f"ERROR: the panel could not go to the world {going['name']}: {error}", flush=True)
+        try:
+            settle_settings()
+        except Exception as error:  # minecraft still has to start
+            print(f"ERROR: the panel could not change the settings that go with a modpack: {error}", flush=True)
         changes, left = load("pending.json", []), []
         try:
             theirs = settings_of(changes)
@@ -1596,6 +1987,10 @@ def apply():
                 shutil.rmtree(os.path.join(STORE, name), ignore_errors=True)
         save("last.json", undo)
         save("pending.json", [])
+        try:
+            settle_packs()
+        except Exception as error:  # minecraft still has to start
+            print(f"ERROR: the panel could not write down which mods are from a modpack: {error}", flush=True)
 
 
 # ---------- the socket ----------
@@ -1654,6 +2049,10 @@ def handle(request, stream):
             queue_world(request)
         elif op == "set-pack":
             set_pack(request)
+        elif op == "join-pack":
+            join_pack(request)
+        elif op == "pack-here":
+            switch_pack(request)
         elif op == "set-fresh":
             set_fresh(request)
         elif op == "drop-forge":

@@ -813,6 +813,8 @@ footer>:not(#whoami){white-space:nowrap}
 .flap.pack .item .title{display:flex;align-items:baseline;gap:10px}
 .flap.pack .item small{padding-left:20px;overflow-wrap:anywhere}
 .flap.pack .item .dot,.item small.state .dot{flex:none}
+.flap.pack .ways .item small{padding-left:0}
+@media(max-width:640px){.flap.pack .ways .item{flex-direction:column;align-items:stretch;gap:12px}.flap.pack .ways .btn{flex:1}.flap.pack .ways .buttons{margin:0}}
 /* the longer a list, the thinner its rows: --tight goes from 0 to 1 */
 .thins>.item{min-height:calc(66px - 24px*var(--tight,0));padding-block:calc(11px - 7px*var(--tight,0));border-top:1px solid var(--line)}
 .thins>.item[hidden]{display:none}
@@ -860,7 +862,8 @@ footer>:not(#whoami){white-space:nowrap}
 .item.mod>.face{align-self:flex-start;margin-top:2px}
 .inner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;font-size:15px}
 .inner small{color:var(--faint)}
-.item .title a{color:inherit;text-decoration-color:var(--faint);text-underline-offset:4px}
+.item .title a{padding-block:8px;color:inherit;text-decoration-color:rgb(239 238 234/.24);text-underline-offset:4px}
+@media(hover:hover){.item .title a:hover{text-decoration-color:currentColor}}
 .item small.wait{color:var(--brand)}
 .item small.warn{color:#f2d64b}
 .item small.new{color:var(--ink)}

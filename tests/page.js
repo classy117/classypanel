@@ -503,6 +503,22 @@ async function morePcs($) {
   assert.deepEqual($('mods').children.map((row) => row.querySelector('.title').textContent), ['Mod2', 'mod10', 'zoom', 'alpha', 'Beta'], 'by name, and what is disabled last');
   assert.deepEqual([$('sumMods').textContent, $('mods').querySelectorAll('.switch-box').length], ['3 of 5 enabled', 5], 'a switch on each, and how many are on'); list(30);
   $('modsMore').click(); assert.deepEqual([$('modsMore').textContent, $('modsRest').hidden], ['show fewer', false]); $('modsMore').click(); assert.equal($('modsRest').hidden, true);
+  // A name leads to its page on Modrinth once that's known, and a datapack from Vanilla Tweaks to theirs.
+  const leads = (kind) => $(kind).querySelectorAll('.title a').map((a) => a.href || null), real = window.fetch; let looked = 0;
+  window.fetch = async (where, more) => { if (!String(where).endsWith('/updates')) return real(where, more); looked++; return { ok: true, status: 200, json: async () => ({ pages: { a1: 'https://modrinth.com/mod/a', b1: null } }) }; };
+  {  // a modpack between your own mods: one row, with one switch
+    const pack = { id: 'p1', name: 'Calm', version: '2', page: 'https://modrinth.com/modpack/calm', game: '26.4', loader: 'fabric', on: true, will: true, fresh: false, from: null, leaves: false, mods: 11, used: 10, held: [], brought: 7, settings: true, yours: [] };
+    const said = (more, updates = null) => { drawExtras({ ...extras, mods: [], updates, packs: { list: [], home: 'world', here: [{ ...pack, ...more }] } }); return $('packs').children[0].children[0].children.slice(1).map((line) => line.textContent); };
+    assert.deepEqual(said({}), ['enabled in your world, 10 of 11 mods and their settings']);
+    assert.deepEqual([said({ yours: ['Lithium'] })[1], said({ yours: ['a', 'b', 'c', 'd'], will: false })[1], said({ yours: ['Lithium'], on: false, will: false }).length], ['your own settings for Lithium are kept, and come back when you disable it.', 'your own settings for 4 mods come back.', 1]);
+    assert.deepEqual(said({ will: false, held: ['Fabric API'] }), ['will be disabled at the restart', 'Fabric API stays on, because your other mods need it.']);
+    assert.deepEqual([said({ fresh: true }), said({ from: '1' }), said({ leaves: true, will: false })].flat(), ['will be added to your world at the restart', 'will be updated at the restart', 'will be removed at the restart']);
+    assert.deepEqual(said({}, { time: 1, game: '26.4', files: {}, packs: { p1: '3' } })[1], 'update available: 3. get it');
+  }
+  const linked = { ...extras, mods: ['a1', 'b1'].map((sha512) => ({ file: sha512 + '.jar', on: true, info: { name: sha512, sha512 } })), datapacks: [{ file: 'graves v1 (MC 26.4).zip', on: true, info: { name: 'graves', made: '26.4', sha512: 'c1' } }] };
+  drawExtras(linked); drawExtras(linked); assert.deepEqual([leads('mods'), leads('datapacks')], [[null, null], ['https://vanillatweaks.net/picker/datapacks/']]);
+  await settle(); assert.deepEqual(leads('mods'), ['https://modrinth.com/mod/a', null]); const times = looked;
+  drawExtras(linked); await settle(); assert.deepEqual([leads('mods')[0], looked], ['https://modrinth.com/mod/a', times], 'known by now'); window.fetch = real;
   // A new world can be on any version, with the mods that version has. What a world of its own is called isn't a modpack.
   assert.deepEqual(['1.7.10', '1.14', '1.20.1', '1.20.2', '26.4.1'].map((v) => loadersFor(v).length), [1, 2, 2, 3, 3]);
   const own = { ...extras, mods: [], worlds: [{ name: 'world', now: true }], setup: { ...extras.setup, pack: { id: '1', name: '' } } };

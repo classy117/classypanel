@@ -161,7 +161,7 @@ RULES = {**dict.fromkeys((
     "fire_spread_radius_around_player": (-1, 1000000), "max_snow_accumulation_height": (0, 8), "max_minecart_speed": (1, 1000),
     "max_block_modifications": (1, 2147483647), "max_command_sequence_length": (0, 2147483647), "max_command_forks": (0, 2147483647)}
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-INTERNAL = ("set-pack", "pack", "own-mods", "java", "forge", "drop-forge", "set-fresh", "arm", "setup", "have", "progress", "person", "crash")  # only the panel itself asks files.py for these
+INTERNAL = ("set-pack", "join-pack", "pack", "own-mods", "java", "forge", "drop-forge", "set-fresh", "arm", "setup", "have", "progress", "person", "crash")  # only the panel itself asks files.py for these
 MAX_FOUND = 200  # lines that a search in the console or the chat shows
 MAX_VISITS = 100  # that are kept for each player
 VISITS_SECONDS = 3600  # how often the panel writes down who came and went, before the journal forgets
@@ -3220,6 +3220,7 @@ class Panel:
             build = pool.submit(self.online, server, {"op": "paper", "game": game}) if paper else None
             # A modpack's mods belong together, so they aren't updated one by one.
             updates = {"time": int(time.time() * 1000), "game": game, "files": {} if (setup.get("pack") or {}).get("name") else self.look_up(server, found, game, whose=whose)}
+        updates["packs"] = self.newer_packs(server, found)
         try:
             updates["latest"] = latest.result()["game"]
             if build:
@@ -3229,6 +3230,18 @@ class Panel:
         with self.lock:
             self.updates[server["id"]] = updates
             save_state("updates.json", self.updates)
+
+    def newer_packs(self, server, found):
+        """Which of the modpacks in this world are out in a newer version for it."""
+        world, newer_ones = self.takes_mods(found), {}
+        for pack in (found.get("packs") or {}).get("here") or [] if world else []:
+            try:
+                new = self.online(server, {"op": "modpack", "project": pack["id"], "game": world["game"], "loader": world["loader"]})
+                if new["fits"] and new["version"] != pack["version"]:
+                    newer_ones[pack["id"]] = new["version"]
+            except Problem as problem:  # it may be gone from Modrinth. the mods still count
+                print(f"update check: {problem}", file=sys.stderr, flush=True)
+        return newer_ones
 
     def build(self):
         """An open page loads itself again when this changes."""
@@ -3607,15 +3620,25 @@ class Panel:
             return self.online(server, {"op": "releases"})
         elif op == "find":
             return self.find(server, body)
+        elif op == "pages":  # where the names of the mods, plugins and datapacks lead to
+            found = self.helper(server, {"op": "extras"})
+            items = [(kind, i["info"]) for kind in ADDONS for i in found[kind]] + [(c["kind"], c.get("info") or {}) for c in found["pending"] if c["do"] == "add"]
+            return self.online(server, {"op": "pages", "files": [{"hash": info["sha512"], "kind": kind} for kind, info in items if info.get("sha512")]})
         elif op == "modpack":
             mods = self.helper(server, {"op": "own-mods"})["mods"]
-            pack = self.online(server, {"op": "inside", "project": body.get("id"), "version": body.get("version"), "have": [mod["sha512"] for mod in mods]})
+            pack = self.online(server, {"op": "inside", "project": body.get("id"), "version": body.get("version"), "have": [mod["sha512"] for mod in mods],
+                                        **({} if body.get("version") else self.takes_mods(self.helper(server, {"op": "extras"})) or {})})
             mine = pack.pop("mine")
+            del pack["files"], pack["here"], pack["pack"], pack["spare"]
             return {**pack, "mine": [{"name": mod["name"], **mine[mod["sha512"]]} for mod in mods if mod["sha512"] in mine]}
         elif op == "play-modpack":
             with self.action_lock:
                 self.need_quiet(server)
                 self.begin(server, "download", self.run_modpack, body.get("id"))
+        elif op == "modpack-here":
+            with self.action_lock:
+                self.need_quiet(server)
+                self.begin(server, "download", self.run_pack_mods, body.get("id"))
         elif op == "take":
             self.need_quiet(server)
             took = self.take(server, body)
@@ -3921,10 +3944,59 @@ class Panel:
                 self.fetch(server, "server", launcher, request)
             java = info["java"] or 8
             self.need_java(server, job, java, True)
-            self.helper(server, {"op": "set-pack", "name": offer["name"], "page": offer["page"], "launcher": launcher, "java": java})
+            try:
+                unused = self.online(server, {"op": "inside", "project": project, "version": offer["version"], "brief": True})["spare"]
+            except Problem as problem:  # then they all go in
+                print(f"modpack: {problem}", file=sys.stderr, flush=True)
+                unused = []
+            self.helper(server, {"op": "set-pack", "name": offer["name"], "page": offer["page"], "launcher": launcher, "java": java, "spare": unused})
         except Exception:
             self.helper(server, {"op": "clear"})
             raise
+        self.close(job, "done")
+        job["step"] = "ready"
+
+    def takes_mods(self, found):
+        """What a modpack has to be made for, before its mods can go in the world that's here. None if they can't: this world is a modpack's already,
+        another one is waiting, or the server doesn't run mods."""
+        after = found["next"] or known_setup(found)
+        if after["mode"] not in ("modded", "neoforge", "forge") or after.get("swap") or (after.get("pack") or known_setup(found).get("pack") or {}).get("name"):
+            return None
+        return {"game": after["version"], "loader": start.loader(after), "after": self.here(found, True)}
+
+    def run_pack_mods(self, server, job, project):
+        """The mods of a modpack for the world that's here: the ones it doesn't have, newer versions of the ones it has, and the pack's own settings.
+        If one doesn't come, none of them stay."""
+        self.plan(server, job, "download")
+        self.go(job, "download")
+        found = self.helper(server, {"op": "extras"})
+        world = self.takes_mods(found)
+        if not world:
+            raise Problem("the mods of a modpack can only go in a world of your own, on a server that runs mods.")
+        row, added = job["steps"][0], []
+        pack = self.online(server, {"op": "inside", "project": project, "have": [i["info"]["sha512"] for i in found["mods"]], "brief": True, **world})
+        if not pack["fits"]:
+            raise Problem(f"{pack['name']} isn't out for {world['loader']} on minecraft {world['game']}, so its mods can't go in this world.")
+        if not pack["files"] and not pack["here"]:
+            raise Problem(f"there's nothing in {pack['name']} that a server can use.")
+        names, whole, got = {i["info"]["sha512"]: i["file"] for i in found["mods"]}, sum(new["size"] for new in pack["files"]) or 1, 0
+        try:
+            for new in pack["files"]:
+                row.update(percent=got * 100 // whole, detail=new["name"])
+                self.fetch_mod(server, "mods", new, names.get(new["replaces"]))
+                added.append(new["file"])
+                got += new["size"]
+            came = set(added)
+            self.unsaid(server, came)
+            added = sorted(came)
+            row.update(percent=99, detail="its settings")
+            self.fetch(server, "pack", "pack.mrpack", {"op": "download", "url": pack["pack"]["url"], "size": pack["pack"]["size"]}, sha512=pack["pack"]["sha512"])
+            self.helper(server, {"op": "join-pack", **{k: pack[k] for k in ("id", "name", "version", "page", "game", "loader")}, "files": added, "here": pack["here"], "spare": pack["spare"]})
+        except Exception:
+            for file in added:
+                self.helper(server, {"op": "cancel", "kind": "mods", "file": file})
+            raise
+        note(server, f"got the mods of {pack['name']} ready")
         self.close(job, "done")
         job["step"] = "ready"
 
@@ -4446,7 +4518,7 @@ def because(why):
 
 def changed(found):
     """The waiting changes in a few words."""
-    words = {"add": "added", "remove": "removed", "on": "enabled", "off": "disabled", "new": "started the new world", "use": "went to the world"}
+    words = {"add": "added", "remove": "removed", "on": "enabled", "off": "disabled", "change": "changed", "new": "started the new world", "use": "went to the world"}
     parts = [f"{words[c['do']]} {c['file']}" for c in found["pending"] if not c.get("replaced")]
     if found["next"]:
         parts.insert(0, (found["next"].get("pack") or {}).get("name", "") or f"minecraft {found['next']['version']}, {found['next']['mode']}")

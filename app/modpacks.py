@@ -18,9 +18,10 @@ import zipfile
 SETS = ".classypanel-sets"
 OWN = "own"
 FOLDERS = ("mods", "config", "defaultconfigs", "kubejs", "scripts")  # these belong to a set. A pack can bring more of its own
+SETTINGS = ("config", "defaultconfigs", "kubejs", "scripts")  # what a pack may bring for a world that's here already
 # Never from a pack: what the panel, the game itself or the owner looks after, and what's only for someone's own game.
 KEEP_OUT = {"libraries", "versions", "logs", "crash-reports", "cache", "plugins", "panel-files", "resourcepacks", "shaderpacks", "screenshots", "saves", "world"}
-MAX_FILES, MAX_INDEX, MAX_ALL = 3000, 20_000_000, 4_000_000_000
+MAX_FILES, MAX_INDEX, MAX_ALL, MAX_SETTINGS = 3000, 20_000_000, 4_000_000_000, 300_000_000
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
@@ -73,16 +74,19 @@ def read(source):
             "loader": str(needs["fabric-loader" if mode == "modded" else mode]), "files": files}
 
 
-def unpack(source, folder):
-    """The settings and other files inside the pack itself. Those for servers go over the general ones. Returns how many it left out."""
+def unpack(source, folder, only=None):
+    """The settings and other files inside the pack itself. Those for servers go over the general ones. "only" are the folders to take, if it's
+    not all of them. Returns how many it left out."""
     left = 0
     with zipfile.ZipFile(source) as z:
+        if only and sum(i.file_size for i in z.infolist() if i.filename.partition("/")[2].partition("/")[0] in only) > MAX_SETTINGS:
+            raise Refused("the settings of that modpack are too big for the panel.")
         for start in ("overrides/", "server-overrides/"):
             for item in z.infolist():
                 if not item.filename.startswith(start) or item.is_dir():
                     continue
                 path = item.filename.removeprefix(start)
-                if not good_path(path):
+                if not good_path(path) or only and path.split("/")[0] not in only:
                     left += 1
                     continue
                 target = os.path.join(folder, path)

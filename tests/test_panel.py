@@ -1420,7 +1420,7 @@ class FilesTest(PanelTest):
 
     def mods(self):
         folder = f"{self.base}/server/mods"
-        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []  # a world that is all new has none yet
+        return sorted(name for name in os.listdir(folder) if name[0] != ".") if os.path.isdir(folder) else []  # a world that is all new has none yet
 
     def test_off_limits(self):
         for bad in ("..", "../backups", "/etc", "config/../..", "config/etc", "myworld", "mods", "logs", "config//deep"):
@@ -1982,6 +1982,7 @@ class UpdatesTest(FilesTest):
         self.pushed, self.push_says = [], 201
         self.new = self.mod("lithium", "2")
         self.served = self.new
+        self.calm, self.calm_brings, self.calm_more = None, {}, {}
         self.neo_print, self.neo_mod = None, None
         self.mrpack, self.pack_served = b"", {}
         self.java, self.fabric, self.vanilla = 25, True, zipped(version__json="{}")
@@ -2013,7 +2014,9 @@ class UpdatesTest(FilesTest):
                 body = json.loads(body)
                 test.asked.append(body)
                 known = {hashlib.sha512(test.mod("lithium", "1")).hexdigest(): version("L1", "lithium", "1", "2026-01-01", loaders=["fabric"])}
-                self.answer({h: v for h, v in known.items() if h in body["hashes"]})
+                if test.calm:
+                    known.update({hashlib.sha512(test.mod(name, n)).hexdigest(): version(ident, name, n, f"2026-0{n}-01", loaders=["fabric"]) for ident, name, n in (("L2", "lithium", "2"), ("N1", "needed", "1"), ("M1", "maps", "1"))})
+                self.answer({h: v for h, v in known.items() if h in body.get("hashes", ())})
 
             def do_GET(self):
                 if self.path == "/neoforge/maven-metadata.xml":
@@ -2047,7 +2050,7 @@ class UpdatesTest(FilesTest):
                     return self.answer({"properties": [{"name": "textures", "value": packed}]})
                 if self.path.startswith("/texture/"):
                     return self.answer(b"\x89PNG\r\n\x1a\nface")
-                if self.path.startswith("/cdn/") and not self.path.startswith("/cdn/skies") and self.path not in ("/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/fabric-api.jar", "/cdn/lithium.png", "/cdn/maps.png"):
+                if self.path.startswith("/cdn/") and not self.path.startswith("/cdn/skies") and self.path[5:-4] not in test.calm_more and self.path not in ("/cdn/calm.mrpack", "/cdn/server.jar", "/cdn/needed.jar", "/cdn/maps.jar", "/cdn/fabric-api.jar", "/cdn/lithium.png", "/cdn/maps.png"):
                     return self.answer(test.served)
                 if self.path == "/mc/game/version_manifest_v2.json":
                     return self.answer({"latest": {"release": "26.4.1"}, "versions": [
@@ -2071,6 +2074,24 @@ class UpdatesTest(FilesTest):
                         hit("lithium", "optional", "optional"), hit("maps", "unsupported", "required"), hit("trees", "required", "required"), hit("minimap", "required", "optional", icon_url="https://elsewhere.example/x.png")]})
                 if self.path == "/project/maps":
                     return self.answer({"id": "maps", "slug": "maps", "title": "Maps", "description": "", "downloads": 5, "client_side": "unsupported", "server_side": "required", "icon_url": None})
+                if test.calm:  # a modpack for the version the server is on
+                    parts = {"lithium": version("L2" if test.calm == "2" else "L1", "lithium", test.calm, f"2026-0{test.calm}-01", data=test.mod("lithium", test.calm), loaders=["fabric"]), "needed": version("N1", "needed", "1", "2026-01-01", data=test.mod("needed", "1"), loaders=["fabric"]),
+                             "maps": version("M1", "maps", "1", "2026-01-01", data=test.mod("maps", "1"), loaders=["fabric"]), "minimap": version("I1", "minimap", "1", "2026-01-01", loaders=["fabric"])}
+                    parts.update({name: version(name.upper(), name, "1", "2026-01-01", data=data, loaders=["fabric"]) for name, data in test.calm_more.items()})
+                    if self.path == "/project/calm":
+                        return self.answer({"id": "calm", "slug": "calm", "title": "Calm", "project_type": "modpack"})
+                    if self.path == "/project/calm/version":
+                        packs = [version(f"C{n}", "calm", n, f"2026-0{n}-01", games=(game,), loaders=[whose]) for n, game, whose in (("1", "26.4", "fabric"), ("2", "26.4", "fabric"), ("3", "26.4", "neoforge"), ("4", "26.4.1", "fabric")) if n > "2" or n <= test.calm]
+                        for pack in packs:
+                            pack["files"][0].update(filename="calm.mrpack", url=f"{test.web}/cdn/calm.mrpack", size=len(test.calm_pack()), hashes={"sha512": hashlib.sha512(test.calm_pack()).hexdigest()})
+                        return self.answer(packs)
+                    if self.path.startswith("/version/C"):
+                        return self.answer({"id": self.path[9:], "dependencies": [{"project_id": ident, "version_id": part["id"], "dependency_type": "embedded"} for ident, part in parts.items()]})
+                    if self.path.startswith("/versions?"):
+                        return self.answer(list(parts.values()))
+                    if self.path.startswith("/projects?"):
+                        return self.answer([{"id": ident, "slug": ident, "title": ident.title(), "project_type": "mod", "client_side": "optional", "server_side": "unsupported" if ident == "minimap" else "optional",
+                                             "categories": ["library"] if ident.startswith("lib") else ["library", "utility"]} for ident in parts])
                 if self.path == "/project/skies":
                     return self.answer({"id": "skies", "slug": "skies", "title": "Skies [Fabric]", "project_type": "modpack"})
                 if self.path == "/project/skies/version":
@@ -2078,6 +2099,10 @@ class UpdatesTest(FilesTest):
                     whole = version("S1", "skies", "1.2", "2026-02-01", data=test.mrpack, games=("26.3",), loaders=["fabric"])
                     whole["files"][0].update(filename="skies.mrpack", url=f"{test.web}/cdn/skies.mrpack")
                     return self.answer([loose, whole])
+                if self.path[5:-4] in test.calm_more:
+                    return self.answer(test.calm_more[self.path[5:-4]])
+                if self.path == "/cdn/calm.mrpack":
+                    return self.answer(test.calm_pack())
                 if self.path == "/cdn/skies.mrpack":
                     return self.answer(test.mrpack)
                 if self.path.startswith("/cdn/skies/"):
@@ -2428,6 +2453,14 @@ esac""")
         self.assertEqual([(c["do"], c["file"]) for c in reply["pending"]], [("remove", "lithium-1.jar"), ("add", "lithium-2.jar")])
         self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
         self.assertEqual(self.updates("get", hash=spark)[0], 404)
+
+    def test_where_the_names_lead_to(self):
+        old, spark = (hashlib.sha512(self.mod(ident, "1")).hexdigest() for ident in ("lithium", "spark"))
+        status, reply = self.updates("pages")
+        self.assertEqual((status, reply["pages"][old], reply["pages"][spark]), (200, "https://modrinth.com/mod/lithium", None), reply)
+        asked = len(self.asked)
+        self.assertEqual(self.updates("pages")[1], reply)
+        self.assertEqual(len(self.asked), asked)  # it's remembered
 
     def test_a_wrong_download_is_thrown_away(self):
         self.updates("check")
@@ -3002,10 +3035,11 @@ Caused by: java.lang.IllegalStateException: No key features
         status, offer = self.updates("modpack", id="skies")
         mine = {mod["name"]: (mod["state"], mod["with"]) for mod in offer.pop("mine")}
         self.assertEqual(mine, {"Lithium": ("in", []), "Spark": ("unknown", [])})
-        self.assertEqual((status, offer), (200, {"id": "skies", "name": "Skies [Fabric]", "page": "https://modrinth.com/modpack/skies", "version": "1.2", "type": "release", "game": "26.3", "loader": "fabric", "other": 1, "mods": [
-            {"name": "birds", "version": "", "game": "", "side": "both", "page": None, "have": False, "clash": []}, {"name": "Lithium", "version": "1", "game": "26.4", "side": "both", "page": "https://modrinth.com/mod/lithium", "have": True, "clash": []}]}))
+        self.assertEqual((status, offer), (200, {"id": "skies", "name": "Skies [Fabric]", "page": "https://modrinth.com/modpack/skies", "version": "1.2", "type": "release", "game": "26.3", "loader": "fabric", "fits": False, "newest": {"version": "1.2", "game": "26.3", "loader": "fabric"}, "other": 1, "mods": [
+            {"name": "birds", "version": "", "game": "", "side": "both", "page": None, "have": False, "go": "", "spare": False, "friends": None, "clash": []},
+            {"name": "Lithium", "version": "1", "game": "26.4", "side": "both", "page": "https://modrinth.com/mod/lithium", "have": True, "go": "", "spare": False, "friends": "free", "clash": []}]}))
         self.assertIn("doesn't have that version", self.updates("modpack", id="skies", version="0.1")[1]["error"])
-        self.assertEqual(self.extras()["packs"], {"list": [], "home": "myworld"})
+        self.assertEqual(self.extras()["packs"], {"list": [], "home": "myworld", "here": []})
         self.assertEqual(self.do("own-mods")[0], 400)
         self.assertEqual(self.play()["step"], "ready")
         after = self.extras()
@@ -3085,12 +3119,267 @@ Caused by: java.lang.IllegalStateException: No key features
             if what == "version/P1":
                 return {"dependencies": [{"project_id": i, "version_id": "v " + i, "dependency_type": "embedded"} for i in ("inside", "sharp", "looks", "paint")]}
             return [] if "almost" in what else [{}]
-        with unittest.mock.patch.object(updates, "api", api), unittest.mock.patch.object(updates, "modpack", lambda *_: {**dict.fromkeys(("name", "page", "version", "type"), "x"), "id": "p", "exact": "P1", "game": "26.3", "loader": "fabric"}):
+        with unittest.mock.patch.object(updates, "api", api), unittest.mock.patch.object(updates, "modpack", lambda *_: {**dict.fromkeys(("name", "page", "version", "type"), "x"), "id": "p", "exact": "P1", "game": "26.3", "loader": "fabric", "fits": False, "newest": {}}):
             found = updates.inside("p", None, list(marks.values()))
         self.assertEqual({name: (found["mine"][mark]["state"], found["mine"][mark]["with"]) for name, mark in marks.items()}, {
             "inside": ("in", []), "fine": ("fits", []), "almost": ("none", []), "old": ("none", []), "rival": ("clash", ["Sharp"]), "picky": ("clash", ["Inside"]), "later": ("fits", []), "home made": ("unknown", [])})
         self.assertEqual([(one["name"], one["side"], one["have"], one["clash"]) for one in found["mods"]], [("Inside", "both", True, ["Picky"]), ("Sharp", "both", False, ["Rival"]), ("Looks", "player", False, [])])
         self.assertEqual(found["other"], 1)
+
+    def bring(self, pack="calm"):
+        status, reply = self.updates("modpack-here", id=pack)
+        self.assertEqual(status, 200, reply)
+        self.wait_for(lambda: self.ask("/api/state")[1]["job"]["step"] in ("ready", "failed"))
+        return self.ask("/api/state")[1]["job"]
+
+    def here(self):
+        """The modpack in the world that's here, and the changes that wait."""
+        found = self.extras()
+        return (found["packs"]["here"] or [None])[0], sorted((c["do"], c["file"]) for c in found["pending"])
+
+    def flip(self, do):
+        status, reply = self.do("pack-here", do=do, id="calm")
+        self.assertEqual(status, 200, reply)
+        return self.here()
+
+    def test_a_modpack_in_the_world_you_have(self):
+        self.calm = "1"
+        offer = self.updates("modpack", id="calm")[1]
+        self.assertEqual((offer["fits"], offer["version"], offer["newest"]["version"]), (True, "1", "4"), offer)  # the newest one for this server, and not the newest of all
+        self.assertEqual({mod["name"]: mod["go"] for mod in offer["mods"]}, {"Lithium": "", "Maps": "add", "Minimap": "", "Needed": "add"})
+        self.assertNotIn("files", offer)
+        self.assertEqual(self.do("join-pack")[0], 400)
+        new = [("add", "maps-1.jar"), ("add", "needed-1.jar")]
+        self.assertEqual(self.bring()["step"], "ready")
+        pack, waits = self.here()
+        self.assertEqual((waits, pack["fresh"], pack["on"], pack["mods"], pack["brought"]), (new, True, True, 3, 2))
+        self.do("clear")  # taken back before the restart, so it was never here
+        self.assertEqual(self.here(), (None, []))
+        self.bring()
+        self.assertEqual(self.flip("cancel"), (None, []))
+        self.bring()
+        self.assertEqual(self.apply_now()["step"], "done")
+        everything = ["lithium-1.jar", "maps-1.jar", "needed-1.jar", "spark.jar"]
+        self.assertEqual((self.mods(), self.level()), (everything, "myworld"))
+        pack, waits = self.here()
+        self.assertEqual(pack, {"id": "calm", "name": "Calm", "version": "1", "page": "https://modrinth.com/modpack/calm", "game": "26.4", "loader": "fabric", "on": True, "will": True, "fresh": False, "from": None,
+                                "leaves": False, "mods": 3, "used": 3, "held": [], "brought": 2, "settings": False, "yours": []})
+        # One switch for all of it, and back again.
+        every = [("off", "lithium-1.jar"), ("off", "maps-1.jar"), ("off", "needed-1.jar")]
+        pack, waits = self.flip("off")
+        self.assertEqual((waits, pack["on"], pack["will"]), (every, True, False))
+        self.assertEqual(self.flip("on")[1], [])
+        self.flip("off")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.mods(), ["lithium-1.jar.disabled", "maps-1.jar.disabled", "needed-1.jar.disabled", "spark.jar"])
+        self.assertEqual((self.here()[0]["on"], self.here()[0]["mods"]), (False, 3))
+        self.flip("on")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.mods(), everything)
+        # A mod of your own that needs one of them keeps that one on.
+        self.send("mods", "mine.jar", self.mod("mine", "1", depends={"needed": "*"}))
+        self.assertEqual(self.apply_now()["step"], "done")
+        pack, waits = self.flip("off")
+        self.assertEqual((waits, pack["will"], pack["held"]), ([("off", "lithium-1.jar"), ("off", "maps-1.jar")], False, ["Needed"]))
+        self.assertEqual(self.extras()["problems"], [])
+        self.flip("cancel")
+        # A newer version of it.
+        self.calm = "2"
+        self.assertEqual(self.updates("check")[1]["updates"]["packs"], {"calm": "2"})
+        self.assertEqual(self.bring()["step"], "ready")
+        pack, waits = self.here()
+        self.assertEqual((waits, pack["version"], pack["from"]), ([("add", "lithium-2.jar"), ("remove", "lithium-1.jar")], "2", "1"))
+        pack, waits = self.flip("cancel")
+        self.assertEqual((waits, pack["version"], pack["from"]), ([], "1", None))
+        self.bring()
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.here()[0]["version"], self.updates("check")[1]["updates"]["packs"]), ("2", {}))
+        # What it brought goes, and the rest stays.
+        pack, waits = self.flip("remove")
+        self.assertEqual((waits, pack["leaves"], pack["will"]), ([("remove", "maps-1.jar")], True, False))
+        self.assertFalse(self.flip("cancel")[0]["leaves"])
+        self.flip("remove")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.mods(), self.here()), (["lithium-2.jar", "mine.jar", "needed-1.jar", "spark.jar"], (None, [])))
+        self.assertEqual(self.do("pack-here", do="off", id="calm")[0], 404)
+
+    def calm_pack(self):
+        return zipped(**{"modrinth.index.json": "{}", "overrides/options.txt": "x", "overrides/server.properties": "motd=theirs", "overrides/mods/extra.jar": "x", "overrides/config/../../eula.txt": "x", **self.calm_brings})
+
+    def in_config(self):
+        """What's in every file in config, and not in the folders next to it."""
+        folder, found = f"{self.base}/server/config", {}
+        for inner, _, names in os.walk(folder):
+            for name in names:
+                with open(os.path.join(inner, name)) as f:
+                    found[os.path.relpath(os.path.join(inner, name), folder)] = f.read()
+        return found
+
+    def test_the_settings_of_a_modpack(self):
+        shutil.rmtree(f"{self.base}/server/config", ignore_errors=True)
+        os.mkdir(f"{self.base}/server/config")
+        mine = {"lithium.properties": "a=mine", "spark.json": "{}"}
+        for name, text in mine.items():
+            self.file("config/" + name, text)
+        self.calm = "1"
+        self.calm_brings = {"overrides/config/lithium.properties": "a=general", "server-overrides/config/lithium.properties": "a=calm", "overrides/config/maps/deep/a.json": "[1]", "client-overrides/config/no.json": "1"}
+        self.assertEqual(self.bring()["step"], "ready")
+        pack, _ = self.here()
+        self.assertEqual((pack["settings"], pack["yours"], self.in_config()), (True, ["Lithium"], mine))  # they wait for the restart
+        self.flip("cancel")
+        self.assertEqual((self.here(), os.listdir(f"{self.base}/server/mods/.classypanel-packs")), ((None, []), []))
+        self.bring()
+        properties = self.file("server.properties")
+        self.assertEqual(self.apply_now()["step"], "done")
+        theirs = {"lithium.properties": "a=calm", "maps/deep/a.json": "[1]", "spark.json": "{}"}
+        self.assertEqual((self.in_config(), self.file("server.properties"), self.here()[0]["yours"]), (theirs, properties, ["Lithium"]))
+        # Off brings yours back, and what was changed in either stays with it.
+        self.file("config/lithium.properties", "a=calm, and more")
+        self.flip("off")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.in_config(), os.path.exists(f"{self.base}/server/config/maps")), (mine, False))
+        self.file("config/lithium.properties", "a=mine too")
+        self.flip("on")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.in_config(), {**theirs, "lithium.properties": "a=calm, and more"})
+        # A new version only changes what its maker changed.
+        self.calm = "2"
+        self.calm_brings = {**self.calm_brings, "overrides/config/maps/deep/a.json": "[2]", "overrides/config/needed.toml": "b = 1"}
+        self.bring()
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.in_config(), {"lithium.properties": "a=calm, and more", "maps/deep/a.json": "[2]", "needed.toml": "b = 1", "spark.json": "{}"})
+        self.calm_brings = {"overrides/config/lithium.properties": "a=calm"}
+        # Removing it brings yours back too.
+        self.flip("remove")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.in_config(), self.here()), ({**mine, "lithium.properties": "a=mine too"}, (None, [])))
+        self.assertEqual(os.listdir(f"{self.base}/server/mods/.classypanel-packs"), ["state.json"])
+
+    def test_a_modpack_without_what_nothing_needs(self):
+        self.calm = "1"
+        self.calm_more = {"libidle": self.mod("libidle", "1"), "libused": self.mod("libused", "1", depends={"libdeep": "*"}), "libdeep": self.mod("libdeep", "1"),
+                          "user": self.mod("user", "1", depends={"libused": "*"}), "screen": self.mod("screen", "1", environment="client")}
+        offer = {mod["name"]: (mod["go"], mod["spare"]) for mod in self.updates("modpack", id="calm")[1]["mods"]}
+        self.assertEqual((offer["Libidle"], offer["User"], offer["Lithium"]), (("", True), ("add", False), ("", False)))
+        self.assertEqual(self.bring()["step"], "ready")
+        # The mods themselves say what they need, also if Modrinth doesn't. What's marked for players in its own file goes too.
+        pack, waits = self.here()
+        self.assertEqual([file for _, file in waits], ["libdeep-1.jar", "libused-1.jar", "maps-1.jar", "needed-1.jar", "user-1.jar"])
+        self.assertEqual((pack["mods"], pack["brought"], self.extras()["problems"], self.extras()["trash"]), (6, 5, [], []))
+        self.flip("cancel")
+        # One that a mod of your own needs comes along.
+        self.send("mods", "mine.jar", self.mod("mine", "1", depends={"libidle": "*"}))
+        self.bring()
+        self.assertIn(("add", "libidle-1.jar"), self.here()[1])
+        self.assertEqual(self.extras()["problems"], [])
+
+    def test_the_libraries_that_nothing_names(self):
+        import updates
+        kinds = {"lib": ["library"], "deep": ["library"], "idle": ["library"], "must": ["library"], "both": ["library", "utility"], "game": ["utility"], updates.FABRIC_API_ID: ["library"]}
+        about = {name: {"categories": kind, "client_side": "required" if name == "must" else "optional", "server_side": "required" if name == "must" else "optional"} for name, kind in kinds.items()}
+        needs = {"game": "lib", "lib": "deep"}
+        files = {name: {"dependencies": [{"project_id": needs[name], "dependency_type": "required"}] if name in needs else []} for name in kinds}
+        self.assertEqual(updates.spare(files, about, []), {"idle"})
+        self.assertEqual(updates.spare(files, about, [{"dependencies": [{"project_id": "idle", "dependency_type": "optional"}]}]), set())
+
+    def test_only_the_settings_of_a_modpack(self):
+        """All of its mods are here already, so nothing but its settings waits."""
+        self.calm, self.calm_brings = "1", {"overrides/config/lithium.properties": "a=calm"}
+        self.file("config/lithium.properties", "a=mine")
+        for name in ("needed", "maps"):
+            self.send("mods", f"{name}-1.jar", self.mod(name, "1"))
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.bring()
+        waits = [("change", "the settings of a modpack")]
+        self.assertEqual((self.here()[1], self.here()[0]["fresh"]), (waits, True))
+        self.do("clear")
+        self.assertEqual(self.here(), (None, []))
+        self.bring()
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.in_config()["lithium.properties"], self.here()[1]), ("a=calm", []))
+        self.assertEqual(self.flip("remove")[1], waits)
+        self.assertEqual(self.flip("cancel")[1], [])
+        self.flip("remove")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual((self.in_config()["lithium.properties"], self.here()), ("a=mine", (None, [])))
+        self.assertIn("needed-1.jar", self.mods())
+        # Without settings there's nothing to wait for.
+        self.calm_brings = {}
+        self.bring()
+        self.assertEqual((self.here()[1], self.here()[0]["fresh"]), ([], False))
+        self.assertEqual(self.flip("remove"), (None, []))
+
+    def test_settings_of_two_modpacks_and_a_power_cut(self):
+        import files
+        folder = tempfile.mkdtemp(dir=self.base)
+        with unittest.mock.patch.multiple(files, SERVER=folder, STORE=folder + "/store"):
+            def put(path, text):
+                os.makedirs(os.path.dirname(f"{folder}/{path}"), exist_ok=True)
+                with open(f"{folder}/{path}", "w") as f:
+                    f.write(text)
+
+            def live():
+                with open(f"{folder}/config/a.json") as f:
+                    return f.read()
+            on = {"one", "two"}
+            packs = {name: {**dict.fromkeys(files.IN_PACK, "x"), "mods": [name], "brought": [name], "settings": {"config/a.json": "x"}} for name in ("one", "two")}
+            put("config/a.json", "mine")
+            put("mods/" + files.JOINED, "{}")
+            for name in packs:
+                put(f"mods/{files.ASIDE}/{name}/config/a.json", name)
+            with unittest.mock.patch.multiple(files, joined=lambda: packs, pack_rows=lambda _: [{"id": name, "will": name in on} for name in packs]):
+                files.settle_settings()
+                self.assertEqual(live(), "two")
+                on.remove("one")
+                files.settle_settings()
+                self.assertEqual(live(), "two")
+                on.add("one")
+                files.settle_settings()
+                self.assertEqual(live(), "one")  # what was switched on last wins
+                on.remove("one")
+                files.settle_settings()
+                self.assertEqual(live(), "two")
+                on.clear()
+                real, tries = files.put_file, []
+
+                def cut(source, target):  # the power goes out halfway
+                    tries.append(target)
+                    if len(tries) == 2:
+                        with open(target, "w") as f:
+                            f.write("half")
+                        raise OSError("no power")
+                    real(source, target)
+                with unittest.mock.patch.object(files, "put_file", cut), self.assertRaises(OSError):
+                    files.settle_settings()
+                files.settle_settings()
+                self.assertEqual(live(), "mine")
+                on.add("two")
+                files.settle_settings()
+                self.assertEqual(live(), "two")
+                # Never through a link.
+                on.clear()
+                shutil.rmtree(folder + "/config")
+                os.symlink(self.base, folder + "/config")
+                files.settle_settings()
+                self.assertFalse(os.path.exists(self.base + "/a.json"))
+
+    def test_a_modpack_in_the_world_you_have_or_nothing(self):
+        own = self.tree()
+        self.calm, self.maps_served = "1", b"something else"
+        self.assertEqual(self.bring()["step"], "failed")
+        self.assertEqual((self.here(), self.tree()), ((None, []), own))
+        self.maps_served = None
+        self.make_pack()
+        self.calm = None
+        job = self.bring("skies")
+        self.assertIn("isn't out for fabric on minecraft 26.4", job["error"])
+        # Turned off counts as here, and adding the pack turns it on.
+        self.calm = "1"
+        self.do("off", kind="mods", file="lithium-1.jar")
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual({mod["name"]: mod["go"] for mod in self.updates("modpack", id="calm")[1]["mods"]}["Lithium"], "on")
+        self.bring()
+        self.assertIn(("on", "lithium-1.jar"), self.here()[1])
 
     def test_a_modpack_that_does_not_work_changes_nothing(self):
         own = self.tree()

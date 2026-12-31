@@ -4933,6 +4933,24 @@ document.addEventListener('scroll', (event) => { if (menu && event.target.classL
 window.addEventListener('scroll', () => { if (menu && Math.abs(scrollY - menu.at) > 8) closeMenu(); }, { passive: true });
 window.addEventListener('resize', () => closeMenu());
 
+// Where the name of a mod, plugin or datapack leads to: its page on Modrinth, by the file's fingerprint, and null if it has none there.
+// Vanilla Tweaks has one page for all its datapacks, and they're known by their file names.
+const TWEAKS = 'https://vanillatweaks.net/picker/datapacks/', modPages = {};
+let named = [];  // the names in the lists that don't lead anywhere yet
+function leadTo(name, page) { if (page) Object.assign(name, { href: page, target: '_blank', rel: 'noopener noreferrer' }); }
+function pageName(kind, info, words) {
+  const name = make('a', '', words), page = modPages[info.sha512] || (kind === 'datapacks' && info.made ? TWEAKS : null);
+  leadTo(name, page);
+  if (!page && info.sha512 && !(info.sha512 in modPages)) named.push([name, info.sha512]);
+  return name;
+}
+async function findPages() {
+  if (!named.length) return;
+  try { Object.assign(modPages, (await api('/api/' + current + '/updates', { op: 'pages' })).pages); } catch { return; }  // the next time the list is drawn, it asks again
+  for (const [name, mark] of named) leadTo(name, modPages[mark]);
+  named = named.filter(([, mark]) => !(mark in modPages));  // the list may have been drawn again meanwhile
+}
+
 let news = null;  // what the last check found, in a few words
 function drawExtras(data) {
   const steam = Boolean(data.items);  // zomboid's mods come from the steam workshop
@@ -4983,6 +5001,7 @@ function drawExtras(data) {
   $('modsBox').hidden = paper;
   drawPacks(data, paper);
   $('pluginsBox').hidden = !paper;
+  named = [];
   for (const kind of ADDONS) {
     const names = new Set(data[kind].map((item) => item.file));
     const added = data.pending.filter((c) => c.kind === kind && c.do === 'add' && !names.has(c.file)).map((c) => ({ file: c.file, on: true, info: c.info || {} }));
@@ -4992,7 +5011,8 @@ function drawExtras(data) {
       const wait = data.pending.find((c) => c.kind === kind && c.file === item.file);
       const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
       const title = item.info.name || item.file;
-      text.append(make('div', item.on ? 'title name' : 'title name off', title + (item.info.version ? ' ' + item.info.version : '')));
+      text.append(make('div', item.on ? 'title name' : 'title name off'));
+      text.lastChild.append(pageName(kind, item.info, title + (item.info.version ? ' ' + item.info.version : '')));
       const game = item.info.made || item.info.game;  // a datapack says it in its file name, and a mod inside
       if (game) text.lastChild.append(make('i', 'made', 'for ' + (game === 'any' ? 'any version' : game)));
       if (wait) text.append(make('small', 'wait', wait.do === 'add' && names.has(item.file) ? 'will be replaced at the restart' : wait.replaced ? 'will be updated at the restart' : says[wait.do] + (wait.do === 'remove' && sets.length ? kind === 'plugins' ? ', with its settings and data' : ', with its settings' : '')));
@@ -5027,6 +5047,7 @@ function drawExtras(data) {
     tally(kind, data[kind].map((item) => { const wait = data.pending.find((c) => c.kind === kind && c.file === item.file); return wait && ['on', 'off'].includes(wait.do) ? wait.do === 'on' : item.on; }));
     listRows(kind, rows, quiet);
   }
+  findPages();
   // Paper has settings of its own, which aren't from a plugin.
   const own = (data.configs || []).filter((one) => !one.of).map((one) => one.path);
   $('pluginsFiles').hidden = !own.length;
@@ -5285,7 +5306,8 @@ function drawWorkshop(data) {
   const waits = { add: 'will be added at the restart', remove: 'will be removed at the restart', on: 'will be enabled at the restart', off: 'will be disabled at the restart', change: 'will be changed at the restart', update: 'will be updated at the restart' }, quiet = new Set();
   listRows('workshop', inOrder(data.items).map((item) => {
     const row = make('div', 'item mod'), text = make('div'), buttons = make('div', 'buttons'), only = item.mods.length === 1 && item.mods[0];
-    text.append(make('div', item.on ? 'title name' : 'title name off', item.name + (only && only.version && !item.name.includes(only.version) ? ' ' + only.version : '')));
+    text.append(make('div', item.on ? 'title name' : 'title name off'));
+    text.lastChild.append(workshopPage(item, item.name + (only && only.version && !item.name.includes(only.version) ? ' ' + only.version : '')));
     if (item.mods.length) text.lastChild.append(make('i', 'made', 'for build ' + (item.mods.every((mod) => mod.old) ? '41' : '42')));
     if (item.wait) text.append(make('small', 'wait', waits[item.wait]));
     else if (item.update) { const line = make('small', 'new', 'update available. '); line.append(words('get it', (event) => getUpdates([item.id], event.currentTarget))); line.lastChild.setAttribute('aria-label', 'Download the update for ' + item.name); text.append(line); }
@@ -5303,11 +5325,7 @@ function drawWorkshop(data) {
     if (!item.wait || flips) buttons.append(onOff(item.name, will, (box) => alter(box, flips ? { do: 'cancel', id: item.id } : { do: will ? 'off' : 'on', id: item.id })));
     if (item.wait && !flips) buttons.append(link('cancel', 'Cancel the change to ' + item.name, (button) => alter(button, { do: 'cancel', id: item.id }), ' danger'));
     else if (!item.wait) {
-      const more = dots('More for ' + item.name, () => {
-        const page = workshopPage(item, 'workshop page');
-        page.className = 'plain pill';
-        return [page, link('remove', 'Remove ' + item.name, () => alter(more, { do: 'remove', id: item.id }), ' danger')];
-      });
+      const more = dots('More for ' + item.name, () => [link('remove', 'Remove ' + item.name, () => alter(more, { do: 'remove', id: item.id }), ' danger')]);
       buttons.append(more);
     }
     row.append(workshopPicture(item), text, buttons);
@@ -5448,9 +5466,10 @@ function foundRow(item) {
   const added = () => buttons.replaceChildren(make('small', '', 'added'));
   if (item.have) added();
   else if (finding === 'modpacks') {
-    const mine = ((extras.packs || {}).list || []).some((pack) => pack.page === item.page);
+    const mine = [...((extras.packs || {}).list || []), ...((extras.packs || {}).here || [])].some((pack) => pack.page === item.page);
     if (mine) text.append(make('small', 'new', 'you have this one.'));
-    buttons.append(link('add', 'Add ' + item.name, (button) => choosePack(item, button)), insideArrow({ id: item.id, name: item.name }, row, true));
+    const arrow = insideArrow({ id: item.id, name: item.name }, row, true);
+    buttons.append(link('add', 'Add ' + item.name, (button) => choosePack(item, button, arrow)), arrow);
   } else buttons.append(link('add', 'Add ' + item.name, (button) => takeIt(item, button, added)));
   const tile = make('span', 'face', item.name.slice(0, 1));
   tile.setAttribute('aria-hidden', 'true');
@@ -5468,17 +5487,18 @@ function foundRow(item) {
 // Each modpack has its own version, mods and world, so one is enabled at a time, and otherwise it's your own mods. That's also why two of
 // them can't get in each other's way.
 function drawPacks(data, paper) {
-  const { list = [], home = null } = data.packs || {}, next = data.next && data.next.swap ? data.next : null, to = next ? next.pack && next.pack.name ? next.pack.id : 'none' : '';
+  const { list = [], home = null, here = [] } = data.packs || {}, next = data.next && data.next.swap ? data.next : null, to = next ? next.pack && next.pack.name ? next.pack.id : 'none' : '';
   $('packsBox').hidden = paper || !data.setup;
   const rows = to && to !== 'none' && !list.some((pack) => pack.id === to) ? [{ ...next.pack, game: next.version, loader: LOADERS[next.mode], fresh: true }, ...list] : list;
-  setText('packsNote', rows.length ? 'one is enabled at a time, in a world of its own. so they can\'t clash with each other, or with your own mods.' :
-    'none yet. a modpack is a set of mods that someone put together. it gets a world of its own, so your world and your mods stay as they are.');
-  const key = JSON.stringify([rows, to, home, data.pending.length]);
+  setText('packsNote', rows.length || here.length ? 'a modpack made for your version can go in the world you have. any other gets a world of its own, and one world is played at a time.' :
+    'none yet. a modpack is a set of mods that someone put together. one that\'s made for your version can go in the world you have, and any other gets a world of its own.');
+  const newer = (data.updates || {}).packs || {}, key = JSON.stringify([rows, here, newer, to, home, data.pending.length]);
   if (key === $('packs').dataset.key) return;  // so that what's open stays open
   $('packs').dataset.key = key;
-  $('packs').replaceChildren(...rows.map((pack) => {
+  $('packs').replaceChildren(...here.map((pack) => packHere(pack, newer[pack.id])), ...rows.map((pack) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons'), state = make('small', pack.on ? 'state on' : 'state');
-    text.append(make('div', pack.on || pack.fresh ? 'title name' : 'title name off', pack.name + (pack.version ? ' ' + pack.version : '')), state);
+    text.append(make('div', pack.on || pack.fresh ? 'title name' : 'title name off'), state);
+    text.firstChild.append(packName(pack));
     text.firstChild.append(make('i', 'made', 'for ' + pack.game + ', with ' + pack.loader));
     const goes = pack.on ? Boolean(to) : pack.id === to;
     if (goes) { state.className = 'wait'; state.textContent = pack.fresh ? 'will be added and enabled at the restart' : pack.on ? 'will be disabled at the restart' : 'will be enabled at the restart'; }
@@ -5495,10 +5515,49 @@ function drawPacks(data, paper) {
       const more = dots('More for ' + pack.name, () => [link('remove pack and its world', 'Remove ' + pack.name + ' and its world', () => change({ op: 'world', do: 'remove', name: pack.world }, more))]);
       buttons.append(more);
     }
-    if (/^https:\/\/modrinth\.com\/modpack\/[\w-]+$/.test(pack.page || '')) buttons.append(insideArrow({ id: pack.page.split('/').pop(), version: pack.version, name: pack.name }, row, false));
+    if (PACK_PAGE.test(pack.page || '')) buttons.append(insideArrow({ id: pack.page.split('/').pop(), version: pack.version, name: pack.name }, row, false));
     row.append(text, buttons);
     return row;
   }));
+}
+const PACK_PAGE = /^https:\/\/modrinth\.com\/modpack\/[\w-]+$/;
+function packName(pack) {
+  const name = make('a', '', pack.name + (pack.version ? ' ' + pack.version : ''));
+  leadTo(name, PACK_PAGE.test(pack.page || '') ? pack.page : null);
+  return name;
+}
+// A modpack between your own mods. Its switch is for all of its mods at once, and like theirs it waits for the restart.
+function packHere(pack, newer) {
+  const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons'), waits = pack.fresh || pack.from || pack.leaves || pack.on !== pack.will;
+  const state = make('small', waits ? 'wait' : pack.on ? 'state on' : 'state'), send = (what, button) => change({ op: 'pack-here', do: what, id: pack.id }, button);
+  const title = make('div', pack.on || pack.fresh ? 'title name' : 'title name off');
+  title.append(packName(pack), make('i', 'made', 'for ' + pack.game + ', with ' + pack.loader));
+  text.append(title, state);
+  if (waits) state.textContent = 'will be ' + (pack.fresh ? 'added to your world' : pack.leaves ? 'removed' : pack.from && pack.will ? 'updated' : pack.will ? 'enabled' : 'disabled') + ' at the restart';
+  else state.append(make('span', pack.on ? 'dot on' : 'dot off'), pack.on ? 'enabled in your world, ' + (pack.used < pack.mods ? pack.used + ' of ' : '') + count(pack.mods, 'mod') + (pack.settings ? ' and their settings' : '') : 'disabled. its mods are still here');
+  if (pack.yours && pack.yours.length && (pack.on || pack.will)) {
+    const whose = pack.yours.length < 4 ? together(pack.yours) : pack.yours.length + ' mods';
+    text.append(make('small', '', pack.will ? 'your own settings for ' + whose + ' are kept, and come back when you disable it.' : 'your own settings for ' + whose + ' come back.'));
+  }
+  if (pack.held.length && !pack.leaves) text.append(make('small', '', together(pack.held) + (pack.held.length === 1 ? ' stays' : ' stay') + ' on, because your other mods need ' + (pack.held.length === 1 ? 'it.' : 'them.')));
+  if (newer && !waits) {
+    const line = make('small', 'new', 'update available: ' + newer + '. ');
+    line.append(words('get it', (event) => addHere(pack, event.currentTarget)));
+    line.lastChild.setAttribute('aria-label', 'Download the update for ' + pack.name);
+    text.append(line);
+  }
+  if (pack.fresh || pack.from || pack.leaves) buttons.append(link('cancel', 'Cancel the change to ' + pack.name, (button) => send('cancel', button), ' danger'));
+  else {
+    buttons.append(onOff(pack.name, pack.will, (box) => send(pack.will ? 'off' : 'on', box)));
+    if (!waits) {
+      const more = dots('More for ' + pack.name, () => [link('remove', 'Remove ' + pack.name, () => ask('remove ' + pack.name.replaceAll('?', '') + '? ' + (pack.brought ? (pack.brought === 1 ? 'the mod' : 'the ' + pack.brought + ' mods') + ' it added ' + (pack.brought === 1 ? 'goes' : 'go') + ' to the trash at the restart.' : '') +
+        (pack.brought < pack.mods ? ' the mods you had before it stay' + (pack.on ? '.' : ' disabled.') : '') + (pack.yours && pack.yours.length && pack.on ? ' your own settings come back.' : ''), 'remove modpack', () => send('remove', more), true), ' danger')]);
+      buttons.append(more);
+    }
+  }
+  if (PACK_PAGE.test(pack.page || '')) buttons.append(insideArrow({ id: pack.page.split('/').pop(), version: pack.version, name: pack.name, here: true }, row, false));
+  row.append(text, buttons);
+  return row;
 }
 // What a modpack brings, in a box under its row. It says how your own mods go with it, and for a new one there's the button to get it.
 const insides = new Map();
@@ -5516,11 +5575,11 @@ function insideArrow(pack, row, fresh) {
   button.onclick = async () => {
     if (box) return close();
     for (const other of document.querySelectorAll('.inside-it')) if (other !== button && other.shut) other.shut();  // one at a time
-    const id = current, key = JSON.stringify([id, pack.id, pack.version, (extras.mods || []).map((mod) => mod.file)]);
+    const id = current, key = JSON.stringify([id, pack.id, pack.version, (extras.mods || []).map((mod) => [mod.file, mod.on]), extras.pending, extras.next]);
     showProblem('');
     const put = (next) => { if (box) box.replaceWith(next); else row.after(next); box = next; point(); };
     button.setAttribute('aria-expanded', 'true');
-    if (insides.has(key)) put(insideBox(insides.get(key), fresh));
+    if (insides.has(key)) put(insideBox(insides.get(key), fresh, pack.here));
     else {
       const wait = make('div', 'flap pack'), about = make('div', 'about'), say = make('p', '', 'looking at its mods…');
       say.setAttribute('role', 'status');
@@ -5531,7 +5590,7 @@ function insideArrow(pack, row, fresh) {
         const found = await api('/api/' + id + '/updates', { op: 'modpack', id: pack.id, version: pack.version || '' });
         insides.set(key, found);
         if (box !== wait || !wait.isConnected) return;  // closed again meanwhile
-        put(insideBox(found, fresh));
+        put(insideBox(found, fresh, pack.here));
       } catch (error) {
         if (box !== wait) return;
         close();
@@ -5551,16 +5610,56 @@ const together = (names) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 // What adding it means, and if the server may have too little memory for it.
 function packNotes(pack) {
   const has = last.memory && (last.memory.chosen || (last.memory.limit || 0) / 2 ** 30);
-  return ['it gets a new world of its own, on minecraft ' + pack.game + '. everyone who joins has to install this modpack, from modrinth.' + (pack.loader === 'forge' ? ' it runs on forge, and you get that from forge\'s own page first.' : ''),
+  const easy = pack.mods.length > 0 && pack.mods.every((mod) => mod.side === 'player' || ['free', 'none'].includes(mod.friends));  // like a pack that only makes the server faster
+  return ['it gets a new world of its own, on minecraft ' + pack.game + '. ' + (easy ? 'nobody has to install anything to join.' : 'everyone who joins has to install this modpack, from modrinth.') + (pack.loader === 'forge' ? ' it runs on forge, and you get that from forge\'s own page first.' : ''),
     ...(has && has < 6 && pack.mods.length > 40 ? ['a modpack this size often needs 6 gb of memory or more, and your server has ' + Math.round(has) + '. you can change that in the settings.'] : [])];
 }
-function insideBox(pack, fresh) {
-  const box = make('div', 'flap pack'), about = make('div', 'about'), sides = pack.mods.filter((mod) => mod.side === 'player').length;
+// The two ways to add one that's made for the version you're on.
+function packWays(pack) {
+  const card = make('div', 'list ways'), bring = pack.mods.filter((mod) => mod.go), many = (what) => bring.filter((mod) => mod.go === what).length, all = pack.mods.filter((mod) => mod.friends === 'all' && mod.go === 'add').length;
+  const have = pack.mods.filter((mod) => mod.have && !mod.go && mod.side !== 'player' && !mod.clash.length).length, out = pack.mods.filter((mod) => mod.clash.length).length, lost = pack.mods.filter((mod) => !mod.page).length;
+  const here = ((extras.packs || {}).here || []).find((one) => one.page === pack.page && one.version === pack.version);
+  const way = (title, lines, button) => {
+    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
+    text.append(make('div', 'title', title), ...lines.filter(Boolean).map((line) => make('small', '', line)));
+    if (button) buttons.append(button);
+    row.append(text, buttons);
+    card.append(row);
+  };
+  const press = (words, kind, action) => { const button = make('button', 'btn small' + kind, words); button.type = 'button'; button.onclick = () => action(button); return button; };
+  card.append(make('div', 'head', 'where should it go?'));
+  const parts = [many('add') && 'adds ' + count(many('add'), 'mod'), many('update') && 'updates ' + many('update'), many('on') && 'turns ' + many('on') + ' back on'].filter(Boolean);
+  way('in the world you have', here ? [here.fresh ? 'it goes in at the restart.' : 'it\'s in there already.'] : [
+    'your world and your own mods stay. ' + (parts.length ? 'it ' + together(parts) + (have ? ', and you have the other ' + have + ' already.' : '.') : 'you have all of its mods already, so this gives you its settings, and one switch for them.'),
+    'the pack\'s own settings for its mods come along. yours are kept, and come back when you disable it.',
+    (all ? 'everyone who joins has to install ' + (all === 1 ? 'one of them' : all + ' of them') + ' too.' : many('add') && 'nobody has to install anything to join.'),
+    out && count(out, 'mod') + (out === 1 ? ' doesn\'t' : ' don\'t') + ' go with yours, so ' + (out === 1 ? 'it stays' : 'they stay') + ' out.',
+    lost && count(lost, 'mod') + (lost === 1 ? ' isn\'t' : ' aren\'t') + ' on modrinth, so ' + (lost === 1 ? 'it stays' : 'they stay') + ' out.'], here ? null : press('add to my world', ' solid', (button) => addHere(pack, button)));
+  const [note, memory] = packNotes({ ...pack, ...pack.newest });
+  way('in a new world', [note, memory], press('new world', '', (button) => addPack(pack, button)));
+  return card;
+}
+function addHere(pack, button) {
+  const id = current;
+  showProblem('');
+  return spin(button, async () => {
+    try {
+      drawExtras(await api('/api/' + id + '/updates', { op: 'modpack-here', id: pack.id }));
+      closeFind();
+      await refresh();
+    } catch (error) { failed(error); }
+  }, 'getting started…');
+}
+function insideBox(pack, fresh, here) {
+  const box = make('div', 'flap pack'), about = make('div', 'about'), sides = pack.mods.filter((mod) => mod.side === 'player').length, spare = pack.mods.filter((mod) => mod.spare && !mod.have).length;
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'What\'s in ' + pack.name);
   about.append(make('h3', '', 'what\'s in ' + pack.name), make('p', '', 'version ' + pack.version + ', for minecraft ' + pack.game + ' with ' + pack.loader + '. ' + count(pack.mods.length, 'mod') +
-    (sides ? ', and ' + sides + ' of those only run in the players\' own game' : '') + '.'));
-  if (fresh) {
+    (sides ? ', and ' + sides + ' of those only run in the players\' own game' : '') + '.' +
+    (spare ? ' ' + (spare === 1 ? 'one more isn\'t' : spare + ' more aren\'t') + ' needed on a server, so ' + (spare === 1 ? 'it stays' : 'they stay') + ' out.' : '')));
+  if (fresh && !pack.fits) {
+    const now = extras.next || extras.setup, own = !((now.pack || {}).name), other = own && LOADERS[now.mode] && !now.swap;
+    if (other) about.append(make('p', '', 'it can\'t go in the world you have, because that\'s on minecraft ' + now.version + ' with ' + LOADERS[now.mode] + '.'));
     const [note, memory] = packNotes(pack), go = make('button', 'btn small solid', ((extras.packs || {}).list || []).some((one) => one.page === pack.page) ? 'add it once more' : 'add this modpack');
     go.type = 'button';
     go.onclick = () => addPack(pack, go);
@@ -5569,11 +5668,12 @@ function insideBox(pack, fresh) {
     about.append(go);
   }
   box.append(about);
+  if (fresh && pack.fits) box.append(packWays(pack));
   // Your own mods, in groups: what's wrong comes first.
-  if (pack.mine.length) {
+  if (pack.mine.length && !here) {
     const card = make('div', 'list'), group = (state) => pack.mine.filter((mod) => mod.state === state);
     const head = make('div', 'head', 'your own mods next to this pack');
-    head.append(make('small', '', 'they stay in your own world, so nothing breaks. it only matters if you add one of them to the pack\'s world too.'));
+    head.append(make('small', '', pack.fits && fresh ? 'they all stay. what doesn\'t go with one of them isn\'t added.' : 'they stay in your own world, so nothing breaks. it only matters if you add one of them to the pack\'s world too.'));
     card.append(head);
     const line = (dot, title, items) => {
       if (!items.length) return;
@@ -5586,7 +5686,8 @@ function insideBox(pack, fresh) {
     const names = (state) => group(state).map((mod) => mod.name);
     line('bad', 'not compatible', group('clash'));
     line('on', 'already in the pack', names('in'));
-    line('new', 'should work, but not in the pack', names('fits'));
+    if (fresh && pack.fits) line('on', 'not in the pack, but should work with it', names('fits'));
+    else line('new', 'should work, but not in the pack', names('fits'));
     line('off', 'not made for ' + pack.loader + ' on minecraft ' + pack.game, names('none'));
     line('off', 'not on modrinth, so the panel can\'t tell', names('unknown'));
     box.append(card);
@@ -5601,7 +5702,9 @@ function insideBox(pack, fresh) {
     text.append(title);
     row.append(text);
     if (mod.clash.length) row.append(make('small', 'warn', 'not compatible with your ' + together(mod.clash)));
-    else if (mod.have) row.append(make('small', '', 'you have this too'));
+    else if (mod.go === 'update') row.append(make('small', '', 'newer than yours'));
+    else if (mod.have && !here) row.append(make('small', '', 'you have this too'));
+    else if (mod.spare && !mod.have) row.append(make('small', '', 'left out, no mod needs it'));
     else if (mod.side !== 'both') row.append(make('small', '', mod.side === 'server' ? 'server only' : 'players only'));
     return row;
   }), 'mods');
@@ -5610,14 +5713,16 @@ function insideBox(pack, fresh) {
   return box;
 }
 // Straight from the list. It says in short what the box under it says too.
-function choosePack(item, button) {
+function choosePack(item, button, arrow) {
   const id = current;
   showProblem('');
-  if (waiting(extras)) return showProblem('other changes are waiting. restart first, or cancel those.');
   return spin(button, async () => {
     try {
       const pack = await api('/api/' + id + '/updates', { op: 'modpack', id: item.id });
-      if (id === current) ask('add ' + pack.name.replaceAll('?', '') + '? ' + packNotes(pack).join(' ') + ' nothing changes until you restart.', 'add it', () => addPack(pack, button));
+      if (id !== current) return;
+      if (pack.fits) { if (arrow.getAttribute('aria-expanded') !== 'true') arrow.click(); return; }  // there's a choice, and it's in the box
+      if (waiting(extras)) return showProblem('other changes are waiting. restart first, or cancel those.');
+      ask('add ' + pack.name.replaceAll('?', '') + '? ' + packNotes(pack).join(' ') + ' nothing changes until you restart.', 'add it', () => addPack(pack, button));
     } catch (error) { failed(error); }
   }, 'looking…');
 }

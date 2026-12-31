@@ -1,5 +1,13 @@
 # Patch notes
 
+## 2.12.0: Modpacks in your own world (2026-12-31)
+- Added: a modpack that's out for your version can go in the world you have. Your world and your own mods stay, and other packs still get a new world.
+- Added: one switch for all of a pack's mods. A mod that your other mods need stays on, and removing a pack only takes what it added.
+- Added: a pack's own settings for its mods come along. Yours are kept, and come back when you disable or remove the pack.
+- Added: adding a pack leaves out what a server has no use for: mods that only run in the players' own game, and libraries that no other mod needs. The mod list says which.
+- Added: "check for updates" also says when a pack in your world has a new version, with "get it" next to it.
+- Added: the name of a mod, plugin or datapack opens its page. For zomboid that's its page on the workshop.
+
 ## 2.11.0: One thing at a time (2026-12-30)
 - Changed: inviting friends, worlds and saves, and adding mods each have a window of their own. It shows one thing at a time, and ends with a green tick that says what happened and what's next.
 - Changed: "invite friends" is at the top of every page. It shows your server, your router and your friends, and where it stops if they can't get in. The message to send them is ready to copy.

@@ -429,6 +429,8 @@ change. Nothing is updated without a click.
 "Add mods" searches Modrinth through `updates.py` as well, for the server's Minecraft version and loader. It sends what you type and the
 same fingerprints, to tell what you already have. A mod's required mods are downloaded with it, all of them or none, and they wait
 for the restart like a file you add yourself. The pictures come through the panel, so your browser never talks to Modrinth.
+The name of a mod, plugin or datapack opens its page on Modrinth, found by the same fingerprints, also for what's disabled. Datapacks from
+Vanilla Tweaks, known by their file names, open its datapacks page. A file that Modrinth doesn't know has no link.
 CurseForge isn't searched: its rules don't let an open source program share the key it needs.
 
 ## history
@@ -474,9 +476,18 @@ you do this once for each version.
 
 Modpacks have a section of their own on the game page. It shows which one is enabled, and the arrow on a pack lists the mods it brings and how your
 own go with it: already in the pack, not compatible, not made for its version, or fine. That comes from what the makers say on Modrinth, so the
-test start still has the last word. One pack is enabled at a time, each in its own world, so two packs never meet. They come from Modrinth. A
-pack brings its Minecraft version, its loader and its files, all checked, and always gets a new world. Its maker decides the versions, so the
-panel offers no updates in that world.
+test start still has the last word. They come from Modrinth, and there are two ways to add one:
+
+- **In the world you have**, if the pack is out for your Minecraft version and loader. The mods you don't have come in, older ones are updated, and
+  your own mods and world stay. What only runs in the players' own game, isn't on Modrinth, or clashes with a mod of yours stays out, and so does a
+  library that no mod on the server needs, in a new world too. The pack's own settings come along: what it has for `config`, `defaultconfigs`,
+  `kubejs` and `scripts`. Yours are kept, and come back when the pack is disabled or removed, and changes you make to either stay with it. A new
+  version of the pack only replaces the settings its maker changed. It's one line with one switch: that turns all of the pack's mods on or off, except
+  for one that another mod still needs. "remove" only takes the mods that came with it. Which those are is in `mods/.classypanel-packs.json`, and the
+  settings that aren't in use now are in the folder next to it. The mods update like your own, and when the pack has a new version for your Minecraft,
+  its line says so.
+- **In a new world.** The pack brings its Minecraft version, its loader and its files, all checked. One world is played at a time, so two of these packs
+  never meet. Its maker decides the versions, so the panel offers no updates in that world.
 
 A new world can be on any Minecraft version from 1.7.2, with Fabric (from 1.14), NeoForge (from 1.20.2), Forge or no mods. It gets a folder of mods,
 settings and datapacks of its own, like a modpack does, and the world you have keeps its own. Going to the other world switches all of it, with the

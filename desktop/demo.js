@@ -228,15 +228,29 @@
   let contents = {};
   function packsHere() {
     const now = addons.setup, all = { ...sets, [now.pack ? now.pack.id : 'own']: { setup: now } }, own = addons.worlds.filter((one) => !one.pack);
-    return { home: (own.find((one) => one.name === 'world') || own[0] || { name: null }).name, list: Object.values(all).map((one) => one.setup).filter((one) => one.pack && one.pack.name).map(({ pack, version: at, mode }) => {
+    return { here: now.pack ? [] : packsMixed(), home: (own.find((one) => one.name === 'world') || own[0] || { name: null }).name, list: Object.values(all).map((one) => one.setup).filter((one) => one.pack && one.pack.name).map(({ pack, version: at, mode }) => {
       const worlds = addons.worlds.filter((one) => one.pack === pack.name);
       return { ...pack, on: Boolean(now.pack && now.pack.id === pack.id), game: at, loader: { modded: 'fabric' }[mode] || mode, world: (worlds[0] || {}).name, worlds: worlds.length };
     }).filter((pack) => pack.worlds).sort((a, b) => b.on - a.on || a.name.localeCompare(b.name)) };
   }
+  // A modpack between your own mods: {id, name, version, page, game, loader, names: all of its mods, brought: the ones it added}
+  let mixed = [];
+  const nameOf = (one) => (one.info && one.info.name) || (addons.mods.find((other) => other.file === one.file) || { info: {} }).info.name;
+  function packsMixed() {
+    const changes = addons.pending.filter((one) => one.kind === 'mods'), adds = changes.filter((one) => one.do === 'add'), waits = (name) => changes.find((one) => !one.replaced && one.do !== 'add' && nameOf(one) === name);
+    mixed = mixed.filter((pack) => !pack.brought.length || pack.brought.some((name) => addons.mods.some((one) => one.info.name === name) || adds.some((one) => nameOf(one) === name)));
+    return mixed.map((pack) => {
+      const mods = addons.mods.filter((one) => pack.names.includes(one.info.name)), fresh = adds.some((one) => pack.brought.includes(nameOf(one)));
+      const will = mods.filter((one) => { const wait = waits(one.info.name); return wait ? wait.do === 'on' : one.on; }), free = (list) => list.filter((one) => one.info.name !== 'Fabric API'), held = !fresh && !free(will).length ? will.map((one) => one.info.name) : [];
+      const coming = adds.filter((one) => pack.names.includes(nameOf(one)) && !mods.some((mod) => mod.info.name === nameOf(one))).length;
+      return { ...pack, on: free(mods.filter((one) => one.on)).length > 0, will: fresh || free(will).length > 0, fresh, from: null, leaves: pack.brought.length > 0 && !fresh && pack.brought.every((name) => (waits(name) || {}).do === 'remove'), mods: mods.length + coming, used: will.length + coming, held, brought: pack.brought.length, settings: true, yours: ['Lithium'] };
+    });
+  }
+  const takesMods = (id) => !addons.setup.pack && !(addons.next && addons.next.swap) && contents[id].game === addons.setup.version && contents[id].loader === ({ modded: 'fabric' }[addons.setup.mode] || addons.setup.mode);
   function insidePack([id, name]) {
-    const pack = contents[id], own = (addons.setup.pack && sets.own ? sets.own.mods : addons.mods).map((mod) => mod.info.name), side = { p: 'player', s: 'server' };
-    return { id, name, page: packPage(id), version: pack.version, type: 'release', game: pack.game, loader: pack.loader, other: pack.other,
-      mods: pack.mods.map(([title, page, where, number, at = pack.game]) => ({ name: title, version: number, game: at, side: side[where] || 'both', page: page ? 'https://modrinth.com/mod/' + page : null, have: own.includes(title), clash: [] })),
+    const pack = contents[id], fits = takesMods(id), goes = (title, where) => { const one = addons.mods.find((other) => other.info.name === title); return !fits || 'px'.includes(where || '-') ? '' : !one ? 'add' : one.on ? '' : 'on'; }, own = (addons.setup.pack && sets.own ? sets.own.mods : addons.mods).map((mod) => mod.info.name), side = { p: 'player', s: 'server' };
+    return { id, name, page: packPage(id), version: pack.version, type: 'release', game: pack.game, loader: pack.loader, other: pack.other, fits, newest: { version: pack.version, game: pack.game, loader: pack.loader },
+      mods: pack.mods.map(([title, page, where, number, at = pack.game]) => ({ name: title, version: number, game: at, side: side[where] || 'both', page: page ? 'https://modrinth.com/mod/' + page : null, have: own.includes(title), spare: where === 'x', go: goes(title, where), friends: id.startsWith('simply') ? 'free' : null, clash: [] })),
       mine: own.map((title) => ({ name: title, state: pack.mine[title] || 'fits', with: [] })) };
   }
   const extras = () => ({ ...addons, packs: packsHere(), trash_all: { count: addons.trash.length, size: addons.trash.reduce((sum, one) => sum + one.size, 0) } });
@@ -256,7 +270,7 @@
         if (!world) addons.worlds.push(world = { name: file, size: 12000000, version: addons.setup.version, hardcore: false, pack: addons.setup.pack ? addons.setup.pack.name : null });
         Object.assign(world, { now: true, played: Date.now() });
         addons.worlds.sort((a, b) => b.now - a.now);
-      } else if (what === 'add') { if (!addons[kind].some((one) => one.file === file)) addons[kind].push(file.startsWith('lithium') ? item(file, 'Lithium', '0.27.2', { game: '26.4' }) : item(file, info?.name || '', '', info && { game: '26.4' })); }
+      } else if (what === 'add') { if (!addons[kind].some((one) => one.file === file)) addons[kind].push(file.startsWith('lithium') ? item(file, 'Lithium', '0.27.2', { game: '26.4' }) : item(file, info?.name || '', info?.version || '', info && { game: '26.4' })); }
       else {
         const one = addons[kind].find((other) => other.file === file);
         if (!one) continue;
@@ -283,7 +297,8 @@
     ['worldedit', 'WorldEdit', 'Build and change big things quickly.', 'none', 12000000]];
   const PACKS = [['cobblemon-fabric', 'Cobblemon Official Modpack [Fabric]', 'The official modpack of the Cobblemon mod, for Fabric!', 11800000, '1.21.1', '1.8.4'], ['better-mc-fabric-bmc2', 'Better MC [FABRIC] - BMC2', 'A Proper Vanilla+ Modpack', 3800000, '1.20.1', 'v40'],
     ['vanilla-perfected', 'Vanilla Perfected', 'A compilation of Vanilla Plus mods & packs to perfect the Minecraft experience.', 2800000, '26.3', '1.0.0+26.3'], ['create-plus', 'Create+', 'A simple, optimized, Vanilla+ pack, with the special exception of Create.', 1600000, '1.19.2', '1.0.2'],
-    ['better-mc-forge-bmc4', 'Better MC [FORGE] - BMC4', 'Better MC on Forge, with new bosses, dimensions and quests.', 1500000, '1.20.1', 'v59', 'forge', '47.4.10']];
+    ['better-mc-forge-bmc4', 'Better MC [FORGE] - BMC4', 'Better MC on Forge, with new bosses, dimensions and quests.', 1500000, '1.20.1', 'v59', 'forge', '47.4.10'],
+    ['simply-optimized-up-to-date', 'Simply Optimized & Up to Date', 'A Simply Optimized continuation, updated for the latest Minecraft versions and optimization mods while staying lightweight.', 91000, '26.4.1', '26.4.1-1.0.0']];
   let packPage = (id) => 'https://modrinth.com/modpack/' + id, sets = {};
   // One that was played before, so there's something to enable.
   const COBBLEMON = { id: 'cobblemon', name: PACKS[0][1], version: PACKS[0][5], page: packPage(PACKS[0][0]) };
@@ -325,6 +340,18 @@
       });
       return extras();
     }
+    if (op === 'modpack-here' && pack) {
+      if (!takesMods(pack[0])) refuse('its mods can\'t go in this world.');
+      begin(server, [['download', 'download what it needs', 4]]);
+      later(4, () => {
+        const mods = contents[pack[0]].mods.filter((one) => !'px'.includes(one[2] || '-')), names = mods.map((one) => one[0]), fresh = mods.filter(([title]) => !addons.mods.some((one) => one.info.name === title));
+        for (const one of addons.mods) if (names.includes(one.info.name)) { drop('mods', one.file); if (!one.on) addons.pending.push({ do: 'on', kind: 'mods', file: one.file }); }
+        for (const [title, slug, , number] of fresh) { drop('mods', slug + '.jar'); addons.pending.push({ do: 'add', kind: 'mods', file: slug + '.jar', info: { name: title, version: number, game: '26.4', sha512: slug } }); }
+        mixed = [...mixed.filter((one) => one.id !== pack[0]), { id: pack[0], name: pack[1], version: pack[5], page: packPage(pack[0]), game: pack[4], loader: 'fabric', names, brought: fresh.map((one) => one[0]) }];
+        finish(server, '', 'ready');
+      });
+      return extras();
+    }
     if (op === 'releases') return { releases: RELEASES };
     if (op === 'again' && again) return updates(server, again);
     if (op === 'fresh') {
@@ -341,6 +368,7 @@
       });
       return extras();
     }
+    if (op === 'pages') return { pages: Object.fromEntries([...addons.mods, ...addons.pending].filter((one) => one.info).map(({ info }) => [info.sha512, 'https://modrinth.com/mod/' + (info.name === 'FerriteCore' ? 'ferrite-core' : (SHELF.find((known) => known[1] === info.name) || [info.name.toLowerCase().replace(/ /g, '-')])[0])])) };
     if (op === 'take') {
       const one = SHELF.find(([id]) => id === body.id);
       if (!one) refuse('modrinth doesn\'t have that one.', 404);
@@ -532,6 +560,13 @@
       if (kind === 'worlds' && addons.next && addons.next.swap) addons.next = null;
       drop(kind, file);
       if (op !== 'cancel' && !(now && op !== 'remove' && now.on === (op === 'on'))) addons.pending.push({ do: op, kind, file });
+    } else if (op === 'pack-here') {
+      const pack = mixed.find((one) => one.id === body.id), now = packsMixed().find((one) => one.id === body.id), mine = addons.mods.filter((one) => pack.names.includes(one.info.name));
+      const set = (one, what) => { drop('mods', one.file); if (what && one.on !== (what === 'on')) addons.pending.push({ do: what, kind: 'mods', file: one.file }); };
+      if (body.do === 'cancel') { for (const one of mine) set(one); for (const one of addons.pending.filter((other) => other.do === 'add' && pack.brought.includes(nameOf(other)))) drop('mods', one.file); }
+      else if (body.do !== 'remove') { for (const one of mine) if (body.do === 'on' || one.info.name !== 'Fabric API') set(one, body.do); }
+      else if (now.brought) { for (const one of mine) if (pack.brought.includes(one.info.name)) { drop('mods', one.file); addons.pending.push({ do: 'remove', kind: 'mods', file: one.file }); } }
+      else mixed = mixed.filter((one) => one !== pack);
     } else if (op === 'clear') Object.assign(addons, { pending: [], next: null });
     else if (op === 'empty') addons.trash = [];
     else if (op === 'restore') {

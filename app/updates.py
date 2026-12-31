@@ -163,6 +163,13 @@ def which(hashes):
     return {projects.get(h) for h in hashes} - {None}
 
 
+def pages(files):
+    """Where to read about each file: its page on Modrinth, by its fingerprint. None if Modrinth doesn't know the file."""
+    kinds = {f["hash"]: f["kind"] for f in files if f["kind"] in LOADERS}
+    which(list(kinds))
+    return {mark: f"https://modrinth.com/{PAGES[kind]}/{quote(projects[mark], safe='')}" if projects.get(mark) else None for mark, kind in kinds.items()}
+
+
 def friends(client, server):
     """What a mod means for the people who play: do they have to install it too?"""
     if client == "required":
@@ -257,8 +264,9 @@ def take(kind, project, game, hashes=(), loader="fabric"):
     return {"files": [{**offer(v, kind), "name": known.get(ident, ident)} for ident, v in reversed(chosen.items())]}
 
 
-def modpack(project, number=None):
-    """The newest release of a modpack that a server of this panel can run, or the one with this version number."""
+def modpack(project, number=None, game=None, loader=None):
+    """The newest release of a modpack that a server of this panel can run, or the one with this version number. With a game and a loader,
+    the newest one for those goes first: "fits" says if there is one, and "newest" is what a new world gets."""
     if not PROJECT.fullmatch(str(project)):
         raise Problem("bad request")
     about = api(f"project/{quote(str(project), safe='')}")
@@ -274,8 +282,14 @@ def modpack(project, number=None):
         best = newest({}, listed) or newest({"version_type": "alpha"}, listed)
     if not best:
         raise Problem("that modpack is only out for quilt, and the panel runs fabric, neoforge and forge.")
-    return {**offer(best, "modpacks"), "exact": best["id"], "id": str(about["id"]), "name": str(about["title"]).strip()[:80], "page": f"https://modrinth.com/modpack/{quote(str(about.get('slug') or about['id']), safe='')}",
-            "game": (best.get("game_versions") or [""])[-1], "loader": next(one for one in ("fabric", "neoforge", "forge") if one in best["loaders"])}
+
+    def runs(version, whose=None):
+        return {"version": str(version["version_number"])[:80], "game": (version.get("game_versions") or [""])[-1], "loader": whose or next(one for one in ("fabric", "neoforge", "forge") if one in version["loaders"])}
+    top, fitting = runs(best), [v for v in ([best] if number else listed) if game in (v.get("game_versions") or []) and loader in v["loaders"]]
+    fits = newest({}, fitting) or newest({"version_type": "alpha"}, fitting)
+    best = fits or best
+    return {**offer(best, "modpacks"), "fits": bool(fits), "newest": top, "exact": best["id"], "id": str(about["id"]), "name": str(about["title"]).strip()[:80], "page": f"https://modrinth.com/modpack/{quote(str(about.get('slug') or about['id']), safe='')}",
+            **{k: v for k, v in (runs(best, loader) if fits else runs(best)).items() if k != "version"}, **({"game": game} if fits else {})}
 
 
 def several(what, idents):
@@ -304,16 +318,37 @@ def from_file(file, game):
     return re.sub(r"(?i)([ _+-]+(neoforge|forge|fabric|mc|all))+$", "", parts[1])[:80] or stem[:80], plain_number({"version_number": parts[2], "game_versions": [game]})
 
 
-def inside(project, number=None, hashes=()):
+# In nearly every Fabric mod, and mods often don't say on Modrinth that they need it.
+FABRIC_API_ID = "P7dR8mSH"
+
+
+def spare(files, about, others):
+    """The libraries of a modpack that nothing seems to use: they do nothing by themselves, and only have a point next to a mod that needs them.
+    Not if players have to have it, and not if anything that comes along or is here even names it."""
+    libraries = {ident for ident in files if ident != FABRIC_API_ID and about[ident].get("categories") == ["library"] and friends(about[ident].get("client_side"), about[ident].get("server_side")) != "all"}
+    look_at = [v for ident, v in files.items() if ident not in libraries] + list(others)
+    while look_at:
+        named = {d.get("project_id") for d in look_at.pop().get("dependencies") or [] if d.get("dependency_type") in ("required", "optional")} & libraries
+        libraries -= named
+        look_at += [files[ident] for ident in named]
+    return libraries
+
+
+def inside(project, number=None, hashes=(), game=None, loader=None, after=(), brief=False):
     """Which mods a modpack brings, and how the ones this server has go with it: "in" the pack too, a "clash" that a mod's maker names,
-    it "fits", there's "none" for the pack's version, or "unknown"."""
-    pack = modpack(project, number)
+    it "fits", there's "none" for the pack's version, or "unknown".
+
+    With the game and the loader of the server, "go" says what each mod would do in the world that's here: "add", "update" an older one, "on" for one
+    that's turned off, or nothing. "files" has the downloads for that, and "here" the fingerprints of the ones that are here already. "after" are the mods that are on after the restart. "spare" are the libraries that nothing seems to use: they're in "files" too, because only the mods
+    themselves say it for sure. "brief" skips what's only for the page."""
+    pack = modpack(project, number, game, loader)
     parts = [d for d in api(f"version/{quote(pack['exact'], safe='')}").get("dependencies") or [] if d.get("dependency_type") == "embedded"][:2000]
     about = {p["id"]: p for p in several("projects", [d["project_id"] for d in parts if d.get("project_id")])}
     files = {v["project_id"]: v for v in several("versions", [d["version_id"] for d in parts if d.get("version_id")])}
     hashes = [h for h in hashes if isinstance(h, str) and HASH.fullmatch(h)][:400]
-    known = api("version_files", {"hashes": hashes, "algorithm": "sha512"}) if hashes else {}
-    mine = {known[h]["project_id"]: known[h] for h in hashes if h in known}
+    after = [h for h in after if isinstance(h, str) and HASH.fullmatch(h)][:400]
+    known = api("version_files", {"hashes": sorted({*hashes, *after}), "algorithm": "sha512"}) if hashes or after else {}
+    mine = {known[h]["project_id"]: known[h] for h in after if h in known} | {known[h]["project_id"]: known[h] for h in hashes if h in known}
     more = {p["id"]: p for p in several("projects", mine)} if mine else {}
     name = lambda ident: str((about.get(ident) or more.get(ident) or {}).get("title") or "a mod").strip()[:80]  # noqa: E731
 
@@ -336,7 +371,25 @@ def inside(project, number=None, hashes=()):
         query = urlencode({"loaders": json.dumps([pack["loader"]]), "game_versions": json.dumps([pack["game"]])})
         return "fits" if api(f"project/{quote(ident, safe='')}/version?{query}") else "none"
     with ThreadPoolExecutor(6) as pool:
-        states = dict(zip(mine, pool.map(state, mine)))
+        states = {} if brief else dict(zip(mine, pool.map(state, mine)))
+
+    def belongs(ident):
+        """A server's part of the pack. What clashes with a mod that's here isn't, and neither is what only runs in the players' own game."""
+        return ident in files and (about.get(ident) or {}).get("project_type") == "mod" and about[ident].get("server_side") != "unsupported" and not any(theirs == ident for _, theirs in clashes)
+
+    unused = spare({ident: v for ident, v in files.items() if belongs(ident)}, about, [known[h] for h in after if h in known])
+
+    def goes(ident):
+        """What this mod of the pack would do in the world that's here. One that's newer there stays."""
+        if not pack["fits"] or not belongs(ident):
+            return ""
+        on = [known[h] for h in after if h in known and known[h]["project_id"] == ident]
+        if ident in unused and not on:
+            return ""
+        if ident not in mine:
+            return "add"
+        return "on" if not on else "update" if all(str(one.get("date_published") or "~") < str(files[ident].get("date_published") or "") for one in on) else ""
+
     def made_for(ident, file):
         """The Minecraft that this file of a mod is for: the pack's own if it's among them, or else the newest it names. "" if nothing says so."""
         if ident in files:
@@ -349,16 +402,19 @@ def inside(project, number=None, hashes=()):
         file = str(part.get("file_name") or "")
         if project and project.get("project_type") == "mod":
             side = "player" if project.get("server_side") == "unsupported" else "server" if project.get("client_side") == "unsupported" else "both"
-            mods.append({"name": name(ident), "version": plain_number(files[ident]) if ident in files else from_file(file, pack["game"])[1], "game": made_for(ident, file), "side": side, "page": f"https://modrinth.com/mod/{quote(str(project.get('slug') or ident), safe='')}", "have": ident in mine,
+            mods.append({"name": name(ident), "version": plain_number(files[ident]) if ident in files else from_file(file, pack["game"])[1], "game": made_for(ident, file), "side": side, "page": f"https://modrinth.com/mod/{quote(str(project.get('slug') or ident), safe='')}", "have": ident in mine, "go": goes(ident), "spare": ident in unused, "friends": friends(project.get("client_side"), project.get("server_side")),
                          "clash": sorted(name(ours) for ours, theirs in clashes if theirs == ident)})
         elif not project and file.endswith(".jar"):  # from somewhere else than Modrinth
             named, at = from_file(file, pack["game"])
-            mods.append({"name": named, "version": at, "game": made_for(None, file), "side": "both", "page": None, "have": False, "clash": []})
+            mods.append({"name": named, "version": at, "game": made_for(None, file), "side": "both", "page": None, "have": False, "go": "", "spare": False, "friends": None, "clash": []})
         else:
             other += 1  # looks and shaders
     mods.sort(key=lambda mod: (not mod["clash"], mod["name"].lower()))
-    return {**{k: pack[k] for k in ("id", "name", "page", "version", "type", "game", "loader")}, "mods": mods, "other": other,
-            "mine": {h: {"state": states[known[h]["project_id"]], "with": sorted(name(theirs) for ours, theirs in clashes if ours == known[h]["project_id"])} if h in known else
+    return {**{k: pack[k] for k in ("id", "name", "page", "version", "type", "game", "loader", "fits", "newest")}, "mods": mods, "other": other,
+            "files": [{**offer(files[ident], "mods"), "name": name(ident), "replaces": next((h for h in after if h in known and known[h]["project_id"] == ident), None)}
+                      for ident in files if goes(ident) in ("add", "update") or pack["fits"] and ident in unused and ident not in mine],
+            "spare": [offer(files[ident], "mods")["sha512"] for ident in unused], "here": [h for h in known if belongs(known[h]["project_id"]) and (h in after or known[h]["project_id"] not in unused)], "pack": {k: pack.get(k) for k in ("url", "size", "sha512")},
+            "mine": {} if brief else {h: {"state": states[known[h]["project_id"]], "with": sorted(name(theirs) for ours, theirs in clashes if ours == known[h]["project_id"])} if h in known else
                      {"state": "unknown", "with": []} for h in hashes}}
 
 
@@ -704,12 +760,14 @@ def serve_one(conn):
                 reply = knock(request["address"], request["port"])
             elif request["op"] == "search":
                 reply = search(request["kind"], request["game"], request.get("text") or "", request.get("from") or 0, bool(request.get("easy")), request.get("have") or [], request.get("loader") or "fabric")
+            elif request["op"] == "pages":
+                reply = {"pages": pages(request["files"])}
             elif request["op"] == "take":
                 reply = take(request["kind"], request["project"], request["game"], request.get("have") or [], request.get("loader") or "fabric")
             elif request["op"] == "modpack":
-                reply = modpack(request["project"])
+                reply = modpack(request["project"], None, request.get("game"), request.get("loader"))
             elif request["op"] == "inside":
-                reply = inside(request["project"], request.get("version"), request.get("have") or [])
+                reply = inside(request["project"], request.get("version"), request.get("have") or [], request.get("game"), request.get("loader"), request.get("after") or [], bool(request.get("brief")))
             elif request["op"] == "picture":
                 reply = {"picture": picture(request["project"])}
             elif request["op"] == "find":

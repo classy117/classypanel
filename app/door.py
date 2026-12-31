@@ -23,7 +23,7 @@ MOST = 64  # visitors at once
 
 # What can be asked for here. The panel has its own list (DOOR_GETS and DOOR_POSTS), and a test keeps the two the same.
 GETS = re.compile(r"/|/[a-z0-9-]{1,40}\.(js|css|svg|png|webmanifest|md|woff2)|/here\.html|/api/(setup|about|state|alerts)|/api/[a-z0-9]{1,30}/(events|history|skin|search|person)")
-POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]{1,30}/(files|command|rules|player|cancel|start|restart|stop|whenempty)")
+POSTS = re.compile(r"/api/(invite|join|login|logout|name|passkey|two-step)|/api/[a-z0-9]{1,30}/(files|command|rules|player|cancel|start|restart|stop|whenempty)")
 FIRST = re.compile(r"(GET|HEAD|POST) (/[!-~]{0,2000}) HTTP/1\.[01]")
 LINE = re.compile(r"([A-Za-z0-9-]{1,100}):[ \t]*([\t -~\x80-\xff]*)")
 PASS_ON = {"host", "cookie", "x-classypanel", "x-classypanel-app", "content-type", "content-length", "accept-encoding", "if-none-match"}

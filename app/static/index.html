@@ -49,7 +49,7 @@
     <button id="passkeyGo" class="btn solid turns" type="button" hidden>sign in with a passkey</button>
     <input id="ownerName" type="text" name="username" value="@NAME@" autocomplete="username" hidden>
     <label for="helperName" class="helper" hidden>your name</label>
-    <input id="helperName" class="helper" placeholder="the one you joined with" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
+    <input id="helperName" class="helper" placeholder="your name in this panel" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" hidden>
     <label for="password">password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <label for="loginCode" class="second" hidden>the 6-digit code from your app</label>
@@ -594,6 +594,9 @@
             <div class="setting act"><span><span id="passkeyHere">add a passkey</span><small id="passkeyText">sign in with your face, fingerprint or pin instead of your password.</small></span><button id="passkeyAdd" class="btn small" type="button" hidden>add</button></div>
           </div>
         </section>
+        <section id="myName">
+          <div class="glass box"><div class="setting act"><span><span>your name</span><small id="myNameNow" class="given"></small></span><button id="myNameChange" class="btn small" type="button" aria-label="change your name">change</button></div></div>
+        </section>
         <section>
           <h3 class="owner-only">password</h3>
           <div class="glass box">
@@ -701,7 +704,7 @@
   <form id="helperForm">
     <div id="helperWho"><label for="helperNew" class="over">their name</label>
     <input id="helperNew" placeholder="a friend's name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="30" aria-describedby="helperNote">
-    <p id="helperNote" class="aside">a real name or a nickname. they see it when they open your link, and can change it there. it's what everyone here sees next to what they do.</p></div>
+    <p id="helperNote" class="aside">a real name or a nickname. they see it when they open your link, and can change it. so can you, and the newest name shows everywhere.</p></div>
     <div id="rolePick" role="radiogroup" aria-label="What they can do"><label class="role"><input type="radio" name="role" value="viewer"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>viewer</b><small id="viewerLine"></small></span></label><label class="role"><input type="radio" name="role" value="moderator" checked><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 12.500l3.800 3.800 7.400-8"/></svg></i><span><b>moderator</b><small id="moderatorLine"></small></span></label></div>
     <div id="roleCan" aria-live="polite"></div>
     <div id="consoleBox" class="box list"><label class="setting"><span><span>the full console too</span><small id="consoleNote"></small></span><input id="helperConsole" type="checkbox" role="switch" class="switch-box" aria-describedby="consoleNote"></label></div>
@@ -845,6 +848,12 @@
       <label for="passwordAgain">new password again</label><input id="passwordAgain" type="password" autocomplete="new-password" maxlength="200" required></div>
     <p id="passwordError" class="bad" role="alert"></p>
     <div class="actions"><button id="passwordSave" class="btn solid" type="submit">change password</button><button class="btn way-no" type="button">cancel</button></div>
+  </form>
+  <form id="nameForm" class="way" hidden>
+    <p id="nameText"></p>
+    <div class="passes"><label for="nameNew">new name</label><input id="nameNew" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="30" required></div>
+    <p id="nameError" class="bad" role="alert"></p>
+    <div class="actions"><button id="nameSave" class="btn solid" type="submit">change name</button><button class="btn way-no" type="button">cancel</button></div>
   </form>
   <form id="twoStepForm" class="way" hidden>
     <p id="twoStepText"></p>

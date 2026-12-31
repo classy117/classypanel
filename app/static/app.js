@@ -798,6 +798,7 @@ function drawMe(me) {
   document.body.dataset.console = me && me.console === false ? 'no' : 'yes';
   $('whoami').hidden = role === 'owner';
   setText('whoami', role === 'owner' ? '' : me.name + ', ' + role);
+  setText('myNameNow', role === 'owner' ? '' : me.name);
 }
 
 function draw(data) {
@@ -1833,7 +1834,7 @@ function drawTwoStep(on) {
 }
 function sumSign() {
   const many = passkeysNow.many, two = twoStep === null ? '' : 'two-step is ' + (twoStep ? 'on' : 'off');
-  setText('signSum', (owner() ? [many === null ? 'passkeys and password' : many ? many + (many === 1 ? ' passkey' : ' passkeys') : 'no passkeys yet', two] : [two]).filter(Boolean).join(', ') || 'two-step sign-in');
+  setText('signSum', (owner() ? [many === null ? 'passkeys and password' : many ? many + (many === 1 ? ' passkey' : ' passkeys') : 'no passkeys yet', two] : ['your name', two]).filter(Boolean).join(', ') || 'two-step sign-in');
 }
 $('twoStepChange').onclick = () => spin($('twoStepChange'), async () => {
   try {
@@ -1861,6 +1862,31 @@ $('twoStepForm').onsubmit = async (event) => {
 };
 
 // Another password for the owner. This device stays signed in, all others have to sign in again.
+// What someone who helps is called. They can change it themselves, and so can the owner. The newest one shows everywhere, and the one from before
+// still signs them in, so nobody is locked out: see who_is() in panel.py.
+let naming = null;  // whose name it is, or null for your own
+function changeName(h) {
+  naming = h;
+  openWay('nameForm', h ? 'change ' + h.name + '\'s name' : 'change your name');
+  setText('nameText', h ? 'they see it too, and can change it again.' : 'everyone in this panel sees it next to what you do. the owner can change it too.');
+  $('nameNew').value = h ? h.name : last.me.name;
+  $('nameNew').select();
+}
+$('myNameChange').onclick = () => changeName(null);
+$('nameForm').onsubmit = async (event) => {
+  event.preventDefault();
+  await spin($('nameSave'), async () => {
+    const h = naming, name = $('nameNew').value.trim().replace(/\s+/g, ' ');
+    try {
+      if (h) drawHelpers(await api('/api/helpers', { do: 'name', id: h.id, name })); else await api('/api/name', { name });
+      if (!h || h.joined) wayDone(h ? 'they\'re called ' + name + ' now' : 'you\'re called ' + name + ' now', 'it shows everywhere, also in the history. ' + (h ? 'if they sign in with a password, the name they had still works too.' : 'if you sign in with a password, use this name. the one from before still works too.'));
+      else { $('way').close(); toast('saved'); }
+      cursor = shown = '';  // the chat has names in it too
+      loadLogs(false);
+      await refresh();
+    } catch (error) { wayError('nameError', error); }
+  }, 'saving…');
+};
 $('passwordChange').onclick = () => { openWay('passwordForm', 'change password'); $('passwordOld').focus(); };
 $('passwordForm').onsubmit = async (event) => {
   event.preventDefault();
@@ -2085,7 +2111,7 @@ function friendWay(password) {
   $('friendPasskey').hidden = password;
   $('friendPassword').hidden = !password;
   $('friendWord').required = password;
-  setText('friendNameNote', password ? 'your friend typed this name for you. change it if you like. you sign in with it and your password, and your friend never sees the password.' : 'your friend typed this name for you. change it if you like. it\'s what they see in the panel, next to what you do.');
+  setText('friendNameNote', password ? 'your friend typed this name for you. change it if you like. you sign in with it and your password, and your friend never sees the password.' : 'your friend typed this name for you. change it if you like. it\'s what everyone in this panel sees next to what you do.');
   $('friendError').textContent = '';
   (password ? $('friendWord') : $('friendGo')).focus();
 }
@@ -2212,9 +2238,9 @@ function drawHelpers(data) {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const state = h.joined ? 'joined ' + day(h.joined) + (h.how ? ' with ' + h.how : '') : h.invited ? 'invited until ' + day(h.invite_until) + ', ' + clock(h.invite_until) : 'the invite ran out';
     text.append(make('div', 'title name', h.name), make('small', h.expired ? 'warn' : '', h.role + (h.console ? ' with the full console' : '') + (all.length > (h.servers || []).length ? h.servers.length ? ', only for ' + together(all.filter((one) => h.servers.includes(one.id)).map((one) => one.tab)) : ', sees no server' : '') + ', ' + state));
-    if (h.was) text.lastChild.append(', invited as ', make('span', 'name', h.was));  // they picked another name when they joined
     const more = dots('Options for ' + h.name, () => [
       link('what they can do', 'What ' + h.name + ' can do', () => openRole(h)),
+      link('change name', 'Change the name of ' + h.name, () => changeName(h)),
       all.length && link('choose servers', 'Choose which servers ' + h.name + ' can see', () => { seeing = h.id; drawHelpers(data); moves($('helperList').querySelector('.sees'), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 200); }),
       link(h.joined ? 'new sign-in link' : 'new link', 'A new invite for ' + h.name, () => spin(more, () => invite(h.name, { do: 'invite', id: h.id }, h.joined))),
       link('remove', 'Remove ' + h.name, () => ask('remove ' + h.name + '? they\'re signed out everywhere right away.', 'remove', async () => { if (await helpers({ do: 'remove', id: h.id }, more)) toast(h.name + ' removed'); }, true), ' danger')].filter(Boolean));

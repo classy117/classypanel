@@ -893,11 +893,12 @@ class PanelTest(unittest.TestCase):
                  line("did minecraft: banned Some_1", **mine) + line("did zomboid: no", **mine) + line("failed all: someone typed a wrong password", **mine) +
                  line("OK: server-2026-01-02-12-00.tar.gz (3.2G, 104s)", SYSLOG_IDENTIFIER="mc-backup") + line("ERROR: no space", SYSLOG_IDENTIFIER="mc-backup") +
                  line("OK: restored server-2026-01-02-12-00.tar.gz. The world", SYSLOG_IDENTIFIER="mc-restore") + line("Unpacking", SYSLOG_IDENTIFIER="mc-check") + "rubbish\n")
-        for text, says in (("by owner: restarted the server", "the owner restarted the server"), ("by Alex: kicked Some_1", "Alex kicked Some_1")):
-            event = panel.read_event(line(f"did minecraft: {text}", **mine), {"id": "minecraft"})
-            self.assertEqual((event["who"], event["text"]), (text[3:].split(":")[0], says.split(" ", 2 if "owner" in says else 1)[-1]))
-        self.assertEqual(panel.read_line(line("said minecraft: by Alex: hi all", **mine), {"id": "minecraft"})["chat"], {"who": "", "text": "hi all", "kind": "server", "by": "Alex"})
-        self.assertEqual(panel.read_line(line("said minecraft: by owner: by Alex: hi", **mine), {"id": "minecraft"})["chat"], {"who": "", "text": "by Alex: hi", "kind": "server"})
+        event = panel.read_event(line("did minecraft: by owner: restarted the server", **mine), {"id": "minecraft"})
+        self.assertEqual((event["who"], event["text"]), ("owner", "restarted the server"))
+        typed = "typed in the console: say <0123456789ab/Alex>"  # what someone typed stays what it is
+        self.assertEqual(panel.read_event(line(f"did minecraft: by owner: {typed}", **mine), {"id": "minecraft"})["text"], typed)
+        self.assertEqual(panel.read_line(line("said minecraft: by 0123456789ab/Alex: hi all", **mine), {"id": "minecraft"})["chat"], {"who": "", "text": "hi all", "kind": "server", "by": "Alex"})
+        self.assertEqual(panel.read_line(line("said minecraft: by owner: by 0123456789ab/Alex: hi", **mine), {"id": "minecraft"})["chat"], {"who": "", "text": "by 0123456789ab/Alex: hi", "kind": "server"})
         status, reply = self.ask("/api/minecraft/events")
         self.assertEqual([(e["text"], e["bad"]) for e in reply["events"]][::-1], [
             ("the server started", False), ("the server crashed", True), ("banned Some_1", False), ("someone typed a wrong password", True),
@@ -7562,12 +7563,17 @@ class HelpersTest(unittest.TestCase):
 
     def test_the_history_says_who(self):
         self.sign_in()
-        _, helper = self.join(self.invite("Alex")[0])
-        line = lambda text: json.dumps({"__REALTIME_TIMESTAMP": "5000000", "MESSAGE": f"did minecraft: {text}", "_SYSTEMD_UNIT": "classypanel.service"}) + "\n"
-        self.put("chat", line("by owner: restarted the server") + line("by Alex: kicked Some_1") + line("by Sam: started the server") + line("backup made"))
+        code, ident = self.invite("Alex")
+        _, helper = self.join(code)
+        line = lambda text: json.dumps({"__REALTIME_TIMESTAMP": "5000000", "MESSAGE": text if text.startswith("did") else f"did minecraft: {text}", "_SYSTEMD_UNIT": "classypanel.service"}) + "\n"
+        self.put("chat", line("by owner: restarted the server") + line(f"by {ident}/Alex: kicked Some_1") + line("by 0123456789ab/Sam: started the server") + line("backup made") +
+                 line(f"did all: by owner: gave <{ident}/Alex> the console"))
         told = lambda cookie: [e["text"] for e in self.as_(cookie, "/api/minecraft/events")[1]["events"]]
-        self.assertEqual(sorted(told(self.cookie)), ["Alex kicked Some_1", "Sam started the server", "backup made", "you restarted the server"])
-        self.assertEqual(sorted(told(helper)), ["Sam started the server", "backup made", "the owner restarted the server", "you kicked Some_1"])
+        self.assertEqual(sorted(told(self.cookie)), ["Alex kicked Some_1", "Sam started the server", "backup made", "you gave Alex the console", "you restarted the server"])
+        self.ask("/api/helpers", {"do": "name", "id": ident, "name": "Lex"})  # the newest name, also in what happened before
+        self.assertEqual(sorted(told(self.cookie))[:2], ["Lex kicked Some_1", "Sam started the server"])
+        self.assertIn("you gave Lex the console", told(self.cookie))
+        self.assertLess({"Sam started the server", "backup made", "the owner restarted the server", "you kicked Some_1"}, set(told(helper)))
 
     def test_they_pick_their_own_name(self):
         self.sign_in()
@@ -7579,15 +7585,45 @@ class HelpersTest(unittest.TestCase):
                 return self.ask("/api/join", {"code": code, "password": "a long password", "name": name})[0]
             finally:
                 self.cookie = owner
-        for bad, status in (("taken", 409), ("Owner", 409), ("you", 409), ("a: b", 400), ("x" * 31, 400)):
+        for bad, status in (("taken", 409), ("Tak.en", 409), ("Owner", 409), ("the-owner", 409), ("you", 409), ("a: b", 400), ("x" * 31, 400)):
             self.assertEqual(join(bad), status, bad)
         self.assertEqual(join(" lex  "), 200)
         listed = {h["id"]: h for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}
-        self.assertEqual((listed[ident]["name"], listed[ident]["was"]), ("lex", "Alex from work"))
-        owner, self.cookie = self.cookie, ""
-        self.assertEqual(self.ask("/api/login", {"name": "Lex", "password": "a long password"})[0], 200)
-        self.assertEqual(self.ask("/api/login", {"name": "Alex from work", "password": "a long password"})[0], 403)
-        self.cookie = owner
+        self.assertEqual(listed[ident]["name"], "lex")
+        self.assertNotIn("before", listed[ident])
+
+    def test_a_name_can_change_later(self):
+        self.sign_in()
+        code, ident = self.invite("Alex")
+        _, helper = self.join(code)
+        def enters(name, password="a long password"):
+            owner, self.cookie = self.cookie, ""
+            try:
+                return self.ask("/api/login", {"name": name, "password": password})[0]
+            finally:
+                self.cookie = owner
+        self.assertEqual(self.ask("/api/helpers", {"do": "name", "id": ident, "name": "Lexie"})[0], 200)
+        self.assertEqual(self.as_(helper, "/api/state?server=minecraft")[1]["me"]["name"], "Lexie")  # still signed in
+        self.assertEqual((enters("lexie"), enters("alex"), enters("alex", "a wrong password")), (200, 200, 403))  # the one they know works too
+        self.assertEqual(self.as_(helper, "/api/name", {"name": " Lex  2 "}), (200, {"name": "Lex 2"}))
+        self.assertEqual((enters("Lex 2"), enters("Lexie"), enters("Alex")), (200, 200, 200))
+        third = self.invite("Riley")
+        _, riley = self.join(third[0])
+        for name in ("Alex", "al-ex", "Lexie"):  # a friend's earlier name still signs them in, so only the owner gives it away
+            self.assertEqual(self.as_(riley, "/api/name", {"name": name})[0], 409, name)
+        self.assertEqual(self.as_(helper, "/api/name", {"name": "Lexie"})[0], 200)  # their own is fine
+        self.assertEqual(self.as_(helper, "/api/name", {"name": "Lex 2"})[0], 200)
+        self.ask("/api/helpers", {"do": "remove", "id": third[1]})
+        code, other = self.invite("Alex")  # a name nobody uses now is free, and from then on it's theirs alone
+        self.assertEqual(self.join(code, "another long one")[0], 200)
+        self.assertEqual((enters("alex"), enters("alex", "another long one"), enters("lexie")), (403, 200, 200))
+        for bad, status in (("alex", 409), ("owner", 409), ("", 400), ("<b>", 400)):
+            self.assertEqual(self.as_(helper, "/api/name", {"name": bad})[0], status, bad)
+            self.assertEqual(self.ask("/api/helpers", {"do": "name", "id": ident, "name": bad})[0], status, bad)
+        self.assertEqual(self.as_(helper, "/api/helpers", {"do": "name", "id": other, "name": "x"})[0], 403)
+        self.assertEqual(self.as_(helper, "/api/name", {"name": "x", "id": other})[1], {"name": "x"})  # only ever their own
+        self.assertEqual({h["id"]: h["name"] for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]}, {ident: "x", other: "Alex"})
+        self.assertNotEqual(self.ask("/api/name", {"name": "boss"})[0], 200)  # the owner is the owner
 
     def test_names_and_roles_are_checked(self):
         self.sign_in()
@@ -8452,7 +8488,7 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(asked["name"], "Sammy")
         self.assertEqual(self.knock("/api/passkey", {"do": "joined", "code": code, "name": "Sammy", **phone.make(asked, self.ORIGIN)})[0], 200)
         self.assertEqual(self.knock("/api/state", cookie=self.got())[1]["me"]["name"], "Sammy")
-        self.assertEqual([(h["name"], h["was"]) for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]], [("Sammy", "sam")])
+        self.assertEqual([h["name"] for h in self.ask("/api/helpers", {"do": "list"})[1]["helpers"]], ["Sammy"])
 
     def test_a_friend_inside_their_own_app(self):
         """A friend's phone app shows this panel through the door, with a sign-in that only works in that app."""

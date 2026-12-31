@@ -637,6 +637,13 @@
       return invited(id);
     }
     if (one && body.do === 'role') one.role = body.role;
+    if (one && body.do === 'name') {
+      const name = String(body.name || '').trim();
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}$/.test(name)) refuse('a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores', 400);
+      if (name.toLowerCase() === 'owner' || helpers.some((helper) => helper !== one && helper.name.toLowerCase() === name.toLowerCase())) refuse('that name is taken. pick another one.');
+      for (const server of Object.values(servers)) for (const event of server.events) event.text = event.text.replace(new RegExp('^' + one.name.replace(/\./g, '\\.') + ' '), name + ' ');
+      one.name = name;
+    }
     if (one && body.do === 'servers') one.servers = body.servers;
     if (one && body.do === 'console') one.console = body.on;
     if (one && body.do === 'invite') { Object.assign(one, invite); return invited(one.id); }

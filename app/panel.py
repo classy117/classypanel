@@ -130,7 +130,7 @@ PLACE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9
 DOOR_FILE = os.environ.get("CLASSYPANEL_DOOR", "/var/lib/classypanel/door.json")
 DOOR_UNIT, DOOR_TAG = "classypanel-door-switch.service", "classypanel-door-switch"
 DOOR_GETS = re.compile(r"/api/(setup|about|state|alerts)|/api/[a-z0-9]+/(events|history|skin|search|person)")
-DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|stop|whenempty)")
+DOOR_POSTS = re.compile(r"/api/(invite|join|login|logout|name|passkey|two-step)|/api/[a-z0-9]+/(files|command|rules|player|cancel|start|restart|stop|whenempty)")
 DOOR_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net:(443|8443|10000)")
 ALONE, WITH_CODE = 15, 8  # letters a password needs at the door: on its own, and with a code from an app after it
 CONSOLE_PLAYERS = {"op", "deop", "forget"}  # what a moderator only gets along with the full console
@@ -445,7 +445,7 @@ def read_line(raw, server):
             return {**line, "text": None}  # the panel's own business
         by = BY.match(said) if item.get("_SYSTEMD_UNIT") == PANEL_UNIT else None
         said = said[by.end():] if by else said
-        line["chat"], text = {"who": "", "text": said, "kind": "server", **({"by": by[1]} if by and by[1] != OWNER_KEY else {})}, "[Server] " + said
+        line["chat"], text = {"who": "", "text": said, "kind": "server", **({"by": name_of(by[1])} if by and by[1] != OWNER_KEY else {})}, "[Server] " + said
     elif match:
         line["level"], text = match.groups()
         chat = read_chat(text) if line["level"] == "INFO" else None
@@ -468,12 +468,27 @@ SCRIPTS = {"mc-backup": ("backup made", "the backup failed"), "mc-offsite": ("ba
            "pz-offsite": ("backup copied to {there}", "the copy to {there} failed")}
 
 
-BY = re.compile(r"by ([^:]{1,30}): ")  # who did it, in front of a note or a message in the chat. A name can't have a colon
+# Who did it, in front of a note or a message in the chat: the owner, or a helper as id/name. In a note about someone, it's <id/name>.
+# The id is there because a name can change: what's shown is always the newest one. The name next to it is for when they're gone.
+BY, PERSON = re.compile(r"by (owner|[0-9a-f]{12}/[^:/<>]{1,30}): "), re.compile(r"<([0-9a-f]{12}/[^:/<>]{1,30})>")
+PEOPLE = {}  # the panel's helpers, by id
 
 
 def doer():
     """Whose request this is, or None when the panel does something by itself."""
-    return OWNER_KEY if (getattr(WHO, "me", None) or {}).get("role") == "owner" else getattr(WHO, "name", None)
+    me = getattr(WHO, "me", None)
+    return None if not me else OWNER_KEY if me["role"] == "owner" else f"{me['id']}/{me['name']}"
+
+
+def plain_name(name):
+    """A name without what hardly shows, so "Al.ex" doesn't pass for "Alex"."""
+    return re.sub(r"[ ._-]", "", name).lower()
+
+
+def name_of(person):
+    """What someone in the journal, as id/name, is called now."""
+    ident, _, then = person.partition("/")
+    return (PEOPLE.get(ident) or {}).get("name", then)
 
 
 def note(server, text, bad=False, who=None):
@@ -495,13 +510,15 @@ def read_event(raw, server):
     bad, tag, who = False, str(item.get("SYSLOG_IDENTIFIER")), None
     what = tag.removesuffix(games.mark(server))
     if item.get("_SYSTEMD_UNIT") == PANEL_UNIT:
-        match = re.fullmatch(rf"(did|failed) (?:{server['id']}|all): (.+)", text)
+        match = re.fullmatch(rf"(did|failed) ({server['id']}|all): (.+)", text)
         if not match:
             return None
-        bad, text = match[1] == "failed", match[2]
+        bad, text = match[1] == "failed", match[3]
         by = BY.match(text)
         if by:
             who, text = by[1], text[by.end():]
+        if match[2] == "all":  # only the panel's own notes are about people. the others can have what someone typed in them
+            text = PERSON.sub(lambda one: name_of(one[1]), text)
     elif what in SCRIPTS:
         bad = text.startswith("ERROR")
         if not bad and not text.startswith("OK"):
@@ -526,7 +543,7 @@ def read_event(raw, server):
 
 def read_events(server, me):
     """What happened lately, newest first. Each is a whole sentence for who asks: "you restarted the server", or "Alex restarted the server"."""
-    mine, names = OWNER_KEY if me["role"] == "owner" else me["name"], {OWNER_KEY: "the owner"}
+    mine = OWNER_KEY if me["role"] == "owner" else me["id"]
     # With --grep and -n, journalctl gives the newest first anyway. --reverse says so.
     args = ["journalctl", "-o", "json", "--no-pager", "-q", "--reverse", "-n", "1000", "--since=-90d",
             "--grep", r"^(OK|ERROR|Started |Stopped |(did|failed) \w+: )|: Failed with result", "_PID=1", f"UNIT={server['unit']}", "+", f"_SYSTEMD_UNIT={PANEL_UNIT}"]
@@ -538,7 +555,7 @@ def read_events(server, me):
     for event in found:
         who = event.pop("who")
         if who:
-            event["text"] = f"{'you' if who == mine else names.get(who, who)} {event['text']}"
+            event["text"] = f"{'you' if who.partition('/')[0] == mine else 'the owner' if who == OWNER_KEY else name_of(who)} {event['text']}"
     return found
 
 
@@ -932,6 +949,8 @@ class Panel:
         self.sessions = load_sessions()
         self.helpers = {i: h for i, h in load_state("helpers.json").items()
                         if isinstance(h, dict) and isinstance(h.get("name"), str) and h.get("role") in HELPER_ACTIONS}
+        global PEOPLE
+        PEOPLE = self.helpers
         self.lock = threading.Lock()
         self.login_lock = threading.Lock()
         self.action_lock = threading.Lock()
@@ -1018,7 +1037,7 @@ class Panel:
             raise Problem("type your name too. the owner signs in at home.", 403)
         with self.login_lock:
             with self.lock:
-                asked = next((i for i, h in self.helpers.items() if h["name"].lower() == name.strip().lower()), None) if name.strip() else ""
+                asked = self.who_is(name) if name.strip() else ""
             tries = self.device_key(device, asked) or ("door passwords" if door else "passwords")
             self.not_too_fast(tries)
             if not password_file():
@@ -1026,7 +1045,8 @@ class Panel:
             who = ""
             if name.strip():
                 with self.lock:
-                    who = next((i for i, h in self.helpers.items() if h["name"].lower() == name.strip().lower() and h.get("hash")), "")
+                    who = self.who_is(name) or ""
+                    who = who if who and self.helpers[who].get("hash") else ""
                 good = check_hash(password, self.helpers[who]["hash"] if who else None)
             else:
                 good = check_password(password)
@@ -1217,20 +1237,20 @@ class Panel:
             helper = self.helpers.get(who)
             if not helper or self.invited(code) != who:  # removed, or a new code, meanwhile
                 raise Problem("that invite code isn't right any more. ask the owner for a new one.", 403)
-            name, was = self.fit_name(name or helper["name"], who), helper.get("was") or helper["name"]  # what the owner called them
+            name, before = self.fit_name(name or helper["name"], who), helper["name"]
             self.sign_out(who)  # whoever had this account before the invite
-            helper.pop("was", None)
-            helper.update({"name": name, **({"was": was} if was.lower() != name.lower() else {})})
+            self.call(who, name)
             helper.update(more, joined=int(time.time() * 1000), how=how)
             helper.pop("invite", None)
             helper.pop("invite_until", None)
             self.joining.pop(who, None)
             save_state("helpers.json", self.helpers)
-            role, was = helper["role"], helper.get("was")
-        WHO.name = name
-        note(None, f"joined as a {role}, with {how}" + (f". the invite was for {was}" if was else ""))
+            role = helper["role"]
+        if name != before:
+            note(None, f"changed their name from {before} to {name}", who=f"{who}/{name}")
+        note(None, f"joined as a {role}, with {how}", who=f"{who}/{name}")
         # Someone else may have opened the link first, so the owner should hear about it. It asks the internet, so nobody waits for it.
-        threading.Thread(target=self.push, args=("joined", f"{name} joined", f"{name}{f', who you invited as {was},' if was else ''} can use the panel now, as a {role}. Wasn't it them? Remove them in settings."), daemon=True).start()
+        threading.Thread(target=self.push, args=("joined", f"{name} joined", f"{name} can use the panel now, as a {role}. Wasn't it them? Remove them in settings."), daemon=True).start()
 
     def passkey(self, body, host, app=""):
         """Joining or signing in at the friends' door with a passkey. Each takes two questions: "join" then "joined",
@@ -1431,7 +1451,7 @@ class Panel:
             self.sessions[session_key(token)] = [now + SESSION_SECONDS, who]
             save_state("sessions.json", self.sessions)
             name = self.helpers[who]["name"] if who else ""
-        note(None, "signed in", who=name or OWNER_KEY)
+        note(None, "signed in", who=f"{who}/{name}" if who else OWNER_KEY)
         return token
 
     def me(self, token, door=False):
@@ -1483,8 +1503,47 @@ class Panel:
         name = " ".join(str(name).split())
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,29}", name):
             raise Problem("a name needs up to 30 letters, numbers, spaces, dots, dashes or underscores", 400)
-        if name.lower() in NO_NAMES or any(h["name"].lower() == name.lower() for i, h in self.helpers.items() if i != ident):
+        if ident and self.helpers[ident]["name"] == name:
+            return name
+        others = [h for i, h in self.helpers.items() if i != ident]
+        taken = NO_NAMES | {h["name"] for h in others}
+        if doer() != OWNER_KEY:  # an earlier name still signs its person in, so only the owner can give it to someone else
+            taken |= {old for h in others for old in h.get("before", [])}
+        if plain_name(name) in map(plain_name, taken):
             raise Problem("that name is taken. pick another one.", 409)
+        return name
+
+    def who_is(self, name):
+        """Whose name this is, or None. Someone's earlier names work too, until somebody else takes them: whoever's name was changed
+        can still sign in with the one they know. Call it holding self.lock."""
+        name = name.strip().lower()
+        return next((i for i, h in self.helpers.items() if h["name"].lower() == name), None) or \
+            next((i for i, h in self.helpers.items() if name in h.get("before", [])), None)
+
+    def call(self, ident, name):
+        """Gives someone another name. Call it holding self.lock, and save it after."""
+        for one in self.helpers.values():
+            one["before"] = [old for old in one.get("before", []) if old != name.lower()]
+        helper = self.helpers[ident]
+        if helper["name"].lower() != name.lower():
+            helper["before"] = [*helper.get("before", []), helper["name"].lower()][-5:]
+        helper["name"] = name
+
+    def rename(self, ident, name):
+        """The owner gives someone another name, or they do that themselves."""
+        with self.lock:
+            helper = self.helpers.get(ident)
+            if not helper:
+                raise Problem("that person isn't there any more", 404)
+            name, before = self.fit_name(name, ident), helper["name"]
+            if name == before:
+                return name
+            self.call(ident, name)
+            save_state("helpers.json", self.helpers)
+        if (doer() or "").startswith(ident):
+            note(None, f"changed their name from {before} to {name}")
+        else:
+            note(None, f"changed the name of {before} to {name}")
         return name
 
     def choices(self):
@@ -1509,7 +1568,7 @@ class Panel:
 
     def helper_list(self):
         now, here = time.time(), self.choices()
-        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"), "was": h.get("was"),
+        return sorted(({"id": i, "name": h["name"], "role": h["role"], "servers": [s["id"] for s in here if self.sees(h, s)], "added": h.get("added"), "joined": h.get("joined"), "how": h.get("how"),
                         "console": h["role"] == "moderator" and h.get("console") is True,
                         "invited": bool(h.get("invite")) and h.get("invite_until", 0) > now, "expired": bool(h.get("invite")) and h.get("invite_until", 0) <= now,
                         "invite_until": int(h.get("invite_until", 0) * 1000) or None}
@@ -1532,15 +1591,21 @@ class Panel:
                 if not servers and here and not any(self.sees({}, s) for s in here):  # only another one is left, so that's what they're invited for
                     servers = {"servers": [s["id"] for s in here]}
                 ident, code = secrets.token_hex(6), invite_code()
+                for one in self.helpers.values():  # someone had this name before
+                    one["before"] = [old for old in one.get("before", []) if old != name.lower()]
                 self.helpers[ident] = {**servers, "name": name, "role": role, "added": int(time.time() * 1000), "console": False,
                                        "invite": invite_digest(code), "invite_until": time.time() + invite_seconds(role)}
                 save_state("helpers.json", self.helpers)
-            note(None, f"invited {name} as a {role}")
+            note(None, f"invited <{ident}/{name}> as a {role}")
             return {"code": code, "link": self.invite_link(code), "id": ident, **self.helpers_now()}
         with self.lock:
             helper = self.helpers.get(ident)
         if not helper:
             raise Problem("that person isn't there any more", 404)
+        person = f"<{ident}/{helper['name']}>"
+        if what == "name":
+            self.rename(ident, body.get("name", ""))
+            return self.helpers_now()
         if what == "invite":  # a lost password, or a code that ran out: the old password and passkey stop working
             code = invite_code()
             with self.lock:
@@ -1550,7 +1615,7 @@ class Panel:
                 self.sign_out(ident)
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
-            note(None, f"made a new invite for {helper['name']}")
+            note(None, f"made a new invite for {person}")
             return {"code": code, "link": self.invite_link(code), "id": ident, **self.helpers_now()}
         if what == "console":
             on = body.get("on")
@@ -1559,14 +1624,14 @@ class Panel:
             with self.lock:
                 helper["console"] = on
                 save_state("helpers.json", self.helpers)
-            note(None, f"gave {helper['name']} the console" if on else f"took the console from {helper['name']}")
+            note(None, f"gave {person} the console" if on else f"took the console from {person}")
             return self.helpers_now()
         if what == "servers":
             with self.lock:
                 helper["servers"] = self.chosen_servers(body.get("servers"), helper)
                 save_state("helpers.json", self.helpers)
                 names = [s["tab"] for s in self.choices() if self.sees(helper, s)]
-            note(None, f"let {helper['name']} see {' and '.join(names)}")
+            note(None, f"let {person} see {' and '.join(names)}")
             return self.helpers_now()
         if what == "role":
             if role not in HELPER_ACTIONS:
@@ -1577,7 +1642,7 @@ class Panel:
                     if helper.get("invite"):  # a link that's out gets the new role's time, if that's shorter
                         helper["invite_until"] = min(helper.get("invite_until", 0), time.time() + invite_seconds(role))
                 save_state("helpers.json", self.helpers)
-            note(None, f"made {helper['name']} a {role}")
+            note(None, f"made {person} a {role}")
             return self.helpers_now()
         if what == "remove":
             with self.lock:
@@ -1585,7 +1650,7 @@ class Panel:
                 self.sign_out(ident)
                 self.forget_two_step(ident)
                 save_state("helpers.json", self.helpers)
-            note(None, f"took away the access of {helper['name']}")
+            note(None, f"took away the access of {person}")
             self.shut_if_empty()
             return self.helpers_now()
         raise Problem("bad request", 400)
@@ -5007,7 +5072,7 @@ class Handler(BaseHTTPRequestHandler):
         return ("Set-Cookie", f"{self.COOKIES[which]}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
 
     def guarded(self, work):
-        WHO.name, WHO.me, WHO.app = None, None, ""  # each request starts as nobody
+        WHO.me, WHO.app = None, ""  # each request starts as nobody
         try:
             app = self.headers.get(APP_HEADER)  # another website can't send this one: its browser asks first, and gets no yes
             if app is not None:
@@ -5054,7 +5119,6 @@ class Handler(BaseHTTPRequestHandler):
         if not me:
             raise Problem("sign in first", 401)
         WHO.me = me
-        WHO.name = me["name"] if me["role"] != "owner" else None
         if owner and me["role"] != "owner":
             raise Problem(f"only the owner can do that. a {me['role']} can't.", 403)
         return me
@@ -5236,6 +5300,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True}, extra=[self.cookie("", 0)])
         if path == "/api/two-step":  # each person's own account, helpers too
             return self.reply(200, self.panel.two_step(me, body, self.door))
+        if path == "/api/name" and me["id"]:  # what a helper is called, by themselves
+            return self.reply(200, {"name": self.panel.rename(me["id"], str(body.get("name") or "")[:100])})
         match = re.fullmatch(r"/api/([a-z0-9]+)/([a-z]+)", path)
         looks = files and files[2] == "files" and body.get("op") == "players"  # the players page, for anyone signed in
         if me["role"] != "owner" and not looks and not (match and not files and match[2] in HELPER_ACTIONS[me["role"]]):

@@ -301,6 +301,7 @@ function showLogin() {
   closeAsk();
   shrink();
   $('notes').close();
+  $('way').close();
   closeTasks(true);
   showProblem('');
   $('panel').hidden = true;
@@ -801,7 +802,17 @@ function drawMe(me) {
   setText('myNameNow', role === 'owner' ? '' : me.name);
 }
 
+// Someone else signed in on this page. It starts over, so nothing of who was here before is left on it.
+let whose = null, startsOver = false;
+function changedHands(me) {
+  const who = me && me.role !== 'owner' ? String(me.id) : 'owner', other = whose !== null && whose !== who;
+  whose = who;
+  if (other) { startsOver = true; location.reload(); }
+  return startsOver;
+}
+
 function draw(data) {
+  if (changedHands(data.me)) return;
   if (outdated(data) && renew()) return;
   drawMe(data.me);
   if (!data.servers.some((s) => s.id === data.id)) return switchTo(data.servers[0].id);  // the one this device was on is hidden now
@@ -1259,7 +1270,7 @@ $('planDay').onchange = $('planHour').onchange = async () => {
   } catch (error) { failed(error); }
   $('planDay').disabled = $('planHour').disabled = false;
   $('planDay').blur(); $('planHour').blur();
-  drawPlan(last.restarts_at);
+  if (last) drawPlan(last.restarts_at);
 };
 
 // ---------- the servers in the row at the top ----------
@@ -2460,7 +2471,13 @@ $('setupForm').onsubmit = async (event) => {
   }, 'setting up…');
 };
 $('outGo').onclick = () => $('logout').click();
-$('logout').onclick = async () => { wheel($('logout'), true); try { await api('/api/logout', {}); } catch (error) { /* already signed out */ } wheel($('logout'), false); showLogin(); };
+// It only says you're signed out when that's true. 401 is that you already were.
+$('logout').onclick = async () => {
+  showProblem('');
+  wheel($('logout'), true);
+  try { await api('/api/logout', {}); showLogin(); } catch (error) { if (error.status === 401) showLogin(); else showProblem('you\'re still signed in here, because the panel didn\'t answer. try again in a moment.'); }
+  wheel($('logout'), false);
+};
 $('start').onclick = () => run('start');
 // Minecraft writes the world when it stops, which would spoil a backup that's still being made.
 const saved = () => { if (last.backups && last.backups.running) showProblem('a backup is running, and stopping now could spoil it. try again when it\'s done, in about two minutes.'); else return true; };
@@ -6388,4 +6405,4 @@ function applyChanges() {
   ask(what + '?' + first + (extras.setup && extras.next && extras.next.version !== extras.setup.version ? ' that backup is kept, because a world can\'t go back to an older minecraft version.' : '') + (players && names ? ' ' + names.replace(/, ([^,]*)$/, ' and $1') + (players === 1 ? ' is' : ' are') + ' online and will get a 30 second countdown ' + (last.files ? 'in chat' : 'on their screen') + '.' : who() + counted()), what, () => spin($('pendingRestart'), () => act('apply', { players }), 'getting started…'));
 }
 startSettings();
-window.addEventListener('beforeunload', (event) => { if (dirty() || modSetTyped()) event.preventDefault(); });
+window.addEventListener('beforeunload', (event) => { if (!startsOver && (dirty() || modSetTyped())) event.preventDefault(); });

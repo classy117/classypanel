@@ -2980,7 +2980,7 @@ class Panel:
         if not self.searching.acquire(timeout=10):  # one at a time, because it reads a lot
             raise Problem("another search is still going. try again in a moment.", 503)
         try:
-            seen = hide_addresses if me["role"] != "owner" else str
+            seen = for_helpers if me["role"] != "owner" else str
             found = search_log(server, wanted, seen, chat, me["role"] == "owner")
             if chat and server.get("options_socket"):  # Zomboid writes its chat in files of its own
                 said = [chat_line(one) for one in ask_helper(server["options_socket"], {"op": "talk", "since": int(time.time() - 90 * 86400) * 1000, "find": wanted})["lines"]]
@@ -4962,6 +4962,27 @@ def hide_addresses(text):
     return re.sub(r"(?<![\w.:])(?:\d{1,3}(?:\.\d{1,3}){3}(?!\.?\w)|[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(?!\w))", swap, text)
 
 
+# A password or key in a line of text: "Password=x", "token: x", "with password x", a Discord webhook, or what an old login mod was told.
+SECRETS = re.compile(r"""(?im)(?:^\W{0,3}\w{0,40}(?:password|token|secret|webhook)\w{0,40}=(.+)$
+    |(?:password|passwd|passphrase|token|secret|api[_-]?key|private[_-]?key|webhook)["']?\s{0,3}[=:]\s{0,3}("[^"\n]*"|[^\s,;]+)
+    |\b(?:with|new)\ password\s("[^"\n]*"|\S+)|\bbearer\s([\w.~+/=-]{8,})|/api/webhooks/(\S+)
+    |/(?:login|register|changepassword|changepwd|setpassword)\s(.+)$|\b(?:adduser|setpassword)\s(?:"[^"\n]*"|\S+)\s(.+)$|\bchangepwd\s(.+)$
+    |\bchangeoption\W{1,3}\w{0,40}(?:password|token|secret|webhook)\w{0,40}\s(.+)$|(?:password|token|secret|webhook)\w{0,40}\ is\ now\s?:\s?(.+)$)""", re.X)
+
+
+def hide_secrets(text):
+    """Without the passwords and keys that a game, a mod or a console command wrote in it."""
+    def swap(match):
+        start, end = next(match.span(i) for i in range(1, match.re.groups + 1) if match[i] is not None)
+        return match.string[match.start():start] + "(hidden)" + match.string[end:match.end()]
+    return SECRETS.sub(swap, text)
+
+
+def for_helpers(text):
+    """Text from a game or a log, the way a helper gets to see it."""
+    return hide_secrets(hide_addresses(text))
+
+
 def invite_digest(code):
     """Only this is kept, so the helpers file can't be used to join."""
     plain = re.sub(r"[^A-Z0-9]", "", str(code).upper())
@@ -5176,16 +5197,19 @@ class Handler(BaseHTTPRequestHandler):
             if me["role"] != "owner":
                 state["door"] = self.door
                 for line in state.get("log", {}).get("lines", []) + state.get("chat", []) + state.get("problems", []):
-                    line["text"] = hide_addresses(line["text"])
+                    line["text"] = for_helpers(line["text"])
                     if "chat" in line:
-                        line["chat"]["text"] = hide_addresses(line["chat"]["text"])
+                        line["chat"]["text"] = for_helpers(line["chat"]["text"])
+                for part, words in (("why", ("title", "text")), ("job", ("error", "done"))):  # a mod's own words can be in these
+                    if state.get(part):
+                        state[part] = {**state[part], **{key: for_helpers(state[part][key]) for key in words if isinstance(state[part].get(key), str)}}
             return self.reply(200, state, extra=self.cookies(token) if self.panel.renew(token) else [])
         events = re.fullmatch(r"/api/([a-z0-9]+)/events", url.path)
         if events:
             me, server = self.need_session(), self.panel.server(events[1])
             found = read_events(server, me) if server.get("unit") else []
             if me["role"] != "owner":
-                found = [{**event, "text": hide_addresses(event["text"])} for event in found]
+                found = [{**event, "text": for_helpers(event["text"])} for event in found]
             return self.reply(200, {"events": found})
         script = re.fullmatch(r"/api/([a-z0-9]+)/copies/(windows|mac-linux)", url.path)
         if script:
@@ -5352,7 +5376,10 @@ class Handler(BaseHTTPRequestHandler):
         if not match:
             raise Problem("not found", 404)
         self.panel.allowed(me, match[1], match[2], body)
-        self.reply(200, self.panel.act(match[1], match[2], body))
+        answer = self.panel.act(match[1], match[2], body)
+        if me["role"] != "owner" and isinstance(answer.get("reply"), str):  # a console can list addresses, and Zomboid's the server's password
+            answer = {**answer, "reply": for_helpers(answer["reply"])}
+        self.reply(200, answer)
 
 
 class DoorHandler(Handler):

@@ -238,6 +238,8 @@ class FakeGame:
                 elif text == "long":
                     send(ident, 0, b"x" * 4096)
                     send(ident, 0, b"y" * 10)
+                elif text == "banlist":
+                    send(ident, 0, b"joe 203.0.113.9 banned\n* Password=our secret")
                 else:
                     send(ident, 0, "\u00a7aThere are 1 players".encode())
 
@@ -7721,6 +7723,28 @@ class HelpersTest(unittest.TestCase):
         self.ask("/api/state?server=minecraft")
         with open(os.path.join(self.dir, "calls")) as f:
             self.assertIn("SYSLOG_IDENTIFIER=mc-offsite", f.read())
+
+    def test_passwords_and_keys_in_text(self):
+        for text, shown in {"* Password=my own words": "* Password=(hidden)", "* PVP=true\n* DiscordToken=abc\n* Open=true": "* PVP=true\n* DiscordToken=(hidden)\n* Open=true",
+                            "* Password=": "* Password=", "bob created joe with password hunter2": "bob created joe with password (hidden)",
+                            '{"token": "abc def", "a": 1}': '{"token": (hidden), "a": 1}', "bob issued server command: /login hunter2": "bob issued server command: /login (hidden)",
+                            "see https://discord.com/api/webhooks/12/ab": "see https://discord.com/api/webhooks/(hidden)", 'adduser "bob" "pw"': 'adduser "bob" (hidden)',
+                            "joe from 203.0.113.9:5555": "joe from (hidden):5555", "the password is easy to guess": "the password is easy to guess",
+                            'changeoption Password "pw"': "changeoption Password (hidden)", "changeoption PVP true": "changeoption PVP true", "Option : Password is now : pw": "Option : Password is now : (hidden)",
+                            'setpassword "bob b" "pw"': 'setpassword "bob b" (hidden)'}.items():
+            self.assertEqual(panel.for_helpers(text), shown)
+        began = time.monotonic()
+        for text in ("password" * 500, "token:" * 700, "with password" + " " * 4000, "\n" * 4000, "=" * 4000):
+            panel.for_helpers(text)
+        self.assertLess(time.monotonic() - began, 1)
+
+    def test_what_a_moderators_console_answers(self):
+        self.sign_in()
+        code, ident = self.invite()
+        self.assertEqual(self.ask("/api/helpers", {"do": "console", "id": ident, "on": True})[0], 200)
+        _, helper = self.join(code)
+        self.assertEqual(self.as_(helper, "/api/minecraft/command", {"command": "banlist"})[1]["reply"], "joe (hidden) banned\n* Password=(hidden)")
+        self.assertIn("203.0.113.9", self.ask("/api/minecraft/command", {"command": "banlist"})[1]["reply"])
 
     def test_a_password_in_the_wrong_box_is_not_kept(self):
         self.sign_in()

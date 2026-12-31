@@ -156,7 +156,6 @@ function settingRow(id, area) {
   if (picks) {
     if (item.usual !== undefined && !picks.some(([value]) => same(value, item.usual))) { picks.push([item.usual, said(item, item.usual)]); picks.sort(([a], [b]) => Number(a) - Number(b)); }
     pick.append(...picks.map(([value, label]) => new Option(label, value)), new Option(custom + '…', custom));
-    pick.setAttribute('aria-label', name);
     control.setAttribute('aria-label', name + (item.unit ? ', in ' + item.unit : ''));
     if (picks.some(([, label]) => label.length > 16)) row.classList.add('picks');
     pick.onchange = () => {
@@ -244,7 +243,6 @@ function settingRow(id, area) {
     for (const event of ['pointerup', 'lostpointercapture', 'blur', 'change']) control.addEventListener(event, () => { if (event !== 'lostpointercapture') touched = null; hold(false); });
     const both = make('span', 'slide'), rail = make('span', 'rail');
     number.setAttribute('aria-hidden', 'true');  // a slider says its own number
-    control.setAttribute('aria-label', name);
     if (item.usual !== undefined) { const tick = make('i'); tick.style.setProperty('--at', (item.usual - item.low) / (item.high - item.low)); rail.append(tick); }  // where it normally is
     if (item.words) both.classList.add('worded');
     rail.append(control);
@@ -256,7 +254,6 @@ function settingRow(id, area) {
     both.append(pick || control);
     row.append(text, ...(field ? [field] : []), both);
   } else if (kind === 'secret') {
-    control.setAttribute('aria-label', name);
     row.append(text, withEye(control));
   } else row.append(text, field || control);
   if (area === 'changed') {
@@ -266,6 +263,11 @@ function settingRow(id, area) {
     one.put.onclick = (event) => { event.preventDefault(); setItem(id, item.usual); };
     row.append(one.put);
   }
+  // The words belong to the control. On their own they'd press the first thing in the row, and that can be the reset button.
+  const main = pick || control;
+  row.htmlFor = main.id = 'set-' + area + '-' + id;
+  main.setAttribute('aria-label', name + (field && !pick && item.unit ? ', in ' + item.unit : ''));
+  if (item.about) { about.id = main.id + '-about'; main.setAttribute('aria-describedby', about.id); }
   drawn.push(one);
   one.show(nowOf(id));
   mark(one);

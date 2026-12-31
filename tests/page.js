@@ -134,7 +134,7 @@ window.fetch = async (where, { body } = {}) => {
   if (end === 'rule') rules[request.rule] = request.value;
   if (end === 'options' && request.op === 'things') return { ok: true, status: 200, json: async () => ({ items: [['Base.Axe', 'Firefighter Axe', 'Tool Weapon'], ['Base.Katana', 'Katana', 'Weapon'], ['Base.Pickaxe', 'Pickaxe', 'Tool']], vehicles: [['Base.CarNormal', 'Chevalier Nyala', '']] }) };
   if (end === 'options' && request.op === 'wanted') return { ok: true, status: 200, json: async () => ({ pictures: ['clothes/hat/red', 'clothes/hat/blue', 'Skin'], needed: ['Skin'] }) };
-  const answer = { options, password: { ok: true }, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
+  const answer = { options, password: { ok: true }, logout: { ok: true }, rules: { rules }, rule: {}, search: { lines: [{ time: 2, level: 'INFO', text: 'Bea met a Creeper', chat: { who: '', text: 'Bea met a Creeper' } }, { time: 1, level: 'WARN', text: 'a creeper', chat: { who: 'CaveDave', text: 'a creeper', kind: 'says' } }], more: false }, schedule: { restarts_at: { day: null, hour: 5 } },
     person: { played: 5400, first: 1, deaths: 2, travelled: 1500, character: true, dead: false, survived: 93, killed: 1204, visits: Array.from({ length: 10 }, (_, i) => [1e6 - i * 1e5, i ? 1e6 - i * 1e5 + 6e4 : null]) }, state, lock: {}, history: { points: [], every: 300 }, command: { reply: 'ok' }, player: { reply: 'ok' }, updates: shop, files: shop ? shop : request && request.op === 'players' && crew ? { whitelist: true, colors: {}, players: crew, pictures: { faces: false, clothes: false }, join: { address: '192.0.2.7', port: '16261', password: false } } : request && request.op === 'players' ? { whitelist: false, colors: {}, own: { team: ['red'], objective: ['deaths'], function: ['graves:load'], 'pack on': ['"file/graves v1.zip"'], 'pack off': [], ip: [] }, players: [person('CaveDave', { seen: 5 }), person('BlockyBea', { op: true }), person('GrieferGreg', { banned: true })] } :
     { pending: [], undo: false, mark: 'm', test: null, setup: { version: '26.4', mode: 'modded', loader: '1' }, next: null, problems: [], mods: [], datapacks: [], trash: [], trash_all: { count: 0, size: 0 }, updates: null, upgrade: null, behind: null } }[end];
   return { ok: true, status: 200, json: async () => structuredClone(answer) };
@@ -593,6 +593,8 @@ async function morePcs($) {
   assert.equal($('setFind').placeholder, 'search all 6 settings'); assert.deepEqual([$('glanceTitle').textContent, $('glance').disabled], ['everything is on default', true]);
   openPart('others'); await settle(); assert.equal(row('loud').closest('.box').parentNode.children[0].textContent, 'from some mod', 'what a mod adds gets a part of its own');
   openPart('creatures'); await settle(); assert.equal(field('zombie count', 'select').value, '4');
+  { const all = $('setBody').querySelectorAll('.setting'), of = (one) => one.querySelectorAll('input,select,textarea').find((control) => control.id && control.id === one.htmlFor);
+    assert.deepEqual([all.length > 0, all.filter((one) => !of(one)).length, new Set(all.map((one) => one.htmlFor)).size], [true, 0, all.length], 'a setting\'s words belong to its control, not to the reset button in it'); }
   put('zombie count', 'select', '1'); assert.equal(book.edits.get('world:ZombieConfig.PopulationMultiplier'), '2.5', 'the menu fills in its number');
   assert.ok(dirty()); assert.match($('editNote').textContent, /2 changes/); assert.match($('editWhen').textContent, /needs a restart/); assert.deepEqual(lines(), ['2 changes not saved yet']);
   // The same change is everywhere: in the basics, in the search, in the window and in the text.
@@ -921,6 +923,13 @@ async function morePcs($) {
   await refresh(); assert.equal($('offline').hidden, false, 'two do');
   await refresh(); assert.equal($('offline').hidden, true);
   away = 1; await refresh(); assert.equal($('offline').hidden, true, 'and it starts counting again');
+
+  // Signing out only says so when the panel did it. Someone else on the same page gets a new one.
+  { const answer = window.fetch, me = state.me, reload = location.reload; let again = 0; location.reload = () => { again++; };
+    window.fetch = async (where, more) => { if (String(where).endsWith('logout')) throw new Error('no connection'); return answer(where, more); };
+    await $('logout').onclick(); assert.deepEqual([$('login').hidden, /still signed in/.test($('problem').textContent)], [true, true], 'no answer'); window.fetch = answer;
+    await refresh(); assert.equal(again, 0); $('login').hidden = false; state.me = { id: 'h1', name: 'Bea', role: 'viewer' }; await refresh(); assert.deepEqual([again, $('login').hidden], [1, false], 'nothing of the other one is shown');
+    state.me = me; startsOver = false; whose = null; $('login').hidden = true; location.reload = reload; }
   assert.deepEqual(broken, []);
   console.log('ok');
   process.exit(0);

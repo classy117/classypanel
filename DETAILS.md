@@ -207,7 +207,8 @@ With more than one server, you choose which ones each person can see: with the i
 the others the panel answers as if they aren't there. If you never chose, they see the first server of each game. One that you add later stays out
 of sight until you turn it on for them. Where a hidden server matters to them, like when there isn't enough memory left, it's only called "another server".
 
-Helpers don't see players' internet addresses, which Minecraft writes in its log.
+Helpers don't see players' internet addresses, which Minecraft writes in its log, nor passwords and keys that a game, a mod or a command
+writes there. That goes for the answers in the full console too. Who signed in, invites, devices and the computers that keep copies are only in the owner's history.
 The panel refuses everything a role may not do, not only the page. The history says who did what, like "Alex restarted the server", and the chat says who wrote a message as [Server].
 Removing a helper, or giving them a new code, signs them out everywhere at once. Changing the owner's password signs
 everyone out. Helpers are kept in `/var/lib/classypanel-sessions/helpers.json`, with only fingerprints of their passwords

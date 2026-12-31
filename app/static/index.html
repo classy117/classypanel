@@ -494,7 +494,7 @@
     <div id="configPage" class="page" hidden>
       <section id="glanceBox" class="glass glance owner-only" aria-label="what you've changed" hidden>
         <button id="glance" class="plain" type="button" aria-expanded="false" aria-controls="glanceRest"><b id="glanceCount"></b><span><strong id="glanceTitle"></strong><small id="glanceText"></small></span></button>
-        <div id="glanceRest" class="box" hidden><div id="changedRows"></div><div id="revertRow" hidden><button id="revertAll" class="btn small orange" type="button">revert all</button></div></div>
+        <div id="glanceRest" class="box" hidden><div id="changedRows"></div><div id="revertRow" hidden><button id="revertAll" class="btn small orange" type="button">reset all</button></div></div>
       </section>
       <nav id="configHome" class="sides" aria-label="settings">
       <div class="owner-only">
@@ -508,16 +508,17 @@
       <div id="setBox" class="glass list"><div id="setList"></div></div>
       <div class="glass list">
         <section id="backupsBox" class="part" hidden><h3><button id="backupsMore" class="folder" type="button"><span>backups and restarts<small id="backupsSum"></small></span></button></h3></section>
-        <section id="memoryBox" class="part" hidden><h3><button id="memoryMore" class="folder" type="button"><span>server memory<small id="memorySum"></small></span></button></h3></section>
+        <section id="memoryBox" class="part" hidden><h3><button id="memoryMore" class="folder" type="button"><span>memory<small id="memorySum"></small></span></button></h3></section>
       </div>
       </section>
       <section>
-      <div class="row"><h2>this panel</h2></div>
+      <div class="row"><h2>panel</h2></div>
       <div class="glass list">
-        <section id="helpersBox" class="part owner-only"><h3><button id="helpersMore" class="folder" type="button"><span>who has access<small id="helpersSum">only you.</small></span></button></h3></section>
+        <section id="helpersBox" class="part owner-only"><h3><button id="helpersMore" class="folder" type="button"><span>panel access<small id="helpersSum">only you.</small></span></button></h3></section>
         <section id="alertsLine" class="part owner-only"><h3><button id="alertsMore" class="folder" type="button"><span>notifications<small id="alertsSum">off on this device.</small></span></button></h3></section>
-        <section id="pairBox" class="part"><h3><button id="pairMore" class="folder" type="button"><span>your devices and sign-in<small id="pairSum">add your phone. two-step is off.</small></span></button></h3></section>
-        <section id="releaseBox" class="part owner-only"><h3><button id="releaseMore" class="folder" type="button"><span>panel updates<small id="releaseSum"></small></span></button></h3></section>
+        <section id="pairBox" class="part"><h3><button id="pairMore" class="folder" type="button"><span>devices<small id="pairSum">add your phone or computer</small></span></button></h3></section>
+        <section id="signBox" class="part"><h3><button id="signMore" class="folder" type="button"><span>sign-in<small id="signSum">passkeys, password, two-step</small></span></button></h3></section>
+        <section id="releaseBox" class="part owner-only"><h3><button id="releaseMore" class="folder" type="button"><span>updates<small id="releaseSum"></small></span></button></h3></section>
       </div>
       </section>
       </div>
@@ -526,10 +527,10 @@
       <section id="setRest" class="inside owner-only" aria-labelledby="setTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
         <h2 id="setTitle" tabindex="-1"></h2>
-        <div id="setIntro" class="intro"><p id="setLine"></p><p id="setOff" hidden>the grey ones are game rules. start the server to see and change those.</p></div>
+        <div id="setIntro" class="intro"><p id="setOff" hidden>the grey ones are game rules. start the server to change those.</p></div>
         <section id="presetBox" class="preset" hidden>
-          <h3>start from a preset</h3>
-          <div class="glass box"><label class="setting picks"><span><span>one of zomboid's own</span><small>it fills in the settings of the whole world, and nothing changes until you save.</small></span><span class="pop"><select id="presetPick" aria-label="Preset"></select></span></label></div>
+          <h3>preset</h3>
+          <div class="glass box"><label class="setting picks"><span><span>world preset</span><small>fills in every world setting at once. nothing changes until you save.</small></span><span class="pop"><select id="presetPick" aria-label="Preset"></select></span></label></div>
         </section>
         <div id="setBody" class="stack"></div>
         <div id="setText" hidden>
@@ -584,7 +585,7 @@
       </section>
       <section id="memoryRest" class="inside owner-only" aria-labelledby="memoryTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="memoryTitle" tabindex="-1">server memory</h2>
+        <h2 id="memoryTitle" tabindex="-1">memory</h2>
         <div class="stack">
         <section>
         <div class="glass box">
@@ -598,7 +599,7 @@
       </section>
       <section id="helpersRest" class="inside owner-only" aria-labelledby="helpersTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="helpersTitle" tabindex="-1">who has access</h2>
+        <h2 id="helpersTitle" tabindex="-1">panel access</h2>
         <div class="intro"><p>people who help you run your servers, in this panel. friends who only play don't need this: <button id="toJoin" class="plain words" type="button">invite them to play</button></p></div>
         <div class="stack">
         <section>
@@ -646,10 +647,10 @@
       </section>
       <section id="pairRest" class="inside" aria-labelledby="pairTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="pairTitle" tabindex="-1">your devices and sign-in</h2>
+        <h2 id="pairTitle" tabindex="-1">devices</h2>
         <div class="stack">
         <section class="owner-only">
-          <h3>add your phone or a computer</h3>
+          <h3>add a phone or computer</h3>
           <div class="glass box">
             <div class="pad">
               <div id="pairReady" class="halves" hidden>
@@ -680,57 +681,35 @@
             </div>
           </div>
         </section>
-        <section>
-          <h3>signing in</h3>
-          <div class="glass list">
-        <section id="passwordBox" class="part owner-only">
-        <h3><button id="passwordChange" class="folder" type="button" aria-expanded="false" aria-controls="passwordForm"><span>your password<small>pick another one for this panel.</small></span></button></h3>
-        <form id="passwordForm" class="two-step" hidden>
-          <p>every other device and everyone you gave access is signed out, and signs in again.<span id="passwordKeys" hidden> your passkeys keep working, so first remove any you don't know.</span></p>
-          <input id="passwordUser" type="text" autocomplete="username" value="owner" hidden>
-          <div class="passes"><input id="passwordOld" type="password" aria-label="your password now" placeholder="your password now" autocomplete="current-password" maxlength="200" required>
-            <input id="passwordNew" type="password" aria-label="new password" placeholder="new password, 10+ letters" autocomplete="new-password" minlength="10" maxlength="200" required>
-            <input id="passwordAgain" type="password" aria-label="new password again" placeholder="new password again" autocomplete="new-password" maxlength="200" required></div>
-          <div class="add"><button id="passwordSave" class="btn small solid" type="submit">change password</button><button id="passwordCancel" class="btn small" type="button">cancel</button></div>
-          <p id="passwordError" class="bad" role="alert"></p>
-        </form>
-      </section>
-        <section id="passkeyBox" class="part owner-only">
-        <h3><button id="passkeyShow" class="folder" type="button" aria-expanded="false" aria-controls="passkeyRest"><span>passkeys<small id="passkeySum">sign in with your face, fingerprint or pin.</small></span></button></h3>
-        <div id="passkeyRest" hidden>
-          <div id="passkeyList"></div>
-          <form id="passkeyForm" class="two-step">
-            <p id="passkeyText"></p>
-            <div id="passkeyNew">
-              <input type="text" autocomplete="username" value="owner" hidden>
-              <div class="passes"><input id="passkeyWord" type="password" aria-label="your password" placeholder="your password" autocomplete="current-password" maxlength="200" required></div>
-              <div class="add"><button id="passkeyAdd" class="btn small solid" type="submit">add a passkey</button><button id="passkeyCancel" class="btn small" type="button">cancel</button></div>
-            </div>
-            <div id="passkeyMore" class="add" hidden><button id="passkeyAnother" class="btn small" type="button">add another passkey</button></div>
-            <p id="passkeyError" class="bad" role="alert"></p>
-          </form>
+        <section id="feelBox" hidden>
+          <h3>this device</h3>
+          <div class="glass box"><label class="setting"><span><span>vibration</span><small>a light tap when you press something.</small></span><input id="feelOn" type="checkbox" role="switch" class="switch-box" aria-label="vibration"></label></div>
+        </section>
         </div>
       </section>
-        <section id="twoStepBox" class="part">
-        <h3><label class="folder plainly"><span>two-step sign-in<small id="twoStepSum">a code from an app as well.</small></span><input id="twoStepOn" type="checkbox" role="switch" class="switch-box" aria-label="two-step sign-in" aria-describedby="twoStepSum"></label></h3>
-        <form id="twoStepForm" class="two-step" hidden>
-          <p id="twoStepText"></p>
-          <div id="twoStepKey" class="key" hidden><div id="twoStepQr" class="qr"></div><code id="twoStepSecret"></code><a id="twoStepLink" class="btn small" href="#">open in an app</a></div>
-          <div class="add"><input id="twoStepCode" aria-label="6-digit code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
-            <button id="twoStepGo" class="btn small" type="submit"></button><button id="twoStepCancel" class="btn small" type="button">cancel</button></div>
-          <p id="twoStepError" class="bad" role="alert"></p>
-        </form>
-      </section>
-        <section id="feelBox" class="part" hidden>
-        <h3><label class="folder plainly"><span>vibration<small>a light tap when you press something.</small></span><input id="feelOn" type="checkbox" role="switch" class="switch-box" aria-label="vibration"></label></h3>
-      </section>
+      <section id="signRest" class="inside" aria-labelledby="signTitle" hidden>
+        <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
+        <h2 id="signTitle" tabindex="-1">sign-in</h2>
+        <div class="stack">
+        <section class="owner-only">
+          <h3>passkeys</h3>
+          <div class="glass box">
+            <div id="passkeyList"></div>
+            <div class="setting act"><span><span id="passkeyHere">add a passkey</span><small id="passkeyText">sign in with your face, fingerprint or pin instead of your password.</small></span><button id="passkeyAdd" class="btn small" type="button" hidden>add</button></div>
+          </div>
+        </section>
+        <section>
+          <h3 class="owner-only">password</h3>
+          <div class="glass box">
+            <div class="setting act owner-only"><span><span>password</span><small>always works, also with passkeys.</small></span><button id="passwordChange" class="btn small" type="button" aria-label="change your password">change</button></div>
+            <div class="setting act"><span><span>two-step sign-in</span><small id="twoStepSum"></small></span><button id="twoStepChange" class="btn small" type="button" hidden></button></div>
           </div>
         </section>
         </div>
       </section>
       <section id="releaseRest" class="inside owner-only" aria-labelledby="releaseTitle" hidden>
         <button class="plain back" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>settings</button>
-        <h2 id="releaseTitle" tabindex="-1">panel updates</h2>
+        <h2 id="releaseTitle" tabindex="-1">updates</h2>
         <div class="glass box">
           <div class="pad">
             <p id="releaseText"></p>
@@ -743,6 +722,9 @@
       <div id="saveBar" class="save-bar" hidden>
         <p id="editProblem" class="bad" role="alert" hidden></p>
         <span><b id="editNote" role="status"></b><small id="editWhen"></small></span>
+        <i id="editTick" aria-hidden="true"></i>
+        <button id="editLater" class="btn" type="button" hidden>later</button>
+        <button id="editRestart" class="btn solid" type="button" hidden>restart now</button>
         <button id="editDiscard" class="btn danger" type="button">discard</button>
         <button id="editSave" class="btn solid" type="button">save</button>
       </div>
@@ -812,6 +794,41 @@
   <form id="sureBox" hidden><label for="sure"></label><input id="sure" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="40"></form>
   <div class="actions"><button id="confirmYes" class="btn solid"></button><button id="confirmLater" class="btn" hidden></button><button id="confirmNo" class="btn">cancel</button></div>
 </dialog>
+<!-- the steps of a passkey, another password or two-step sign-in. each one ends with the same page, that says it worked -->
+<dialog id="way" class="glass" aria-labelledby="wayTitle">
+  <div id="wayTick" class="way-tick" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" pathLength="1"/><path d="M14.5 25l6.5 6.5 13-15" pathLength="1"/></svg></div>
+  <h2 id="wayTitle" tabindex="-1"></h2>
+  <form id="passkeyForm" class="way" hidden>
+    <p>next time, you sign in on this device with your face, your fingerprint or its pin, and don't have to type your password.</p>
+    <input type="text" autocomplete="username" value="owner" hidden>
+    <label for="passkeyWord">your password, to be sure it's you</label>
+    <div class="passes"><input id="passkeyWord" type="password" autocomplete="current-password" maxlength="200" required></div>
+    <p id="passkeyWait" class="small" role="status" hidden>now follow what your device asks.</p>
+    <p id="passkeyError" class="bad" role="alert"></p>
+    <div class="actions"><button id="passkeySave" class="btn solid" type="submit">continue</button><button class="btn way-no" type="button">cancel</button></div>
+  </form>
+  <form id="passwordForm" class="way" hidden>
+    <p>every other device and everyone with access is signed out, and signs in again.<span id="passwordKeys" hidden> your passkeys keep working, so first remove any you don't know.</span></p>
+    <input id="passwordUser" type="text" autocomplete="username" value="owner" hidden>
+    <div class="passes"><label for="passwordOld">current password</label><input id="passwordOld" type="password" autocomplete="current-password" maxlength="200" required>
+      <label for="passwordNew">new password, at least 10 characters</label><input id="passwordNew" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <label for="passwordAgain">new password again</label><input id="passwordAgain" type="password" autocomplete="new-password" maxlength="200" required></div>
+    <p id="passwordError" class="bad" role="alert"></p>
+    <div class="actions"><button id="passwordSave" class="btn solid" type="submit">change password</button><button class="btn way-no" type="button">cancel</button></div>
+  </form>
+  <form id="twoStepForm" class="way" hidden>
+    <p id="twoStepText"></p>
+    <div id="twoStepKey" class="steps" hidden>
+      <p><b>1</b><span>scan this with an authenticator app, like passwords on an iphone or google authenticator.</span></p>
+      <div class="key"><div id="twoStepQr" class="qr"></div><div><a id="twoStepLink" class="btn small" href="#">open in an app</a><small>or type this key in the app</small><code id="twoStepSecret"></code></div></div>
+      <p><b>2</b><span>type the code the app shows.</span></p>
+    </div>
+    <input id="twoStepCode" aria-label="6-digit code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+    <p id="twoStepError" class="bad" role="alert"></p>
+    <div class="actions"><button id="twoStepGo" class="btn solid" type="submit"></button><button class="btn way-no" type="button">cancel</button></div>
+  </form>
+  <div id="wayDone" class="way" hidden><p id="wayText"></p><div class="actions"><button id="wayClose" class="btn solid" type="button">done</button></div></div>
+</dialog>
 <!-- on a phone: which pc this is, and the menu with the others: see pcs.js -->
 <div id="pcTop" hidden><button id="pcLine" class="plain" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pcBox"><span id="pcDot" class="dot wait"></span><span id="pcName"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button></div>
 <div id="pcs" hidden>
@@ -826,7 +843,7 @@
 <dialog id="pcAdd" class="glass" aria-labelledby="pcAddTitle">
   <h2 id="pcAddTitle">add another pc</h2>
   <form id="pcForm">
-    <p>paste the address of its panel, an invite from a friend, or a link from "your devices and sign-in" in its settings, which signs you in right away.</p>
+    <p>paste the address of its panel, an invite from a friend, or a link from "devices" in its settings, which signs you in right away.</p>
     <label for="pcAddress">address or link</label>
     <input id="pcAddress" inputmode="url" placeholder="https://homebase.example.ts.net" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="400" enterkeyhint="go">
     <p id="pcWhy" role="alert"></p>

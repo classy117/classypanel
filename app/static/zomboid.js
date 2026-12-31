@@ -3,157 +3,157 @@
 //
 // What a setting can be, and what the game says about it, comes from this server's own files (see zomboid.py). Here is only what each
 // one is called on the page, which ones belong together, and which come first: the ones most people change are at the top of a
-// section. A line is "Key | name | what it does". Without the last part the game's own words are shown, and "-" shows none.
+// section. A line is "Key | name | what it does | what its number is about | what else has to be on for it to do anything". "-" is nothing.
+// About a number: its unit, "slide" for a slider, "per=0.01" if 0.01 of the game's is one of the page's, and values to pick from a menu, like
+// "0=never" (or only "50", which is then "50 items"). "loot" is a slider that says how much its number is. What has to be on is another
+// setting of the same file: "PVP", "!PVP" if it has to be off, "Speed=4" or "Speed!=4".
 // "== name" starts a section, and "--" is where it folds. Whatever isn't in here, like the settings of a mod, comes after the rest.
 const ZOMBOID = {
   game: `
 == who can join
-Open | whitelist | -
-MaxPlayers | player limit | admins don't count. above 32, the map can load badly.
-Password | password to join | empty: none. people on the whitelist need it as well.
-PauseEmpty | pause when nobody is on | the time in the game stands still until someone is back.
-Public | show this server in the game's server list | -
-PublicName | name in the server list | -
---
-PublicDescription | description in the server list | -
-ServerWelcomeMessage | welcome message | in the chat, for whoever joins. <LINE> starts a new line.
-MaxAccountsPerUser | accounts for each steam user | 0 is no limit.
-DropOffWhiteListAfterDeath | dying takes you off the whitelist | for a world where everyone has one life.
+Open | whitelist | only players on the list can join.
+MaxPlayers | player limit | admins don't count. above 32, the map can load badly. | players
+Password | server password | everyone types this to join, also players on the whitelist.
+MaxAccountsPerUser | accounts per steam user | how many characters one person can have here. | accounts, 0=no limit, 1=1 account, 2=2 accounts, 3=3 accounts
 AllowCoop | split screen | more than one player on the same computer.
-PingLimit | kick slow connections | with a ping above this, in milliseconds. 0 turns it off.
-SteamVAC | steam's anti-cheat | -
-LoginQueueEnabled | wait in line to join | players come in one by one, which is easier on a busy server.
-LoginQueueConnectTimeout | time to join from the waiting line | in seconds.
-DenyLoginOnOverloadedServer | nobody new joins while the server is slow | -
-AllowNonAsciiUsername | names with letters like é or ж | -
+DropOffWhiteListAfterDeath | dying takes players off the whitelist | for a world where everyone has one life.
+AllowNonAsciiUsername | special letters in names | such as é or ж.
+== server list
+Public | public server | shows this server in the game's server list.
+PublicName | server name | what the server list calls it.
+PublicDescription | server description | -
+ServerWelcomeMessage | welcome message | in the chat, for whoever joins. <LINE> starts a new line.
+== empty and busy
+PauseEmpty | pause when empty | time in the game stands still until someone joins.
+DenyLoginOnOverloadedServer | wait when overloaded | nobody new gets in while the server is struggling.
+LoginQueueEnabled | login queue | players come in one by one, which is easier on a busy server.
+LoginQueueConnectTimeout | login queue timeout | how long someone at the front of the line has to get in. | seconds | LoginQueueEnabled
 == pvp
 PVP | pvp | players can hurt each other.
-SafetySystem | players choose their own pvp | they turn it on and off themselves. a fight needs at least one who has it on.
-ShowSafety | skull above players with pvp on | -
-PVPMeleeDamageModifier | damage from hand weapons between players | in percent.
-PVPFirearmDamageModifier | damage from guns between players | in percent.
+SafetySystem | personal pvp switch | everyone turns pvp on or off for themselves. a fight needs one player who has it on. | | PVP
+ShowSafety | pvp skull | shown above players who have pvp on. | | PVP
+PVPMeleeDamageModifier | pvp melee damage | how much of a weapon's damage another player takes. | % | PVP
+PVPFirearmDamageModifier | pvp gun damage | the same, for guns. | % | PVP
 --
-SafetyToggleTimer | wait to turn pvp on or off | -
-SafetyCooldownTimer | wait before changing pvp again | -
-SafetyDisconnectDelay | wait to leave after a fight | -
-PVPMeleeWhileHitReaction | players can hit back while being hit | -
-PlayerBumpPlayer | running into someone knocks them over | -
-PVPLogToolChat | tell admins about fights in the chat | -
-PVPLogToolFile | keep a log of fights | -
+SafetyToggleTimer | pvp switch delay | how long turning pvp on or off takes. | seconds | PVP
+SafetyCooldownTimer | pvp switch cooldown | how long until someone can switch it again. | seconds | PVP
+SafetyDisconnectDelay | pvp log-out delay | how long someone has to stay after a fight. | seconds | PVP
+PVPMeleeWhileHitReaction | fight back while being hit | - | | PVP
+PlayerBumpPlayer | bumping knocks players over | when you run into them.
+PVPLogToolChat | show pvp fights to admins | in the chat. | | PVP
+PVPLogToolFile | log pvp fights | - | | PVP
 == safehouses
-PlayerSafehouse | players can claim a safehouse | -
-SafehouseAllowTrepass | others can walk into safehouses | also without being invited.
-SafehouseAllowLoot | others can take things from safehouses | -
-SafehouseAllowFire | fire can damage safehouses | -
-SafehouseAllowRespawn | come back in your safehouse after dying | -
-SafehousePreventsLootRespawn | new loot in safehouses | -
+PlayerSafehouse | safehouses | players can claim a building as their own.
+AdminSafehouse | only admins claim safehouses | -
+SafehouseAllowTrepass | strangers can enter | without being invited to the safehouse.
+SafehouseAllowLoot | strangers can take things | -
+SafehouseAllowFire | fire damages safehouses | -
+SafehouseAllowRespawn | respawn in your safehouse | -
+SafehousePreventsLootRespawn | loot respawns in safehouses | -
 --
-SafehouseDaySurvivedToClaim | days to survive before claiming a safehouse | -
-SafeHouseRemovalTime | hours until an empty safehouse is lost | real hours without a visit.
-AdminSafehouse | only admins can claim safehouses | -
-SafehouseAllowNonResidential | shops can be safehouses too | and other buildings that aren't homes.
-DisableSafehouseWhenOwnerConnected | safehouses stay safe while the owner is online | -
-MaxSafezoneSize | biggest safehouse | in squares.
+SafehouseDaySurvivedToClaim | days before claiming | how long someone has to survive before they can claim a safehouse. | days, 0=right away, 1=1 day, 3=3 days, 7=7 days
+SafeHouseRemovalTime | safehouse expiry | players who haven't visited for this long lose it. real time, not game time. | hours, 24=1 day, 72=3 days, 144=6 days, 336=14 days, 720=30 days
+SafehouseAllowNonResidential | shops can be safehouses | and other buildings that aren't homes.
+DisableSafehouseWhenOwnerConnected | protected while the owner is online | off: a safehouse is only safe while its owner is away.
+MaxSafezoneSize | safehouse size limit | - | tiles
 SafehouseDisableDisguises | disguises in safehouses | -
-== sleeping and dying
-SleepAllowed | players can sleep | they don't have to.
-SleepNeeded | players have to sleep | only works when players can sleep.
-FastForwardMultiplier | how fast the night goes while everyone sleeps | 40 is 40 times as fast.
-PlayerRespawnWithSelf | come back where you died | with a new character.
-PlayerRespawnWithOther | come back at your split screen friend | with a new character.
---
-SpawnItems | things new players start with | with commas in between, like Base.Axe,Base.WaterBottle
-SpawnPoint | everyone starts at this spot | as x,y,z. 0,0,0 lets players choose a town.
-KnockedDownAllowed | players can be knocked down | the game's makers aren't done with this one. players may not be where you see them.
+== sleep and respawning
+SleepAllowed | sleep | players can sleep, but don't have to.
+SleepNeeded | need to sleep | players get tired and have to sleep. | | SleepAllowed
+FastForwardMultiplier | sleep speed | how fast time goes while everyone is asleep. | × | SleepAllowed
+PlayerRespawnWithSelf | respawn where you died | with a new character.
+PlayerRespawnWithOther | respawn next to your split screen partner | with a new character.
+== new characters
+SpawnItems | starting items | with commas in between, like Base.Axe,Base.WaterBottle
+SpawnPoint | fixed spawn point | everyone starts at this x,y,z. 0,0,0 lets players choose a town.
 == chat and voice
-GlobalChat | chat with the whole server | -
+GlobalChat | global chat | everyone can talk to the whole server.
+AnnounceDeath | announce deaths | in the chat.
 VoiceEnable | voice chat | -
-AnnounceDeath | say it in the chat when someone dies | -
-Voice3D | voices come from where someone is | -
-VoiceMaxDistance | how far voices carry | in squares.
-VoiceMinDistance | how far voices stay at their loudest | in squares.
+Voice3D | directional voice | voices come from where someone is. | | VoiceEnable
+VoiceMaxDistance | voice range | how far away a voice can be heard. | tiles | VoiceEnable
+VoiceMinDistance | full volume range | up to here, voices are at their loudest. | tiles | VoiceEnable
 --
-ChatMessageSlowModeTime | wait between chat messages | in seconds, for each player.
-ChatMessageCharacterLimit | longest chat message | in letters.
-AnnounceAnimalDeath | say it when an animal dies | -
-BanKickGlobalSound | sound for everyone at a kick or ban | -
-ChatStreams | kinds of chat | s says, r is the radio, a admins, w whispers, y yells, sh is the safehouse, f the faction, and all is everyone.
-BadWordPolicy | what happens after a bad word | to whoever said it.
-BadWordReplacement | shown instead of a bad word | -
-BadWordListFile | file with bad words | on this computer, with one word on each line.
-GoodWordListFile | file with words that are always fine | even with a bad word inside them.
-== names and the map
-MapRemotePlayerVisibility | who you see on the map | -
+ChatMessageSlowModeTime | slow mode | how long players wait between messages. | seconds
+ChatMessageCharacterLimit | message length limit | - | letters
+AnnounceAnimalDeath | announce animal deaths | -
+BanKickGlobalSound | kick and ban sound | everyone hears it.
+ChatStreams | chat channels | s is say, r radio, a admin, w whisper, y yell, sh safehouse, f faction, and all is everyone.
+BadWordPolicy | bad word punishment | needs a file with bad words, under "edit as text".
+BadWordReplacement | bad word replacement | what others see instead.
+BadWordListFile | bad words file | on this computer, with one word on each line.
+GoodWordListFile | allowed words file | these are fine, even with a bad word inside them.
+== names
 DisplayUserName | names above heads | -
-ShowFirstAndLastName | show the character's name too | first and last.
-MouseOverToSeeDisplayName | names only when you point at someone | -
-ShowCoordinates | show where you are, in numbers | in the corner of the screen.
---
-HidePlayersBehindYou | hide players you can't see | like zombies behind your back.
+ShowFirstAndLastName | character names | shows the character's first and last name as well. | | DisplayUserName
+MouseOverToSeeDisplayName | names only when pointing at someone | - | | DisplayUserName
+UsernameDisguises | disguises | covering your face hides your name.
+HideDisguisedUserName | no name in disguise | - | | UsernameDisguises
+HidePlayersBehindYou | hide players behind you | like the game does with zombies.
 SneakModeHideFromOtherPlayers | sneaking hides you from players | -
-UsernameDisguises | covering your face hides your name | -
-HideDisguisedUserName | show no name for players in disguise | -
-SteamScoreboard | steam names and pictures in the players list | -
-DisableScoreboard | players list | in the game, with who's on.
-HideAdminsInPlayerList | leave admins out of the players list | -
+== map and player list
+MapRemotePlayerVisibility | players on the map | who you can see there.
+ShowCoordinates | coordinates | in the corner of the screen.
+DisableScoreboard | player list | in the game, with who's online.
+SteamScoreboard | steam names in the player list | with their pictures. | | DisableScoreboard
+HideAdminsInPlayerList | hide admins in the player list | - | | DisableScoreboard
 == building, fire and things
 NoFire | fire | off: only campfires burn.
-AllowDestructionBySledgehammer | sledgehammers break buildings | -
-SledgehammerOnlyInSafehouse | sledgehammers only work in your own safehouse | -
-ItemNumbersLimitPerContainer | most things in one container | 0 is no limit. small clutter counts too.
+AllowDestructionBySledgehammer | sledgehammers | players can break down walls and floors.
+SledgehammerOnlyInSafehouse | sledgehammers only at home | they only work in your own safehouse. | | AllowDestructionBySledgehammer
+ItemNumbersLimitPerContainer | items per container | nails and other small things count too. | items, 0=no limit, 50, 100, 200, 500
 TrashDeleteAll | "delete all" on trash cans | -
---
-BloodSplatLifespanDays | clean up blood | after this many days. 0 never does.
-RemovePlayerCorpsesOnCorpseRemoval | dead players disappear too | after as many hours as dead zombies.
-== cars
-SpeedLimit | top speed | lower is easier on the server.
-CarEngineAttractionModifier | how far zombies hear engines | lower helps against lag.
-DisableVehicleTowing | cars can be towed | -
-DisableTrailerTowing | trailers can be towed | -
-DisableBurntTowing | burnt cars can be towed | -
+== cleaning up
+BloodSplatLifespanDays | remove blood | - | days, 0=never, 1=after 1 day, 3=after 3 days, 7=after 7 days, 30=after 30 days
+RemovePlayerCorpsesOnCorpseRemoval | remove dead players | after as long as dead zombies.
+== vehicles
+SpeedLimit | top speed | lower is easier on the server. | mph
+CarEngineAttractionModifier | engine noise range | how far away zombies hear a car. lower helps against lag. | ×
+DisableVehicleTowing | towing cars | -
+DisableTrailerTowing | towing trailers | -
+DisableBurntTowing | towing burnt cars | -
 == factions and war
-Faction | players can make factions | -
-FactionDaySurvivedToCreate | days to survive before making a faction | -
-FactionPlayersRequiredForTag | members a faction needs for a tag | -
-War | factions can go to war | over safehouses.
---
-WarStartDelay | warning before a war | in seconds.
-WarDuration | how long a war lasts | in seconds.
-WarSafehouseHitPoints | hits a safehouse can take | -
+Faction | factions | players can form groups.
+FactionDaySurvivedToCreate | days before starting a faction | how long someone has to survive first. | days, 0=right away, 1=1 day, 3=3 days, 7=7 days | Faction
+FactionPlayersRequiredForTag | members needed for a tag | - | players | Faction
+War | faction wars | factions can fight over safehouses. | | Faction
+WarStartDelay | war warning time | - | seconds, 60=1 minute, 300=5 minutes, 600=10 minutes, 1800=30 minutes, 3600=1 hour | War
+WarDuration | war length | - | seconds, 900=15 minutes, 1800=30 minutes, 3600=1 hour, 7200=2 hours | War
+WarSafehouseHitPoints | safehouse hit points | how many hits it takes to win it. | hits | War
 == discord and slack
-DiscordEnable | link the chat to discord | -
-DiscordToken | your discord bot's token | -
-DiscordChatChannel | discord channel for the chat | -
---
-DiscordLogChannel | discord channel for the logs | -
-DiscordCommandChannel | discord channel for commands | -
-WebhookAddress | slack's webhook address | -
-== against cheating
-DoLuaChecksum | everyone needs the same game files | others are kicked. this also catches a mod that's out of date.
-AntiCheatSpeed | catch moving too fast | -
-AntiCheatNoClip | catch walking through walls | -
-AntiCheatHit | catch impossible hits | -
-AntiCheatXP | catch impossible experience | -
---
-AntiCheatPermission | catch doing what only admins may | -
-AntiCheatSafeHouse | catch tricks with safehouses | -
-AntiCheatSafety | catch tricks with pvp | -
-AntiCheatPlayer | catch tricks with a player's state | -
-AntiCheatChecksum | catch changed game files | -
-AntiCheatPacketRate | catch a game that sends too much | -
-AntiCheatPacketException | catch a game that sends nonsense | -
+DiscordEnable | discord bot | links the chat to a discord channel.
+DiscordToken | discord bot token | from discord's developer page. | | DiscordEnable
+DiscordChatChannel | chat channel | the name of the discord channel for the chat. | | DiscordEnable
+DiscordLogChannel | log channel | the name of the discord channel for the logs. | | DiscordEnable
+DiscordCommandChannel | command channel | the name of the discord channel for commands. | | DiscordEnable
+WebhookAddress | slack webhook | the address slack gives you.
+== accounts and connections
+SteamVAC | steam's anti-cheat (vac) | -
+DoLuaChecksum | require the same game files | kicks players whose game or mods are different, also when a mod is out of date.
+PingLimit | ping limit | kicks players with a slower connection than this. | ms, 0=off, 200=200 ms, 300=300 ms, 400=400 ms, 600=600 ms
+== when someone cheats
+AntiCheatSpeed | moving too fast | -
+AntiCheatNoClip | walking through walls | -
+AntiCheatHit | impossible hits | -
+AntiCheatXP | impossible experience | -
+AntiCheatPermission | using admin powers | -
+AntiCheatSafeHouse | safehouse tricks | -
+AntiCheatSafety | pvp tricks | -
+AntiCheatPlayer | impossible player state | -
+AntiCheatChecksum | changed game files | -
+AntiCheatPacketRate | too many packets | their game sends more than it should.
+AntiCheatPacketException | broken packets | their game sends nonsense.
 == saving
-SaveWorldEveryMinutes | minutes between saves of the map | 0 only saves a place when everyone has left it, and when the server stops.
-BackupsOnStart | zomboid's own backup at every start | next to the panel's backups. these can't be restored here.
-BackupsOnVersionChange | zomboid's own backup after an update | -
---
-BackupsPeriod | minutes between zomboid's own backups | 0 turns them off.
-BackupsCount | how many of its own backups zomboid keeps | -
-== admins and logs
-PerkLogs | keep a log of skills | -
-ClientActionLogs | actions to log | with semicolons in between.
-ClientCommandFilter | commands to leave out of the log | with semicolons in between.
---
+SaveWorldEveryMinutes | save the map | - | minutes, 0=when players leave an area, 5=every 5 minutes, 10=every 10 minutes, 15=every 15 minutes, 30=every 30 minutes, 60=every hour
+BackupsOnStart | zomboid's backup at every start | next to this panel's backups. these can't be restored here.
+BackupsOnVersionChange | zomboid's backup after an update | -
+BackupsPeriod | zomboid's timed backups | - | minutes, 0=off, 30=every 30 minutes, 60=every hour, 360=every 6 hours, 1440=every day
+BackupsCount | zomboid's backups to keep | - | backups
+== logs
+PerkLogs | log skills | -
+ClientActionLogs | logged actions | with semicolons in between.
+ClientCommandFilter | commands left out of the log | with semicolons in between.
+== staff radio
 DisableRadioStaff | radio for staff | -
 DisableRadioAdmin | radio for admins | -
 DisableRadioGM | radio for gms | -
@@ -161,306 +161,317 @@ DisableRadioOverseer | radio for overseers | -
 DisableRadioModerator | radio for moderators | -
 DisableRadioInvisible | radio for invisible admins | -
 == under the hood
-MultiplayerStatisticsPeriod | time between measurements | in seconds. 0 turns them off.
-MaxPacketsPerSecond | messages from each player | the most it handles in a second.
-SwitchZombiesOwnershipEachUpdate | hand zombies over at every update | which player's game moves a zombie.
-UltraSpeedDoesnotAffectToAnimals | animals don't speed up with sleep | -
-UsePhysicsHitReaction | zombies fall by the laws of physics | -
+MultiplayerStatisticsPeriod | server statistics | how often the game measures itself. | seconds, 0=off, 1=every second
+MaxPacketsPerSecond | packet limit | the most it handles from each player in a second. | packets
+SwitchZombiesOwnershipEachUpdate | switch zombie owners often | which player's game moves a zombie.
+UltraSpeedDoesnotAffectToAnimals | animals age normally during sleep | off: time goes faster for them too.
+UsePhysicsHitReaction | zombie ragdolls | zombies fall by the laws of physics.
+KnockedDownAllowed | knock players down | the game's makers aren't done with this one. players may not be where you see them.
 `,
   world: `
-== zombies
-Zombies | how many zombies | -
-ZombieLore.Speed | how fast zombies are | -
-ZombieRespawn | zombies that come back | how many, in places nobody has seen for a while.
-ZombieLore.Transmission | how you get infected | -
-ZombieLore.Strength | how strong zombies are | -
-ZombieLore.Toughness | how hard zombies are to kill | -
-ZombieLore.SprinterPercentage | zombies that sprint | in percent, when their speed is random.
---
-Distribution | where zombies are | -
-ZombieLore.Cognition | how smart zombies are | -
-ZombieLore.Sight | how well zombies see | -
-ZombieLore.Hearing | how well zombies hear | -
-ZombieLore.Memory | how long zombies remember you | -
-ZombieLore.Mortality | time until an infection kills | -
-ZombieLore.Reanimate | time until the dead get up | -
-ZombieLore.ActiveOnly | when zombies are active | at other times they're slower and mostly leave you alone.
-ZombieLore.DoorOpeningPercentage | zombies that open doors | in percent, when how smart they are is random.
+== population
+Zombies | zombie count | -
+ZombieRespawn | zombie respawn | how fast new zombies appear in places nobody has seen for a while.
+Distribution | zombie distribution | urban focused puts most of them in towns.
+ZombieMigrate | zombie migration | zombies move to places that are empty.
+ZombieVoronoiNoise | random distribution | some chance in where they are.
+== abilities
+ZombieLore.Speed | zombie speed | -
+ZombieLore.SprinterPercentage | sprinters | how many zombies sprint. | %, slide | ZombieLore.Speed=4
+ZombieLore.Strength | zombie strength | how much damage they do.
+ZombieLore.Toughness | zombie toughness | how hard they are to kill.
+ZombieLore.Cognition | zombie intelligence | whether they find their way and open doors.
+ZombieLore.DoorOpeningPercentage | zombies that open doors | - | %, slide | ZombieLore.Cognition=4
+ZombieLore.Sight | zombie sight | -
+ZombieLore.Hearing | zombie hearing | -
+ZombieLore.Memory | zombie memory | how long they remember you after they lose sight of you.
+ZombieLore.ActiveOnly | active time of day | when they're at their fastest. at other times they're slow and mostly ignore you.
+== infection
+ZombieLore.Transmission | infection | how you catch it.
+ZombieLore.Mortality | time until infection kills | -
+ZombieLore.Reanimate | time until the dead rise | -
+== behavior
+ZombieLore.ZombiesDragDown | drag down | a group of zombies can pull you to the ground and kill you.
+ZombieLore.ZombiesCrawlersDragDown | crawlers help drag you down | - | | ZombieLore.ZombiesDragDown
+ZombieLore.ZombiesFenceLunge | fence lunge | zombies can jump at you when they get over a fence.
+ZombieLore.ThumpOnConstruction | break player buildings | zombies can destroy what players built.
+ZombieLore.ThumpNoChasing | break things without a reason | also doors and walls when they aren't after anyone.
+ZombieLore.TriggerHouseAlarm | set off house alarms | when zombies break a window.
 ZombieLore.DisableFakeDead | zombies that play dead | some lie still until you're close.
-ZombieLore.ZombiesDragDown | a group of zombies can drag you down | -
-ZombieLore.ZombiesCrawlersDragDown | crawling zombies help to drag you down | -
-ZombieLore.ZombiesFenceLunge | zombies lunge at you over a fence | -
-ZombieLore.CrawlUnderVehicle | zombies crawl under cars | -
-ZombieLore.SpottedLogic | better hiding | cars, light, weather and your traits help you to stay unseen.
-ZombieLore.ThumpOnConstruction | zombies break what players built | -
-ZombieLore.ThumpNoChasing | zombies break things when nobody is there | also when they aren't after anyone.
-ZombieLore.FenceThumpersRequired | zombies needed to break a tall fence | -
-ZombieLore.FenceDamageMultiplier | how fast zombies break a tall fence | -
-ZombieLore.TriggerHouseAlarm | zombies set off house alarms | -
-ZombieLore.PlayerSpawnZombieRemoval | room without zombies for new players | around where they arrive.
-ZombieLore.ChanceOfAttachedWeapon | zombies with a weapon stuck in them | in percent.
-ZombieLore.ZombiesArmorFactor | how much armor helps zombies | -
-ZombieLore.ZombiesMaxDefense | the most a zombie's armor can stop | in percent.
-ZombieLore.ZombiesFallDamage | zombies get hurt by falling | -
-ZombieVoronoiNoise | some chance in where they are | -
+ZombieLore.PlayerSpawnZombieRemoval | safe area for new players | no zombies where they arrive.
+--
+ZombieLore.SpottedLogic | new stealth system | cars, light, weather and your traits help you stay unseen.
+ZombieLore.CrawlUnderVehicle | crawl under cars | -
+ZombieLore.FenceThumpersRequired | zombies needed to break a tall fence | - | zombies, -1=fences don't break, 10=10 zombies, 25=25 zombies, 50=50 zombies, 100=100 zombies
+ZombieLore.FenceDamageMultiplier | fence damage | how fast they break a tall fence. | ×
+ZombieLore.ChanceOfAttachedWeapon | weapons stuck in zombies | how many have one you can pull out. | %, slide
+ZombieLore.ZombiesArmorFactor | zombie armor | how much the clothes they wear protect them. | ×
+ZombieLore.ZombiesMaxDefense | zombie armor limit | the most damage their clothes can stop. | %, slide
+ZombieLore.ZombiesFallDamage | zombie fall damage | - | ×
 == power and water
-ElecShutModifier | days until the power goes out | counted from july 9. -1 has it out from the start, and 2147483647 never.
-WaterShutModifier | days until the water stops | counted the same way.
-GeneratorSpawning | finding a generator | -
-GeneratorFuelConsumption | fuel a generator uses | for every hour in the game.
-AllowExteriorGenerator | generators power things outside | such as gas pumps.
---
-GeneratorTileRange | how far a generator reaches | in squares.
-GeneratorVerticalPowerRange | floors a generator reaches up and down | -
-LightBulbLifespan | how long light bulbs last | higher is longer. 0 is forever.
-AlarmDecayModifier | days that alarms still work | after the power is out.
+ElecShutModifier | electricity shutoff | when the power goes out for good, counted from july 9. | days, -1=from the start, 14=after 14 days, 30=after 30 days, 60=after 60 days, 180=after 180 days, 2147483647=never
+WaterShutModifier | water shutoff | when the taps stop, counted from july 9. | days, -1=from the start, 14=after 14 days, 30=after 30 days, 60=after 60 days, 180=after 180 days, 2147483647=never
+AlarmDecayModifier | house alarm batteries | how long alarms still work without power. | days, -1=not at all, 14=14 days, 30=30 days, 60=60 days, 2147483647=forever
+LightBulbLifespan | light bulb life | higher is longer. | ×, 0=forever, 1=short, 2=normal, 4=long
+== generators
+GeneratorSpawning | generators | how often you find one.
+GeneratorFuelConsumption | generator fuel use | how much goes in every hour of the game. | , 0=none, 0.05=low, 0.1=normal, 0.2=high
+AllowExteriorGenerator | power outside | generators also power things like gas pumps.
+GeneratorTileRange | generator range | - | tiles
+GeneratorVerticalPowerRange | generator range up and down | - | floors
 == time
-DayLength | how long a day takes | in real time.
-StartMonth | month it starts in | only for a new save.
-StartDay | day it starts on | only for a new save.
-StartTime | time it starts at | only for a new save.
-TimeSinceApo | months since it all began | only for a new save. more is overgrown, and food has gone bad.
-NightDarkness | how dark nights are | -
-DayNightCycle | day and night | -
---
-NightLength | how long nights are | the game itself no longer shows this one.
-== loot
-FoodLootNew | fresh food | -
-CannedFoodLootNew | canned food and drinks | -
-WeaponLootNew | weapons | -
-RangedWeaponLootNew | guns | and what goes on them.
-AmmoLootNew | ammo | -
-MedicalLootNew | medicine | -
-ToolLootNew | tools | -
-SurvivalGearsLootNew | survival gear | -
---
-ContainerLootNew | bags | -
-MechanicsLootNew | car parts | and the tools for them.
-SkillBookLoot | skill books | -
-RecipeResourceLoot | recipes | -
-ClothingLootNew | clothes | -
-MaterialLootNew | materials | for crafting and building.
-FarmingLootNew | farming | -
-CookwareLootNew | for the kitchen | -
-KeyLootNew | keys | -
-LiteratureLootNew | other things to read | -
-MediaLootNew | tapes and cds | -
-MementoLootNew | keepsakes | -
-OtherLootNew | everything else | also what you find when you search the ground in town.
-== more or less loot over time
-HoursForLootRespawn | hours until loot comes back | in what someone looted before. 0 is never.
-MaximumLooted | buildings looted before you | in percent.
-SeenHoursPreventLootRespawn | hours before a visited place gets new loot | hours in the game. 0 doesn't look at visits.
-MaxItemsForLootRespawn | full containers get no new loot | with this many things or more.
-ConstructionPreventsLootRespawn | new loot where players built | -
---
-DaysUntilMaximumLooted | days until the most buildings are looted | -
-RuralLooted | looted buildings in the country | how much of the rest counts there.
-MaximumLootedBuildingRooms | big buildings are never looted | from this many rooms.
-MaximumDiminishedLoot | loot that disappears over time | in percent, in the end.
-DaysUntilMaximumDiminishedLoot | days until that loot has disappeared | -
-ZombiePopLootEffect | more loot where more zombies are | 0 turns it off.
-LootItemRemovalList | things that never show up | with commas in between, like Base.Axe,Base.Shotgun
-RemoveStoryLoot | keep them out of story scenes too | the things that never show up.
-RemoveZombieLoot | keep them off zombies too | the things that never show up.
-RollsMultiplier | tries for each container | better left at 1. more is a lot slower.
+DayLength | day length | how long a day in the game takes in real time.
+NightDarkness | night darkness | -
+DayNightCycle | day and night cycle | -
+NightLength | night length | the game itself no longer shows this one.
+== new saves only
+StartMonth | start month | -
+StartDay | start day | -
+StartTime | start time | -
+TimeSinceApo | months since the outbreak | more is overgrown, and food has gone bad.
+== food loot
+FoodLootNew | fresh food | - | loot
+CannedFoodLootNew | canned food and drinks | - | loot
+CookwareLootNew | cooking gear | - | loot
+FarmingLootNew | farming supplies | - | loot
+== weapon loot
+WeaponLootNew | melee weapons | - | loot
+RangedWeaponLootNew | guns | and what goes on them. | loot
+AmmoLootNew | ammo | - | loot
+== supply loot
+MedicalLootNew | medical supplies | - | loot
+ToolLootNew | tools | - | loot
+SurvivalGearsLootNew | survival gear | - | loot
+MechanicsLootNew | car parts | and the tools for them. | loot
+MaterialLootNew | building materials | - | loot
+ContainerLootNew | bags | - | loot
+ClothingLootNew | clothing | - | loot
+KeyLootNew | keys | - | loot
+== other loot
+SkillBookLoot | skill books | - | loot
+RecipeResourceLoot | recipes | - | loot
+LiteratureLootNew | other books and magazines | - | loot
+MediaLootNew | tapes and cds | - | loot
+MementoLootNew | keepsakes | - | loot
+OtherLootNew | everything else | also what you find when you search the ground in town. | loot
+== loot respawn
+HoursForLootRespawn | loot respawn | when looted containers fill up again, in game time. | hours, 0=never, 24=every day, 168=every week, 720=every month, 1440=every 2 months
+SeenHoursPreventLootRespawn | no loot respawn after a visit | places where someone was in this time stay empty. | hours, 0=visits don't matter, 24=1 day, 168=1 week, 720=1 month | HoursForLootRespawn
+MaxItemsForLootRespawn | full containers | with this many things in it, a container doesn't fill up again. | items | HoursForLootRespawn
+ConstructionPreventsLootRespawn | loot respawn near player buildings | - | | HoursForLootRespawn
+== looted buildings
+MaximumLooted | looted buildings | the chance that others were in a building before you. | %, 0=none, 25=low (25%), 50=normal (50%), 100=high (100%), 150=very high (150%), 200=insane (200%)
+DaysUntilMaximumLooted | looted buildings build up over | - | days | MaximumLooted
+RuralLooted | looted buildings in the country | compared to towns. | ×, 0=none, 0.25=low (0.25×), 0.5=normal (0.5×), 1=high (1×), 1.5=very high (1.5×), 2=insane (2×) | MaximumLooted
+MaximumLootedBuildingRooms | big buildings are never looted | from this many rooms. | rooms | MaximumLooted
+MaximumDiminishedLoot | loot that vanishes over time | how much less there is in the end. | %, slide
+DaysUntilMaximumDiminishedLoot | loot vanishes over | - | days | MaximumDiminishedLoot
+== loot rules
+LootItemRemovalList | items that never appear | with commas in between, like Base.Axe,Base.Shotgun
+RemoveStoryLoot | keep them out of story scenes | -
+RemoveZombieLoot | keep them off zombies | -
+ZombiePopLootEffect | more loot near zombies | - | ×, 0=off, 10=normal, 20=a lot
+RollsMultiplier | loot rolls | better left at 1. more is a lot slower. | ×
 InsaneLootFactor | what "insanely rare" means | -
 ExtremeLootFactor | what "extremely rare" means | -
 RareLootFactor | what "rare" means | -
 NormalLootFactor | what "normal" means | -
 CommonLootFactor | what "common" means | -
 AbundantLootFactor | what "abundant" means | -
-== experience and skills
-MultiplierConfig.Global | experience for every skill | 1 is normal, and 2 is twice as fast.
-MultiplierConfig.GlobalToggle | one number for every skill | off: each skill has its own, further down.
-CharacterFreePoints | extra points for a new character | -
-MinutesPerPage | minutes to read a page | in the game, for skill books.
-LevelForMediaXPCutoff | level where tv stops teaching | -
---
-LevelForDismantleXPCutoff | level where taking furniture apart stops teaching | 0 always teaches.
-LiteratureCooldown | days until a book is fun again | -
-NegativeTraitsPenalty | cost of many bad traits | they then give fewer points.
-SeeNotLearntRecipe | show recipes you don't know yet | -
-MetaKnowledge | tapes and books you haven't finished | what the game shows of them.
-MultiplierConfig.Fitness | fitness | -
-MultiplierConfig.Strength | strength | -
-MultiplierConfig.Sprinting | sprinting | -
-MultiplierConfig.Nimble | nimble | -
-MultiplierConfig.Lightfoot | lightfooted | -
-MultiplierConfig.Sneak | sneaking | -
-MultiplierConfig.Aiming | aiming | -
-MultiplierConfig.Reloading | reloading | -
-MultiplierConfig.Axe | axe | -
-MultiplierConfig.Blunt | long blunt | -
-MultiplierConfig.SmallBlunt | short blunt | -
-MultiplierConfig.LongBlade | long blade | -
-MultiplierConfig.SmallBlade | short blade | -
-MultiplierConfig.Spear | spear | -
-MultiplierConfig.Maintenance | maintenance | -
-MultiplierConfig.Woodwork | carpentry | -
-MultiplierConfig.Mechanics | mechanics | -
-MultiplierConfig.Electricity | electrical | -
-MultiplierConfig.MetalWelding | welding | -
-MultiplierConfig.Doctor | first aid | -
-MultiplierConfig.Cooking | cooking | -
-MultiplierConfig.Farming | agriculture | -
-MultiplierConfig.Fishing | fishing | -
-MultiplierConfig.Trapping | trapping | -
-MultiplierConfig.PlantScavenging | foraging | -
-MultiplierConfig.Tracking | tracking | -
-MultiplierConfig.Husbandry | animal care | -
-MultiplierConfig.Butchering | butchering | -
-MultiplierConfig.Tailoring | tailoring | -
-MultiplierConfig.Masonry | masonry | -
-MultiplierConfig.Pottery | pottery | -
-MultiplierConfig.Carving | carving | -
-MultiplierConfig.FlintKnapping | knapping | -
-MultiplierConfig.Blacksmith | blacksmithing | -
-MultiplierConfig.Glassmaking | glassmaking | -
-== survivors
-StarterKit | start with a few things | chips, water, a small backpack, a bat and a hammer.
-MultiHitZombies | hit more than one zombie at once | with weapons that can.
-StatsDecrease | how fast you get hungry, thirsty and tired | -
-EndRegen | how fast you catch your breath | -
-InjurySeverity | how bad injuries are | -
-Nutrition | food changes your weight | -
---
+== experience
+MultiplierConfig.Global | experience multiplier | how fast every skill goes up. | ×, 0.5=half speed (0.5×), 1=normal (1×), 1.5=1.5×, 2=twice as fast (2×), 3=3×, 5=5×, 10=10× | MultiplierConfig.GlobalToggle
+MultiplierConfig.GlobalToggle | same for every skill | off: set each skill by itself, at the bottom of this page.
+MinutesPerPage | reading time | how long one page of a skill book takes, in game time. | minutes
+LevelForMediaXPCutoff | highest level from tv | from this level on, tv and tapes teach you nothing.
+LevelForDismantleXPCutoff | highest level from dismantling | from this level on, taking furniture apart teaches you nothing. | , 0=no limit
+LiteratureCooldown | books are fun again after | - | days
+SeeNotLearntRecipe | show unknown recipes | -
+MetaKnowledge | unfinished tapes and books | what the game shows of them.
+== experience per skill
+MultiplierConfig.Fitness | fitness | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Strength | strength | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Sprinting | sprinting | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Nimble | nimble | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Lightfoot | lightfooted | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Sneak | sneaking | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Aiming | aiming | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Reloading | reloading | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Axe | axe | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Blunt | long blunt | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.SmallBlunt | short blunt | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.LongBlade | long blade | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.SmallBlade | short blade | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Spear | spear | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Maintenance | maintenance | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Woodwork | carpentry | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Mechanics | mechanics | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Electricity | electrical | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.MetalWelding | welding | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Doctor | first aid | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Cooking | cooking | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Farming | agriculture | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Fishing | fishing | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Trapping | trapping | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.PlantScavenging | foraging | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Tracking | tracking | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Husbandry | animal care | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Butchering | butchering | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Tailoring | tailoring | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Masonry | masonry | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Pottery | pottery | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Carving | carving | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.FlintKnapping | knapping | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Blacksmith | blacksmithing | - | × | !MultiplierConfig.GlobalToggle
+MultiplierConfig.Glassmaking | glassmaking | - | × | !MultiplierConfig.GlobalToggle
+== survival
+StatsDecrease | hunger, thirst and fatigue | how fast they build up.
+EndRegen | endurance recovery | how fast you catch your breath.
+InjurySeverity | injury severity | -
 BoneFracture | broken bones | -
-RearVulnerability | bites from behind | how likely they are.
-MuscleStrainFactor | sore muscles | from fighting and carrying. 0 turns it off.
-DiscomfortFactor | uncomfortable clothes | 0 turns it off.
-WoundInfectionFactor | infected wounds | the kind that isn't the zombies'. 0 does no harm.
-AttackBlockMovements | swinging slows you down | -
-EasyClimbing | climbing always works | over walls and up sheet ropes.
-EnablePoisoning | poisoning food | -
-EnableTaintedWaterText | warn about bad water | -
-AllClothesUnlocked | every piece of clothing for a new character | -
-NoBlackClothes | clothes that look all black | -
-ClothingDegradation | clothes wear out | -
-== cars
-EnableVehicles | cars | -
-CarSpawnRate | how many cars | -
-CarGeneralCondition | condition of cars | -
-VehicleEasyUse | easy cars | no locks, and no keys needed.
-InitialGas | gas in the tank | -
-ChanceHasGas | cars with gas in them | -
+Nutrition | nutrition | what you eat changes your weight and health.
 --
-LockedCar | locked cars | -
-CarGasConsumption | gas that cars use | -
-FuelStationGasInfinite | gas stations never run out | -
-FuelStationGasEmptyChance | empty gas pumps | in percent.
-FuelStationGasMin | least gas in a gas pump | 1 is full.
-FuelStationGasMax | most gas in a gas pump | 1 is full.
-TrafficJam | wrecks on the main roads | -
-CarAlarm | car alarms | -
-RecentlySurvivorVehicles | cars of other survivors | in good shape.
-CarDamageOnImpact | damage to a car in a crash | -
-PlayerDamageFromCrash | crashes hurt who's inside | -
-DamageToPlayerFromHitByACar | being hit by a car | -
-ZombieAttractionMultiplier | how loud engines are | to zombies.
+MuscleStrainFactor | muscle strain | from fighting and carrying. | ×, 0=off, 0.35=low, 0.7=normal, 1=high
+DiscomfortFactor | clothing discomfort | - | ×, 0=off, 0.4=low, 0.8=normal, 1.2=high
+WoundInfectionFactor | wound infection damage | the ordinary kind, not from zombies. | ×, 0=off, 0.5=low, 1=normal, 2=high
+ClothingDegradation | clothing wear | how fast clothes get dirty and break.
+EnablePoisoning | poisoned food | players can put poison in food.
+EnableTaintedWaterText | tainted water warning | -
+EasyClimbing | easy climbing | climbing walls and sheet ropes never fails.
+== new characters
+StarterKit | starter kit | chips, water, a small backpack, a bat and a hammer.
+CharacterFreePoints | extra trait points | - | points
+NegativeTraitsPenalty | negative trait limit | taking many bad traits gives fewer points.
+AllClothesUnlocked | all clothing unlocked | -
+NoBlackClothes | black clothing | off: clothes in a random color are never fully black.
+== melee
+MultiHitZombies | multi-hit | weapons that can will hit more than one zombie at once.
+RearVulnerability | bites from behind | how likely they are.
+AttackBlockMovements | swinging slows you down | -
+== guns
+FirearmUseDamageChance | gun aiming system | with this on, how well someone aims decides more than luck.
+FirearmNoiseMultiplier | gunshot noise range | how far away zombies hear it. | ×
+FirearmJamMultiplier | gun jams | - | ×, 0=off, 0.5=fewer, 1=normal, 2=more
+FirearmMoodleMultiplier | aiming while hurt or scared | how much it makes you miss. | ×, 0=off, 0.5=low, 1=normal, 2=high
+FirearmWeatherMultiplier | aiming in bad weather | how much it makes you miss. | ×, 0=off, 0.5=low, 1=normal, 2=high
+FirearmHeadGearEffect | aiming with headgear | things like a welding mask make you miss.
+== cars
+EnableVehicles | vehicles | -
+CarSpawnRate | vehicle spawn rate | - | | EnableVehicles
+CarGeneralCondition | vehicle condition | - | | EnableVehicles
+VehicleEasyUse | easy use | cars are never locked and need no key. | | EnableVehicles
+LockedCar | locked vehicles | - | | EnableVehicles
+CarAlarm | car alarms | - | | EnableVehicles
+RecentlySurvivorVehicles | survivor vehicles | cars that someone took good care of. | | EnableVehicles
+TrafficJam | wrecks on main roads | -
+== gas
+ChanceHasGas | vehicles with gas | - | | EnableVehicles
+InitialGas | gas in vehicles | how full a tank is when there's some in it. | | EnableVehicles
+CarGasConsumption | gas use | - | ×
+FuelStationGasInfinite | infinite gas pumps | -
+FuelStationGasEmptyChance | empty gas pumps | - | %, slide | !FuelStationGasInfinite
+FuelStationGasMin | gas pump minimum | the least there is in a pump. | %, per=0.01, slide | !FuelStationGasInfinite
+FuelStationGasMax | gas pump maximum | the most there is in a pump. | %, per=0.01, slide | !FuelStationGasInfinite
+== crashes and noise
+CarDamageOnImpact | crash damage to vehicles | -
+PlayerDamageFromCrash | crash damage to people inside | -
+DamageToPlayerFromHitByACar | damage from being run over | -
+ZombieAttractionMultiplier | engine loudness | to zombies. | ×
 SirenEffectsZombies | sirens attract zombies | -
-SirenShutoffHours | hours until a siren stops | 0 never does.
-== houses and events
-Helicopter | the helicopter | it brings every zombie around to you.
-MetaEvent | gunshots and screams far away | they get zombies moving.
+SirenShutoffHours | sirens stop | in game time. | hours, 0=never, 1=after 1 hour, 6=after 6 hours, 24=after 1 day
+== houses
 Alarm | house alarms | -
 LockedHouses | locked houses | -
 SurvivorHouseChance | special houses | burnt ones, hidden stashes and other survivors' homes.
---
-VehicleStoryChance | scenes on the road | like a police roadblock.
-ZoneStoryChance | scenes elsewhere | like a campsite in the forest.
-AnnotatedMapChance | maps with notes on them | -
 Basement.SpawnFrequency | basements | -
-SleepingEvent | nightmares and such | while you sleep.
-MaximumRatIndex | rats and mice | -
-DaysUntilMaximumRatIndex | days until there are the most rats | -
-== food and farming
-FarmingSpeedNew | how fast plants grow | -
-FarmingAmountNew | how much you harvest | -
-FoodRotSpeed | how fast food goes bad | -
-FridgeFactor | how well fridges work | -
-NatureAbundance | what you find in the wild | -
-FishAbundance | fish | -
---
-PlantResilience | how tough plants are | with less water, and diseases.
-PlantGrowingSeasons | plants have their season | -
+AnnotatedMapChance | maps with notes | -
+== events
+Helicopter | helicopter | it flies over and brings every zombie to you.
+MetaEvent | distant gunshots and screams | they get zombies moving.
+SleepingEvent | nightmares | and other things that happen while you sleep.
+VehicleStoryChance | road scenes | like a police roadblock.
+ZoneStoryChance | other scenes | like a campsite in the forest.
+MaximumRatIndex | rats and mice | in the end, in dirty buildings. | of 50, slide
+DaysUntilMaximumRatIndex | rats build up over | - | days | MaximumRatIndex
+== farming
+FarmingSpeedNew | plant growth speed | - | ×, 0.5=half as fast (0.5×), 1=normal (1×), 2=twice as fast (2×), 3=3×, 5=5×
+FarmingAmountNew | harvest size | - | ×, 0.5=half (0.5×), 1=normal (1×), 2=double (2×), 3=3×
+PlantResilience | plant resilience | how well plants handle disease and little water.
+PlantGrowingSeasons | growing seasons | plants only do well in their own season.
 KillInsideCrops | crops die indoors | house plants don't.
-CompostTime | making compost | -
-DaysForRottenFoodRemoval | days until rotten food disappears | -1 is never.
-== weather and nature
+CompostTime | compost time | -
+PlaceDirtAboveground | farming on upper floors | better left off. it can slow the game down.
+== food
+FoodRotSpeed | food spoilage | how fast it goes bad.
+FridgeFactor | fridge effectiveness | how long a fridge keeps food fresh.
+DaysForRottenFoodRemoval | remove rotten food | - | days, -1=never, 1=after 1 day, 7=after 7 days, 30=after 30 days
+== foraging and fishing
+NatureAbundance | foraging | how much you find in the wild.
+FishAbundance | fish | how many there are.
+ClayLakeChance | clay at lakes | - | %, per=0.01, slide
+ClayRiverChance | clay at rivers | - | %, per=0.01, slide
+== weather
 Temperature | temperature | -
 Rain | rain | -
-ErosionSpeed | how fast nature takes over | -
-ClimateCycle | the weather | -
+ClimateCycle | weather cycle | -
 FogCycle | fog | -
---
-ErosionDays | days until nature has taken over | 0 uses "how fast nature takes over".
-MaxFogIntensity | thickest fog | -
-MaxRainFxIntensity | heaviest rain | -
 EnableSnowOnGround | snow on the ground | -
-== the map
-Map.AllowMiniMap | small map on the screen | -
-Map.AllowWorldMap | the big map | -
-Map.MapAllKnown | the whole map is known from the start | -
-Map.MapNeedsLight | reading the map needs light | -
-== guns
-FirearmUseDamageChance | how shots hit | with this, how well a player aims matters most.
-FirearmNoiseMultiplier | how far shots are heard | by zombies.
-FirearmJamMultiplier | guns that jam | 0 turns it off.
-FirearmMoodleMultiplier | moods make you miss | such as panic. 0 turns it off.
-FirearmWeatherMultiplier | weather makes you miss | 0 turns it off.
-FirearmHeadGearEffect | headgear makes you miss | like a welding mask.
+MaxFogIntensity | fog thickness limit | -
+MaxRainFxIntensity | rain effect limit | how heavy it looks.
+== erosion
+ErosionSpeed | erosion speed | how fast plants take over the world.
+ErosionDays | custom erosion | days until plants have taken over. | days, 0=use the speed above, -1=never
+== map
+Map.AllowWorldMap | world map | -
+Map.AllowMiniMap | minimap | -
+Map.MapAllKnown | whole map known from the start | - | | Map.AllowWorldMap
+Map.MapNeedsLight | reading the map needs light | - | | Map.AllowWorldMap
 == animals
-AnimalRanchChance | animals on farms | -
-AnimalStatsModifier | how fast animals get hungry and thirsty | -
-AnimalAgeModifier | how fast animals grow up | -
-AnimalPregnancyTime | time until animals give birth | -
-AnimalEggHatch | time until eggs hatch | -
-AnimalMilkIncModifier | how much milk animals give | -
-AnimalWoolIncModifier | how much wool animals give | -
+AnimalRanchChance | animals on farms | how often you find them.
+AnimalStatsModifier | animal hunger and thirst | how fast they build up.
+AnimalAgeModifier | animal growth speed | -
+AnimalPregnancyTime | pregnancy speed | how fast young animals are born.
+AnimalEggHatch | egg hatching speed | -
+AnimalMilkIncModifier | milk production speed | -
+AnimalWoolIncModifier | wool growth speed | -
 --
-AnimalMatingSeason | animals have a mating season | off: all year.
+AnimalMatingSeason | breeding season | off: they breed all year.
 AnimalSoundAttractZombies | animal noise attracts zombies | -
 AnimalMetaPredator | foxes take chickens | when the hutch is open at night.
-AnimalTrackChance | tracks of wild animals | -
-AnimalPathChance | paths of wild animals | -
-AnimalGrassRegrowTime | hours until grass grows back | -
-AnimalMetaStatsModifier | how fast animals get hungry while nobody is near | -
-== cleaning up and building
-HoursForCorpseRemoval | hours until bodies disappear | -1 is never. bodies are hard on the server.
-HoursForWorldItemRemoval | hours until dropped things disappear | only what's on the list below. 0 is never.
-WorldItemRemovalList | dropped things that disappear | with commas in between.
-ItemRemovalListBlacklistToggle | everything not on that list disappears instead | careful: that's all that players put on the ground.
-FireSpread | fire spreads | -
-ConstructionBonusPoints | how strong your buildings are | -
---
-BloodLevel | how much blood there is | -
-BloodSplatLifespanDays | days until blood disappears | 0 is never.
-DecayingCorpseHealthImpact | bodies make you sick | -
-ZombieHealthImpact | living zombies make you sick too | the ones that still walk.
+AnimalTrackChance | animal tracks | how often you find them in the wild.
+AnimalPathChance | animal paths | how often you find them in the wild.
+AnimalGrassRegrowTime | grass regrowth | after it was eaten or cut. | hours
+AnimalMetaStatsModifier | animal hunger while away | the same, while no player is near.
+== buildings
+ConstructionBonusPoints | building strength | how much what players build can take.
+FireSpread | fire spread | -
+MaximumFireFuelHours | fire fuel limit | how long a fire can burn on what fits in it. | hours
+== bodies and items
+HoursForCorpseRemoval | remove dead zombies | bodies are hard on the server. | hours, -1=never, 24=after 1 day, 72=after 3 days, 216=after 9 days, 720=after 30 days
+DecayingCorpseHealthImpact | sickness from bodies | -
+ZombieHealthImpact | sickness from zombies | the ones that still walk. | | DecayingCorpseHealthImpact!=1
 MaggotSpawn | maggots | -
-MaximumFireFuelHours | hours that a fire can burn | on what fits in it.
-ClayLakeChance | clay at lakes | 1 is everywhere.
-ClayRiverChance | clay at rivers | 1 is everywhere.
-PlaceDirtAboveground | dirt on upper floors | better left off. it can slow the game down.
-== zombie numbers, exactly
-ZombieConfig.PopulationMultiplier | how many zombies, exactly | "how many zombies" changes this too.
-ZombieConfig.PopulationStartMultiplier | zombies at the start | -
-ZombieConfig.PopulationPeakMultiplier | zombies at their peak | -
-ZombieConfig.PopulationPeakDay | day with the most zombies | -
-ZombieConfig.RespawnHours | hours until zombies come back | 0 turns it off. "zombies that come back" changes this too.
-ZombieConfig.RespawnUnseenHours | hours a place must be unseen for that | -
-ZombieConfig.RespawnMultiplier | how many zombies come back at a time | 1 is all of them.
+BloodLevel | blood | how much there is.
+BloodSplatLifespanDays | remove blood splats | - | days, 0=never, 1=after 1 day, 3=after 3 days, 7=after 7 days, 30=after 30 days
+HoursForWorldItemRemoval | remove dropped items | only the ones on the list below. | hours, 0=never, 6=after 6 hours, 24=after 1 day, 72=after 3 days, 168=after 7 days
+WorldItemRemovalList | items to remove | with commas in between. | | HoursForWorldItemRemoval
+ItemRemovalListBlacklistToggle | remove everything except the list | careful: that's all that players put on the ground. | | HoursForWorldItemRemoval
+== exact numbers
+ZombieConfig.PopulationMultiplier | population multiplier | "zombie count" sets this. | ×
+ZombieConfig.PopulationStartMultiplier | population at the start | - | ×, 0=none, 0.5=low (0.5×), 1=normal (1×), 1.5=high (1.5×), 2=very high (2×), 4=insane (4×)
+ZombieConfig.PopulationPeakMultiplier | population at its peak | - | ×, 0=none, 0.5=low (0.5×), 1=normal (1×), 1.5=high (1.5×), 2=very high (2×), 4=insane (4×)
+ZombieConfig.PopulationPeakDay | peak day | when there are the most zombies.
+ZombieConfig.RespawnHours | respawn time | "zombie respawn" sets this and the next two. | hours, 0=never, 16=every 16 hours, 72=every 3 days, 216=every 9 days
+ZombieConfig.RespawnUnseenHours | respawn unseen time | how long nobody can have seen a place. | hours | ZombieConfig.RespawnHours
+ZombieConfig.RespawnMultiplier | respawn amount | the part of an area's zombies that comes back each time. | %, per=0.01, slide | ZombieConfig.RespawnHours
 --
-ZombieConfig.RedistributeHours | hours until zombies spread out again | to places that are empty. 0 turns it off.
-ZombieMigrate | zombies move to empty places | -
-ZombieConfig.FollowSoundDistance | how far zombies walk to a sound | -
-ZombieConfig.RallyGroupSize | size of a group of zombies | 0 makes no groups.
-ZombieConfig.RallyGroupSizeVariance | how much the size of groups differs | in percent.
-ZombieConfig.RallyTravelDistance | how far zombies walk to a group | -
-ZombieConfig.RallyGroupSeparation | room between groups of zombies | -
-ZombieConfig.RallyGroupRadius | how close a group of zombies stays | -
-ZombieConfig.ZombiesCountBeforeDelete | most zombies at once | the game removes some above this. 0 never does.
+ZombieConfig.RedistributeHours | migration time | "zombie migration" sets this. | hours, 0=never, 12=every 12 hours, 24=every day
+ZombieConfig.FollowSoundDistance | sound distance | how far zombies walk to a sound. | tiles
+ZombieConfig.RallyGroupSize | group size | - | zombies, 0=no groups, 10=10 zombies, 20=20 zombies, 50=50 zombies
+ZombieConfig.RallyGroupSizeVariance | group size difference | how much groups differ from one another. | %, slide
+ZombieConfig.RallyTravelDistance | group travel distance | how far zombies walk to form a group. | tiles
+ZombieConfig.RallyGroupSeparation | space between groups | - | tiles
+ZombieConfig.RallyGroupRadius | space inside a group | how close to its leader a group stays. | tiles
+ZombieConfig.ZombiesCountBeforeDelete | zombie limit | the game removes some above this. 300 is best for most servers. | zombies, 0=no limit, 300=300 zombies, 500=500 zombies
 `,
 };
 // In the file these say that something is off. On the page a switch that's on always means that something is on.
@@ -468,7 +479,7 @@ const ZOMBOID_FLIP = ['Open', 'NoFire', 'DisableVehicleTowing', 'DisableTrailerT
   'DisableSafehouseWhenOwnerConnected', 'ConstructionPreventsLootRespawn', 'DisableRadioStaff', 'DisableRadioAdmin', 'DisableRadioGM', 'DisableRadioOverseer', 'DisableRadioModerator', 'DisableRadioInvisible'];
 // Only for who knows exactly what they do. They're under "edit as text", and on the page once they're different from normal.
 const ZOMBOID_SPARE = ['MultiplayerStatisticsPeriod', 'MaxPacketsPerSecond', 'SwitchZombiesOwnershipEachUpdate', 'UsePhysicsHitReaction', 'ZombieVoronoiNoise', 'BadWordListFile', 'GoodWordListFile', 'ClientActionLogs', 'ClientCommandFilter',
-  'RollsMultiplier', 'InsaneLootFactor', 'ExtremeLootFactor', 'RareLootFactor', 'NormalLootFactor', 'CommonLootFactor', 'AbundantLootFactor'];
+  'game:BloodSplatLifespanDays', 'NightLength', 'RollsMultiplier', 'InsaneLootFactor', 'ExtremeLootFactor', 'RareLootFactor', 'NormalLootFactor', 'CommonLootFactor', 'AbundantLootFactor'];
 // Older menus that the game itself replaced with an exact number, which is on the page.
 const ZOMBOID_OLD = ['WaterShut', 'ElecShut', 'AlarmDecay', 'Farming', 'PlantAbundance', 'StartYear'];
 // On a server, these menus do nothing by themselves: the game's own screen fills in numbers with them, and so does this page.
@@ -479,32 +490,33 @@ const ZOMBOID_LINKS = {
 };
 const linkedTo = (key, value) => Object.entries(ZOMBOID_LINKS[key] || {}).map(([other, values]) => [other, Array.isArray(values) ? values[value - 1] : values[value]]).filter(([, one]) => one !== undefined);
 const PRESETS = {
-  Apocalypse: 'apocalypse, how a new save starts out',
-  Outbreak: 'outbreak, a bit easier',
-  Rising: 'rising, few zombies and weak ones',
-  Extinction: 'extinction, harder',
-  SixMonthsLater: 'six months later, overgrown and without power',
+  Apocalypse: 'apocalypse (default)',
+  Outbreak: 'outbreak: a bit easier',
+  Rising: 'rising: few, weak zombies',
+  Extinction: 'extinction: harder',
+  SixMonthsLater: 'six months later',
 };
 const plainly = (text) => text.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[._]/g, ' ').toLowerCase();  // a name for what has none here
-// The sections on the page: an id, a name, what's in it, and its groups. Those are the sections of the two lists above, "game:" for the
-// server's own and "world:" for the world's.
+// The sections on the page: an id, a name, what's in it, and its groups. A group has a name and one or more of the lists above: "game:" is the
+// server's own file and "world:" the world's.
 const ZOMBOID_SECTIONS = [
-  ['joining', 'joining', 'who gets in, and the server list.', ['', 'game:who can join']],
-  ['players', 'gameplay', 'survivors, sleep and dying.', ['survivors', 'world:survivors'], ['sleeping and dying', 'game:sleeping and dying'], ['names and the map', 'game:names and the map']],
-  ['skills', 'skills', 'how fast everyone learns.', ['', 'world:experience and skills']],
-  ['creatures', 'zombies', 'how many, how fast, and animals.', ['zombies', 'world:zombies'], ['exact numbers', 'world:zombie numbers, exactly'], ['animals', 'world:animals']],
-  ['world', 'world', 'time, weather, power and farming.', ['time', 'world:time'], ['power and water', 'world:power and water'], ['weather and nature', 'world:weather and nature'], ['food and farming', 'world:food and farming'], ['houses and events', 'world:houses and events'], ['the map', 'world:the map']],
-  ['loot', 'loot', 'how much there is to find. 0.6 is how the game comes, and higher is more.', ['how much', 'world:loot'], ['over time', 'world:more or less loot over time'], ['guns', 'world:guns']],
-  ['pvp', 'pvp and safehouses', 'fights, safehouses and factions.', ['pvp', 'game:pvp'], ['safehouses', 'game:safehouses'], ['factions and war', 'game:factions and war']],
-  ['cars', 'cars', 'how many, their state and top speed.', ['cars', 'world:cars'], ['driving and towing', 'game:cars']],
-  ['building', 'building', 'fire, sledgehammers and cleaning up.', ['building and fire', 'game:building, fire and things'], ['cleaning up', 'world:cleaning up and building']],
-  ['chat', 'chat', 'chat, voice and discord.', ['chat and voice', 'game:chat and voice'], ['discord and slack', 'game:discord and slack']],
-  ['admins', 'admins', 'logs and radios.', ['', 'game:admins and logs']],
-  ['safety', 'anti-cheat', 'what happens to cheaters.', ['', 'game:against cheating']],
-  ['advanced', 'advanced', 'saving, and what you can leave alone.', ['saving', 'game:saving'], ['', 'game:under the hood']],
+  ['joining', 'joining', 'whitelist, player limit, server list', ['who can join', 'game:who can join'], ['server list', 'game:server list'], ['empty and busy', 'game:empty and busy']],
+  ['players', 'gameplay', 'survival, sleep, respawning, guns', ['survival', 'world:survival'], ['sleep and respawning', 'game:sleep and respawning'], ['new characters', 'world:new characters', 'game:new characters'], ['melee', 'world:melee'], ['guns', 'world:guns'], ['names', 'game:names'], ['map and player list', 'world:map', 'game:map and player list']],
+  ['skills', 'skills', 'how fast everyone learns', ['', 'world:experience'], ['each skill', 'world:experience per skill']],
+  ['creatures', 'zombies', 'count, speed, respawn, infection', ['population', 'world:population'], ['abilities', 'world:abilities'], ['infection', 'world:infection'], ['behavior', 'world:behavior'], ['exact numbers', 'world:exact numbers']],
+  ['world', 'world', 'time, power, weather, events', ['time', 'world:time'], ['power and water', 'world:power and water'], ['generators', 'world:generators'], ['weather', 'world:weather'], ['houses', 'world:houses'], ['events', 'world:events'], ['erosion', 'world:erosion'], ['only for a new save', 'world:new saves only']],
+  ['loot', 'loot', 'how much there is to find', ['loot respawn', 'world:loot respawn'], ['food', 'world:food loot'], ['weapons', 'world:weapon loot'], ['supplies', 'world:supply loot'], ['books and other things', 'world:other loot'], ['looted buildings', 'world:looted buildings'], ['items to leave out', 'world:loot rules']],
+  ['farming', 'farming and animals', 'crops, food, fishing, livestock', ['farming', 'world:farming'], ['food', 'world:food'], ['foraging and fishing', 'world:foraging and fishing'], ['animals', 'world:animals']],
+  ['cars', 'vehicles', 'how many, gas, crashes, towing', ['vehicles', 'world:cars'], ['gas', 'world:gas'], ['driving and towing', 'game:vehicles'], ['crashes and noise', 'world:crashes and noise']],
+  ['pvp', 'pvp and safehouses', 'fights, safehouses, factions', ['pvp', 'game:pvp'], ['safehouses', 'game:safehouses'], ['factions and war', 'game:factions and war']],
+  ['building', 'building', 'fire, sledgehammers, cleaning up', ['building and fire', 'world:buildings', 'game:building, fire and things'], ['cleaning up', 'world:bodies and items', 'game:cleaning up']],
+  ['chat', 'chat', 'chat, voice, discord', ['chat and voice', 'game:chat and voice'], ['discord and slack', 'game:discord and slack']],
+  ['admins', 'admins', 'logs, staff radio', ['logs', 'game:logs'], ['staff radio', 'game:staff radio']],
+  ['safety', 'security', 'accounts, anti-cheat, connections', ['accounts and connections', 'game:accounts and connections'], ['when someone cheats by', 'game:when someone cheats']],
+  ['advanced', 'advanced', 'saving, and what you can leave alone', ['saving', 'game:saving'], ['', 'game:under the hood']],
 ];
 // What most people change, from all of the sections.
-const ZOMBOID_BASICS = ['world:Zombies', 'world:ZombieLore.Speed', 'game:MaxPlayers', 'game:PVP', 'world:MultiplierConfig.Global', 'world:DayLength', 'game:SleepAllowed', 'world:ZombieRespawn', 'world:HoursForLootRespawn', 'world:StarterKit'];
+const ZOMBOID_BASICS = [['server', 'game:PublicName', 'game:Open', 'game:MaxPlayers', 'game:Password', 'game:PauseEmpty'], ['gameplay', 'world:Zombies', 'world:ZombieLore.Speed', 'world:ZombieRespawn', 'game:PVP', 'world:MultiplierConfig.Global', 'world:DayLength', 'game:SleepAllowed', 'world:HoursForLootRespawn', 'world:StarterKit']];
 const zomboidNames = {};  // "game:MaxPlayers" is "player limit", for what waits for a restart
 for (const [which, text] of Object.entries(ZOMBOID)) for (const line of text.split('\n')) if (line.includes(' | ')) { const [key, name] = line.split(' | '); zomboidNames[which + ':' + key] = name; }
 
@@ -518,7 +530,7 @@ function shortly(text) {
 // Both files, as the page's items. What this page has no name for is a mod's, by its table in the file, or something a newer Zomboid adds.
 function showZomboid(data) {
   const early = !data.world.length, all = [];  // it writes them all at its first start
-  for (const which of ['game', 'world']) for (const one of early ? [] : data[which]) if (one.kind !== 'odd' && !(which === 'world' && ZOMBOID_OLD.includes(one.key))) all.push({ ...one, id: which + ':' + one.key, which, name: plainly(one.key.split('.').pop()), about: '', says: one.about, later: which === 'world' || one.later, flip: ZOMBOID_FLIP.includes(one.key), spare: ZOMBOID_SPARE.includes(one.key) });
+  for (const which of ['game', 'world']) for (const one of early ? [] : data[which]) if (one.kind !== 'odd' && !(which === 'world' && ZOMBOID_OLD.includes(one.key))) all.push({ ...one, id: which + ':' + one.key, which, name: plainly(one.key.split('.').pop()), about: '', says: one.about, ...(one.kind === 'number' && aboutNumber('')), later: which === 'world' || one.later, flip: ZOMBOID_FLIP.includes(one.key), spare: ZOMBOID_SPARE.includes(one.key) || ZOMBOID_SPARE.includes(which + ':' + one.key) });
   const made = all.map((item) => item.id + item.kind).join(), fresh = !book || book.of !== current || book.made !== made;
   if (fresh) {
     const byId = new Map(all.map((item) => [item.id, item])), lists = {}, others = {};
@@ -526,34 +538,49 @@ function showZomboid(data) {
       let group = null, into = null;
       for (const line of ZOMBOID[which].trim().split('\n')) {
         if (line.startsWith('== ')) { group = lists[which + ':' + line.slice(3)] = { top: [], rest: [] }; into = group.top; } else if (line === '--') into = group.rest;
-        else { const [key, name, about] = line.split(' | '), item = byId.get(which + ':' + key); if (item) { Object.assign(item, { name, about: about === '-' ? '' : about, known: true }); into.push(item.id); } }
+        else { const [key, name, about, number, needs] = line.split(' | ').map((part) => (part === '-' ? '' : part)), item = byId.get(which + ':' + key); if (item) { Object.assign(item, { name, about, known: true, needs: needsOf(needs, which) }, item.kind === 'number' && aboutNumber(number)); into.push(item.id); } }
       }
     }
     for (const item of all) if (!item.known) { item.about = shortly(item.says || ''); (others[item.key.includes('.') ? item.key.split('.')[0] : ''] ||= []).push(item.id); }
-    const sections = Object.fromEntries(ZOMBOID_SECTIONS.map(([id, , , ...groups]) => [id, groups.map(([name, list]) => ({ name, ...lists[list] }))]));
+    const sections = Object.fromEntries(ZOMBOID_SECTIONS.map(([id, , , ...groups]) => [id, groups.map(([name, ...from]) => ({ name, top: from.flatMap((list) => lists[list].top), rest: from.flatMap((list) => lists[list].rest) }))]));
     sections.others = Object.entries(others).map(([table, ids]) => ({ name: table ? 'from ' + plainly(table) : 'other', top: ids.slice(0, 8), rest: ids.slice(8) }));
     newBook(all, sections, ZOMBOID_BASICS);
     book.made = made;
     book.early = early;
     book.presets = [...data.presets].sort((a, b) => Object.keys(PRESETS).indexOf(a) - Object.keys(PRESETS).indexOf(b));
-    $('presetPick').replaceChildren(new Option('choose one', ''), ...book.presets.map((name) => new Option(PRESETS[name] || plainly(name), name)));
+    $('presetPick').replaceChildren(...book.presets.map((name) => new Option(PRESETS[name] || plainly(name), name)), new Option('custom', ''));
+    knowPresets(book);
   } else for (const item of all) Object.assign(book.items.get(item.id), { value: item.value, set: item.set, later: item.later });
   showSettings(fresh);
 }
 
-async function usePreset(name) {
-  const page = book;
-  const label = (PRESETS[name] || plainly(name)).split(',')[0];
-  try {
-    const { values } = await api('/api/' + current + '/options', { op: 'preset', name });
+// What each preset fills in. With those, the menu says which one the world is like now.
+async function knowPresets(page) {
+  for (const name of page.presets) {
+    try { page.filled.set(name, presetFor(page, (await api('/api/' + page.of + '/options', { op: 'preset', name })).values)); } catch { return; }  // then it just says "custom"
     if (page !== book) return;
-    const item = (key) => page.items.get('world:' + key);
-    // A preset can have a menu that differs from the number it stands for. The menu is what its maker meant.
-    for (const key of Object.keys(ZOMBOID_LINKS)) for (const [other, one] of linkedTo(key, values[key])) if (item(other) && same(values[other] || '', item(other).usual)) values[other] = one;
+  }
+  drawPreset();
+}
+function presetFor(page, values) {
+  const item = (key) => page.items.get('world:' + key), all = { ...values };
+  // A preset can have a menu that differs from the number it stands for. The menu is what its maker meant.
+  for (const key of Object.keys(ZOMBOID_LINKS)) for (const [other, one] of linkedTo(key, all[key])) if (item(other) && same(all[other] || '', item(other).usual)) all[other] = one;
+  return Object.entries(all).filter(([key]) => item(key)).map(([key, value]) => ['world:' + key, value]);
+}
+function drawPreset() {
+  if (!book || !book.presets.length || $('presetBox').hidden) return;
+  $('presetPick').value = book.presets.find((name) => book.filled.has(name) && book.filled.get(name).every(([id, value]) => same(nowOf(id), value))) || '';
+}
+async function usePreset(name) {
+  const page = book, label = (PRESETS[name] || plainly(name)).split(/[:(]/)[0].trim();
+  try {
+    if (!page.filled.has(name)) page.filled.set(name, presetFor(page, (await api('/api/' + current + '/options', { op: 'preset', name })).values));
+    if (page !== book) return;
     page.wrong.clear();
-    for (const [key, value] of Object.entries(values)) if (item(key)) putEdit('world:' + key, value);
+    for (const [id, value] of page.filled.get(name)) putEdit(id, value);
     showSettings(false);
-    toast(page.edits.size ? label + ' is filled in, not saved yet' : 'that\'s how it is already');
+    if (page.edits.size) toast(label + ' is filled in. save to use it', 'wait');
   } catch (error) { failed(error); }
 }
 

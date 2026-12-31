@@ -1,5 +1,18 @@
 # Patch notes
 
+## 2.10.0: Settings that make sense (2026-12-30)
+- Changed: every setting of minecraft and zomboid has a short, standard name, often the one the game uses itself.
+- Changed: numbers have their unit in the field, like "20 players". Where a number means something else, like 0 for never, you pick it from a menu, and "custom" is there for a number of your own.
+- Changed: zomboid's loot settings say how much it is, from "none" to "abundant", next to the slider.
+- Changed: adding a passkey, changing your password and setting up two-step sign-in each happen in one window with the steps in it. It ends with a big tick that says what changed and what to do next time.
+- Added: the list of passkeys says which one is this device, and when each was last used.
+- Added: the whitelist is a switch in the settings too.
+- Added: a setting you changed shows its default, with "reset" next to it. What does nothing yet is grey, and says what to turn on first.
+- Added: after saving, the bar says "saved", and has "restart now" if the server needs that.
+- Improved: zomboid's preset menu shows the preset your world is on now.
+- Improved: things are where you'd look for them. Zomboid has a section for farming and animals, and what only counts for a new save has its own group.
+- Changed: a few pages in settings have a new name. "who has access" is "panel access", and "your devices and sign-in" is two pages now: "devices" and "sign-in".
+
 ## 2.9.1: Always at hand (2026-12-30)
 - Changed: the history's search and filter are always next to it again, just like the console's, so you don't have to make it bigger first.
 - Fixed: with many servers in the row at the top, tapping a long name that was partly out of view could open the server next to it.

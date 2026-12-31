@@ -3,7 +3,7 @@
 // to save with, a box that unfolds with what you changed, and the files as text. What there is to set is in minecraft.js and zomboid.js, and
 // app.js has the rest of the page.
 //
-// Every setting is an item: { id, key, which, name, about, kind, usual, value }. "which" is where it lives: "file" is server.properties,
+// Every setting is an item: { id, key, which, name, about, kind, usual, value }, and a number has a unit and picks too, see aboutNumber. "which" is where it lives: "file" is server.properties,
 // "rule" a game rule, "game" and "world" are Zomboid's two files. "usual" is how the game comes. "value" is what the server has, and null
 // while that's not known. What you change waits in "edits", by its id, until you save.
 let book = null;  // { of: the server's id, items, edits, wrong, sections, presets, raw } once they're here
@@ -14,8 +14,9 @@ const SERVERS_OWN = [
   'resource-pack', 'require-resource-pack', 'resource-pack-prompt', 'resource-pack-sha1', 'resource-pack-id', 'level-seed',
   'Open', 'AutoCreateUserInWhiteList', 'Password', 'Public', 'PublicName', 'PublicDescription', 'ServerWelcomeMessage', 'DiscordEnable', 'DiscordToken', 'DiscordChatChannel', 'DiscordLogChannel', 'DiscordCommandChannel', 'WebhookAddress',
 ];
-const WHITELIST = ['white-list', 'Open'];  // the switch for these is on the players page, where it works right away
-let drawn = [];  // every row on the page: { id, area, row, show }. a setting can be in more than one place
+const WHITELIST = ['white-list', 'Open'];  // the same as the switch on the players page. Minecraft's goes through the game, so it works right away
+let drawn = [];  // every row on the page: { id, area, row, show, able }. a setting can be in more than one place
+let grouped = [];  // the groups of the section on the page, which close when nothing in them does anything
 const same = (a, b) => a === b || (a !== '' && b !== '' && Number(a) === Number(b));
 const games = () => (last && last.can?.includes('options') ? 'zomboid' : last && last.can?.includes('rules') ? 'minecraft' : '');  // whose settings there are
 const nowOf = (id) => (book.edits.has(id) ? book.edits.get(id) : book.items.get(id).value);
@@ -25,7 +26,7 @@ const nowOf = (id) => (book.edits.has(id) ? book.edits.get(id) : book.items.get(
 // [id, name, what's in it], and the basics are always the first. These are known before the settings are here, so an address works right away.
 function sectionList() {
   const game = games(), known = (game === 'zomboid' ? ZOMBOID_SECTIONS : game ? MINECRAFT : []).map(([id, name, line]) => ({ id, name, line }));
-  return !game ? [] : [{ id: 'basics', name: 'the basics', line: 'the ones most people change.' }, ...known, ...(book && book.sections.others ? [{ id: 'others', name: 'other', line: game === 'zomboid' ? 'from your mods, and what\'s new in the game.' : 'from your mods.' }] : [])];
+  return !game ? [] : [{ id: 'basics', name: 'basics', line: 'what most people change' }, ...known, ...(book && book.sections.others ? [{ id: 'others', name: 'from mods', line: game === 'zomboid' ? 'and what\'s new in the game' : 'settings your mods added' }] : [])];
 }
 const isSection = (name) => name === 'text' ? Boolean(games()) : sectionList().some(({ id }) => id === name);
 
@@ -33,10 +34,12 @@ function newBook(items, sections, basics) {
   const all = new Map(items.map((item) => [item.id, item]));
   for (const groups of Object.values(sections)) for (const group of groups) { group.top = group.top.filter((id) => all.has(id)); group.rest = group.rest.filter((id) => all.has(id)); }
   if (sections.others && !sections.others.some((group) => group.top.length + group.rest.length)) delete sections.others;
-  sections.basics = [{ name: '', top: basics.filter((id) => all.has(id)), rest: [] }];
-  book = { of: current, items: all, edits: new Map(), wrong: new Set(), sections, presets: [], raw: null };
+  sections.basics = basics.map(([name, ...ids]) => ({ name, top: ids.filter((id) => all.has(id)), rest: [] }));
+  drawn = drawn.filter((one) => all.has(one.id));  // what a mod took with it
+  grouped = [];
+  book = { of: current, items: all, edits: new Map(), wrong: new Set(), sections, presets: [], filled: new Map(), raw: null };
   for (const [section, groups] of Object.entries(sections)) if (section !== 'basics') for (const group of groups) for (const id of [...group.top, ...group.rest]) Object.assign(all.get(id), { section, group: group.name });
-  for (const item of all.values()) item.say = [item.name, item.about, item.key, item.key.replace(/[-_.]/g, ''), (item.choices || []).map(([, label]) => label).join(' '), item.group, sectionList().find(({ id }) => id === item.section)?.name].join(' ').toLowerCase();
+  for (const item of all.values()) item.say = [item.name, item.about, item.key, item.key.replace(/[-_.]/g, ''), (item.choices || item.picks || []).map(([, label]) => label).join(' '), item.group, sectionList().find(({ id }) => id === item.section)?.name].join(' ').toLowerCase();
 }
 
 // ---------- changes ----------
@@ -44,7 +47,7 @@ function newBook(items, sections, basics) {
 // A spare one is only on the page once it's different from normal.
 const showable = (item) => !item.gone && !(item.spare && (nowOf(item.id) === null || same(nowOf(item.id), item.usual)));
 // Different from how the game comes, with what you changed. Who gets in, what the server is called and what it's linked to don't count:
-// those are yours to fill in, so they have no normal, and "revert all" should never open the server or lock someone out.
+// those are yours to fill in, so they have no normal, and "reset all" should never open the server or lock someone out.
 function differs(id) {
   const item = book.items.get(id), now = nowOf(id);
   if (!showable(item) || item.usual === undefined || item.kind === 'secret' || SERVERS_OWN.includes(item.key) || (now === null && !book.edits.has(id))) return false;
@@ -68,81 +71,138 @@ const settingsDirty = () => Boolean(book) && (book.edits.size > 0 || book.wrong.
 function said(item, value) {
   if (item.kind === 'switch') return (value === 'true') !== Boolean(item.flip) ? 'on' : 'off';
   if (item.kind === 'menu') return ((item.choices.find(([one]) => one === value) || [])[1] || value).toLowerCase();
-  return value === '' ? 'nothing' : value.length > 30 ? 'what it was' : item.kind === 'number' ? String(Number(toPage(item, value))) : value;
+  if (item.kind === 'number') return (item.picks.find(([one]) => same(one, value)) || [])[1] || amount(item, toPage(item, value));
+  return value === '' ? 'empty' : value.length > 30 ? 'the text it came with' : value;
+}
+
+// ---------- what a number is about ----------
+
+// "hours, 0=never, 24=1 day": its unit, and values that are picked from a menu. More about it is at the top of zomboid.js.
+function aboutNumber(text) {
+  const [unit, ...rest] = (text || '').split(', '), about = { unit, slide: false, per: 0, picks: [] };
+  if (unit === 'loot') Object.assign(about, { unit: '×', slide: true, words: lootWord });
+  for (const part of rest) {
+    const [, value, label] = /^([^=]*)=?(.*)$/.exec(part);
+    if (value === 'slide') about.slide = true; else if (value === 'per') about.per = Number(label); else about.picks.push([value, label || amount(about, value)]);
+  }
+  return about;
+}
+// "20 players", "1 hour", "50%", "2×"
+const unitOf = ({ unit }, n) => (n === '1' && /[^m]s$/.test(unit) && !unit.includes('/') ? unit.slice(0, -1) : unit);
+const amount = (item, value) => { const n = String(Number(value)); return !item.unit ? n : n + (/^[%×]$/.test(item.unit) ? '' : ' ') + unitOf(item, n); };
+// How the game itself calls these amounts of loot.
+const lootWord = (n) => (n <= 0 ? 'none' : n < .125 ? 'insanely rare' : n < .3 ? 'extremely rare' : n < .5 ? 'rare' : n < 1.5 ? 'normal' : n < 2.5 ? 'common' : 'abundant');
+
+// Some settings only do something with another one on. "resource-pack" is that one, "!PVP" has to be off, "Speed=4" has to be that, and "Speed!=4" anything else.
+function needsOf(text, which) {
+  if (!text) return null;
+  const [, off, key, not, value] = /^(!?)([^!=]+)(?:(!?)=(.*))?$/.exec(text);
+  return { id: which + ':' + key, off: Boolean(off), not: Boolean(not), value };
+}
+const isOn = (item, value) => (item.kind === 'switch' ? (value === 'true') !== Boolean(item.flip) : item.kind === 'number' ? Number(value) !== 0 : value !== '' || Boolean(item.set));
+function lacks({ needs }) {  // what has to change first, in words
+  const other = needs && book.items.get(needs.id), now = other && !other.gone ? nowOf(needs.id) : null;
+  if (now === null) return '';
+  if (needs.value !== undefined) return same(now, needs.value) === needs.not ? 'only when "' + other.name + '" is ' + (needs.not ? 'not ' : '') + said(other, needs.value) + '.' : '';
+  if (isOn(other, now) !== needs.off) return '';
+  return other.kind === 'switch' || other.kind === 'number' ? 'turn ' + (needs.off ? 'off' : 'on') + ' "' + other.name + '" first.' : 'fill in "' + other.name + '" first.';
 }
 
 // ---------- a row ----------
 
 // A number in ticks or milliseconds is in seconds on the page. What's below 0 has a meaning of its own, so that stays.
-const toPage = (item, value) => (item.per && Number(value) > 0 ? String(Number(value) / item.per) : value);
-const toGame = (item, value) => (item.per && Number(value) > 0 ? String(Math.round(Number(value) * item.per)) : value);
-const boundsOf = (item) => (item.high >= 1e9 ? item.low + ' or more' : 'from ' + item.low + ' to ' + toPage(item, item.high));
+const toPage = (item, value) => (item.per && Number(value) > 0 ? String(+(Number(value) / item.per).toFixed(6)) : value);
+const toGame = (item, value) => (item.per && Number(value) > 0 ? String(item.whole ? Math.round(Number(value) * item.per) : +(Number(value) * item.per).toFixed(6)) : value);
+const boundsOf = (item) => (item.high >= 1e9 ? toPage(item, item.low) + ' or more' : 'from ' + toPage(item, item.low) + ' to ' + toPage(item, item.high));
 const numberRule = (item) => 'use a ' + (item.whole && !item.per ? 'whole ' : '') + 'number ' + (item.high >= 1e9 ? 'of ' : '') + boundsOf(item) + '.';
 const fitsNumber = (item, value) => (item.whole ? /^-?\d{1,10}$/ : /^-?\d{1,10}(\.\d{1,6})?$/).test(value) && Number(value) >= item.low && Number(value) <= item.high;
-function whitelistRow(id, area) {
-  const row = make('button', 'folder goes'), text = make('span', '', 'whitelist');
-  row.type = 'button';
-  text.append(make('small', '', said(book.items.get(id), nowOf(id)) + '.' + ' change it on the players page.'));
-  row.append(text);
-  row.onclick = () => openPage('players');
-  drawn.push({ id, area, row, show() {} });
-  return row;
-}
-
 // "area" is where it's drawn, so that place can be drawn again without the others. In a search and in the box with changes it also says where it
 // lives, and in that box there's a button to put it back.
 function settingRow(id, area) {
-  const item = book.items.get(id), { key, kind, name } = item, row = make('label', 'setting'), text = make('span'), problem = make('small', 'bad'), notes = [], one = { id, area, row };
+  const item = book.items.get(id), { key, kind, name } = item, row = make('label', 'setting'), text = make('span'), problem = make('small', 'bad'), one = { id, area, row };
+  const picks = kind === 'number' && !item.slide && item.picks.length ? [...item.picks] : null, custom = 'custom';
   const control = make(kind === 'menu' ? 'select' : kind === 'text' || kind === 'line' ? 'textarea' : 'input');
-  if (item.about) notes.push(item.about);
-  if (WHITELIST.includes(key)) return whitelistRow(id, area);
-  // How it normally is, once it's something else. What it can be is said when it can't be what was typed.
-  if ((kind === 'number' || kind === 'menu') && area !== 'changed' && item.usual !== undefined && item.usual !== '' && item.value !== null && !same(item.value, item.usual) && said(item, item.usual) !== 'normal') notes.push('normally ' + said(item, item.usual) + '.');
   problem.setAttribute('role', 'alert');
   text.append(make('span', '', name));
-  if (notes.length) text.append(make('small', '', notes.join(' ')));
+  const about = make('small', '', item.about);
+  if (item.about) text.append(about);
+  if (WHITELIST.includes(key)) text.append(wordsRow('edit the list', () => openPage('players')));
   if (area !== 'page') text.append(make('small', 'where', 'in ' + sectionList().find((section) => section.id === item.section).name));
-  text.append(problem);
+  // How it normally is, once it's something else, with a way back. And what else has to be on for it to do anything.
+  one.usual = make('small', 'usual');
+  one.lack = make('small', 'lack');
+  if (area !== 'changed' && item.usual !== undefined) one.usual.append('default: ' + said(item, item.usual) + ' ', wordsButton('reset', 'Reset ' + name, () => setItem(id, item.usual)));
+  text.append(one.usual, one.lack, problem);
   if (kind === 'menu') {
     control.append(...item.choices.map(([value, label]) => new Option(label.toLowerCase(), value)));
     if (item.choices.some(([, label]) => label.length > 16)) row.classList.add('picks');  // on a phone it goes under its name, instead of squeezing it
   }
   else if (kind === 'number') {
     control.type = item.slide ? 'range' : 'number';
-    if (!item.slide && item.high >= 1e6) row.classList.add('long');  // room for all of its digits
     control.min = toPage(item, item.low);
     control.max = toPage(item, item.high);
-    control.step = item.whole && !item.per ? 1 : 'any';
+    control.step = item.words ? .05 : item.slide ? 1 : item.whole && !item.per ? 1 : 'any';
     control.inputMode = item.low < 0 ? 'text' : item.whole && !item.per ? 'numeric' : 'decimal';
     if (!item.slide) control.onwheel = () => control.blur();  // scrolling the page with the mouse on a number shouldn't change it
   } else if (kind === 'switch') { control.type = 'checkbox'; control.className = 'switch-box'; control.setAttribute('role', 'switch'); }
   else if (kind === 'secret') { control.type = 'password'; control.autocomplete = 'off'; row.classList.add('wide'); }
-  else { control.rows = 1; control.maxLength = 2000; row.classList.add('wide'); }
+  else { control.rows = 1; control.maxLength = 2000; control.placeholder = 'none'; row.classList.add('wide'); }
   control.spellcheck = false;
+  // A number is typed in a field with its unit in it. One with values to pick from has a menu, and the field comes with "custom".
+  const field = kind === 'number' && !item.slide && make('span', 'amount'), pick = picks && make('select');
+  const unit = make('i'), sized = () => { control.style.width = Math.max(2, control.value.length) + .5 + 'ch'; unit.textContent = unitOf(item, control.value); };
+  if (field) { field.append(control); if (item.unit) field.append(unit); if (/^[%×]$/.test(item.unit)) field.classList.add('close'); }
+  if (picks) {
+    if (item.usual !== undefined && !picks.some(([value]) => same(value, item.usual))) { picks.push([item.usual, said(item, item.usual)]); picks.sort(([a], [b]) => Number(a) - Number(b)); }
+    pick.append(...picks.map(([value, label]) => new Option(label, value)), new Option(custom + '…', custom));
+    pick.setAttribute('aria-label', name);
+    control.setAttribute('aria-label', name + (item.unit ? ', in ' + item.unit : ''));
+    if (picks.some(([, label]) => label.length > 16)) row.classList.add('picks');
+    pick.onchange = () => {
+      field.hidden = pick.value !== custom;
+      if (field.hidden) { problem.textContent = ''; setItem(id, pick.value, one); control.value = toPage(item, pick.value); sized(); } else { control.focus(); control.select(); }
+    };
+  }
   const number = item.slide && make('output', 'number');
   const slid = (value) => {  // the number next to the slider, and how far the track is filled
-    number.textContent = value;
-    control.style.setProperty('--at', (value - item.low) / (item.high - item.low));
+    const at = (what) => (what - item.low) / (item.high - item.low), shown = toPage(item, value);
+    number.replaceChildren(...(item.words ? [item.words(Number(value)), make('small', '', amount(item, value))] : [amount(item, shown)]));
+    control.setAttribute('aria-valuetext', number.textContent);
+    control.style.setProperty('--at', at(value));
   };
   one.show = (value) => {
     problem.textContent = '';
     control.removeAttribute('aria-invalid');
     const unknown = value === null;  // a game rule while the server is off
-    control.disabled = unknown;
     if (kind === 'switch') control.checked = !unknown && (value === 'true') !== Boolean(item.flip);
-    else if (kind === 'secret') { control.value = value || ''; control.placeholder = item.set ? 'there is one. type another to replace it' : 'none yet'; }
+    else if (kind === 'secret') { control.value = value || ''; control.placeholder = item.set ? 'there is one. type another to replace it' : 'none'; }
     else {
       if (kind === 'menu' && !unknown && ![...control.options].some((option) => option.value === value)) control.append(new Option(value, value));  // whatever it says now stays a choice
-      const shown = kind === 'number' ? toPage(item, value) : value;
+      const shown = kind === 'number' && !unknown ? String(Number(toPage(item, value))) : value;
       if (control.value !== shown) control.value = unknown ? '' : shown;
       if (item.slide) slid(value);
+      if (field) sized();
+      if (pick) {
+        const found = !unknown && picks.find(([other]) => same(other, value));
+        pick.value = found ? found[0] : unknown ? picks[0][0] : custom;
+        field.hidden = unknown || Boolean(found);
+      }
     }
+    one.able();
+  };
+  one.able = () => {
+    const unknown = nowOf(id) === null, lack = unknown ? '' : lacks(item);
+    control.disabled = unknown || Boolean(lack);
+    if (pick) pick.disabled = control.disabled;
+    if (one.lack.textContent !== lack) one.lack.textContent = lack;
+    about.hidden = Boolean(lack);
   };
   control.oninput = () => {
     const line = key === 'ServerWelcomeMessage' ? ' <LINE> ' : ' ';
     const value = kind === 'switch' ? String(control.checked !== Boolean(item.flip)) : kind === 'line' || (kind === 'text' && item.which !== 'file') ? control.value.replace(/\s*\n\s*/g, line) : kind === 'text' ? control.value : toGame(item, control.value.trim());
     const fine = kind !== 'number' || fitsNumber(item, value);
     if (item.slide) slid(value);
+    if (field) sized();
     problem.textContent = fine ? '' : numberRule(item);
     control.setAttribute('aria-invalid', String(!fine));
     if (fine) return setItem(id, kind === 'number' && item.whole ? String(Number(value)) : value, one);
@@ -169,24 +229,27 @@ function settingRow(id, area) {
       if (was && control.value !== was.value) { control.value = was.value; control.oninput(); }
     });
     for (const event of ['pointerup', 'lostpointercapture', 'blur', 'change']) control.addEventListener(event, () => { if (event !== 'lostpointercapture') touched = null; hold(false); });
-    const both = make('span', 'slide');
+    const both = make('span', 'slide'), rail = make('span', 'rail');
     number.setAttribute('aria-hidden', 'true');  // a slider says its own number
     control.setAttribute('aria-label', name);
-    both.append(control, number);
+    if (item.usual !== undefined) { const tick = make('i'); tick.style.setProperty('--at', (item.usual - item.low) / (item.high - item.low)); rail.append(tick); }  // where it normally is
+    if (item.words) both.classList.add('worded');
+    rail.append(control);
+    both.append(rail, number);
     row.classList.add('slides');
     row.append(text, both);
-  } else if (kind === 'menu') {
+  } else if (kind === 'menu' || picks) {
     const both = make('span', 'pop');  // draws the arrows
-    both.append(control);
-    row.append(text, both);
+    both.append(pick || control);
+    row.append(text, ...(field ? [field] : []), both);
   } else if (kind === 'secret') {
     control.setAttribute('aria-label', name);
     row.append(text, withEye(control));
-  } else row.append(text, control);
+  } else row.append(text, field || control);
   if (area === 'changed') {
     one.put = make('button', 'plain words put');
     one.put.type = 'button';
-    one.put.textContent = item.usual === '' ? 'empty it' : 'revert to ' + said(item, item.usual);
+    one.put.textContent = item.usual === '' ? 'empty it' : 'reset to ' + said(item, item.usual);
     one.put.onclick = (event) => { event.preventDefault(); setItem(id, item.usual); };
     row.append(one.put);
   }
@@ -195,8 +258,18 @@ function settingRow(id, area) {
   mark(one);
   return row;
 }
+function wordsButton(text, label, work) {
+  const button = make('button', 'plain words', text);
+  button.type = 'button';
+  button.setAttribute('aria-label', label);
+  button.onclick = (event) => { event.preventDefault(); work(); };
+  return button;
+}
+function wordsRow(text, work) { const line = make('small'); line.append(wordsButton(text, text, work)); return line; }
 function mark(one) {
   one.row.classList.toggle('changed', book.edits.has(one.id) || book.wrong.has(one.id));
+  one.usual.hidden = !differs(one.id) || !one.usual.childNodes.length;
+  one.able();
   if (one.put) one.put.hidden = !differs(one.id);
 }
 
@@ -213,32 +286,52 @@ const rulesOff = (ids) => ids.some((id) => book.items.get(id).which === 'rule' &
 function drawSection(id) {
   const section = sectionList().find((one) => one.id === id), box = $('setBody');
   setText('setTitle', section.name);
-  setText('setLine', section.line);
   clearArea('page');
+  grouped = [];
   $('presetBox').hidden = id !== 'basics' || !book || !book.presets.length;
+  $('setOff').hidden = true;
   if (!book) return box.replaceChildren();
-  let off = false;
   const parts = (book.sections[id] || []).map((group) => {
     const seen = (ids) => ids.filter((one) => showable(book.items.get(one)));
     let top = seen(group.top), rest = seen(group.rest);
     if (rest.length < 3 || !top.length) { top = [...top, ...rest]; rest = []; }  // too few to fold away
     if (!top.length) return null;
-    off = off || rulesOff([...top, ...rest]);
-    const part = make('section'), card = settingCard(top, 'page');
+    if (rulesOff([...top, ...rest])) $('setOff').hidden = false;
+    const part = make('section'), one = { ids: [...top, ...rest], shut: null };
     if (group.name) part.append(make('h3', '', group.name));
-    if (rest.length) {
-      const more = make('button', 'plain fold', 'show ' + rest.length + ' more');
-      more.type = 'button';
-      more.setAttribute('aria-expanded', 'false');
-      more.onclick = () => { const rows = rest.map((one) => settingRow(one, 'page')); more.replaceWith(...rows); feel(); (rows[0].querySelector('input,select,textarea') || more).focus({ preventScroll: true }); };
-      card.append(more);
-    }
-    part.append(card);
+    one.fill = () => {
+      const why = one.ids.length > 2 && lacks(book.items.get(one.ids[0])), shut = why && one.ids.every((other) => lacks(book.items.get(other)) === why) ? why : '';
+      if (shut === one.shut) return;
+      one.shut = shut;
+      drawn = drawn.filter((other) => !(other.area === 'page' && one.ids.includes(other.id)));
+      if (one.card) one.card.remove();
+      one.card = shut ? make('div', 'glass box shut') : settingCard(top, 'page');
+      if (shut) one.card.append(make('p', '', shut)); else if (rest.length) one.card.append(...foldOf(rest));
+      part.append(one.card);
+      feel();
+    };
+    one.fill();
+    grouped.push(one);
     return part;
   });
-  $('setOff').hidden = !off;
   box.replaceChildren(...parts.filter(Boolean));
+  drawPreset();
   feel();
+}
+// What few people need is behind a line that says what's in there. It opens by itself when something in it was changed.
+function foldOf(ids) {
+  const more = make('button', 'plain fold names'), text = make('span'), box = make('div'), names = ids.map((id) => book.items.get(id).name);
+  more.type = 'button';
+  const open = (on) => {
+    if (on && !box.childNodes.length) box.append(...ids.map((id) => settingRow(id, 'page')));
+    box.hidden = !on;
+    more.setAttribute('aria-expanded', String(on));
+    text.replaceChildren(on ? 'show less' : ids.length + ' more', ...(on ? [] : [make('small', '', names.join(', '))]));
+  };
+  more.append(text);
+  more.onclick = () => { open(box.hidden); feel(); };
+  open(ids.some(differs));
+  return [more, box];
 }
 
 function hits() {
@@ -297,7 +390,9 @@ function drawState() {
     note.classList.toggle('wait', n > 0);
   }
   if ($('setFind').placeholder === '' || book) $('setFind').placeholder = book && !early ? 'search all ' + [...book.items.values()].filter(showable).length + ' settings' : 'search all settings';
+  for (const one of grouped) one.fill();
   for (const one of drawn) mark(one);
+  drawPreset();
   drawGlance();
   drawBar(edits.filter((one) => one !== 'the text').length);
 }
@@ -308,24 +403,34 @@ function drawGlance() {
   $('glance').disabled = !n && !open;
   box.classList.toggle('calm', !n);
   setText('glanceCount', String(n));
-  setText('glanceTitle', n ? (n === 1 ? 'setting' : 'settings') + ' changed from normal' : 'nothing changed yet');
-  setText('glanceText', n ? (open ? 'each one also has its own place in the settings.' : 'a quick look at what you\'ve changed so far.') : 'the game plays how its makers meant it.');
+  setText('glanceTitle', n ? (n === 1 ? 'setting' : 'settings') + ' changed' : 'everything is on default');
+  setText('glanceText', n ? (open ? 'you also find each of them in its own section.' : 'see what\'s different from the default, or reset it.') : 'what you change shows up here.');
   if (open) { growGlance(); drawRevert(); }
 }
 
-let settling = false;  // just saved: the bar stays where it is until its tick has been seen
+let justSaved = null;  // just saved: { restart }. the bar says so, until you've read it
 function drawBar(n) {
   const changed = settingsDirty();
-  $('saveBar').hidden = !changed && !settling;
+  if (changed) justSaved = null;
+  $('saveBar').hidden = !changed && !justSaved;
+  $('saveBar').classList.toggle('kept', Boolean(justSaved));
+  $('editDiscard').hidden = $('editSave').hidden = Boolean(justSaved);
+  $('editRestart').hidden = $('editLater').hidden = !(justSaved && justSaved.restart);
   $('editSave').disabled = !changed || book.wrong.size > 0;
+  if (justSaved) {
+    setText('editNote', 'saved');
+    setText('editWhen', justSaved.restart ? 'restart the server to use ' + (justSaved.n > 1 ? 'the new settings.' : 'the new setting.') : justSaved.off ? 'it\'s used when the server starts.' : 'it\'s in use right away.');
+    return;
+  }
   if (!changed) return;
   // When it's used: a game rule right away, server.properties and Zomboid's world after a restart, and of Zomboid's other file it depends.
   const later = [...book.edits.keys()].map((id) => book.items.get(id).later), off = last.status === 'offline' || last.status === 'crashed';
   if (!later.length && !book.wrong.size) later.push(true);  // something else in the text
-  const when = off || !later.length ? '' : later.every(Boolean) ? 'after a restart.' : later.some(Boolean) ? 'some right away, the rest after a restart.' : 'right away, also while people are playing.';
+  const when = off || !later.length ? '' : later.every(Boolean) ? 'needs a restart.' : later.some(Boolean) ? 'some of them need a restart.' : 'works right away.';
   setText('editNote', (n > 1 ? n + ' changes' : n ? '1 change' : 'changes') + ' not saved yet');
-  setText('editWhen', when && 'the game uses ' + (n > 1 ? 'them ' : 'it ') + when);
+  setText('editWhen', when);
 }
+function closeKept() { if (!justSaved) return; clearTimeout(justSaved.timer); justSaved = null; if (book && last) drawState(); else $('saveBar').hidden = true; }
 
 // ---------- what you changed ----------
 
@@ -380,6 +485,7 @@ function closeSettings() {
   book = null;
   openGlance(false);
   drawn = [];
+  grouped = [];
   seek('');
   $('setBody').replaceChildren();
   $('editText').value = '';
@@ -415,10 +521,10 @@ function wholeFile() {
   return fileItems().reduce((text, item) => (book.edits.has(item.id) && inFile(text, item) !== book.edits.get(item.id) ? putSetting(text, item.key, forFile(item, book.edits.get(item.id))) : !book.edits.has(item.id) && inFile(text, item) !== item.value ? putSetting(text, item.key, forFile(item, item.value)) : text), book.file.typed);
 }
 
-function minecraftItem([id, name, about, kind, usual]) {
-  const rule = id.startsWith('rule:'), key = rule ? id.slice(5) : id, item = { id: rule ? id : 'file:' + key, key, which: rule ? 'rule' : 'file', name, about, usual, value: null, later: !rule, spare: MINECRAFT_SPARE.includes(key) };
+function minecraftItem([id, name, about, kind, usual, needs]) {
+  const rule = id.startsWith('rule:'), key = rule ? id.slice(5) : id, item = { id: rule ? id : 'file:' + key, key, which: rule ? 'rule' : 'file', name, about, usual, value: null, later: !rule && key !== 'white-list', spare: MINECRAFT_SPARE.includes(key), needs: needsOf(needs, 'file') };
   if (typeof kind === 'string') item.kind = kind;
-  else if (typeof kind[0] === 'number') Object.assign(item, { kind: 'number', low: kind[0], high: kind[1], slide: kind[2] === 'slide', per: Number(kind[2]) || 0, whole: true });
+  else if (typeof kind[0] === 'number') Object.assign(item, { kind: 'number', low: kind[0], high: kind[1], whole: true }, aboutNumber(kind[2]));
   else Object.assign(item, { kind: 'menu', choices: kind.map((one) => [].concat(one, one).slice(0, 2)) });
   return item;
 }
@@ -431,7 +537,7 @@ function showMinecraft(data) {
   if (fresh) {
     const sections = Object.fromEntries(MINECRAFT.map(([id, , , ...groups]) => [id, groups.map(([name, ...list]) => { const fold = list.indexOf('--'), ids = (part) => part.map((one) => itemId(one[0])); return { name, top: ids(fold < 0 ? list : list.slice(0, fold)), rest: ids(fold < 0 ? [] : list.slice(fold + 1)) }; })]));
     if (others.length) sections.others = [{ name: '', top: others.slice(0, 8).map(itemId), rest: others.slice(8).map(itemId) }];
-    newBook([...all, ...others.map((key) => minecraftItem([key, key.replace(/[-_.]/g, ' '), '', /^(true|false)$/i.test(getSetting(data.text, key, '')) ? 'switch' : 'line', undefined]))], sections, MINECRAFT_BASICS.map(itemId));
+    newBook([...all, ...others.map((key) => minecraftItem([key, key.replace(/[-_.]/g, ' '), '', /^(true|false)$/i.test(getSetting(data.text, key, '')) ? 'switch' : 'line', undefined]))], sections, MINECRAFT_BASICS.map(([name, ...ids]) => [name, ...ids.map(itemId)]));
     book.made = made;
   }
   book.file = { path: data.path, mark: data.mark, shown: data.text, typed: data.text };
@@ -506,24 +612,34 @@ async function saveSettings() {
   const page = book, button = $('editSave'), held = document.activeElement === button;
   if (!page || button.disabled) return;
   const later = [...page.edits.keys()].map((id) => page.items.get(id).later), off = last.status === 'offline' || last.status === 'crashed';
-  let done = false;
+  let done = null;
   editProblem('');
   await spin(button, async () => {
     try {
+      await saveWhitelist(page);
       await (page.file ? saveMinecraft(page) : saveZomboid(page));
-      done = settling = true;
-      toast(off ? 'saved, for the next start' : later.length && !later.some(Boolean) ? 'saved, and in use right away' : 'saved. restart the server when it suits you');
+      done = { n: later.length, off, restart: !off && (!later.length || later.some(Boolean)) };
       refresh();
     } catch (error) { if (error.status === 401) return showLogin(); editProblem(error.message); }
     if (page === book) showSettings(false);
   }, 'saving…');
-  if (!done) return;
-  ticked(button);
-  setTimeout(() => {
-    settling = false;
-    if (book) drawState();
-    if (held && document.activeElement === document.body) $(partShown && isSection(partShown) ? 'setTitle' : 'glance').focus({ preventScroll: true });  // the button that was pressed is gone
-  }, 1300);
+  if (!done || page !== book || settingsDirty()) return;
+  justSaved = done;
+  if (!done.restart) done.timer = setTimeout(() => { if (justSaved === done) closeKept(); }, 4000);
+  drawState();
+  ticked($('editTick'));
+  buzz([10, 50, 10]);
+  if (held) (done.restart ? $('editRestart') : $(partShown && isSection(partShown) ? 'setTitle' : 'glance')).focus({ preventScroll: true });  // the button that was pressed is gone
+}
+// The whitelist goes through the game, so it works without a restart. The game writes it in its file by itself.
+async function saveWhitelist(page) {
+  const id = 'file:white-list', item = page.items.get(id), value = page.edits.get(id);
+  if (!page.file || value === undefined || page.file.typed !== page.file.shown) return;  // typed in the text, it goes with the text
+  await api('/api/' + page.of + '/player', { do: value === 'true' ? 'whitelist-on' : 'whitelist-off' });
+  item.value = value;
+  page.edits.delete(id);
+  const { path, mark: now, text } = await files({ op: 'read', path: page.file.path });
+  if (page.file.typed === page.file.shown) page.file = { path, mark: now, shown: text, typed: text };
 }
 function editProblem(text) { $('editProblem').textContent = text || ''; $('editProblem').hidden = !text; }
 
@@ -579,12 +695,14 @@ function startSettings() {
   $('setFind').onkeydown = (event) => { if (event.key === 'Escape' && $('setFind').value) { event.stopPropagation(); seek(''); } };
   $('glance').onclick = () => openGlance($('glanceRest').hidden);
   $('revertAll').onclick = revertAll;
-  folded.push(() => openGlance(false));
+  folded.push(() => { openGlance(false); closeKept(); });
   $('editSave').onclick = saveSettings;
+  $('editRestart').onclick = () => { closeKept(); $('restart').click(); };
+  $('editLater').onclick = closeKept;
   $('editDiscard').onclick = () => ask('discard your changes? the settings go back to what was last saved.', 'discard changes', discardSettings, true);
   $('editRaw').onclick = () => openPart('text');
   $('editText').oninput = typedText;
   for (const button of $('textFiles').children) button.onclick = () => { if (book.wrong.has('the text')) $('editText').focus(); else openText(button.dataset.file); };  // the problem is right below it
   document.addEventListener('keydown', (event) => { if (event.key === 's' && (event.ctrlKey || event.metaKey) && view === 'config' && settingsDirty()) { event.preventDefault(); saveSettings(); } });
-  $('presetPick').onchange = () => { const name = $('presetPick').value; $('presetPick').value = ''; if (name) usePreset(name); };
+  $('presetPick').onchange = () => { if ($('presetPick').value) usePreset($('presetPick').value); else drawPreset(); };
 }

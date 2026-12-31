@@ -61,7 +61,7 @@ bash ~/classypanel/site/get.sh
 - **Windows app:** [download it](https://classy117.github.io/classypanel/), run the installer, and paste your panel's address in it. It has your
   panels in a window of their own, and tells you when something is wrong. Windows warns about it, because the app isn't signed: press
   "More info", then "Run anyway".
-- **Phone:** put the Tailscale app on it, with the same account. In the panel's settings, open "your devices and sign-in", press "show a code" and scan it with the
+- **Phone:** put the Tailscale app on it, with the same account. In the panel's settings, open "devices", press "show a code" and scan it with the
   phone's camera. On an iPhone, "share", then "add to home screen" makes it an app.
   It can open [your other pcs and friends' panels](DETAILS.md#more-pcs-in-one-phone-app) too.
 - **Anything else:** any browser works, on a Mac and on Linux too.
@@ -70,7 +70,7 @@ bash ~/classypanel/site/get.sh
 
 - **To play:** add their names to the whitelist on the players page (a new server lets nobody in until you do), and give them your address. Most home routers block everyone outside, and "invite friends" on that page helps you past yours.
   [How to do that](BETA.md#5-let-your-friends-play).
-- **To help you run it:** in settings, open "who has access", and invite them as a moderator or a viewer. The first time, it asks if it may open an
+- **To help you run it:** in settings, open "panel access", and invite them as a moderator or a viewer. The first time, it asks if it may open an
   address on the internet for them. Say yes, and you get a link to send. Neither gets into your computer: a viewer only looks, and a moderator can chat, look after players, and start or restart the server. They open the link, and have an account of their own. That part is new, so
   [tell me](https://github.com/classy117/classypanel/issues/new/choose) if it gives trouble.
 

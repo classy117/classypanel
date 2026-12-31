@@ -507,7 +507,7 @@
         mark++;
         const now = lines(properties);
         if (server.status === 'offline') started = now;
-        server.unapplied = Object.keys({ ...started, ...now }).filter((key) => started[key] !== now[key]);
+        server.unapplied = Object.keys({ ...started, ...now }).filter((key) => key !== 'white-list' && started[key] !== now[key]);
         server.max = Number(started['max-players']) || server.max;
       }
       return { path: body.path, mark: 'demo-' + mark, text: properties, versions: [], locked: true };

@@ -5,7 +5,7 @@
 Every part in detail: what runs, where its files are, and how to do things by hand. You don't need any of this to use
 classypanel. To put it on your computer, start with the [guide](BETA.md).
 
-[installing, opening and removing](#installing-opening-and-removing) &nbsp;·&nbsp; [this computer's settings](#this-computers-settings) &nbsp;·&nbsp; [versions](#versions) &nbsp;·&nbsp; [updates of the panel](#updates-of-the-panel) &nbsp;·&nbsp; [security](#security) &nbsp;·&nbsp; [reaching it from anywhere](#reaching-it-from-anywhere) &nbsp;·&nbsp; [two-step sign-in](#two-step-sign-in) &nbsp;·&nbsp; [who has access](#who-has-access) &nbsp;·&nbsp; [suggestions in the console](#suggestions-in-the-console) &nbsp;·&nbsp; [vibration](#vibration) &nbsp;·&nbsp; [players](#players) &nbsp;·&nbsp; [backups](#backups) &nbsp;·&nbsp; [restores](#restores) &nbsp;·&nbsp; [files, mods, plugins and datapacks](#files-mods-plugins-and-datapacks) &nbsp;·&nbsp; [mod updates](#mod-updates) &nbsp;·&nbsp; [history](#history) &nbsp;·&nbsp; [what players see](#what-players-see) &nbsp;·&nbsp; [minecraft versions and modes](#minecraft-versions-and-modes) &nbsp;·&nbsp; [copies on another computer](#copies-on-another-computer) &nbsp;·&nbsp; [adding a server, such as Zomboid](#adding-a-server-such-as-zomboid) &nbsp;·&nbsp; [zomboid](#zomboid) &nbsp;·&nbsp; [the windows app](#the-windows-app) &nbsp;·&nbsp; [for other apps](#for-other-apps)
+[installing, opening and removing](#installing-opening-and-removing) &nbsp;·&nbsp; [this computer's settings](#this-computers-settings) &nbsp;·&nbsp; [versions](#versions) &nbsp;·&nbsp; [updates of the panel](#updates-of-the-panel) &nbsp;·&nbsp; [security](#security) &nbsp;·&nbsp; [reaching it from anywhere](#reaching-it-from-anywhere) &nbsp;·&nbsp; [two-step sign-in](#two-step-sign-in) &nbsp;·&nbsp; [panel access](#panel-access) &nbsp;·&nbsp; [suggestions in the console](#suggestions-in-the-console) &nbsp;·&nbsp; [vibration](#vibration) &nbsp;·&nbsp; [players](#players) &nbsp;·&nbsp; [backups](#backups) &nbsp;·&nbsp; [restores](#restores) &nbsp;·&nbsp; [files, mods, plugins and datapacks](#files-mods-plugins-and-datapacks) &nbsp;·&nbsp; [mod updates](#mod-updates) &nbsp;·&nbsp; [history](#history) &nbsp;·&nbsp; [what players see](#what-players-see) &nbsp;·&nbsp; [minecraft versions and modes](#minecraft-versions-and-modes) &nbsp;·&nbsp; [copies on another computer](#copies-on-another-computer) &nbsp;·&nbsp; [adding a server, such as Zomboid](#adding-a-server-such-as-zomboid) &nbsp;·&nbsp; [zomboid](#zomboid) &nbsp;·&nbsp; [the windows app](#the-windows-app) &nbsp;·&nbsp; [for other apps](#for-other-apps)
 
 ## installing, opening and removing
 
@@ -44,16 +44,16 @@ classypanel. To put it on your computer, start with the [guide](BETA.md).
     or `restore-minecraft2`, or `empty`. The same goes for another Zomboid server.
   - The page says how much memory fits while your other servers are on. With more than that, they take turns: it's built and stays off until you start it, and it
     doesn't start at boot.
-  - Helpers don't see it until you [choose that](#who-has-access). Its backups go to the computers that keep copies too, see [there](#copies-on-another-computer).
+  - Helpers don't see it until you [choose that](#panel-access). Its backups go to the computers that keep copies too, see [there](#copies-on-another-computer).
 - Install or update the panel for a server you already have: `sudo bash install.sh`
 - Remove: `sudo bash uninstall.sh`
 - Open: on a new panel, `install.sh` offers to set up Tailscale and ends with the address. Without it, run `ssh -L 8090:127.0.0.1:8090 you@your-server` on your own computer, then go to http://localhost:8090
-- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "your devices and sign-in" on
+- Or from anywhere, on your own devices, through Tailscale: `sudo bash deploy/tailscale.sh`. Then "devices" on
   the settings page shows a code to scan, and the phone opens the panel signed in. See reaching it from anywhere below.
 - Or, through a Cloudflare login, at an address you list in `hosts` (installable as an app). See security below.
 - First sign-in: a new install prints a one-time setup code. The panel's first page asks for it, then for the owner's
   password, so nobody who finds the page first can claim it. Once a password is set, the code no longer works.
-- Change the password (this signs every device out): under "your devices and sign-in" on the settings page. If you forgot it:
+- Change the password (this signs every device out): under "sign-in" on the settings page. If you forgot it:
   `sudo python3 /opt/classypanel/panel.py set-password`. The one you set last counts.
 - Panel log: `journalctl -u classypanel`
 - Test: `python3 -m unittest discover tests` (uses fake servers, never the real one)
@@ -91,7 +91,7 @@ fixes, the middle one for something new, and the first for a milestone, like a s
 
 ## updates of the panel
 
-The settings page's "panel updates" offers each new release of classypanel from GitHub, and puts it in with one press.
+The settings page's "updates" offers each new release of classypanel from GitHub, and puts it in with one press.
 It checks every 6 hours, or straight away with "check for updates". The games keep running.
 
 - A release is a tag, like `v1.31.0`, signed with the release key. Its message holds the version and the git tree of
@@ -134,8 +134,8 @@ devices signed in to your own Tailscale account can reach it, and nothing is ope
   certificate. If your tailnet hasn't turned on MagicDNS and HTTPS yet, it says where.
 - It writes that name into `tailnet_hosts` in servers.json and restarts the panel, which then answers on it. Minecraft
   keeps running. `sudo bash deploy/tailscale.sh --off` undoes it, and leaves Tailscale itself alone.
-- **Pairing a phone:** put Tailscale on the phone and sign in. Then, on a page that's signed in, open "devices and
-  sign-in" in settings and press "show a code". Point the phone's camera at it, and it opens the panel signed in as the owner, ready
+- **Pairing a phone:** put Tailscale on the phone and sign in. Then, on a page that's signed in, open "devices"
+  in settings and press "show a code". Point the phone's camera at it, and it opens the panel signed in as the owner, ready
   to add to the home screen. A code works once, for ten minutes, and "cancel" takes it back. Only the owner makes them.
 - Two-step sign-in shows its key as a code to scan too, on a computer.
 
@@ -156,7 +156,7 @@ friend invited you to, by its address, an invite or a pairing link. Then you go 
 
 ## passkeys
 
-The owner can sign in with a face, a fingerprint or a PIN instead of the password: "your devices and sign-in" on the settings page,
+The owner can sign in with a face, a fingerprint or a PIN instead of the password: "sign-in" on the settings page,
 then "passkeys". It asks for your password once, and your phone or computer makes a key that never leaves it, or that it shares with your
 other devices by itself, like an iPhone does. The panel only keeps the public half, in `/var/lib/classypanel-sessions/passkeys.json`.
 
@@ -172,14 +172,14 @@ other devices by itself, like an iPhone does. The panel only keeps the public ha
 
 ## two-step sign-in
 
-Anyone can turn it on for their own account under "two-step sign-in" on the settings page: put the key in an
+Anyone can turn it on for their own account under "sign-in" on the settings page: put the key in an
 authenticator app, then type the code it shows. From then on, signing in asks for a code after the password. Codes
 change every 30 seconds and each works once. A lost phone: `sudo python3 /opt/classypanel/panel.py two-step-off` turns
 it off for the owner, and a new invite code clears a helper's. The keys are in `/var/lib/classypanel-sessions/two-step.json`.
 
-## who has access
+## panel access
 
-The owner can let other people in, under "who has access" on the settings page. The code and the files call them helpers. Add a name and a role, and the panel shows a
+The owner can let other people in, under "panel access" on the settings page. The code and the files call them helpers. Add a name and a role, and the panel shows a
 one-time invite: for a day if it's a moderator, a week if it's a viewer. It's a link that works [from anywhere](#friends-from-anywhere). For someone at your home or on your tailscale, it
 can be a code instead: they press "i have an invite code" on the sign-in page, type it, and pick a password. After that they sign in under "i'm not the owner", with their name.
 
@@ -271,7 +271,7 @@ hours again and writes them to `/etc/systemd/system/minecraft-backup.timer.d/cla
 
 ## memory
 
-How much memory a game may use is under "server memory" in the settings. The picture there counts the most each server can use, not what it uses
+How much memory a game may use is under "memory" in the settings. The picture there counts the most each server can use, not what it uses
 now: for Minecraft its `-Xmx` and a tenth, plus 300 MB, and for Zomboid the limit in its service. A block is 1 GB (more on a
 computer with over 32 GB, and then it says so), and a server has as many as you set. What it takes on top of that is under "the pc itself", with
 everything that isn't a game and half a gigabyte that stays free. A server can't get more than there is while

@@ -7985,7 +7985,7 @@ exit 0
 
 
 class PanelUpdateTest(unittest.TestCase):
-    """The settings page's "panel updates": what it shows, and that installing goes to classypanel-self-update.service."""
+    """The settings page's "updates": what it shows, and that installing goes to classypanel-self-update.service."""
     more_env = {}
 
     def settings(self, config):
@@ -8502,10 +8502,13 @@ class OwnerPasskeyTest(DoorTest):
             status, now = self.add(phone)
             self.assertEqual((status, now["here"], now["others"], now["passkeys"][-1]["host"], now["passkeys"][-1]["name"]), (200, self.NAME, [self.PUBLIC], self.NAME, "iphone"), now)
             self.assertNotIn("key", now["passkeys"][-1])
+            self.assertIsNone(now["passkeys"][-1]["used"])
             self.assertEqual(self.enter(phone), (200, {"ok": True}))
             self.assertIn("HttpOnly; SameSite=Strict; Secure", self.headers["Set-Cookie"])
             cookie = self.headers["Set-Cookie"].split(";")[0]
             self.assertEqual(self.ask("/api/state", headers={**self.AT_HOME, "Cookie": cookie})[1]["me"]["role"], "owner")
+            used = self.ask("/api/passkey", {"do": "status"}, self.AT_HOME)[1]["passkeys"][-1]["used"]  # so you can see it worked
+            self.assertLess(abs(used - time.time() * 1000), 60000)
         self.assertTrue(self.ask("/api/setup", headers=self.AT_HOME)[1]["passkey"])
         path = os.path.join(self.dir, "passkeys.json")
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)

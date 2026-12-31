@@ -468,6 +468,8 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 /* from no turn to a whole one. with the quarter turn that it has when it fills, each lap would end with a jump */
 #jobShort svg.turning{transform:none;animation:spin .9s linear infinite;will-change:transform}
 .fold{display:flex;align-items:center;gap:12px;width:100%;color:var(--soft);text-align:left}
+.fold.names>span{flex:1;min-width:0}
+.fold.names small{display:block;overflow:hidden;font:350 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim);text-overflow:ellipsis;white-space:nowrap}
 .job ol{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
 .job li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:2px 12px;padding:8px 0;color:var(--dim)}
 .job li.now{color:var(--ink)}
@@ -908,7 +910,13 @@ footer>:not(#whoami){white-space:nowrap}
 .setting>span:first-child{flex:1;min-width:0}
 .setting>span{min-width:0}
 .setting small.bad{color:#ff8a8d}
-.setting small.bad:empty{display:none}
+.setting small:is(.bad,.lack):empty,.setting small.usual[hidden]{display:none}
+.setting small .words{margin:-6px 0;padding:6px 0;min-height:0;pointer-events:auto}
+.setting small.usual .words{color:var(--brand);text-decoration-color:rgb(255 138 42/.5)}
+.setting small.lack{color:var(--soft)}
+.setting.act{cursor:default}
+.setting.act>.btn{flex:none}
+.box.shut p{padding:18px var(--pad)}
 .setting.changed>span>span:first-child::after{content:"";display:inline-block;width:7px;height:7px;margin:0 0 2px 8px;border-radius:50%;background:var(--brand)}
 .setting:has(:disabled){cursor:default}
 .setting:not(.gets):has(:disabled)>span>span:first-child{color:var(--faint)}
@@ -916,7 +924,17 @@ footer>:not(#whoami){white-space:nowrap}
 .setting.wide{flex-wrap:wrap}
 .setting.wide>span{flex:1 1 100%}
 .setting input[type=number],.setting .secret input,.setting textarea{min-height:44px;padding:9px 16px;font-size:16px}
-.setting input[type=number]{appearance:textfield;-moz-appearance:textfield;flex:none;width:96px;text-align:right}
+.setting input[type=number]{appearance:textfield;-moz-appearance:textfield}
+/* a number and its unit are in one field, so nobody has to look for what it counts */
+.amount{display:flex;flex:none;align-items:center;gap:6px;min-width:96px;max-width:60%;min-height:44px;padding:0 16px;border:1px solid rgb(255 255 255/.14);border-radius:22px;background:rgb(0 0 0/.4);cursor:text}
+.amount.close{gap:1px}
+.amount[hidden],.setting small[hidden]{display:none}
+.amount input[type=number]{flex:1 1 auto;min-width:0;min-height:42px;padding:0;border:0;border-radius:0;background:none;box-shadow:none;outline:0;text-align:right}
+.amount i{flex:none;font-style:normal;font-size:15px;color:var(--dim)}
+.amount:focus-within{outline:2px solid var(--ink);outline-offset:-1px}
+.amount:has([aria-invalid=true]){border-color:#ff8a8d}
+.amount:has(:disabled){border-color:rgb(255 255 255/.08);background:none;color:var(--faint)}
+.amount:has(:disabled) i{color:var(--faint)}
 .setting input::-webkit-inner-spin-button{appearance:none}
 .setting textarea,.setting .secret input{width:100%}
 .setting textarea{field-sizing:content;max-height:240px;resize:none}  /* as tall as what's in it */
@@ -925,7 +943,10 @@ footer>:not(#whoami){white-space:nowrap}
 .setting.slides{flex-wrap:wrap}
 .setting.slides>span:first-child{flex:1 1 220px}
 .setting>.slide{display:flex;flex:1 1 220px;align-items:center;gap:12px}
-.slide .number{flex:none;width:2ch;font-weight:500;font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
+.rail{position:relative;display:flex;flex:1;min-width:0}
+.rail input{position:relative;width:100%}
+.rail i{position:absolute;top:32px;left:calc(20px + var(--at,0)*(100% - 40px));width:2px;height:6px;margin-left:-1px;border-radius:1px;background:var(--faint)}  /* the default */
+.slide .number{flex:none;min-width:4ch;font-weight:500;font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
 /* the two halves of the line melt into each other under the thumb. you only see that while it's clear glass */
 .slide input{--fill:calc(20px + var(--at,0)*(100% - 40px));--line:linear-gradient(to right,var(--ink) calc(var(--fill) - 19px),rgb(255 255 255/.5) calc(var(--fill) - 4px),rgb(255 255 255/.18) calc(var(--fill) + 15px));appearance:none;flex:1;min-width:0;height:44px;margin:0;background:none;cursor:pointer;touch-action:pan-y}
 .slide input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
@@ -937,7 +958,9 @@ footer>:not(#whoami){white-space:nowrap}
 .slide input.held::-moz-range-thumb{background-color:rgb(255 255 255/.16);box-shadow:var(--drop)}
 .slide input:focus-visible{border-radius:var(--in)}
 .switch-box{appearance:none;position:relative;flex:none;width:64px;height:30px;margin:0;border-radius:999px;background:rgb(255 255 255/.16);box-shadow:inset 0 1px 3px rgb(0 0 0/.35);cursor:pointer}
-.switch-box::after{content:"";position:absolute;top:3px;left:3px;width:38px;height:24px;border-radius:12px;background-color:var(--dim);box-shadow:0 1px 4px rgb(0 0 0/.4)}
+.slide.worded .number{width:112px;font-size:15px;line-height:1.3}
+.slide.worded .number small{font-weight:400;font-size:13px}
+.switch-box::after{content:"";position:absolute;top:3px;left:3px;width:28px;height:24px;border-radius:12px;background-color:var(--dim);box-shadow:0 1px 4px rgb(0 0 0/.4)}
 .switch-box:checked{background:var(--ink)}
 /* an invisible switch over a button, because an iPhone only gives a haptic for a finger on one. see app.js */
 :is(.btn,.plain,.logo,.switch button):has(>.tap){position:relative}
@@ -952,7 +975,7 @@ footer>:not(#whoami){white-space:nowrap}
 .switch-box::before{content:"";position:absolute;inset:-8px}
 }
 .tap input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-.switch-box:checked::after{translate:20px;background-color:#111}
+.switch-box:checked::after{translate:30px;background-color:#111}
 html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting:active>.switch-box:enabled::after{background-color:rgb(150 150 146/.45);box-shadow:var(--drop)}
 /* on a phone the words get their own line and the buttons fill the width below, sharing a line when they fit */
 #pending>span{flex-basis:160px}  /* so both buttons fit beside the words on a tablet too */
@@ -969,6 +992,14 @@ html:not(.swiping) .switch-box:enabled:active::after,html:not(.swiping) .setting
 .save-bar .bad{flex:1 1 100%;margin:0;font-size:14px;color:#ff8a8d;overflow-wrap:anywhere;text-transform:none}
 @media(max-width:640px){.save-bar{padding:14px}.save-bar>span{flex-basis:100%}.save-bar>.btn{flex:1 1 0}}
 /* not a setting itself, so it doesn't look like one: it floats a little above the page, in the colour of what you changed */
+.save-bar .btn[hidden]{display:none}
+#editTick{display:none;position:relative;flex:none;width:32px;height:32px;border-radius:50%;background:rgb(80 200 120/.18)}
+.kept #editTick{display:block;order:-1}
+.kept #editTick .ticks{stroke:#7fdc9c}
+.save-bar.kept{border-color:rgb(80 200 120/.5);background:linear-gradient(rgb(80 200 120/.06),rgb(80 200 120/.06)),#181716}
+@media(max-width:640px){.save-bar.kept>span{flex:1 1 calc(100% - 60px)}
+/* with the field for a number of your own next to the menu, both go under the name */
+.setting:has(>.amount:not([hidden])+.pop){flex-wrap:wrap}.setting:has(>.amount:not([hidden])+.pop)>span:first-child{flex:1 1 100%}.setting>.amount:not([hidden])+.pop{flex:1 1 0;max-width:none}.setting>.amount:not([hidden])+.pop select{width:100%}}
 .raw{margin:44px 0 0;text-align:center}
 .raw button{min-height:44px;padding:0 12px;font-size:14px;color:var(--faint)}
 .raw u{color:var(--dim);text-underline-offset:4px}
@@ -1428,24 +1459,40 @@ p.small:empty{display:none}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}}
 @media(prefers-reduced-motion:reduce){.pair{animation:none}}
 @media(max-width:560px){.pair{flex-direction:column;align-items:stretch}.pair .qr{width:min(240px,100%);margin:0 auto}}
-.two-step .key .qr{width:132px}
-@media(pointer:coarse){.two-step .key .qr{display:none}}  /* on the phone the app is on, the link does it */
-/* two-step sign-in: the key for the app, then a code to prove it worked */
-.two-step{padding:0 var(--pad) 18px}
-.two-step p{margin:0 0 12px;font-size:14px;color:var(--soft)}
-.two-step .key{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:16px;border:1px solid rgb(255 138 42/.35);border-radius:var(--in);background:rgb(255 138 42/.06)}
-.two-step code{font:600 15px/1.5 var(--mono);letter-spacing:.04em;color:var(--ink);text-transform:none;overflow-wrap:anywhere}
-.two-step .add{display:flex;gap:10px}
-.passes{display:grid;gap:10px;max-width:420px;margin-bottom:14px}
+/* a window with the steps of signing in, and a big tick when it worked */
+.way[hidden],.way-tick[hidden]{display:none}
+.way .passes{display:grid;gap:8px;margin-bottom:16px}
+.way .passes .secret{margin-bottom:8px}
 .passes input{min-width:0;min-height:44px;padding:0 54px 0 16px}
-:is(#passwordForm,#passkeyForm) .btn{flex:none}
-:is(#passwordChange,#passkeyShow)::after{transform:rotate(45deg)}
-:is(#passwordChange,#passkeyShow)[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
-#twoStepCode{flex:1;min-width:0;min-height:44px;padding:0 16px;letter-spacing:.12em}
-.two-step p.bad:empty{display:none}
-.two-step p.bad{margin:12px 0 0;color:#ff8a8d}
-.two-step a.btn{flex:none;display:inline-flex;align-items:center;color:var(--ink);text-decoration:none;white-space:nowrap}
-@media(max-width:560px){.two-step .key{flex-direction:column;align-items:flex-start}.two-step .add{flex-wrap:wrap}#twoStepCode{flex:1 1 100%}.two-step .add .btn{flex:1}}
+.way label{display:block;margin-bottom:8px;font-size:14px;color:var(--dim)}
+.way .passes label{margin:0}
+.way p.bad{margin:-4px 0 16px;font-size:14px;color:#ff8a8d;text-transform:none}
+.way p.bad:empty{display:none}
+.way>p.small{margin:-4px 0 16px!important}
+.way .steps p{margin-bottom:12px}
+.way .key{display:flex;align-items:center;gap:16px;margin:0 0 16px 36px}
+.way .key .qr{width:132px}
+.way .key>div:last-child{min-width:0}
+.way .key a{display:inline-flex;align-items:center;margin-bottom:12px;color:var(--ink);text-decoration:none}
+.way .key small{display:block;font-size:13px;color:var(--dim)}
+.way .key code{font:600 14px/1.5 var(--mono);letter-spacing:.04em;text-transform:none;overflow-wrap:anywhere}
+@media(pointer:coarse){.way .key .qr{display:none}}  /* on the phone the app is on, the link does it */
+@media(pointer:fine){.way .key a{display:none}}
+#twoStepCode{display:block;width:100%;min-height:48px;margin-bottom:16px;padding:0 16px;font:600 18px/1 var(--mono);letter-spacing:.12em}
+#twoStepCode::placeholder{font:400 16px/1 Inter,system-ui,sans-serif;letter-spacing:0}
+.way .actions .btn{flex:1 1 auto}
+.way-tick{width:72px;margin:4px auto 16px}
+.way-tick svg{display:block;fill:none;stroke:#7fdc9c;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.way-tick :is(circle,path){stroke-dasharray:1;animation:tick .5s var(--out) backwards}
+.way-tick path{stroke-width:3.5;animation:tick .3s .35s var(--out) backwards}
+#way:has(#wayDone:not([hidden])){text-align:center}
+@media(prefers-reduced-motion:reduce){.way-tick :is(circle,path){animation:none}}
+.key-row>svg{flex:none;width:24px;height:24px;fill:none;stroke:var(--dim);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.key-row>div:nth-child(2){flex:1;min-width:0}
+.key-row .here{margin-left:8px;padding:2px 8px;border-radius:999px;background:rgb(255 255 255/.1);font:500 13px/1.5 Inter,system-ui,sans-serif;color:var(--soft)}
+.key-row.fresh{animation:fresh 2.4s .3s var(--out) backwards}
+@keyframes fresh{from{background-color:rgb(80 200 120/.22)}}
+
 
 /* a row that goes to another page points there, like the ones in the list of settings */
 .goes::after{transform:rotate(-45deg)}

@@ -1088,7 +1088,7 @@ const chosenNow = (m) => (wish && wish.id === current ? wish.gb : m.chosen);
 function drawMemory(m) {
   const gb = chosenNow(m), most = mostNow(m), full = gb >= most;
   setText('memorySum', m.chosen + ' gb.');
-  setText('memoryFor', last.name + ' gets');
+  setText('memoryFor', 'memory for ' + last.name);
   setText('memoryGb', gb + ' gb');
   $('memoryWait').hidden = !m.used || !m.limit || Math.abs(m.limit / GB - gb) < 0.06;
   $('memoryLess').disabled = gb <= m.least;
@@ -1695,47 +1695,61 @@ $('joinForm').onsubmit = async (event) => {
   }, 'joining…');
 };
 
+// Signing in. Each thing has a line that says how it is now, and a button that opens its steps in one window. That window ends with a page
+// that says it worked and what's different from now on, so nobody has to guess.
+let twoStep = null;
+function openWay(form, title) {
+  for (const one of $('way').querySelectorAll('.way')) one.hidden = one.id !== form;
+  for (const input of $('way').querySelectorAll('.way input:not([type=text][hidden])')) input.value = '';
+  for (const line of $('way').querySelectorAll('.bad')) line.textContent = '';
+  $('wayTick').hidden = true;
+  $('passkeyWait').hidden = true;
+  setText('wayTitle', title);
+  feel();
+  if (!$('way').open) $('way').showModal();
+}
+function wayDone(title, text) {
+  openWay('wayDone', title);
+  setText('wayText', text);
+  $('wayTick').hidden = false;
+  buzz([10, 50, 10]);
+  $('wayClose').focus();
+}
+$('wayClose').onclick = () => $('way').close();
+for (const button of document.querySelectorAll('.way-no')) button.onclick = () => $('way').close();
+const wayError = (id, error) => { if (error.status === 401) { $('way').close(); return showLogin(); } $(id).textContent = error.status ? error.message : 'can\'t reach the panel.'; };
+
 // Two-step sign-in, for whoever is signed in: a key to put in an authenticator app, then a code from it to prove it worked.
-let twoStep = false;
 async function loadTwoStep() {
-  try { drawTwoStep((await api('/api/two-step', { do: 'status' })).on); } catch { /* the switch stays as it was */ }
+  $('pairBox').hidden = !owner() && $('feelBox').hidden;
+  setText('pairSum', owner() ? 'add your phone or computer' : 'vibration');
+  try { drawTwoStep((await api('/api/two-step', { do: 'status' })).on); } catch { /* its line stays as it was */ }
 }
 function drawTwoStep(on) {
   twoStep = on;
-  $('twoStepOn').checked = on;
-  setText('pairSum', (owner() ? 'add your phone. two-step is ' : 'two-step sign-in is ') + (on ? 'on.' : 'off.'));
-  setText('twoStepSum', on ? 'on. signing in asks for a code from your app.' : 'a code from an app as well.');
+  setText('twoStepSum', on ? 'on. after your password, you type a code from your authenticator app.' : 'off. turn it on to also need a code from an app on your phone, after your password.');
+  setText('twoStepChange', on ? 'turn off' : 'set up');
+  $('twoStepChange').setAttribute('aria-label', on ? 'turn off two-step sign-in' : 'set up two-step sign-in');
+  $('twoStepChange').hidden = false;
+  sumSign();
 }
-function closeTwoStep() {
-  $('twoStepForm').hidden = true;
-  $('twoStepOn').checked = twoStep;
-  $('twoStepError').textContent = '';
+function sumSign() {
+  const many = passkeysNow.many, two = twoStep === null ? '' : 'two-step is ' + (twoStep ? 'on' : 'off');
+  setText('signSum', (owner() ? [many === null ? 'passkeys and password' : many ? many + (many === 1 ? ' passkey' : ' passkeys') : 'no passkeys yet', two] : [two]).filter(Boolean).join(', ') || 'two-step sign-in');
 }
-$('twoStepOn').onchange = async () => {
-  const on = $('twoStepOn').checked;
-  $('twoStepOn').checked = twoStep;  // it only changes once a code proves it
-  $('twoStepError').textContent = '';
-  $('twoStepCode').value = '';
-  if (on) {
-    try {
-      const data = await api('/api/two-step', { do: 'start' });
-      setText('twoStepText', 'add this key to an authenticator app, like passwords on an iphone or google authenticator, then type the code it shows.');
-      setText('twoStepSecret', data.secret);
-      $('twoStepLink').href = data.uri;
-      drawQr($('twoStepQr'), data.qr);
-      $('twoStepKey').hidden = false;
-      setText('twoStepGo', 'turn on');
-    } catch (error) { return failed(error); }
-  } else {
-    setText('twoStepText', 'type the code your authenticator app shows now, to turn it off.');
-    $('twoStepKey').hidden = true;
-    setText('twoStepGo', 'turn off');
-  }
-  $('twoStepForm').dataset.do = on ? 'confirm' : 'off';
-  $('twoStepForm').hidden = false;
-  $('twoStepCode').focus();
-};
-$('twoStepCancel').onclick = closeTwoStep;
+$('twoStepChange').onclick = () => spin($('twoStepChange'), async () => {
+  try {
+    const data = twoStep ? null : await api('/api/two-step', { do: 'start' });
+    openWay('twoStepForm', data ? 'set up two-step sign-in' : 'turn off two-step sign-in?');
+    setText('twoStepText', data ? '' : 'your password alone is enough then. to be sure it\'s you, type the code your app shows now.');
+    $('twoStepText').hidden = Boolean(data);
+    $('twoStepKey').hidden = !data;
+    if (data) { setText('twoStepSecret', data.secret); $('twoStepLink').href = data.uri; drawQr($('twoStepQr'), data.qr); }
+    setText('twoStepGo', data ? 'turn on' : 'turn off');
+    $('twoStepForm').dataset.do = data ? 'confirm' : 'off';
+    $('twoStepCode').focus();
+  } catch (error) { failed(error); }
+});
 $('twoStepForm').onsubmit = async (event) => {
   event.preventDefault();
   $('twoStepError').textContent = '';
@@ -1743,96 +1757,85 @@ $('twoStepForm').onsubmit = async (event) => {
     try {
       const data = await api('/api/two-step', { do: $('twoStepForm').dataset.do, code: $('twoStepCode').value });
       drawTwoStep(data.on);
-      closeTwoStep();
-      toast(data.on ? 'two-step sign-in is on' : 'two-step sign-in is off');
-    } catch (error) { if (error.status === 401) return showLogin(); $('twoStepError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
+      wayDone(data.on ? 'two-step sign-in is on' : 'two-step sign-in is off', data.on ? 'from now on, signing in with your password also asks for a code from your authenticator app. so keep that app.' : 'you sign in with your password alone. you can take the key out of your authenticator app.');
+    } catch (error) { wayError('twoStepError', error); shake($('twoStepCode')); }
   });
 };
 
 // Another password for the owner. This device stays signed in, all others have to sign in again.
-function showPasswordForm(on) {
-  $('passwordForm').hidden = !on;
-  $('passwordChange').setAttribute('aria-expanded', String(on));
-  $('passwordError').textContent = '';
-  for (const id of ['passwordOld', 'passwordNew', 'passwordAgain']) $(id).value = '';
-}
-$('passwordChange').onclick = () => { showPasswordForm($('passwordForm').hidden); if (!$('passwordForm').hidden) $('passwordOld').focus(); };
-$('passwordCancel').onclick = () => { showPasswordForm(false); $('passwordChange').focus(); };
+$('passwordChange').onclick = () => { openWay('passwordForm', 'change password'); $('passwordOld').focus(); };
 $('passwordForm').onsubmit = async (event) => {
   event.preventDefault();
   $('passwordError').textContent = '';
-  if ($('passwordNew').value !== $('passwordAgain').value) { $('passwordError').textContent = 'the two new passwords aren\'t the same.'; return; }
+  if ($('passwordNew').value !== $('passwordAgain').value) { $('passwordError').textContent = 'the two new passwords aren\'t the same.'; return $('passwordAgain').focus(); }
   await spin($('passwordSave'), async () => {
     try {
       await api('/api/password', { old: $('passwordOld').value, new: $('passwordNew').value });
-      showPasswordForm(false);
-      toast('your password is changed');
-    } catch (error) { if (error.status === 401) return showLogin(); $('passwordError').textContent = error.status ? error.message : 'can\'t reach the panel.'; }
+      wayDone('password changed', 'you stay signed in here. everywhere else, sign in again with the new password.');
+    } catch (error) { wayError('passwordError', error); }
   }, 'changing…');
 };
-folded.push(() => showPasswordForm(false));
 
 // The owner's passkeys. Each belongs to the address it was made at, so this says what happens at the others.
+let passkeysNow = { here: '', many: null };
+const myKey = (id) => { if (id) try { localStorage.setItem('passkey', id); } catch { /* it's only for the words "this device" */ } return localStorage.getItem('passkey'); };  // the one that was made or used here
 async function loadPasskeys() {
-  try { drawPasskeys(await api('/api/passkey', { do: 'status' })); } catch { /* the line above them stays as it was */ }
+  try { drawPasskeys(await api('/api/passkey', { do: 'status' })); } catch { /* the lines stay as they were */ }
 }
-function drawPasskeys(data) {
-  const list = data.passkeys, many = list.length, without = data.others.filter((place) => !list.some((one) => one.host === place));
-  setText('passkeySum', many ? (many === 1 ? 'one passkey' : many + ' passkeys') + '. your password works too.' : 'sign in with your face, fingerprint or pin.');
-  $('passwordKeys').hidden = !many;
+function drawPasskeys(data, fresh) {
+  const list = data.passkeys, places = new Set([data.here, ...list.map((one) => one.host)]), mine = list.find((one) => one.id === myKey() && one.host === data.here);
+  $('passwordKeys').hidden = !list.length;
   $('passkeyList').replaceChildren(...list.map((one) => {
-    const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
-    text.append(make('div', 'title name', one.name), make('small', '', 'at ' + one.host + (one.host === data.here ? ', where you are now' : '') + '. added ' + day(one.added) + '.'));
-    const more = dots('Options for the passkey of ' + one.name, () => [link('remove', 'Remove the passkey of ' + one.name, () => ask('remove the ' + one.name + ' passkey? at ' + one.host + ' that device signs in with your password again. where you\'re signed in now, you stay signed in.', 'remove', async () => {
+    const row = make('div', 'item key-row'), icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(icon.namespaceURI, 'path'), text = make('div'), title = make('div', 'title name', one.name), buttons = make('div', 'buttons');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', 'M8 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 12h9v3.5M17 12v3');
+    icon.append(path);
+    if (one === mine) title.append(make('span', 'here', 'this device'));
+    text.append(title, make('small', '', 'added ' + day(one.added) + (one.used ? ', last used ' + day(one.used) : ', not used yet')));
+    if (places.size > 1) text.append(make('small', '', 'works at ' + one.host));
+    const more = dots('Options for the passkey of ' + one.name, () => [link('remove', 'Remove the passkey of ' + one.name, () => ask('remove the ' + one.name + ' passkey? that device signs in with your password then. where you\'re signed in now, you stay signed in.', 'remove', async () => {
       if (await spin(more, async () => { try { drawPasskeys(await api('/api/passkey', { do: 'remove', id: one.id })); return true; } catch (error) { failed(error); } })) toast('passkey removed');
     }, true), ' danger')]);
     buttons.append(more);
-    row.append(text, buttons);
+    row.append(icon, text, buttons);
+    if (one.id === fresh) row.classList.add('fresh');
     return row;
   }));
-  const can = Boolean(data.here && passkeys), away = without.length ? 'at ' + without.join(' and ') + ', use your password, or open the panel there and add one too.' : '';
-  setText('passkeyText', can ? (list.some((one) => one.host === data.here) ? away : many ? 'there\'s none yet for ' + data.here + ', where you are now. add one here, or use your password.' : 'a passkey only works at the address you add it at. here that\'s ' + data.here + '. ' + away)
-    : data.here ? 'this browser can\'t make passkeys here. open the panel in another browser, or on your phone.'
-      : data.others.length ? 'a passkey belongs to one address, and the one you\'re at now can\'t have any. open the panel at ' + data.others.join(' or ') + ', and add it there.'
-        : 'a passkey needs a private address for this panel. set up tailscale first, under "add your phone or a computer".');
-  $('passkeyText').hidden = !$('passkeyText').textContent;
-  passkeysNow = { can, many };
-  askPasskey(!many);
+  const can = Boolean(data.here && passkeys), elsewhere = data.others.filter((place) => !list.some((one) => one.host === place)), some = list.some((one) => one.host === data.here);
+  passkeysNow = { here: data.here, many: list.length };
+  $('passkeyAdd').hidden = !can;
+  $('passkeyAdd').className = 'btn small' + (list.length ? '' : ' solid');
+  setText('passkeyAdd', 'add');
+  setText('passkeyHere', !can ? 'passkeys' : mine ? 'add another passkey' : list.length ? 'add this device' : 'add a passkey');
+  setText('passkeyText', !can ? data.here ? 'this browser can\'t make passkeys here. open the panel in another browser, or on your phone.'
+    : data.others.length ? 'they don\'t work at the address you\'re at now. open the panel at ' + data.others.join(' or ') + ' to add one.'
+      : 'they need a private address for this panel. set up tailscale first, under "devices".'
+    : mine ? 'to add your phone or another computer, open this page there.' : (some || !list.length ? 'sign in here with your face, fingerprint or pin instead of your password.' : 'your passkeys are for another address. add one for ' + data.here + ', where you are now.') + (elsewhere.length && !list.length ? ' it only works at ' + data.here + '.' : ''));
+  sumSign();
 }
-let passkeysNow = { can: false, many: 0 };
-// The first one can be added right away. With some in the list, the password is only asked for after a press.
-function askPasskey(on) {
-  const { can, many } = passkeysNow;
-  $('passkeyNew').hidden = !can || !on;
-  $('passkeyWord').disabled = !can || !on;
-  $('passkeyMore').hidden = !can || on;
-  $('passkeyCancel').hidden = !many;
-  $('passkeyError').textContent = $('passkeyWord').value = '';
-}
-function showPasskeys(on) {
-  $('passkeyRest').hidden = !on;
-  $('passkeyShow').setAttribute('aria-expanded', String(on));
-  askPasskey(!passkeysNow.many);
-}
-$('passkeyShow').onclick = () => showPasskeys($('passkeyRest').hidden);
-$('passkeyAnother').onclick = () => { askPasskey(true); $('passkeyWord').focus(); };
-$('passkeyCancel').onclick = () => { askPasskey(false); $('passkeyAnother').focus(); };
+$('passkeyAdd').onclick = () => { openWay('passkeyForm', 'add a passkey'); $('passkeyWord').focus(); };
 $('passkeyForm').onsubmit = async (event) => {
   event.preventDefault();
   $('passkeyError').textContent = '';
-  await spin($('passkeyAdd'), async () => {
+  await spin($('passkeySave'), async () => {
+    const how = 'next time, press "sign in with a passkey". your password keeps working too.';
     try {
-      const made = await newPasskey(await api('/api/passkey', { do: 'new', password: $('passkeyWord').value }));
+      const asked = await api('/api/passkey', { do: 'new', password: $('passkeyWord').value });
+      $('passkeyWait').hidden = false;
+      const made = await newPasskey(asked);
       if (!made) { $('passkeyError').textContent = 'this passkey doesn\'t work with the panel. try another browser or device.'; return; }
-      drawPasskeys(await api('/api/passkey', { do: 'add', name: deviceName(), ...made }));
-      toast('passkey added');
+      const data = await api('/api/passkey', { do: 'add', name: deviceName(), ...made }), one = data.passkeys.at(-1);
+      myKey(one.id);
+      drawPasskeys(data, one.id);
+      wayDone('passkey added', 'you can now sign in on this ' + one.name + ' with your face, fingerprint or pin. ' + how);
     } catch (error) {
-      if (error.status === 401) return showLogin();
-      $('passkeyError').textContent = error.name === 'InvalidStateError' ? 'this device already has a passkey for this address.' : passkeyProblem(error, 'no passkey was saved. try again when you\'re ready.');
-    }
+      if (error.name === 'InvalidStateError') return wayDone('you\'re all set already', 'this device has a passkey for this address. ' + how);  // the browser found it, so there's nothing left to do
+      if (error.status) return wayError('passkeyError', error);
+      $('passkeyError').textContent = passkeyProblem(error, 'your device stopped before the passkey was saved. press continue to try again.');
+    } finally { $('passkeyWait').hidden = true; }
   });
 };
-folded.push(() => showPasskeys(false));
 
 // The computers that keep backup copies, and the way to add one: its script comes from here, with this computer's address in it.
 async function loadCopies() {
@@ -1843,7 +1846,7 @@ function drawCopies(data) {
   const list = data.copies;
   copiers = list.map((c) => c.name);
   sumBackups();
-  setText('copiesSum', 'so a dead disk doesn\'t take the world with it.');
+  setText('copiesSum', 'another computer downloads each backup, so you still have your worlds if this pc breaks.');
   $('copyList').replaceChildren(...list.map((c) => {
     const row = make('div', 'item'), text = make('div'), buttons = make('div', 'buttons');
     const late = c.time && Date.now() - c.time > 3 * 86400000;
@@ -1939,6 +1942,7 @@ $('passkeyGo').onclick = () => spin($('passkeyGo'), async () => {
   try {
     const asked = await api('/api/passkey', { do: 'start' });
     const found = await navigator.credentials.get({ publicKey: { challenge: fromText(asked.challenge), rpId: asked.host, allowCredentials: keyList(asked.ids), userVerification: 'required', timeout: 120000 } });
+    myKey(toText(found.rawId));
     await api('/api/passkey', { do: 'finish', id: toText(found.rawId), client: toText(found.response.clientDataJSON), auth: toText(found.response.authenticatorData), signature: toText(found.response.signature) });
     await welcomeIn();
   } catch (error) { $('loginError').textContent = passkeyProblem(error, 'that didn\'t sign you in. try again, or use your password.'); }
@@ -2970,6 +2974,7 @@ function showView(name) {
   else if (name !== 'config') { if (owner()) return loadExtras(); }
   else {
     loadTwoStep();
+    if (owner()) loadPasskeys();
     loadAlerts();
     if (!owner()) return;  // a helper's settings page has only what's their own
     loadHelpers();
@@ -3083,7 +3088,7 @@ $('pairCommandCopy').onclick = () => copyText('pairCommand', $('pairCommandCopy'
 
 // The settings page is a list. With room for it, what you pick opens next to the list, and something is always open. On a phone each
 // line opens a page of its own. Never deeper than that. The names are for the address.
-const PARTS = { backups: 'backups', memory: 'memory', helpers: 'access', alerts: 'notifications', pair: 'devices', release: 'updates' };
+const PARTS = { backups: 'backups', memory: 'memory', helpers: 'access', alerts: 'notifications', pair: 'devices', sign: 'sign-in', release: 'updates' };
 const spotOf = (name) => PARTS[name] || name, partAt = (spot) => Object.keys(PARTS).find((key) => PARTS[key] === spot) || (isSection(spot) ? spot : '');  // the game's own sections have their id there
 const wide = matchMedia('(min-width: 900px)');  // style.css has the same number
 let part = '', partShown = '', partPushed = false;  // the one you picked, the one you see, and whether the browser's back button leads out of it
@@ -3101,7 +3106,7 @@ function placeParts() {
   $('rawLine').hidden = partShown === 'text' || (Boolean(partShown) && !wide.matches);
 }
 function showPart(name) {
-  const mine = (key) => (isSection(key) ? owner() : key in PARTS && (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(['backups', 'memory'].includes(key) && $(key + 'Box').hidden));
+  const mine = (key) => (isSection(key) ? owner() : key in PARTS && (owner() || !$(key + 'Rest').classList.contains('owner-only')) && !(['backups', 'memory', 'pair'].includes(key) && $(key + 'Box').hidden));
   if (name && !mine(name)) name = '';
   const was = partShown;
   part = name;
@@ -3116,7 +3121,8 @@ function showPart(name) {
   if (partShown === 'text') { setText('setTitle', 'edit as text'); openText(); } else if (isSection(partShown)) drawSection(partShown);
   const back = $(was + 'More') || $('setList').querySelector('[data-part="' + was + '"]') || $('editRaw');
   if (!wide.matches) (partShown ? $(isSection(partShown) ? 'setTitle' : partShown + 'Title') : back).focus({ preventScroll: true });  // next to each other, you stay in the list
-  if (partShown === 'pair' && owner()) { loadPair(); loadPasskeys(); }
+  if (partShown === 'pair' && owner()) loadPair();
+  if (partShown === 'sign' && owner()) loadPasskeys();
   if (partShown === 'memory') { space = null; drawMemory(last.memory); lookSpace(); }
 }
 wide.addEventListener('change', () => { if (view === 'config') { showPart(part); drawSearch(); } });

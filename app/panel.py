@@ -1286,9 +1286,8 @@ class Panel:
             except passkey.Refused as no:
                 note(None, "someone tried a passkey that didn't work", True)
                 raise Problem(str(no) + (" sign in with your password, remove it in settings and add a new one." if isinstance(no, passkey.Copied) else ""), 403)
-            if one["count"] != count:
-                one["count"] = count
-                save_state(PASSKEY_FILE, {OWNER_KEY: kept})
+            one["count"], one["used"] = count, int(time.time() * 1000)
+            save_state(PASSKEY_FILE, {OWNER_KEY: kept})
             return {"ok": True}, self.new_session()
 
     def own_passkeys(self, body, host, app=""):
@@ -1337,7 +1336,7 @@ class Panel:
                 save_state(PASSKEY_FILE, {OWNER_KEY: kept})
                 note(None, "removed a passkey")
         return {"here": place, "others": sorted({h.partition(":")[0] for h in self.tailnet_hosts | self.public_hosts} - {place}),
-                "passkeys": [{k: one[k] for k in ("id", "host", "name", "added")} for one in kept]}
+                "passkeys": [{**{k: one[k] for k in ("id", "host", "name", "added")}, "used": one.get("used")} for one in kept]}
 
     def setup_open(self):
         """A new panel waits for its owner: nobody has chosen a password, and install.sh left a code."""
@@ -3152,7 +3151,7 @@ class Panel:
         self.shut_if_unsafe()
 
     def release_info(self):
-        """What the settings page shows under "panel updates"."""
+        """What the settings page shows under "updates"."""
         current, newest = version(), self.release.get("newest")
         number = lambda v: tuple(int(p) for p in v.split("."))  # noqa: E731
         if not (isinstance(newest, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", newest) and number(newest) > number(current)):
@@ -3165,7 +3164,7 @@ class Panel:
                 "lines": [line[:300] for line in lines.splitlines() if line.strip()]}
 
     def panel_update(self, body):
-        """The settings page's "panel updates": check now, or install the newest signed release, as root, through its own service."""
+        """The settings page's "updates": check now, or install the newest signed release, as root, through its own service."""
         do = body.get("do")
         if do == "check":
             self.check_release()

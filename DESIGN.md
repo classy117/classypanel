@@ -46,27 +46,34 @@ Before something ships:
 ### settings
 
 - One list of sections on the left, one section on the right. On a phone, each is a page of its own. Never deeper than that.
-- "the basics" comes first: about ten settings that most people change. They're in their own section as well.
+- "basics" comes first: about ten settings that most people change. They're in their own section as well.
 - Sections that several games have keep their name and order: joining, players, *what the game is about* (creatures, zombies), world, loot, chat,
   operators or admins, security (anti-cheat), advanced.
-- In a section, what most people change is at the top. What few people need folds behind "show 5 more".
+- In a section, what most people change is at the top. What few people need folds behind "5 more".
 - A setting has to be worth its place. What only an expert needs is under "edit as text" (`MINECRAFT_SPARE`, `ZOMBOID_SPARE`). It comes on the page by
-  itself once it's not normal. What has no name yet, or is from a mod, is in "other".
-- A setting is in one place, where it works. The whitelist is on the players page, so the settings have a line that leads there. What only counts for a new
+  itself once it's not normal. What has no name yet, or is from a mod, is in "from mods".
+- A setting is in one place, where it works. The whitelist's switch is also in the settings, because people look for it there, with a link to the list. What only counts for a new
   world is in the form that makes one.
 - On always means on: "fire spreads" and not "stop fire from spreading". If the game has it the other way around, the page turns it (`flip`).
 - Times are in seconds, minutes or hours, also when the game counts in ticks or milliseconds (`per`).
+- A number has its unit in its field: "20 players". If some of its values mean something, like 0 for never, it's a menu with those in words and "custom…" at the end.
+  A slider is for an amount you judge by feel, and has its number next to it.
+- The name is what the game or most apps call it, in a few words, the most important one first. No "set", "manage" or whole sentences.
+- What does nothing until something else is on is grey, and says what to turn on first (`needs`).
 - A name makes sense without its neighbors, because the search shows it on its own: "id of the resource pack", not "its id".
-- The line under it says what it does, or what off or 0 means. What's normal is only there once it's something else.
+- The line under it says what it does, or what off means. It's only there if the name isn't enough. The default is there once it's something else, with "reset".
+- What few people need is folded in its group. The line that opens it says what's in there.
 - "settings changed" floats above the list in orange, and unfolds. It's a look at the settings, not a section of them.
 - A list you order yourself is dragged by the dots at the start of a line (`take`): the line follows, the others make room, and the arrow keys on the dots do the same. A finger anywhere else scrolls.
 - What belongs to a line unfolds under it, with an arrow. A window is only for a question, or for something that needs all your attention.
+- Something with steps, like a passkey, is a line that says how it is now, with one button. The button opens one window with one step at a time (`openWay`), and it
+  ends with a big tick: what just happened, and what's different from now on (`wayDone`). Nobody should have to guess if it worked.
 - "edit as text" is a small link at the bottom, for who's used to the files.
-- Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. A switch that works
+- Nothing is saved until you press save, and one bar at the bottom does that for all sections. It says if a restart is needed. After saving it turns green, and offers the restart. A switch that works
   right away, like the whitelist on the players page, doesn't use the bar.
 - The box with changed settings is about how the game plays, next to how its makers ship it: a new world of the official Minecraft server, and
   Zomboid's Apocalypse, which is what its server starts with. Never next to the panel's own choices. Who gets in (whitelist, password, ports), what the server is called and what it's linked to are the
-  owner's to fill in. They never count as changed, and "revert all" doesn't touch them. The list is `SERVERS_OWN` in `settings.js`.
+  owner's to fill in. They never count as changed, and "reset all" doesn't touch them. The list is `SERVERS_OWN` in `settings.js`.
 
 ## words
 
@@ -76,6 +83,7 @@ Before something ships:
   "remove", "check for updates", "whitelist".
 - Use the game's own word where players know it: worlds in Minecraft and saves in Zomboid, operators and admins. In Zomboid a save
   is what's been played, with its characters, and a map is the land: Knox Country, and what mods add to it.
+- It's "default" and "reset", not "normal" and "revert".
 - What went wrong comes with what to do next.
 - An empty list says "none yet." or "nothing yet."
 - If a button needs a paragraph next to it, the button is wrong.
@@ -88,9 +96,9 @@ Black, off-white `#efeeea` and tangerine `#ff8a2a`. The variables are at the top
 | --- | --- | --- |
 | off-white, filled | the one thing this page or window wants from you | save, start, make world |
 | glass | everything else you can press | restart, copy, add mods |
-| orange | yours: changed, or waiting for you. Also the end of a row that's close to its limit, with a line that says what helps. Orange glass is a button about that | changed settings, "revert all", a restart that's needed |
+| orange | yours: changed, or waiting for you. Also the end of a row that's close to its limit, with a line that says what helps. Orange glass is a button about that | changed settings, "reset all", a restart that's needed |
 | red | it can't be undone, throws something away, or is broken | delete, discard, a crash |
-| green | it's running | the dot next to "online" |
+| green | it's running, or it worked | the dot next to "online", "saved", the tick of a passkey |
 
 At most one filled button in a card, a bar or a window. Color never says something alone: there are always words with it.
 
@@ -148,7 +156,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 The layout, the search, the save bar, the windows and the wording are there. A new game fills in:
 
 1. **Its settings**, in a file like `minecraft.js` or `zomboid.js`: the sections, the settings with their names and lines, how the game normally comes, and
-   the basics. `settings.js` draws them.
+   "basics". `settings.js` draws them.
 2. **Its files and commands**, in a program like `app/zomboid.py`: reading and writing the settings, worlds, players. It checks everything itself.
 3. **Its words**: worlds or saves, operators or admins, what you type to join.
 4. **Its pictures and effects**: the player's portrait and full body, the reactions. The game's art is never in this repository. It comes from the

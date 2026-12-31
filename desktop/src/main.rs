@@ -20,6 +20,7 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
+use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo, HWND_TOP, IsChild, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos}};
 
 const BAR: f64 = 32.0;  // Microsoft's own height for a title bar
 const MENU: f64 = 380.0;  // how wide the list of panels is
@@ -78,6 +79,8 @@ struct Now {
     menu_closed: Option<Instant>,
     /// when the menu showed, and nothing until then
     menu_shown: Option<Instant>,
+    /// how big the window was the last time it said so
+    size: Option<PhysicalSize<u32>>,
     /// someone is signed in to the panel that's showing, so the menu can sign them out
     signed_in: bool,
     /// goes up every time the menu opens, so that whoever keeps the lights of an earlier one stops
@@ -194,12 +197,25 @@ fn outside(app: &AppHandle, url: &Url) {
 
 fn own_page(app: &AppHandle, name: &str) -> tauri::Result<Webview> {
     let window = app.get_window("main").ok_or(tauri::Error::WindowNotFound)?;
-    let page = WebviewBuilder::new(name, WebviewUrl::App(format!("{name}.html").into())).background_color(BLACK).browser_accelerator_keys(false)
+    let page = WebviewBuilder::new(name, WebviewUrl::App(format!("{name}.html").into())).background_color(BLACK).focused(false).browser_accelerator_keys(false)
         .on_navigation(|url| url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri").on_new_window(|_, _| NewWindowResponse::Deny);
     window.add_child(page, PhysicalPosition::new(0, 0), PhysicalSize::new(1, 1))
 }
 
-/// The menu has to be the newest page to be in front, so it goes when a panel gets a page, and is made again after that.
+/// A new page goes on top of the menu too. The menu may be open while a panel's page comes, so it stays the same one.
+fn raise_menu(app: &AppHandle) {
+    if let Some(menu) = app.get_webview("menu") {
+        let _ = menu.with_webview(|page| {
+            let mut whole = HWND::default();
+            unsafe {
+                if page.controller().ParentWindow(&mut whole).is_ok() {
+                    let _ = SetWindowPos(whole, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+        });
+    }
+}
+
 fn need_menu(app: &AppHandle) -> tauri::Result<()> {
     if app.get_webview("menu").is_none() {
         let menu = own_page(app, "menu")?;
@@ -215,18 +231,20 @@ fn need_menu(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn show(app: &AppHandle, page: &str) {
-    let before = {
+    let (before, menu_open) = {
         let state = app.state::<App>();
         let mut now = state.0.lock().unwrap();
         now.asleep = true;  // so arrange shows it, once it has its size
-        std::mem::replace(&mut now.showing, page.to_string())
+        (std::mem::replace(&mut now.showing, page.to_string()), now.menu_open)
     };
     if before != page && let Some(before) = app.get_webview(&before) {
         let _ = before.hide();
     }
     arrange(app);
     tell(app, "bar");
-    if let Some(page) = app.get_webview(page) {
+    if menu_open {
+        tell(app, "menu");  // someone's in it, and a page that's only now there doesn't take that away
+    } else if let Some(page) = app.get_webview(page) {
         let _ = page.set_focus();
     }
 }
@@ -280,14 +298,11 @@ fn open(app: &AppHandle, to: address::Address, turn: u64) -> Result<(), String> 
     };
     let new = app.state::<App>().0.lock().unwrap().pages.insert(is.clone());
     if new {
-        close_menu(app);
-        if let Some(menu) = app.get_webview("menu") {
-            let _ = menu.close();
-        }
         if let Err(error) = panel_page(app, &is, &to.panel, &whole) {
             app.state::<App>().0.lock().unwrap().pages.remove(&is);
             return Err(format!("windows couldn't open the page. {error}"));
         }
+        raise_menu(app);
         if let Some(window) = app.get_window("main") {
             edges(&window);
         }
@@ -392,7 +407,7 @@ fn panel_page(app: &AppHandle, is: &str, panel: &str, whole: &str) -> tauri::Res
     let (panel, there, elsewhere) = (panel.to_string(), app.clone(), app.clone());
     let named = panel.clone();
     let first = about_notifications(app, &panel).unwrap_or_default();
-    let page = WebviewBuilder::new(is, WebviewUrl::External(url)).background_color(BLACK).zoom_hotkeys_enabled(true)
+    let page = WebviewBuilder::new(is, WebviewUrl::External(url)).background_color(BLACK).focused(false).zoom_hotkeys_enabled(true)  // "show" gives it the focus, unless the menu is open
         .disable_drag_drop_handler()  // so mods can be dropped on the panel's page, as in a browser
         .initialization_script(first)
         .on_navigation(move |url| {
@@ -465,6 +480,9 @@ fn bring(app: &AppHandle, to: Option<(String, Option<String>)>) {
     let _ = window.unminimize();
     let _ = window.set_focus();
     arrange(app);
+    if to.is_some() {
+        close_menu(app);
+    }
     let app = app.clone();
     match to.or(last.filter(|_| rested).map(|url| (url, None))) {
         Some((url, part)) => { std::thread::spawn(move || go(&app, &url, part)); }  // not on the thread that draws the window
@@ -617,6 +635,14 @@ async fn stop_downloads(app: AppHandle) {
 #[tauri::command]
 async fn menu(app: AppHandle, open: bool, lost: Option<bool>) {
     if !open {
+        // The menu's page also says it lost the focus while windows only moves it around inside of it. Taking it back then made the
+        // page say so again, and that went on until the menu closed by itself. So windows is asked where the focus really is.
+        if lost == Some(true) {
+            std::thread::sleep(Duration::from_millis(60));  // until it got to wherever it's going
+            if app.get_webview("menu").is_some_and(|menu| has_focus(&menu)) {
+                return;
+            }
+        }
         // The press that opens the menu also gives the bar the focus, and windows can be late with that: then it takes it from the
         // menu again, and the menu went away as soon as it was there. So right after it opened, it takes the focus back instead.
         let early = {
@@ -649,6 +675,18 @@ async fn menu(app: AppHandle, open: bool, lost: Option<bool>) {
         return close_menu(&app);
     }
     tell(&app, "bar");
+}
+
+/// If what someone types goes to this page.
+fn has_focus(page: &Webview) -> bool {
+    let (say, said) = std::sync::mpsc::channel();
+    let asked = page.with_webview(move |page| {
+        let (mut whole, mut now) = (HWND::default(), GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() });
+        // 0 is whichever window is in front, so this is also right when that's another program's
+        let has = unsafe { page.controller().ParentWindow(&mut whole).is_ok() && GetGUIThreadInfo(0, &mut now).is_ok() && (now.hwndFocus == whole || IsChild(whole, now.hwndFocus).as_bool()) };
+        let _ = say.send(has);
+    });
+    asked.is_ok() && said.recv_timeout(Duration::from_secs(1)).unwrap_or(false)
 }
 
 /// Asks every panel on the list if it's there, again and again while the menu is open. Each has a thread of its own, so one that's off
@@ -739,12 +777,25 @@ async fn sign_out(app: AppHandle, url: String) {
     }
 }
 
-/// The menu says how tall it is once it's drawn. Only then does it show, so it never jumps.
+/// The menu says how tall it is every time it's drawn. Only after the first time does it show, so it never jumps, and only then does
+/// it get the focus: it's drawn again whenever a light changes.
 #[tauri::command]
 async fn menu_size(app: AppHandle, height: f64) {
-    let open = { let state = app.state::<App>(); let mut now = state.0.lock().unwrap(); now.menu_height = height.clamp(40.0, 520.0); if now.menu_open { now.menu_shown.get_or_insert_with(Instant::now); } now.menu_open };
-    if let (true, Some(menu)) = (open, app.get_webview("menu")) {
+    let (open, first, changed) = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        let height = height.clamp(40.0, 520.0);
+        let (first, changed) = (now.menu_open && now.menu_shown.is_none(), now.menu_height != height);
+        now.menu_height = height;
+        if first {
+            now.menu_shown = Some(Instant::now());
+        }
+        (now.menu_open, first, changed)
+    };
+    if open && (first || changed) {
         arrange(&app);
+    }
+    if let (true, Some(menu)) = (first, app.get_webview("menu")) {
         let _ = menu.show();
         let _ = menu.set_focus();
     }
@@ -902,7 +953,11 @@ fn start(app: &AppHandle, quietly: bool) -> tauri::Result<()> {
     let there = app.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-            close_menu(&there);
+            // windows also says this when only the window's edges were put back
+            let size = there.get_window("main").and_then(|window| window.inner_size().ok());
+            if std::mem::replace(&mut there.state::<App>().0.lock().unwrap().size, size) != size {
+                close_menu(&there);
+            }
             arrange(&there);
             // only the shape of one button depends on it
             let big = there.get_window("main").is_some_and(|window| window.is_maximized().unwrap_or(false));

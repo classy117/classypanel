@@ -173,6 +173,51 @@ def shown():
     return len(found)
 
 
+def menu_there():
+    """If the menu itself is shown. While one page takes another's place, shown() can be one short for a moment."""
+    user32, found = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def look(window, _):
+        title = ctypes.create_unicode_buffer(99)
+        user32.GetWindowTextW(ctypes.c_void_p(window), title, 99)
+        if title.value == "your pcs" and user32.IsWindowVisible(ctypes.c_void_p(window)):
+            found.append(window)
+        return True
+    main = user32.FindWindowW(None, "classypanel")
+    if main:
+        user32.EnumChildWindows(ctypes.c_void_p(main), look, None)
+    return bool(found)
+
+
+def menu_in_front():
+    """If the menu is what's on the screen where it should be, and not a page on top of it."""
+    user32, found = ctypes.windll.user32, []
+    user32.WindowFromPoint.restype = user32.GetParent.restype = ctypes.c_void_p
+    user32.WindowFromPoint.argtypes, user32.GetParent.argtypes = [ctypes.wintypes.POINT], [ctypes.c_void_p]
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def look(window, _):
+        title = ctypes.create_unicode_buffer(99)
+        user32.GetWindowTextW(ctypes.c_void_p(window), title, 99)
+        if title.value == "your pcs":
+            found.append(window)
+        return True
+    user32.EnumChildWindows(ctypes.c_void_p(user32.FindWindowW(None, "classypanel")), look, None)
+    box = ctypes.wintypes.RECT()
+    user32.GetWindowRect(ctypes.c_void_p(found[0]), ctypes.byref(box))
+
+    def whole(window):  # the box around a page
+        name = ctypes.create_unicode_buffer(99)
+        while window:
+            user32.GetClassNameW(ctypes.c_void_p(window), name, 99)
+            if name.value == "WRY_WEBVIEW":
+                return window
+            window = user32.GetParent(window)
+    there = user32.WindowFromPoint(ctypes.wintypes.POINT((box.left + box.right) // 2, (box.top + box.bottom) // 2))
+    return whole(there) is not None and whole(there) == whole(found[0])
+
+
 def spot(page, what):
     """Where that is on the screen."""
     corner = ctypes.wintypes.POINT(0, 0)
@@ -384,7 +429,34 @@ def main():
             mouse.click(coords=beside)
             wait("closed by a press next to it", lambda: shown() == 2, 5)
             time.sleep(.5)
-        app.look()
+        app.app.kill()
+        for turn in range(4):  # right after a start is when windows moves the focus around the most, and nobody looks inside
+            time.sleep(2)
+            with open(os.path.join(PICTURES, "said.txt"), "a") as told:
+                app.app = subprocess.Popen([APP], stdout=told, stderr=told)
+            wait("a page", lambda: shown() == 2)
+            time.sleep(turn)  # the first times, the panel's own page only comes while the menu is open
+            for press in range(3):
+                for late in (True, True, False):  # right after the start, the title bar may not be there yet
+                    mouse.click(coords=name)
+                    try:
+                        wait("the menu", menu_there, 2)
+                        break
+                    except AssertionError:
+                        if press or not late:
+                            raise
+                end = time.time() + 3.5
+                while time.time() < end:
+                    assert menu_there(), f"the menu went away by itself, start {turn + 1}, press {press + 1}, after {3.5 - end + time.time():.2f}s"
+                    time.sleep(.02)
+                assert menu_in_front(), f"the menu is behind the page, start {turn + 1}, press {press + 1}"
+                mouse.click(coords=beside)
+                wait("closed by a press next to it", lambda: not menu_there(), 5)
+                time.sleep(.5)
+            app.app.kill()
+        time.sleep(2)
+        app.start()
+        wait("the panel again", lambda: said(app) == "homebase")
         bar, panel, first = app.page("bar"), app.page("http://localhost:8090"), app.page("first")
         assert bar.get_attribute("#name", "aria-expanded") == "false", "the title bar thinks the menu is open"
         bar.click("#name")

@@ -98,8 +98,7 @@ video.window{display:block;width:100%;height:auto;margin-top:26px;aspect-ratio:1
 .list a{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 14px 0 8px;border-radius:999px;color:var(--dim);font-size:16px;text-decoration:none}
 .list a:hover{background:rgb(255 255 255/.06);color:var(--ink)}
 .list i{display:grid;place-items:center;flex:none;width:28px;height:28px;border:1px solid rgb(255 255 255/.22);border-radius:50%;font:600 14px/1 var(--head)}
-.list a.past i{border-color:transparent;background:rgb(127 220 156/.16);color:#7fdc9c;font-size:0}
-.list a.past i::after{content:"";width:5px;height:10px;margin-top:-3px;border:solid;border-width:0 2px 2px 0;rotate:45deg}
+.list a.past i{border-color:transparent;background:rgb(127 220 156/.16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%237fdc9c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.500 14.500l3.700 3.700 7.300-8.400'/%3E%3C/svg%3E") center/28px no-repeat border-box;font-size:0}
 .list a[aria-current]{background:rgb(255 255 255/.1);color:var(--ink)}
 .list a[aria-current] i{border-color:var(--brand);color:var(--brand)}
 .list .help{margin-top:14px;padding-left:16px}

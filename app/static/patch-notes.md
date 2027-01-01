@@ -1,5 +1,8 @@
 # Patch notes
 
+## 2.17.5: Nothing changes by itself (2026-12-31)
+- Fixed: on a phone, scrolling over a list of mods, datapacks or plugins while it was loading could flip a switch. That change then waited for the next restart. Now a switch only listens to a tap or a slide to the side.
+
 ## 2.17.4: As many frames as your screen can show (2026-12-31)
 - Improved: with a mouse, the highlight in the menus follows your mouse right away when you slide it. It was a little behind.
 - Improved: the thin scroll bars ask less of the browser, so there's more room for screens that show hundreds of frames a second.

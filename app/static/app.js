@@ -3269,7 +3269,27 @@ function dragOver(event) {
   swipe.marks.push([event.timeStamp, y]);
   if (swipe.marks.length > 6) swipe.marks.shift();
 }
-function overSwitch(box) { box.addEventListener('touchmove', dragOver, { passive: false }); return box; }
+// A finger only flips a switch with a tap or a slide to the side, on a page that lies still. The switch keeps track of that by itself: when its row
+// is drawn again under the finger, it isn't in the page any more, and then only the switch still hears what the finger does.
+const presses = new WeakMap();
+const isSlip = (box) => { const press = presses.get(box); return Boolean(press) && performance.now() - press.at < 700 && press.slip; };
+function overSwitch(box) {
+  box.addEventListener('touchmove', dragOver, { passive: false });
+  if (box.className === 'tap') return box;  // the invisible ones on buttons only give a haptic
+  const follow = (event) => {
+    const press = presses.get(box), finger = event.changedTouches[0];
+    if (!press) return;
+    press.at = performance.now();
+    if (event.type === 'touchcancel' || !finger || event.touches.length > 1 || across(finger.clientY - press.y, finger.clientX - press.x)) press.slip = true;
+  };
+  box.addEventListener('touchstart', (event) => {
+    const [finger] = event.touches, moved = rolled.what === document || Boolean(rolled.what && rolled.what.contains(box));
+    presses.set(box, { x: finger.clientX, y: finger.clientY, at: performance.now(), slip: event.touches.length > 1 || (moved && performance.now() - rolled.at < 200) });
+  }, { passive: true });
+  for (const type of ['touchmove', 'touchend', 'touchcancel']) box.addEventListener(type, follow, { passive: true });
+  for (const type of ['input', 'change']) box.addEventListener(type, takeBack, true);
+  return box;
+}
 for (const box of document.querySelectorAll(SWITCHES)) overSwitch(box);
 const scrolled = () => swipe && swipe.moved;
 document.addEventListener('touchend', (event) => {
@@ -3295,6 +3315,7 @@ document.addEventListener('touchend', (event) => {
       before = now;
       speed *= Math.pow(.998, passed);  // like an iPhone's own
       if (Math.abs(speed) < .024) return;
+      if (Math.abs(box.scrollTop - at) > 1.5) return;  // it's at its end, or something else moved it
       at += speed * passed;
       box.scrollTop = at;
       glide = requestAnimationFrame(step);
@@ -3313,13 +3334,14 @@ document.addEventListener('click', (event) => {
 }, true);
 // An iPhone's switch can go over without a click. Then it goes back before anything hears of it: "input" comes first, and "change" after it.
 let undone = null;
-for (const type of ['input', 'change']) window.addEventListener(type, (event) => {
+function takeBack(event) {
   const box = event.target;
-  if (!(scrolled() || stopping) || !box.matches || !box.matches(SWITCHES)) return;
+  if (!box.matches || !box.matches(SWITCHES) || !(scrolled() || stopping || isSlip(box))) return;
   if (undone !== box) box.checked = !box.checked;
-  undone = type === 'input' ? box : null;
+  undone = event.type === 'input' ? box : null;
   event.stopImmediatePropagation();
-}, true);
+}
+for (const type of ['input', 'change']) window.addEventListener(type, takeBack, true);
 
 // Each page has its own address, so the back button works, and loading the page again brings you back to where you were.
 const NAMES = { main: '', players: 'players', mods: 'files', config: 'settings' };

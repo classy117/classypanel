@@ -913,13 +913,22 @@ async function morePcs($) {
 
   // A finger that scrolls, or stops a page that glides, presses nothing. A real tap always works, and the glass menus never take part.
   { const row = document.querySelector('#setList .folder'), menu = document.querySelector('#views button'), box = document.createElement('input'); box.type = 'checkbox'; box.className = 'switch-box'; $('setList').append(box);
-    const hear = (on, type, target, more) => { const event = { type, target, cancelable: true, kept: true, ...more, preventDefault() { this.kept = false; }, stopImmediatePropagation() { this.kept = false; }, stopPropagation() {} }; for (const work of on.heard[(on === window ? 'first ' : '') + type] || []) work(event); return event.kept; };
+    const hear = (on, type, target, more) => { const event = { type, target, cancelable: true, kept: true, ...more, preventDefault() { this.kept = false; }, stopImmediatePropagation() { this.kept = false; }, stopPropagation() {} }; for (const work of on.heard[(on === window || /^(input|change)$/.test(type) ? 'first ' : '') + type] || []) work(event); return event.kept; };
     const press = (target, move = 0) => { hear(document, 'touchstart', target, { touches: [{ clientX: 50, clientY: 50 }] }); hear(document, 'touchend', target, { touches: [], changedTouches: [{ clientX: 50, clientY: 50 + move }] }); return hear(window, 'click', target); };
     assert.deepEqual([press(row), press(row, 5), press(row, -12), press(row), press(menu, 30)], [true, true, false, true, true]);
     hear(document, 'scroll', document); assert.deepEqual([press(row), press(menu)], [false, true], 'it only stops the page'); await new Promise((done) => setTimeout(done, 100)); assert.equal(press(row), true);
     // an iphone's switch goes over by itself, without a click, and goes back before anything hears of it
     press(box, 12); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [false, false, false]);
     press(box); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [true, true, true]); box.remove();
+    // a row that is drawn again under the finger: the page hears nothing any more, and the switch still does
+    { let asked = 0; const lost = onOff('a mod', true, async () => { asked++; return true; }), at = (type, y, x = 50) => hear(lost, type, lost, { touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
+      const flip = () => { lost.checked = !lost.checked; const passed = [hear(lost, 'input', lost), hear(lost, 'change', lost)].every(Boolean); if (passed) lost.onchange(); return [passed, lost.checked, asked]; };
+      at('touchstart', 50); at('touchmove', 70); at('touchend', 90); assert.deepEqual(flip(), [false, true, 0], 'a swipe over it');
+      at('touchstart', 50); at('touchmove', 90); at('touchend', 50); assert.deepEqual(flip(), [false, true, 0], 'and back again');
+      at('touchstart', 50); at('touchcancel', 50); assert.deepEqual(flip(), [false, true, 0], 'taken away by the phone');
+      hear(document, 'scroll', document); await new Promise((done) => setTimeout(done, 120)); at('touchstart', 50); at('touchend', 50); assert.deepEqual(flip(), [false, true, 0], 'the end of a glide');
+      await new Promise((done) => setTimeout(done, 420)); at('touchstart', 50); at('touchend', 52); assert.deepEqual(flip(), [true, false, 1], 'a tap');
+      at('touchstart', 50); at('touchmove', 52, 80); at('touchend', 52, 80); assert.deepEqual(flip(), [true, true, 2], 'a slide to the side'); }
     // on a phone, a swipe on a list right after the page moved is the list's: the page would take it otherwise. beside it, and later, the phone does it
     const list = $('log'), line = document.createElement('p'), was = list.scrollTop; list.append(line);
     const swiped = () => { list.scrollTop = 100; hear(document, 'touchstart', line, { timeStamp: 1, touches: [{ clientX: 50, clientY: 150 }] });

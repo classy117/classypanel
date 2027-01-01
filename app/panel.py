@@ -21,6 +21,7 @@ import re
 import secrets
 import shlex
 import socket
+import statistics
 import struct
 import subprocess
 import sys
@@ -167,9 +168,9 @@ MAX_FOUND = 200  # lines that a search in the console or the chat shows
 MAX_VISITS = 100  # that are kept for each player
 VISITS_SECONDS = 3600  # how often the panel writes down who came and went, before the journal forgets
 ADDONS = ("mods", "datapacks", "plugins")  # what files.py keeps a list of: plugins only on a Paper server
-# The steps the page shows for a long job, and how long each takes until we've seen it ourselves.
 JAVAS = (8, 11, 17, 21, 25)
 SPARE = 512 * 2 ** 20  # memory that stays free next to the games
+# The steps the page shows for a long job, and about how long each takes. Only the circle and the bars go by that, until this server has run one.
 STEPS = {"other": ("turn off the other server", 45), "download": ("download what it needs", 20), "java": ("get the java it needs", 40), "backup": ("back up the world", 105), "copy": ("make a copy to test", 25),
          "boot": ("start the copy with the changes", 35), "warning": ("warn the players", 30), "stop": ("save and stop the server", 10), "restart": ("save and restart the server", 15),
          "swap": ("put the changes in", 10), "starting": ("wait until it's online", 20), "undo": ("put everything back how it was", 120), "restore": ("restore the backup", 60)}
@@ -1009,7 +1010,7 @@ class Panel:
         self.silent = {}  # the servers that are on without answering: which run, and since when
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
         self.why = load_state("why.json")  # for each server, why it last crashed: see look_into()
-        self.timings = load_state("timings.json")  # how long each step took last time
+        self.timings = load_state("timings.json")  # for each server and step, how long its last runs took
         for server in self.servers.values():
             if not server.get("unit"):  # not built yet. install.sh restarts the panel once it is
                 continue
@@ -1030,6 +1031,7 @@ class Panel:
         # What was said about a server that's gone doesn't go to the next one with its number.
         # One in the trash keeps its name, for when it's put back.
         kept = {*self.servers, *(one["id"] for one in in_trash()[0])}
+        self.timings = {ident: steps for ident, steps in self.timings.items() if ident in kept and isinstance(steps, dict)}  # before 2.18.0 all servers shared one time for each step
         self.row = {key: [i for i in value if i in self.servers] if isinstance(value, list) else {i: name for i, name in value.items() if i in kept} if isinstance(value, dict) else value
                     for key, value in self.row.items()}
         if adding in self.servers and not self.servers[adding].get("draft"):
@@ -2042,6 +2044,7 @@ class Panel:
             far = self.far.get(server["id"], {})
             result["friends"] = "yes" if self.far_address(server) else {True: "home", False: "no"}.get(far.get("home"), "ask")
         result["job"] = self.shown_job(server, found)
+        result["usual"] = {"starting": self.times(server, "starting")["expect"], "stopping": self.times(server, "stop")["expect"]}
         result["console"] = bool(server.get("rcon_port"))
         if server.get("backup_unit"):
             result["backups"] = self.backups(server)
@@ -2410,6 +2413,7 @@ class Panel:
                 if action == "start":
                     self.need_room(server)
                 self.notice(server, action, why)
+                self.learn_power(server, action)
                 unit_action(action, server["unit"])
             elif action == "backup" and server.get("backup_unit"):
                 unit_action("start", server["backup_unit"])
@@ -2424,6 +2428,7 @@ class Panel:
                 self.notice(server, "restore")
                 self.settled[ident] = unit_info(server["unit"]).get("InvocationID")  # the restore decides when it starts
                 unit_action("start", server["restore_unit"].replace("@.", f"@{wanted}."))
+                threading.Thread(target=self.learn_restore, args=(server, server["restore_unit"].replace("@.", f"@{wanted}.")), daemon=True).start()
             elif action == "delete" and server.get("delete_unit"):
                 wanted, have = str(body.get("backup", "")), {b["id"] for b in self.backups(server)["items"]}
                 if not BACKUP_ID.fullmatch(wanted) or wanted not in have:
@@ -2929,6 +2934,7 @@ class Panel:
                 return
             self.wish(server, False)
             self.notice(server, "restart")
+            self.learn_power(server, "restart")
             unit_action("restart", server["unit"])
         note(server, "restarted, because nobody was online")
 
@@ -3892,25 +3898,69 @@ class Panel:
         job.update(step="done", done="the server is online.")
 
     def plan(self, server, job, *steps):
-        """Set out the steps for the page. "seconds" is how long a finished one took, "expect" how long it usually takes."""
-        job["steps"] = [{"id": s, "label": STEPS[s][0], "state": "todo", "expect": self.expect(server, s)} for s in steps]
+        """Set out the steps for the page. "seconds" is how long a finished one took, "expect" how long it usually takes, if that's known."""
+        job["steps"] = [{"id": s, "label": STEPS[s][0], "state": "todo", **self.times(server, s)} for s in steps]
 
-    def expect(self, server, step):
-        if step == "backup":
-            seconds = last_backup_seconds(server.get("backup_tag"))
-            if seconds:
-                return seconds
-        return self.timings.get(step) or STEPS[step][1]
+    def times(self, server, step):
+        """How long a step usually takes on this server: "expect" is for the page to say, and None until it has run twice. "pace" is what the
+        circle and the bar go by, and that's always there: the one run there was, or else a rough guess."""
+        runs = self.timings.get(server["id"], {}).get(step, [])
+        if step == "backup" and len(logged := backup_seconds(server.get("backup_tag"))) >= min(2, len(runs)):
+            runs = logged
+        return {"expect": usual(runs), "pace": usual(runs) or (runs[-1] if runs else STEPS[step][1])}
+
+    def learn(self, ident, step, seconds):
+        with self.lock:
+            runs = self.timings.setdefault(ident, {}).setdefault(step, [])
+            runs.append(seconds)
+            del runs[:-RUNS]
+            save_state("timings.json", self.timings)
+
+    def learn_restore(self, server, unit):
+        began = time.time()
+        while time.time() - began < 3600:
+            time.sleep(min(1, server.get("poll_seconds", 1)))
+            if not restore_running(server):
+                if time.time() - began > 1 and unit_info(unit).get("ActiveState") == "inactive":  # and not "failed"
+                    self.learn(server["id"], "restore", round(time.time() - began))
+                return
+
+    def learn_power(self, server, action):
+        """A plain start, stop or restart has no steps, so this watches how long it takes. Call it right before."""
+        before = unit_info(server["unit"])
+        if (before.get("ActiveState") == "active") != (action != "start"):
+            return  # it's halfway something else, or there's nothing to do
+
+        def watch():
+            began, pause = time.time(), min(1, server.get("poll_seconds", 1))
+            while action != "start":
+                time.sleep(pause)
+                info = unit_info(server["unit"])
+                if info.get("ActiveState") == "failed" or time.time() - began > 300:
+                    return
+                if info.get("ActiveState") == "inactive" or action == "restart" and info.get("InvocationID") != before.get("InvocationID"):
+                    self.learn(server["id"], "stop", max(1, round(time.time() - began)))
+                    break
+            if action == "stop":
+                return
+            began = time.time()
+            if self.wait_online(server, began, server.get("start_seconds", 240)) and not self.busy(server):
+                self.learn(server["id"], "starting", max(1, round(time.time() - began)))
+        threading.Thread(target=watch, daemon=True).start()
 
     def go(self, job, step, name=None):
         """Move on to a step. Several steps can share one name, which is what the rest of the code looks at."""
         self.close(job, "done")
         row = next((r for r in job["steps"] if r["id"] == step), None)
+        ident = self.server_of(job)
         if not row:
-            row = {"id": step, "label": STEPS[step][0], "expect": self.timings.get(step) or STEPS[step][1]}
+            row = {"id": step, "label": STEPS[step][0], **(self.times(self.servers[ident], step) if ident in self.servers else {"expect": None, "pace": STEPS[step][1]})}
             job["steps"] = [r for r in job["steps"] if r["state"] != "todo"] + [row]
         row.update(state="now", began=int(time.time() * 1000), percent=None)
         job["step"] = name or step
+
+    def server_of(self, job):
+        return next((ident for ident, one in list(self.jobs.items()) if one is job), None)
 
     def close(self, job, state):
         """Finish the current step, and remember how long it took."""
@@ -3918,10 +3968,8 @@ class Panel:
             if row["state"] == "now":
                 seconds = max(1, round(time.time() - row["began"] / 1000))
                 row.update(state=state, seconds=seconds, percent=None)
-                if state == "done" and row["id"] != "download":  # downloads differ too much to learn from
-                    with self.lock:
-                        self.timings[row["id"]] = seconds
-                        save_state("timings.json", self.timings)
+                if state == "done" and row["id"] != "download" and (ident := self.server_of(job)):  # downloads differ too much to learn from
+                    self.learn(ident, row["id"], seconds)
 
     def shown_job(self, server, found):
         """The job for the page. Backups and restores started on their own get a step too."""
@@ -3934,7 +3982,7 @@ class Panel:
                 ago = time.clock_gettime(time.CLOCK_MONOTONIC) - int(info.get("InactiveExitTimestampMonotonic") or 0) / 1e6
                 began = int((time.time() - ago) * 1000)
                 return {"step": step, "alone": True, "time": began, "error": None, "steps": [
-                    {"id": step, "label": STEPS[step][0], "state": "now", "began": began, "percent": None, "expect": self.expect(server, step)}]}
+                    {"id": step, "label": STEPS[step][0], "state": "now", "began": began, "percent": None, **self.times(server, step)}]}
         return job
 
     def begin(self, server, step, work, *args):
@@ -4714,13 +4762,21 @@ class Counted:
         return data
 
 
-def last_backup_seconds(tag):
-    """The backup script logs lines like "OK: server-....tar.gz (3.2G, 104s)"."""
+RUNS = 5  # how many runs of a step say how long it usually takes. Few, so a world that grows or a new modpack counts soon
+
+
+def usual(seconds):
+    """The middle one of the last runs, so a single odd one doesn't count. One run says too little."""
+    return max(1, round(statistics.median(seconds[-RUNS:]))) if len(seconds) > 1 else None
+
+
+def backup_seconds(tag):
+    """How long the last backups took. The backup script logs lines like "OK: server-....tar.gz (3.2G, 104s)"."""
     if not tag:
-        return None
-    text = run("journalctl", "-t", tag, "-n", "20", "-o", "cat", "--no-pager", "-q").stdout
+        return []
+    text = run("journalctl", "-t", tag, "-n", "100", "-o", "cat", "--no-pager", "-q").stdout
     times = re.findall(r"^OK: .*, (\d+)s\)", text, re.M)
-    return int(times[-1]) if times else None
+    return [int(seconds) for seconds in times]
 
 
 def paper_build(setup):

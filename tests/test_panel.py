@@ -944,6 +944,20 @@ class PanelTest(unittest.TestCase):
         self.put("lastbackup", "ERROR: it broke")
         self.assertEqual(self.ask("/api/state")[1]["backups"]["problem"], "ERROR: it broke")
 
+    def test_each_server_learns_its_own_times(self):
+        self.sign_in()
+
+        def restart():
+            self.assertEqual(self.ask("/api/minecraft/restart", {})[0], 200)
+            self.wait_for(lambda: self.ask("/api/state")[1]["job"]["step"] in ("done", "failed"))
+            return [(s["id"], s["expect"]) for s in self.ask("/api/state")[1]["job"]["steps"]]
+        for usual in (None, None, 1):  # after two runs there's something to say
+            self.assertEqual(restart(), [(step, usual) for step in ("warning", "restart", "starting")])
+        state = self.ask("/api/state")[1]
+        self.assertEqual(state["usual"], {"starting": 1, "stopping": None})
+        with open(os.path.join(self.dir, "timings.json")) as f:
+            self.assertEqual(list(json.load(f)), ["minecraft"])
+
     def test_stop_and_restart_with_people_on(self):
         self.sign_in()
         self.assertEqual(self.ask("/api/minecraft/stop", {"why": "x" * 101})[0], 400)
@@ -2839,7 +2853,7 @@ esac""")
         job = self.apply_now()
         self.assertEqual(job["step"], "done")
         self.assertEqual([(s["id"], s["state"]) for s in job["steps"]], [(s, "done") for s in ("backup", "copy", "boot", "restart", "starting")])
-        self.assertTrue(all(s["seconds"] >= 1 and s["expect"] for s in job["steps"]))
+        self.assertTrue(all(s["seconds"] >= 1 and s["expect"] is None for s in job["steps"]))  # nothing ran twice yet
         self.assertIn("-Xmx5G -jar fabric-server-mc.26.4.1-loader.0.20.1-launcher.1.1.2.jar nogui", self.command().stdout)
         self.assertEqual(self.mods(), ["lithium-2.jar", "spark.jar"])
         with open(f"{self.base}/jdk/bin/ran") as f:
@@ -3654,9 +3668,10 @@ files.apply()
 
     def test_a_backup_on_its_own_shows_up(self):
         self.put("backup", "activating")
-        self.put("lastbackup", "OK: server-2026-12-18-12-00.tar.gz (3.2G, 104s)")
-        job = self.ask("/api/state")[1]["job"]
-        self.assertEqual((job["step"], job["steps"][0]["state"], job["steps"][0]["expect"]), ("backup", "now", 104))
+        for seconds, usual in (((104,), None), ((100, 104), 102), ((900, 100, 104, 500, 102, 103), 103)):  # one says too little, and a single odd one doesn't count
+            self.put("lastbackup", "\n".join(f"OK: server-2026-12-18-12-00.tar.gz (3.2G, {s}s)" for s in seconds))
+            job = self.ask("/api/state")[1]["job"]
+            self.assertEqual((job["step"], job["steps"][0]["state"], job["steps"][0]["expect"]), ("backup", "now", usual))
         self.put("backup", "inactive")
         self.assertIsNone(self.ask("/api/state")[1]["job"])
 

@@ -455,6 +455,12 @@ async function morePcs($) {
     end({ look: true }); assert.equal(wait(100), false); end({ step: 'failed', error: 'no' }); assert.equal(wait(100), false); end({ step: 'download', steps: [{ id: 'download', label: 'x', state: 'now', began: 1, expect: 5 }] }); assert.equal(wait(100), false);
     end(); const seen = box.querySelector; box.querySelector = (what) => (what === ':focus-visible' ? {} : seen.call(box, what)); assert.equal(wait(60), false); box.querySelector = seen; assert.equal(wait(12), true);
     end(); $('jobShort').onclick(); assert.deepEqual([wait(25), wait(10)], [false, true]); drawJob(null); }
+  // Before a step has run twice, nothing says how long it takes.
+  { const at = (left, now, todo) => { drawJob({ step: 'backup', time: 1, steps: [{ id: 'backup', label: 'x', state: 'now', began: last.now - 5000, expect: now, percent: null }, { id: 'boot', label: 'y', state: 'todo', expect: todo }] }); if ($('steps').hidden) $('jobShort').onclick(); const rows = $('steps').children; assert.equal(/left|done/.test($('jobLeft').textContent), left); return [/of about/.test(rows[0].querySelector('time').textContent), rows[0].querySelector('progress').value > 0 && rows[0].querySelector('progress').value < 95, rows[1].querySelector('time').textContent]; };
+    assert.deepEqual([at(false, null, null), at(false, 25, null), at(true, 25, 35)], [[false, true, ''], [true, true, ''], [true, true, 'about 0:35']]); drawJob(null); }
+  // Every step says its time. Only a download has a percentage too.
+  { const says = (id, more) => { drawJob({ step: id, time: 1, steps: [{ id, label: 'x', state: 'now', began: last.now - 5000, expect: 25, percent: null, ...more }] }); if ($('steps').hidden) $('jobShort').onclick(); const row = $('steps').children[0]; return [row.querySelector('time').textContent.includes('of about 0:25'), row.querySelector('small').textContent]; };
+    assert.deepEqual([says('backup'), says('copy', { percent: 41 }), says('download', { percent: 41, detail: 'a.jar' })], [[true, ''], [true, ''], [false, '41%, a.jar']]); drawJob(null); }
   // The line with the next backup is at the end of them. It's still there after the list is drawn again, and with only one backup left.
   { const some = (n) => ({ items: Array.from({ length: n }, (_, i) => ({ id: '2026-12-0' + (9 - i) + '-12-00', time: 1e12 - i * 1e8, size: 1e9 })), next: Date.now() + 9e6, copy: null });
     const home = () => $('backupNext').parentNode.id || $('backupNext').parentNode.className;

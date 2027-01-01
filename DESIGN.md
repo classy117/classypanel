@@ -181,6 +181,7 @@ At most one filled button in a card, a bar or a window. Color never says somethi
 
 - Quick and small, between 0.12 and 0.3 seconds. It shows where something came from, and never makes you wait.
 - What comes or goes fades (`fades`): windows, the message box, the progress circle. What was under it moves up after that. Safari removes a closed window at once, so the page keeps it until it has faded.
+- A long job shows what's known and never makes up a time or a percentage. Each server learns how long its own steps take (`learn`, `usual`): the middle one of the last five, and nothing before the second. The part of the circle that belongs to the busy step breathes, and the solid line slowly fills it (`stepPart`): with the clock, slower at the end, and only full once the step is done. Then the next part starts from there (`drawRing`). The bars do the same.
 - Something that takes a moment to load is there from the start, in its place, and says what it's waiting for. It never pops in later. There's one look for that: a small wheel with a few gray words (`loading`, `waits` and `came` for a box, `looks` for a line, `spin` for a button).
   It shows after a quarter of a second, so what's quick never flickers, and what comes in fades in. If it didn't work, it says so there, with "try again".
 

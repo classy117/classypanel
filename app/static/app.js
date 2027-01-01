@@ -5180,7 +5180,7 @@ function drawJob(data) {
   const moving = ['starting', 'stopping'].includes(last.status) ? last.status : null;  // a plain start, stop or restart
   if (!moving) movingSince = 0; else if (!movingSince) movingSince = last.now;
   if (moving && data && data.step === 'done') closedJob(data);  // it's old news once the server stops or starts again
-  job = moving && !(data && !['ready', 'done', 'failed'].includes(data.step)) ? { step: 'moving', time: last.now, steps: [{ id: moving, label: 'the server is ' + moving, state: 'now', began: movingSince, expect: 20 }] } : data;
+  job = moving && !(data && !['ready', 'done', 'failed'].includes(data.step)) ? { step: 'moving', time: last.now, steps: [{ id: moving, label: 'the server is ' + moving, state: 'now', began: movingSince, expect: last.usual && last.usual[moving] }] } : data;
   const step = job ? job.step : null;
   const text = {
     download: 'the server isn\'t touched by this.',
@@ -5232,6 +5232,23 @@ function sayDownload(step) {
 
 const span = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
+// How much of a step is done. A test copy and a download are measured, and the others go by the clock. That slows down at the end, so it never
+// stands still, and there's always a bit left until the step is really done. Before a step has run twice its pace is rough, so it slows down sooner.
+function stepPart(step, now) {
+  if (typeof step.percent === 'number') return step.percent / 100;
+  const late = ['copy', 'download'].includes(step.id) ? 3 : 0;  // the measuring starts a moment later, and then it shouldn't have to go back
+  const p = Math.max(0, (now - step.began) / 1000 - late) / (step.expect || step.pace || 30);
+  if (!step.expect) return 0.9 * (1 - Math.exp(-p));
+  return p < 0.8 ? p : 0.95 - 0.15 * Math.exp((0.8 - p) / 0.15);
+}
+// A step that's done fills its bar before the bar goes.
+function fillUp(way, row) {
+  const bar = way.firstChild;
+  way.classList.add('full');
+  row.append(way);
+  requestAnimationFrame(() => requestAnimationFrame(() => { bar.value = 100; }));  // it has to be drawn in its new place first
+  setTimeout(() => way.remove(), 700);
+}
 // The rows are kept and updated in place, so the spinner and bar move smoothly.
 function drawSteps() {
   drawShort();
@@ -5249,28 +5266,58 @@ function drawSteps() {
       if (step.state === 'now') { mark.append(make('i', 'spin')); fresh.setAttribute('aria-current', 'step'); }
       else mark.textContent = { done: '\u2713', failed: '\u2715' }[step.state] || '\u25cb';
       fresh.append(mark, make('span', '', step.label), make('time'));
-      if (step.state === 'now') { const bar = make('progress'); bar.max = 100; bar.setAttribute('aria-label', step.label); fresh.append(bar, make('small')); }
+      if (step.state === 'now') { const way = make('span', 'way'), bar = make('progress'); bar.max = 100; bar.setAttribute('aria-label', step.label); way.append(bar); fresh.append(way, make('small')); }
+      const way = step.state === 'done' && row && row.dataset.key === step.id + 'now' && row.querySelector('.way');
       if (row) row.replaceWith(fresh); else list.append(fresh);
+      if (way) fillUp(way, fresh);
       if (step.state === 'now') inStep(fresh);
       row = fresh;
     }
     const time = row.querySelector('time');
-    if (step.state === 'todo') time.textContent = 'about ' + span(step.expect);
+    if (step.state === 'todo') time.textContent = step.expect ? 'about ' + span(step.expect) : '';
     else if (step.state !== 'now') time.textContent = span(step.seconds);
     else {
-      const passed = (now - step.began) / 1000, measured = typeof step.percent === 'number';
-      time.textContent = span(passed) + (measured ? '' : ' of about ' + span(step.expect));
-      // Without a real measurement, go by how long it took last time, and never claim to be finished.
-      row.querySelector('progress').value = measured ? step.percent : Math.min(95, passed / step.expect * 100);
-      row.querySelector('small').textContent = [measured ? step.percent + '%' : '', step.detail || '', passed > step.expect * 2 + 30 && !measured ? 'taking longer than last time, but still working.' : ''].filter(Boolean).join(', ');
+      const passed = (now - step.began) / 1000, measured = typeof step.percent === 'number', coming = measured && step.id === 'download';
+      // Only a download says its percentage: how long one takes can't be told beforehand. Every other step says its time, so they all look the same.
+      time.textContent = span(passed) + (coming || !step.expect ? '' : ' of about ' + span(step.expect));
+      row.querySelector('progress').value = stepPart(step, now) * 100;
+      row.querySelector('small').textContent = [coming ? step.percent + '%' : '', step.detail || '', step.expect && passed > step.expect * 2 + 30 && !coming ? 'taking longer than usual, but still working.' : ''].filter(Boolean).join(', ');
     }
   });
 }
-// One circle for the whole job. Pressing it unfolds the list.
+// The part of the circle that breathes reaches to the end of this step, and the solid part slowly fills it. When the step is done, the solid part
+// first runs to that end, and from there the next step's part starts. Until then nothing of the next step shows: "from" is where it begins.
+let ringStep = null, ringRest = 0, ringNext = null;
+function drawRing(step, from, done, end) {
+  const ring = $('ring'), now = $('ringNow'), moved = ringStep !== null && step !== ringStep, reach = (circle, to) => { circle.style.strokeDasharray = Math.max(0, to).toFixed(2) + ' 100'; };
+  ringStep = step;
+  ringNext = () => {
+    reach(ring, done);
+    ring.style.opacity = done < 0.05 ? 0 : 1;  // its round ends would be a dot
+    now.classList.toggle('on', end > done);
+    if (end > done) reach(now, end);
+  };
+  if (moved) {
+    ring.classList.add('quick');
+    reach(ring, from);
+    ring.style.opacity = from ? 1 : 0;
+    reach(now, from);
+    clearTimeout(ringRest);
+    ringRest = setTimeout(() => {
+      ringRest = 0;
+      ring.classList.remove('quick');
+      now.classList.remove('on');  // it's all under the solid part now, so it can begin its breath again, at its brightest, and grow out from there
+      void now.getBoundingClientRect();
+      ringNext();
+    }, 500);
+  } else if (!ringRest) ringNext();
+}
+// One circle for the whole job. Pressing it unfolds the list. Each step gets as much of it as it usually takes. Before
+// it has run twice nobody knows that: then it gets an average part, and the line doesn't say how long it still takes.
 function drawShort() {
   const steps = (job && job.steps) || [], at = steps.findIndex((s) => s.state === 'now'), step = steps[at];
   if (job && finished(job.step)) {
-    $('ring').style.strokeDasharray = '100 100';
+    drawRing('', 100, 100, 100);
     $('jobShort').querySelector('svg').classList.remove('turning');
     setText('jobStep', { ready: 'ready to restart', done: job.cancelled ? 'cancelled' : 'all done', failed: 'that didn\'t work' }[job.step]);
     setText('jobLeft', job.step === 'failed' ? steps.length ? 'press to see how far it got' : '' : $('jobText').textContent);
@@ -5278,13 +5325,15 @@ function drawShort() {
   }
   if (!step) return setText('jobStep', 'getting started');
   const passed = (Date.now() + ahead - step.began) / 1000, single = steps.length === 1 && typeof step.percent !== 'number';
-  const part = typeof step.percent === 'number' ? step.percent / 100 : Math.min(0.95, passed / step.expect);
-  const total = steps.reduce((sum, s) => sum + s.expect, 0), done = steps.slice(0, at).reduce((sum, s) => sum + s.expect, 0) + part * step.expect;
-  const left = total - done;
-  $('ring').style.strokeDasharray = (job.step === 'moving' ? 25 : Math.max(0, done / total * 100).toFixed(2)) + ' 100';
-  $('jobShort').querySelector('svg').classList.toggle('turning', job.step === 'moving');
+  const measured = typeof step.percent === 'number', turning = job.step === 'moving';
+  const part = stepPart(step, Date.now() + ahead), add = (some) => some.reduce((sum, s) => sum + (s.expect || even), 0);
+  const known = steps.filter((s) => s.expect), even = known.length ? known.reduce((sum, s) => sum + s.expect, 0) / known.length : 1;
+  const total = add(steps), from = add(steps.slice(0, at)), full = add([step]), share = (some) => some / total * 100, rest = measured ? step.expect * (1 - part) : Math.max(0, step.expect - passed);
+  const left = steps.slice(at).every((s) => s.expect) ? rest + add(steps.slice(at + 1)) : null;
+  if (turning) drawRing(step.id, 25, 25, 25); else drawRing(step.id, share(from), share(from + part * full), share(from + full));
+  $('jobShort').querySelector('svg').classList.toggle('turning', turning);
   setText('jobStep', (single ? '' : 'step ' + (at + 1) + ' of ' + steps.length + ': ') + step.label);
-  setText('jobLeft', span(passed) + ' so far' + (job.step === 'moving' ? '' : left > 10 ? ', about ' + (left > 90 ? Math.round(left / 60) + ' minutes' : Math.ceil(left / 10) * 10 + ' seconds') + ' left' : ', almost done'));
+  setText('jobLeft', span(passed) + ' so far' + (measured && step.id === 'download' ? ', ' + step.percent + '%' : left === null ? '' : left > 10 ? ', about ' + (left > 90 ? Math.round(left / 60) + ' minutes' : Math.ceil(left / 10) * 10 + ' seconds') + ' left' : ', almost done'));
 }
 function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }  // so screen readers hear it once
 $('jobShort').onclick = () => { jobOpen = !jobOpen; jobLeft = Math.max(jobLeft, jobOpen ? 30 : 5); drawSteps(); };

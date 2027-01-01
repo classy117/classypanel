@@ -1,5 +1,12 @@
 # Patch notes
 
+## 2.18.0: It learns how long things take (2027-01-01)
+- Improved: each server learns how long its own backups, updates, starts, stops and restores take. Before, all servers on a pc shared one time for each step, so a slow start of one counted for the others too.
+- Improved: the time you see is the middle one of the last five, so a single odd run doesn't count. Until a step has run twice on a server, it doesn't say a time. So after this update you'll see that a few times first.
+- Improved: in the circle, the part of the step that's busy pulses, and a solid line slowly fills it. It's only full once the step is really done, and then it flows into the next one. The bars do the same.
+- Improved: every step in the list says its time the same way. Only the test copy had a percentage. Downloads keep theirs.
+- Fixed: the circle sat a little too high in its box.
+
 ## 2.17.5: Nothing changes by itself (2026-12-31)
 - Fixed: on a phone, scrolling over a list of mods, datapacks or plugins while it was loading could flip a switch. That change then waited for the next restart. Now a switch only listens to a tap or a slide to the side.
 

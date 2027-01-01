@@ -54,7 +54,7 @@
   function state(server, cursor) {
     const up = server.status === 'online', { state: s, here } = server, from = Number((/^demo-(\d+)$/.exec(cursor) || [])[1] ?? -1), known = from >= 0 && from <= server.lines.length;
     const saving = server.saving && { step: 'backup', alone: true, time: server.saving, error: null, steps: [{ id: 'backup', label: 'back up the world', state: 'now', began: server.saving, expect: 8 }] };
-    return { ...s, game_version: isZ(server) ? '42.19' : '26.4.1', servers: tabs.map((one) => ({ ...one, on: Boolean(servers[one.id]) && servers[one.id].status !== 'offline' })), me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', isZ(server) ? 'workshop' : 'updates'],
+    return { ...s, usual: { starting: 5, stopping: 3 }, game_version: isZ(server) ? '42.19' : '26.4.1', servers: tabs.map((one) => ({ ...one, on: Boolean(servers[one.id]) && servers[one.id].status !== 'offline' })), me: OWNER, now: Date.now(), status: server.status, can: [...s.can.filter((one) => one !== 'schedule'), 'restore', 'times', 'memory', 'copies', 'schedule', isZ(server) ? 'workshop' : 'updates'],
       uptime: ['online', 'starting'].includes(server.status) ? Math.floor((Date.now() - server.since) / 1000) : null,
       players: up ? { online: here.length, max: server.max, names: here, ids: Object.fromEntries(server.list.players.map((p) => [p.name, p.id])) } : null,
       memory: { ...s.memory, own: true, limit: ((up && server.has) || server.gb || s.memory.limit / 2 ** 30) * 2 ** 30, chosen: server.gb || s.memory.limit / 2 ** 30, least: isZ(server) ? 2 : 1, most: Math.floor(isZ(server) ? PC - ON_ITS_OWN - 2 : (PC - ON_ITS_OWN - .3) / 1.1), total: Math.round(PC), used: up ? Math.round(server.memory * (1 + Math.sin(Date.now() / 9000) / 150)) : null }, pace: up ? { ...s.pace, load: s.pace.load + Math.sin(Date.now() / 7000) / 50 } : null,
@@ -318,7 +318,7 @@
   function needsForge(server, body, forge, wanted, loader = null) {
     if (!forge || gotForge.has(wanted + (loader || ''))) return false;
     again = body;
-    begin(server, [['download', 'download what it needs', 2]]);
+    begin(server, [['download', 'download what it needs']]);
     later(1, () => { step(server, 'failed'); Object.assign(server.job, { ended: Date.now(), error: 'this needs forge for minecraft ' + wanted + '. get its installer on forge\'s page first.', forge: { game: wanted, loader } }); });
     return true;
   }
@@ -333,7 +333,7 @@
       let name = base;
       for (let i = 2; addons.worlds.some((one) => one.name === name); i++) name = base + ' ' + i;
       if (needsForge(server, body, pack[6] === 'forge', pack[4], pack[7])) return extras();
-      begin(server, [['download', 'download what it needs', 5]]);
+      begin(server, [['download', 'download what it needs']]);
       later(5, () => {
         addons.next = { version: pack[4], mode: pack[6] || 'modded', swap: 'new', pack: { id: name, name: pack[1], version: pack[5], page: packPage(pack[0]) } };
         addons.pending = [{ do: 'new', kind: 'worlds', file: name }];
@@ -343,7 +343,7 @@
     }
     if (op === 'modpack-here' && pack) {
       if (!takesMods(pack[0])) refuse('its mods can\'t go in this world.');
-      begin(server, [['download', 'download what it needs', 4]]);
+      begin(server, [['download', 'download what it needs']]);
       later(4, () => {
         const mods = contents[pack[0]].mods.filter((one) => !'px'.includes(one[2] || '-')), names = mods.map((one) => one[0]), fresh = mods.filter(([title]) => !addons.mods.some((one) => one.info.name === title));
         for (const one of addons.mods) if (names.includes(one.info.name)) { drop('mods', one.file); if (!one.on) addons.pending.push({ do: 'on', kind: 'mods', file: one.file }); }
@@ -361,7 +361,7 @@
       if (!/^[\w -]{1,40}$/.test(name)) refuse('use letters, numbers, spaces and dashes for the name, at most 40 of them.', 400);
       if (addons.worlds.some((one) => one.name.toLowerCase() === name.toLowerCase())) refuse('there\'s something with that name already. pick another one.');
       if (needsForge(server, body, mode === 'forge', version)) return extras();
-      begin(server, [['download', 'download what it needs', 5]]);
+      begin(server, [['download', 'download what it needs']]);
       later(5, () => {
         addons.next = { version, mode, swap: 'new', pack: { id: name, name: '' } };
         addons.pending = [{ do: 'new', kind: 'worlds', file: name }];
@@ -385,7 +385,7 @@
       if (old) addons.pending.push({ do: 'remove', kind: 'mods', file: old.file, replaced: file }, { do: 'add', kind: 'mods', file });
     } else if (op === 'prepare' && mode && mode !== 'paper' && !version) {
       if (needsForge(server, body, mode === 'forge', addons.setup.version)) return extras();
-      begin(server, [['download', 'download what it needs', 4]]);
+      begin(server, [['download', 'download what it needs']]);
       later(4, () => { addons.next = mode === addons.setup.mode ? null : { version: addons.setup.version, mode }; finish(server, '', 'ready'); });
     } else refuse(NOT_HERE, 403);
     return extras();
@@ -450,7 +450,7 @@
       if (!one) refuse('this demo can\'t look on steam, so it only knows the link it came with. on your own server any link works.');
       return { found: [{ id: one.id, name: one.name, size: one.size, map: false, updated: null, extra: false, banned: false, old: false, picture: false }], have: shop.items.map((other) => other.id) };
     } else if (op === 'add' || op === 'get') {
-      begin(server, [['download', 'download what it needs', 4]]);
+      begin(server, [['download', 'download what it needs']]);
       later(4, () => {
         for (const one of MORE) if (op === 'add' && ids.includes(one.id) && !shop.items.some((other) => other.id === one.id)) shop.items.push({ ...one, now: false, on: true, here: false });
         for (const one of shop.items) if (op === 'get' && one.newer && ids.includes(one.id)) one.got = true;

@@ -459,6 +459,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 :is(#chat,#chatHits)>:first-child{margin-top:0}
 #chatText,#searchText,#chatFind,#logsText{flex:1;min-width:0;min-height:44px;padding:0 16px;font-size:15px}
 .job{display:block}
+.job>.row{margin:0}  /* as much room under the circle as above it */
 #jobShort{display:flex;align-items:center;gap:16px;width:100%;min-height:44px;text-align:left}
 #jobShort svg{flex:none;width:40px;height:40px;transform:rotate(-90deg)}
 #jobShort circle{fill:none;stroke:rgb(255 255 255/.14);stroke-width:4}
@@ -470,22 +471,32 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 #jobShort[aria-expanded]::after,#glance::after,.fold::after,.alert::after,.folder::after{content:"";flex:none;width:9px;height:9px;margin:0 4px 4px auto;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}
 #jobShort[aria-expanded=true]::after,#glance[aria-expanded=true]::after,.fold[aria-expanded=true]::after,.alert[aria-expanded=true]::after,.folder[aria-expanded=true]::after{transform:translateY(4px) rotate(225deg)}
 /* it gets a new place every second, so a glide that takes a bit longer never stands still in between */
-#ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray 1.1s linear}
+#ring{stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray 1.1s linear,opacity .3s}
+#ring.quick{transition:stroke-dasharray .45s var(--out)}
+#ringNow{opacity:0;stroke:var(--ink)!important;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .8s var(--out)}
+#ringNow.on{animation:part 1.8s ease-in-out infinite}
+@keyframes part{0%,to{opacity:.55}50%{opacity:.18}}
 /* from no turn to a whole one. with the quarter turn that it has when it fills, each lap would end with a jump */
 #jobShort svg.turning{transform:none;animation:spin .9s linear infinite;will-change:transform}
 .fold{display:flex;align-items:center;gap:12px;width:100%;color:var(--soft);text-align:left}
 .fold.names>span{flex:1;min-width:0}
 .fold.names small{display:block;overflow:hidden;font:350 14px/1.5 Inter,system-ui,sans-serif;color:var(--dim);text-overflow:ellipsis;white-space:nowrap}
-.job ol{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
+.job ol{list-style:none;margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
 .job li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:2px 12px;padding:8px 0;color:var(--dim)}
 .job li.now{color:var(--ink)}
 .job li.done{color:var(--soft)}
 .job li.failed{color:#ff8a8d}
 .job li .mark{flex:none;text-align:center}
 .job li time{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
-.job li progress{grid-column:2/4}
+.job li .way{position:relative;display:block;grid-column:2/4;height:6px;border-radius:999px;overflow:hidden}
+.job li .way progress{display:block}
+.job li .way.full{animation:gone-by .25s .45s forwards}
+.job li .way.full progress::-webkit-progress-value{transition:width .35s var(--out)}
+@keyframes gone-by{to{opacity:0;height:0}}
+.job li .way::after{content:"";position:absolute;inset:0;border-radius:999px;background:var(--ink);opacity:0;animation:room 1.8s ease-in-out infinite}  /* what's left of the bar breathes, like the circle */
+@keyframes room{50%{opacity:.3}}
 .job li small{grid-column:2/4;overflow-wrap:anywhere}
-.job p{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.job p{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 /* memory in blocks of 1 gb, the same ones as on the overview, and a line for everything that takes some: see drawBlocks */
 .blocks-head{color:var(--dim);font-size:14px}
 .blocks{display:grid;gap:14px;list-style:none}
@@ -556,7 +567,7 @@ dd.names{font:350 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var
 @keyframes show{to{opacity:1}}
 .spin{display:block;width:16px;height:16px;margin:auto;border:2px solid rgb(255 255 255/.22);border-top-color:var(--ink);border-radius:50%;animation:spin .9s linear infinite;will-change:transform}
 @keyframes spin{to{transform:rotate(1turn)}}
-@media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#jobShort::after,#glance::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
+@media(prefers-reduced-motion:reduce){.spin,.btn.busy::before,#jobShort svg.turning{animation-duration:4s}.plain.busy::before{animation-duration:4s,.01s}#ring,#ring.quick,#ringNow,#jobShort::after,#glance::after,.fold::after,.alert::after,.folder::after{transition:none}.job progress::-webkit-progress-value{transition:none}}
 /* one control with the current page filled in, so it's clear these belong together and where you are. it stays up under the header */
 .views{position:sticky;top:calc(80px + var(--in-top));z-index:9;width:fit-content;max-width:100%;gap:4px;margin:0 0 32px;padding:4px;border-radius:999px;touch-action:pan-y}
 .views button{position:relative;display:flex;align-items:center;gap:8px;flex:none;padding:0 20px;border-radius:999px}
@@ -1358,7 +1369,7 @@ html:not(.swiping) .logo:active .turns{scale:.92}
 .boot.gone{transition:opacity .34s ease-out,visibility .34s}
 .boot.gone svg{scale:1.5;transition:scale .34s var(--out)}
 .boot.slow:not(.gone) .cursor{animation:blink 1.1s steps(1) infinite}
-.job.done .yes,.job.ready .yes{stroke-dasharray:1;animation:tick .3s var(--out)}
+.job.done .yes,.job.ready .yes{stroke-dasharray:1;animation:tick .3s .4s var(--out) backwards}  /* once the circle is full */
 /* these come by themselves, so they show where they came in */
 #problem,#job,#waits,#nobody,#askFar,#crash{transition:opacity .2s var(--out),transform .2s var(--out)}
 #toast{translate:0 -10px;transition:opacity .15s var(--out),translate .15s var(--out)}

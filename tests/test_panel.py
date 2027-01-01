@@ -417,6 +417,23 @@ class PanelTest(unittest.TestCase):
         self.ask("/api/logout", {})
         self.assertEqual(self.ask("/api/state")[0], 401)
 
+    def test_what_comes_with_a_question_is_never_a_second_one(self):
+        """Tailscale and Cloudflare send several people's requests over one connection. What one of them puts behind a GET can't become the start of another's."""
+        self.sign_in()
+        hidden = f"POST /api/minecraft/stop HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nX-Classypanel: 1\r\nContent-Length: 0\r\nX-Rest: ".encode()
+        for verb, length in (("GET", f"Content-Length: {len(hidden)}"), ("HEAD", f"Content-Length: {len(hidden)}"), ("GET", "Transfer-Encoding: chunked")):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as conn:
+                body = hidden if "Content" in length else b"%x\r\n%s\r\n0\r\n\r\n" % (len(hidden), hidden)
+                conn.sendall(f"{verb} /api/setup HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n{length}\r\n\r\n".encode() + body)
+                answer = b""
+                with contextlib.suppress(ConnectionResetError):
+                    conn.sendall(f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: {self.cookie}\r\n\r\n".encode())
+                    while data := conn.recv(65536):
+                        answer += data
+            self.assertEqual(answer.count(b"HTTP/1.1 "), 1, answer[:2000])
+            self.assertIn(b"Connection: close", answer)
+        self.assertEqual(self.calls(), [])
+
     def test_sign_in_survives_a_restart_but_not_a_new_password(self):
         self.sign_in()
         self.stop()
@@ -3937,6 +3954,30 @@ class RestoreTest(unittest.TestCase):
         self.assertEqual(self.world(folder=self.aside()[0]), "new")
         self.assertTrue(os.path.exists(self.base + "/running"))
         self.assertFalse([n for n in os.listdir(self.base) if n.startswith(".restore")])
+
+    def test_root_only_stops_and_starts_the_server(self):
+        """The server's own user can change what's in its folder, and put links there. So nothing there is moved, read or deleted as root."""
+        self.tool("runuser", 'shift 3; AS_USER=yes exec "$@"')
+        for name in ("mv", "rm", "tar", "find", "sed", "du", "flock", "gzip", "sha256sum"):
+            self.tool(name, f'[ "$AS_USER" = yes ] || {{ echo "{name} $*" >> {self.base}/as-root; exit 1; }}\nexec /usr/bin/{name} "$@"')
+        self.tool("systemctl", f'S={self.base}/running\ncase "$1" in is-active) [ -e $S ];; stop) /usr/bin/rm -f $S; /usr/bin/flock -n {self.base}/backups/.lock true || echo held > {self.base}/lock;; start) touch $S;; esac')
+        for run in (lambda: self.restore(), lambda: subprocess.run(["bash", os.path.join(ROOT, "deploy/mc-restore.sh"), "--check", "newest"], text=True, capture_output=True,
+                                                                   env={"PATH": self.bin + ":/usr/bin:/bin", "MC_BASE": self.base})):
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(os.path.exists(self.base + "/as-root"))
+        self.assertEqual(self.world(), "old")
+        self.assertTrue(os.path.exists(self.base + "/lock"))  # a backup can't begin halfway
+        with open(self.base + "/backups/.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = self.restore()
+            self.assertIn("a backup is running", result.stdout)
+            self.unchanged_since(result)
+
+    def unchanged_since(self, result):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.world(), len(self.aside())), ("old", 1))
+        self.assertTrue(os.path.exists(self.base + "/running"))
 
     def test_check_changes_nothing(self):
         def check(which="2026-01-01-00-00"):

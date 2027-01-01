@@ -1011,6 +1011,7 @@ class Panel:
         self.falls, self.settled = {}, {}  # when that happened lately, and the runs whose end needs no more looking at
         self.why = load_state("why.json")  # for each server, why it last crashed: see look_into()
         self.timings = load_state("timings.json")  # for each server and step, how long its last runs took
+        self.watched = {}  # for each server, the start, stop or restart that learn_power() is timing
         for server in self.servers.values():
             if not server.get("unit"):  # not built yet. install.sh restarts the panel once it is
                 continue
@@ -3928,6 +3929,7 @@ class Panel:
     def learn_power(self, server, action):
         """A plain start, stop or restart has no steps, so this watches how long it takes. Call it right before."""
         before = unit_info(server["unit"])
+        mine = self.watched[server["id"]] = object()  # whatever someone presses next ends the watching of this, or its time would count too
         if (before.get("ActiveState") == "active") != (action != "start"):
             return  # it's halfway something else, or there's nothing to do
 
@@ -3936,7 +3938,7 @@ class Panel:
             while action != "start":
                 time.sleep(pause)
                 info = unit_info(server["unit"])
-                if info.get("ActiveState") == "failed" or time.time() - began > 300:
+                if info.get("ActiveState") == "failed" or time.time() - began > 300 or self.watched.get(server["id"]) is not mine:
                     return
                 if info.get("ActiveState") == "inactive" or action == "restart" and info.get("InvocationID") != before.get("InvocationID"):
                     self.learn(server["id"], "stop", max(1, round(time.time() - began)))
@@ -3944,7 +3946,7 @@ class Panel:
             if action == "stop":
                 return
             began = time.time()
-            if self.wait_online(server, began, server.get("start_seconds", 240)) and not self.busy(server):
+            if self.wait_online(server, began, server.get("start_seconds", 240)) and not self.busy(server) and self.watched.get(server["id"]) is mine:
                 self.learn(server["id"], "starting", max(1, round(time.time() - began)))
         threading.Thread(target=watch, daemon=True).start()
 
@@ -5263,6 +5265,10 @@ class Handler(BaseHTTPRequestHandler):
         return me
 
     def do_GET(self):
+        # Nothing belongs behind a GET. What's there anyway isn't read, so this connection ends with the answer: Tailscale and Cloudflare send
+        # several people's requests over one, and the rest of this one would become the start of somebody else's, with their sign-in.
+        if self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers:
+            self.close_connection = True
         self.guarded(self.get)
 
     do_HEAD = do_GET
@@ -5379,10 +5385,9 @@ class Handler(BaseHTTPRequestHandler):
                 size -= len(data)
 
     def post(self):
-        try:
-            size = int(self.headers.get("Content-Length", ""))
-        except ValueError:
-            size = -1
+        size = self.headers.get("Content-Length", "")
+        # Two ways to say where a request ends is how one hides inside another, so there's only one.
+        size = -1 if "Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) > 1 or not re.fullmatch(r"[0-9]{1,12}", size) else int(size)
         url = urlsplit(self.path)
         path = url.path
         files = re.fullmatch(r"/api/([a-z0-9]+)/(files|upload|options)", path)

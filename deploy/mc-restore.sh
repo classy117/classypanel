@@ -28,14 +28,17 @@ new="$BASE/.restore-$stamp"
 aside="$BASE/server-before-restore-$stamp"
 was_running=no
 moved=no
+# That user can change what's in $BASE, and could put a link there that leads anywhere. So root only stops and starts the server here,
+# and everything that touches those files runs as that user, who only gets at what's theirs.
+as_user() { (cd / && exec runuser -u "$RUNAS" -- "$@"); }  # from /, because that user may not look in the folder you're in
 
 finish() {
   rc=$?
   trap - EXIT
   if [ $rc -ne 0 ]; then
     if [ "$moved" = yes ]; then
-      [ ! -e "$BASE/server" ] || mv -T "$BASE/server" "$new/failed"
-      mv -T "$aside" "$BASE/server" && echo "The world you had is back in place."
+      [ ! -e "$BASE/server" ] || as_user mv -T "$BASE/server" "$new/failed" || true
+      as_user mv -T "$aside" "$BASE/server" && echo "The world you had is back in place."
     fi
     if [ "$check" = yes ]; then
       echo "ERROR: $name didn't pass its test. Make a new backup, and test that one."
@@ -43,10 +46,10 @@ finish() {
       echo "ERROR: the restore of $name failed. Nothing was lost."
     fi
   fi
-  rm -rf -- "$new"
+  as_user rm -rf -- "$new" || echo "NOTE: $new couldn't be deleted. It can go."
   if [ $rc -ne 0 ] && [ "$check$was_running" = nono ] && grep -qs "earlier backup" "${NOTICE_FILE:-/run/classypanel-notice/notice}"; then
     # The panel told players this was coming.
-    runuser -u "$RUNAS" -- bash "$(dirname "$(readlink -f "$0")")/mc-tell.sh" "Never mind, the server stays as it is." || true
+    as_user bash "$(dirname "$(readlink -f "$0")")/mc-tell.sh" "Never mind, the server stays as it is." || true
   fi
   if [ "$was_running" = yes ]; then
     systemctl start "$UNIT" || { echo "ERROR: the server did not start again"; rc=1; }
@@ -58,26 +61,26 @@ finish() {
 from="$BASE/backups"
 [ -f "$from/$name" ] || from="$BASE/kept-backups"
 
-# Share the backup script's lock, so a backup and a restore can't overlap.
-exec 9<"$BASE/backups/.lock"
 wait=0; [ "$check" = no ] || wait=900
-flock -w "$wait" 9 || { echo "ERROR: a backup is running. Try again when it is done."; exit 1; }
+# Share the backup script's lock, so a backup and a restore can't overlap. The server's own user holds it, until this script ends.
+coproc LOCK { as_user flock -w "$wait" "$BASE/backups/.lock" sh -c 'echo locked; exec cat' 2>/dev/null; }
+read -r held <&"${LOCK[0]:-}" 2>/dev/null || held=no
+[ "$held" = locked ] || { echo "ERROR: a backup is running. Try again when it is done."; exit 1; }
 
 trap finish EXIT
 echo "Checking $name"
-# Everything that reads the archive runs as the minecraft user, not as root.
-runuser -u "$RUNAS" -- sh -c 'cd "$1" && sha256sum --status -c "$2.sha256"' sh "$from" "$name"
-runuser -u "$RUNAS" -- install -d -m 750 "$new"
+as_user sh -c 'cd "$1" && sha256sum --status -c "$2.sha256"' sh "$from" "$name"
+as_user install -d -m 750 "$new"
 echo "Unpacking $name"
-runuser -u "$RUNAS" -- tar -xzpf "$from/$name" -C "$new"
-[ -d "$new/server" ] && [ ! -L "$new/server" ] && [ -f "$new/server/server.properties" ]
+as_user tar -xzpf "$from/$name" -C "$new"
+as_user sh -c '[ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/server.properties" ]' sh "$new/server"
 if [ "$check" = yes ]; then
   # Is there really a world in it, in one piece?
-  world=$(sed -n 's/^level-name=//p' "$new/server/server.properties" | tr -d '\r' | head -n 1)
+  world=$(as_user sed -n 's/^level-name=//p' "$new/server/server.properties" | tr -d '\r' | head -n 1)
   world="$new/server/${world:-world}"
-  runuser -u "$RUNAS" -- gzip -t "$world/level.dat" || { echo "The world in it is damaged or missing."; exit 1; }
-  [ -n "$(find "$world" -name '*.mca' -size +0 -print -quit)" ] || { echo "The world in it is empty."; exit 1; }
-  echo "OK: $name is intact and unpacks fully ($(du -sh "$new/server" | cut -f1)). Nothing was changed."
+  as_user gzip -t "$world/level.dat" || { echo "The world in it is damaged or missing."; exit 1; }
+  [ -n "$(as_user find "$world" -name '*.mca' -size +0 -print -quit)" ] || { echo "The world in it is empty."; exit 1; }
+  echo "OK: $name is intact and unpacks fully ($(as_user du -sh "$new/server" | cut -f1)). Nothing was changed."
   exit 0
 fi
 
@@ -88,8 +91,8 @@ if systemctl is-active --quiet "$UNIT"; then
 fi
 if systemctl is-active --quiet "$UNIT"; then echo "ERROR: the server is still running"; exit 1; fi
 
-mv -T "$BASE/server" "$aside"
+as_user mv -T "$BASE/server" "$aside"
 moved=yes
-mv -T "$new/server" "$BASE/server"
+as_user mv -T "$new/server" "$BASE/server"
 moved=no
 echo "OK: restored $name. The world from before is in $aside"

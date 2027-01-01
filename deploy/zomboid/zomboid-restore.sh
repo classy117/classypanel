@@ -11,13 +11,14 @@
 set -euo pipefail
 BASE=${PZ_BASE:-/opt/zomboid} UNIT=${PZ_ID:-zomboid}.service RUNAS=${PZ_ID:-zomboid}  # another server's units and the tests point these elsewhere
 RCON=${PZ_RCON:-/opt/classypanel/rcon.py}
-# Everything that reads the archive runs as the server's own user, not as root.
-as_zomboid() { if [ "$(id -u)" = 0 ]; then runuser -u "$RUNAS" -- "$@"; else "$@"; fi; }
+# That user can change what's in $BASE, and could put a link there that leads anywhere. So root only stops and starts the server here,
+# and everything that touches those files runs as that user, who only gets at what's theirs.
+as_zomboid() { if [ "$(id -u)" = 0 ]; then (cd / && exec runuser -u "$RUNAS" -- "$@"); else "$@"; fi; }
 check=no
 if [ "${1:-}" = --check ]; then check=yes; shift; fi
 id=${1:-}
 if [ "$check$id" = yesnewest ]; then
-  id=$(find "$BASE/backups" -maxdepth 1 -name 'server-*.tar.gz.sha256' -printf '%f\n' | sort | tail -n 1)
+  id=$(as_zomboid find "$BASE/backups" -maxdepth 1 -name 'server-*.tar.gz.sha256' -printf '%f\n' | sort | tail -n 1)
   [ -n "$id" ] || { echo "There's no backup to test yet."; exit 0; }
   id=${id#server-}
   id=${id%.tar.gz.sha256}
@@ -36,8 +37,8 @@ finish() {
   trap - EXIT
   if [ $rc -ne 0 ]; then
     if [ "$moved" = yes ]; then
-      [ ! -e "$BASE/data" ] || mv -T "$BASE/data" "$new/failed"
-      mv -T "$aside" "$BASE/data" && echo "The world you had is back in place."
+      [ ! -e "$BASE/data" ] || as_zomboid mv -T "$BASE/data" "$new/failed" || true
+      as_zomboid mv -T "$aside" "$BASE/data" && echo "The world you had is back in place."
     fi
     if [ "$check" = yes ]; then
       echo "ERROR: $name didn't pass its test. Make a new backup, and test that one."
@@ -45,16 +46,17 @@ finish() {
       echo "ERROR: the restore of $name failed. Nothing was lost."
     fi
   fi
-  rm -rf -- "$new"
+  as_zomboid rm -rf -- "$new" || echo "NOTE: $new couldn't be deleted. It can go."
   if [ "$was_running" = yes ]; then
     systemctl start "$UNIT" || { echo "ERROR: the server did not start again"; rc=1; }
   fi
   exit $rc
 }
 
-# Share the backup script's lock, so a backup and a restore can't overlap.
-exec 9<"$BASE/backups/.lock"
-flock -n 9 || { echo "ERROR: a backup is running. Try again when it is done."; exit 1; }
+# Share the backup script's lock, so a backup and a restore can't overlap. The server's own user holds it, until this script ends.
+coproc LOCK { as_zomboid flock -n "$BASE/backups/.lock" sh -c 'echo locked; exec cat' 2>/dev/null; }
+read -r held <&"${LOCK[0]:-}" 2>/dev/null || held=no
+[ "$held" = locked ] || { echo "ERROR: a backup is running. Try again when it is done."; exit 1; }
 
 trap finish EXIT
 echo "Checking $name"
@@ -63,10 +65,10 @@ as_zomboid install -d -m 750 "$new"
 echo "Unpacking $name"
 as_zomboid tar -xzpf "$BASE/backups/$name" -C "$new"
 # Is this world in it?
-[ -d "$new/data" ] && [ ! -L "$new/data" ] && [ -d "$new/data/Saves/Multiplayer/$world" ] && [ -s "$new/data/db/$world.db" ] ||
+as_zomboid sh -c '[ -d "$1" ] && [ ! -L "$1" ] && [ -d "$1/Saves/Multiplayer/$2" ] && [ -s "$1/db/$2.db" ]' sh "$new/data" "$world" ||
   { echo "There's no world called $world in it."; exit 1; }
 if [ "$check" = yes ]; then
-  echo "OK: $name is intact and unpacks fully ($(du -sh "$new/data" | cut -f1)). Nothing was changed."
+  echo "OK: $name is intact and unpacks fully ($(as_zomboid du -sh "$new/data" | cut -f1)). Nothing was changed."
   exit 0
 fi
 
@@ -88,8 +90,8 @@ if systemctl is-active --quiet "$UNIT"; then
 fi
 if systemctl is-active --quiet "$UNIT"; then echo "ERROR: the server is still running"; exit 1; fi
 
-mv -T "$BASE/data" "$aside"
+as_zomboid mv -T "$BASE/data" "$aside"
 moved=yes
-mv -T "$new/data" "$BASE/data"
+as_zomboid mv -T "$new/data" "$BASE/data"
 moved=no
 echo "OK: restored $name. The world from before is in $aside"

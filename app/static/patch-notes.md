@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2.18.1: Two holes closed (2027-01-01)
+- Security: a harmful mod on your server could use the moment you restore a backup to have the computer itself move files that aren't its own, like those of another game server. Now a restore only touches what belongs to that server.
+- Security: someone who can already open your panel's address, through Tailscale or Cloudflare, could hide a request behind another one and have it count as yours. Now they can't. The address for friends never let this through.
+- Fixed: starting a server again shortly after you stopped it halfway its start no longer counts that first try in how long a start usually takes.
+
 ## 2.18.0: It learns how long things take (2027-01-01)
 - Improved: each server learns how long its own backups, updates, starts, stops and restores take. Before, all servers on a pc shared one time for each step, so a slow start of one counted for the others too.
 - Improved: the time you see is the middle one of the last five, so a single odd run doesn't count. Until a step has run twice on a server, it doesn't say a time. So after this update you'll see that a few times first.

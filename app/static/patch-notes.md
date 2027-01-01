@@ -1,5 +1,14 @@
 # Patch notes
 
+## 2.17.2: Tightened up (2026-12-31)
+- Security: a harmful mod on your server could make the panel read files that only the computer itself may read. Now it can't. Nobody could do this from outside, or as a helper.
+- Fixed: looking for updates now works with more than 200 mods, plugins and datapacks, and it's faster, because the panel asks Modrinth far fewer questions.
+- Fixed: a modpack keeps its own name. When the panel left out a library that nothing needs, the pack got that file's name.
+- Fixed: in the settings files of mods, a slow answer could show up in another file you opened meanwhile. What you type while it saves now stays too.
+- Fixed: after a short hiccup, "nobody can join yet" didn't come back until you opened the page again.
+- Improved: a console password that can't be read no longer keeps the panel from starting. Only that server's console doesn't work then.
+- Improved: signing in on two devices at the same moment is always remembered.
+
 ## 2.17.1: Lists that catch your finger (2026-12-31)
 - Fixed: on an iPhone, a swipe on a list right after you stopped the page moved the page again. Now it moves the list, and so do the console, the chat and the history.
 - Improved: on a phone, a swipe that reaches the end of a list stops there, and the page doesn't move along. Swipe next to the list to move the page.

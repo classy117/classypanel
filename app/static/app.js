@@ -996,10 +996,11 @@ async function refresh() {
   try {
     const data = await api('/api/state?' + new URLSearchParams({ server: current, cursor }));
     if (mine !== turn) return;
-    draw(data);
     misses = 0;
     unproven = false;
     lightPc('on');
+    // A mistake in the page itself isn't a panel that can't be reached.
+    try { draw(data); } catch (error) { console.error(error); ready(); $('panel').hidden = false; }
   } catch (error) {
     if (mine !== turn) return;
     if (error.status === 401) {
@@ -2589,7 +2590,7 @@ async function drawNobody() {
   const id = current;
   if (askedWho !== id && last.status === 'online' && hasPlayers(last) && document.body.dataset.role !== 'viewer') {
     askedWho = id;
-    try { const data = await files({ op: 'players' }); if (id === current) roster = { ...data, id }; } catch { return; }  // the players page says what's wrong
+    try { const data = await files({ op: 'players' }); if (id === current) roster = { ...data, id }; } catch { setTimeout(() => { if (askedWho === id) askedWho = ''; }, 30000); return; }  // the players page says what's wrong
     if (id !== current || !last) return;
   }
   if (id === current) setTimeout(drawAskFar);
@@ -4496,7 +4497,7 @@ async function drawPerson() {
     else setText('personFar', found.travelled === null ? 'nowhere yet' : found.travelled < 1000 ? found.travelled + ' blocks' : (found.travelled / 1000).toLocaleString([], { maximumFractionDigits: found.travelled < 1e5 ? 1 : 0 }) + ' km');
     setText('personKills', typeof found.killed === 'number' ? found.killed.toLocaleString() : 'unknown');
     drawVisits(found.visits);
-  } catch (error) { if (person === name) { failed(error); $('visitsBox').hidden = true; } } finally { personAsked = ''; }
+  } catch (error) { if (person === name) { failed(error); $('visitsBox').hidden = true; } } finally { if (personAsked === p.id) personAsked = ''; }
 }
 function drawVisits(visits) {
   $('visitsBox').hidden = !visits;  // a viewer doesn't get these
@@ -6371,13 +6372,14 @@ function takeIt(item, button, added) {
 // ---------- the settings files of mods and plugins ----------
 
 let modSet = null;  // the file that's open: {path, text, mark, versions}
+let modTurn = null;  // the last one that was asked for, so a slow answer doesn't end up in another file
 const modSetTyped = () => Boolean(modSet) && $('modSetText').value !== modSet.text;
 function leaveModSet(then) {
   if (!modSetTyped()) return then();
   ask('leave without saving? what you changed in ' + modSet.path.split('/').pop() + ' is lost.', 'leave', () => { $('modSetText').value = modSet.text; then(); });
   $('confirmNo').textContent = 'stay here';
 }
-function closeModSet() { modSet = null; showTask($('modSetBox'), false); $('modSetText').value = ''; }
+function closeModSet() { modSet = modTurn = null; showTask($('modSetBox'), false); $('modSetText').value = ''; }
 folded.push(() => { if (!modSetTyped()) closeModSet(); });
 function openModSet(title, paths) {
   leaveModSet(() => {
@@ -6404,6 +6406,7 @@ function showModFile(file, note) {
 }
 async function openModFile(path, version) {
   const id = current;
+  const mine = modTurn = {};
   modSet = null;
   $('modSetText').value = '';
   $('modSetText').disabled = true;
@@ -6411,28 +6414,33 @@ async function openModFile(path, version) {
   looks('modSetNote', 'opening the file…');
   try {
     const file = await files({ op: 'read', path });
-    if (id === current && $('modSetPick').value === path) showModFile(file);
-  } catch (error) { if (error.status === 401) failed(error); else setText('modSetNote', error.message); }
+    if (id === current && mine === modTurn) showModFile(file);
+  } catch (error) { if (error.status === 401) failed(error); else if (mine === modTurn) setText('modSetNote', error.message); }
+  if (mine !== modTurn) return;  // another file was picked meanwhile, or the window is closed
   $('modSetText').disabled = false;
   $('modSetSave').disabled = !modSet;
 }
 $('modSetSave').onclick = () => modSet && spin($('modSetSave'), async () => {
-  const id = current;
+  const id = current, mine = modTurn, sent = $('modSetText').value;
   try {
-    const file = await files({ op: 'write', path: modSet.path, text: $('modSetText').value, mark: modSet.mark });
+    const file = await files({ op: 'write', path: modSet.path, text: sent, mark: modSet.mark });
     if (id !== current) return;
-    const at = $('modSetText').scrollTop;
-    showModFile(file);
-    $('modSetText').scrollTop = at;
     toast('saved. it goes in at the next ' + (last.status === 'offline' ? 'start' : 'restart'));
-  } catch (error) { if (error.status === 401) failed(error); else setText('modSetNote', error.message); }
+    if (mine !== modTurn) return;
+    const at = $('modSetText').scrollTop, typed = $('modSetText').value;
+    showModFile(file);
+    if (typed !== sent) $('modSetText').value = typed;  // someone went on typing
+    $('modSetText').scrollTop = at;
+  } catch (error) { if (error.status === 401 || mine !== modTurn) failed(error); else setText('modSetNote', error.message); }
 }, 'saving…');
 // It only fills in the text, so you can look at it first. Saving puts it back.
-$('modSetOld').onclick = () => spin($('modSetOld'), async () => {
+$('modSetOld').onclick = () => modSet && spin($('modSetOld'), async () => {
+  const file = modSet, from = file.versions[0];
   try {
-    const old = await files({ op: 'read', path: modSet.path, version: modSet.versions[0] });
+    const old = await files({ op: 'read', path: file.path, version: from });
+    if (file !== modSet) return;
     $('modSetText').value = old.text.replace(/\r\n/g, '\n');
-    setText('modSetNote', 'this is from ' + day(modSet.versions[0]) + ', ' + clock(modSet.versions[0]) + '. press save to use it again.');
+    setText('modSetNote', 'this is from ' + day(from) + ', ' + clock(from) + '. press save to use it again.');
   } catch (error) { failed(error); }
 });
 

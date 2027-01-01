@@ -9,7 +9,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 ID=${1:-zomboid} CALLED=${2:-}
 [[ $ID =~ ^zomboid([2-9]|[1-9][0-9])?$ ]] || { echo "$ID isn't a Zomboid server."; exit 1; }
 HOME_DIR=/opt/$ID
-NAME=$(cat "$HOME_DIR/name")
+NAME=$(runuser -u "$ID" -- cat "$HOME_DIR/name")
 RCON_PORT=$(sed -n 's/^RCONPort=\([0-9]\+\).*/\1/p' "$HOME_DIR/data/Server/$NAME.ini" 2>/dev/null | tail -n 1)
 RCON_PORT=${RCON_PORT:-27015}
 GAME_PORT=$(sed -n 's/^DefaultPort=\([0-9]\+\).*/\1/p' "$HOME_DIR/data/Server/$NAME.ini" 2>/dev/null | tail -n 1)

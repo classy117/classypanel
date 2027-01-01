@@ -2024,6 +2024,8 @@ class UpdatesTest(FilesTest):
                 known = {hashlib.sha512(test.mod("lithium", "1")).hexdigest(): version("L1", "lithium", "1", "2026-01-01", loaders=["fabric"])}
                 if test.calm:
                     known.update({hashlib.sha512(test.mod(name, n)).hexdigest(): version(ident, name, n, f"2026-0{n}-01", loaders=["fabric"]) for ident, name, n in (("L2", "lithium", "2"), ("N1", "needed", "1"), ("M1", "maps", "1"))})
+                if self.path == "/version_files/update":  # the newest of any kind, also a test version
+                    known = {h: version("L3", "lithium", "3-beta", "2026-03-01", "beta") if v["project_id"] == "lithium" else v for h, v in known.items()}
                 self.answer({h: v for h, v in known.items() if h in body.get("hashes", ())})
 
             def do_GET(self):
@@ -2456,7 +2458,8 @@ esac""")
         self.assertEqual((found[old]["state"], found[old]["version"], found[old]["needs"]), ("update", "2", ["Needed Mod"]))  # not the beta
         self.assertEqual(found[spark]["state"], "unknown")
         self.assertEqual(set(self.asked[0]), {"hashes", "algorithm"})
-        self.assertIn("26.4", self.asked[1])
+        self.assertEqual((self.asked[1]["game_versions"], self.asked[1]["loaders"]), (["26.4"], ["fabric"]))  # the newest of each, in one question
+        self.assertIn("26.4", self.asked[2])  # and only what has something newer is looked up
         self.assertEqual(self.mods(), ["lithium-1.jar", "spark.jar"])
         status, reply = self.updates("get", hash=old)
         self.assertEqual(status, 200, reply)
@@ -3282,6 +3285,25 @@ Caused by: java.lang.IllegalStateException: No key features
         self.bring()
         self.assertIn(("add", "libidle-1.jar"), self.here()[1])
         self.assertEqual(self.extras()["problems"], [])
+
+    def test_a_modpack_without_those_keeps_its_name(self):
+        self.calm, self.calm_more = "1", {"libidle": self.mod("libidle", "1"), "zoom": self.mod("zoom", "1")}
+        self.make_pack(mods=("libidle", "zoom"), needs={"minecraft": "26.4", "fabric-loader": "0.20.1"})
+        self.calm_pack = lambda: self.mrpack
+        job = self.play("calm")
+        self.assertEqual(job["step"], "ready", job)
+        after = self.extras()["next"]
+        self.assertEqual((after["pack"]["name"], after["pack"]["version"]), ("Calm", "1.2"))
+        self.assertEqual(self.apply_now()["step"], "done")
+        self.assertEqual(self.mods(), ["zoom.jar"])
+
+    def test_more_mods_than_fit_in_a_small_pack(self):
+        """Big modpacks have hundreds of mods, and those can look for updates too."""
+        found = updates.check
+        many = [{"hash": f"{i:0128x}", "kind": "mods"} for i in range(450)]
+        said = {"version_files": {}, "version_files/update": {}}
+        with unittest.mock.patch.object(updates, "api", lambda path, body=None: said[path]):
+            self.assertEqual({one["state"] for one in found(many, "26.4").values()}, {"unknown"})
 
     def test_the_libraries_that_nothing_names(self):
         import updates
@@ -5182,6 +5204,100 @@ class NewPanelUnitsTest(unittest.TestCase):
                 self.assertIn(re.findall(r"^InaccessiblePaths=(.*)$", f.read(), re.M), (["-@BASE@"], ["@BASES@"]), name)  # render.py puts a - before each of @BASES@
 
 
+class SaveStateTest(unittest.TestCase):
+    """What the panel keeps for after a restart."""
+
+    def test_two_at_once(self):
+        """Two that save the same file at the same moment never leave half of it, and neither stops."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        wrong = []
+
+        def save(size):
+            try:
+                for _ in range(200):
+                    panel.save_state("x.json", {"who": str(size) * size})
+            except Exception as error:  # noqa: BLE001
+                wrong.append(error)
+
+        with unittest.mock.patch.object(panel, "SESSION_FILE", f"{folder}/sessions.json"), contextlib.redirect_stderr(io.StringIO()) as said:
+            threads = [threading.Thread(target=save, args=(size,)) for size in (1, 5000, 9)]
+            for thread in threads:
+                thread.start()
+            while any(thread.is_alive() for thread in threads):
+                with contextlib.suppress(FileNotFoundError), open(f"{folder}/x.json") as f:
+                    json.load(f)
+            for thread in threads:
+                thread.join()
+        self.assertEqual((wrong, said.getvalue(), os.listdir(folder)), ([], "", ["x.json"]))
+
+
+class PasswordsTest(unittest.TestCase):
+    """deploy/classypanel-passwords.service: each game's console password, read as that game's user, for systemd to hand to the panel."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        os.mkdir(f"{self.dir}/out")
+        self.servers = []
+        for ident, kind in (("minecraft", None), ("minecraft2", None), ("zomboid", "zomboid"), ("zomboid2", "zomboid")):
+            self.servers.append({"id": ident, "unit": f"{ident}.service", "user": ident, "base": f"{self.dir}/{ident}", "rcon_credential": f"{ident}-rcon", **({"players": kind} if kind else {})})
+            path = self.path(ident)
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w") as f:
+                f.write(f"secret of {ident}\n")
+
+    def path(self, ident):
+        return f"{self.dir}/{ident}/{'' if ident.startswith('zomboid') else 'tools/'}rcon.pass"
+
+    def run_it(self, servers=None):
+        with open(f"{self.dir}/servers.json", "w") as f:
+            json.dump({"servers": self.servers if servers is None else servers}, f)
+        ran = subprocess.run([sys.executable, "-I", f"{ROOT}/app/passwords.py"], capture_output=True, text=True, timeout=30,
+                             env={"PATH": "/usr/bin:/bin", "CLASSYPANEL_CONFIG": f"{self.dir}/servers.json", "CLASSYPANEL_PASSWORDS": f"{self.dir}/out"})
+        found = {}
+        for name in os.listdir(f"{self.dir}/out"):
+            self.assertEqual(os.stat(f"{self.dir}/out/{name}").st_mode & 0o777, 0o600, name)
+            with open(f"{self.dir}/out/{name}") as f:
+                found[name] = f.read()
+        return ran, found
+
+    def test_each_has_its_own(self):
+        ran, found = self.run_it()
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, "", ""))
+        self.assertEqual(found, {f"{ident}-rcon": f"secret of {ident}\n" for ident in ("minecraft", "minecraft2", "zomboid", "zomboid2")})
+
+    def test_one_that_cant_be_read_is_empty(self):
+        os.remove(self.path("minecraft2"))
+        os.remove(self.path("zomboid"))
+        os.mkfifo(self.path("zomboid"))  # nobody ever writes in it
+        with open(self.path("zomboid2"), "w") as f:
+            f.write("x" * 5000)
+        ran, found = self.run_it()
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual((found["minecraft-rcon"], found["minecraft2-rcon"], found["zomboid-rcon"], len(found["zomboid2-rcon"])), ("secret of minecraft\n", "", "", 1000))
+        self.assertIn("password of minecraft2 can't be read", ran.stdout)
+
+    def test_nothing_outside_its_folder_is_written(self):
+        ran, found = self.run_it([{**self.servers[0], "rcon_credential": "../up"}, {**self.servers[1], "unit": None}, {"id": "zomboid", "tab": "zomboid", "unit": None}])  # like a game that isn't installed
+        self.assertEqual((ran.returncode, found), (0, {"minecraft2-rcon": ""}))
+        self.assertFalse(os.path.exists(f"{self.dir}/up"))
+
+    def test_the_panel_only_gets_these_copies(self):
+        """Every password that systemd hands over comes from that folder: it would follow a link in a game's own folder."""
+        seen = 0
+        for folder, _, names in os.walk(f"{ROOT}/deploy"):
+            for name in names:
+                if name.endswith((".service", ".conf")):
+                    with open(os.path.join(folder, name)) as f:
+                        text = f.read()
+                    for ident, path in re.findall(r"^LoadCredential=([^:\n]*rcon[^:\n]*):(.*)$", text, re.M):
+                        seen += 1
+                        self.assertEqual(path, f"/run/classypanel-passwords/{ident}", name)
+                        self.assertIn(f"\nSetCredential={ident}:none\n", text, name)  # or the panel wouldn't start without it
+        self.assertEqual(seen, 3)
+
+
 # From a real server that a small made-up mod brought down.
 CRASH_REPORT = """---- Minecraft Crash Report ----
 // Oh - I know what I did wrong!
@@ -5768,7 +5884,7 @@ class SeveralServersTest(unittest.TestCase):
                 self.assertIn(f"-Xmx{memory} ", f.read())
             self.assertTrue(os.path.isdir(f"{root}/opt/{name}/panel-files"))
         with open(f"{units}/classypanel.service.d/minecraft2.conf") as f:
-            self.assertIn(f"LoadCredential=minecraft2-rcon:{root}/opt/minecraft2/tools/rcon.pass\n", f.read())
+            self.assertIn(f"LoadCredential=minecraft2-rcon:/run/classypanel-passwords/minecraft2-rcon\n", f.read())
         with open(f"{root}/calls") as f:
             calls = f.read()
         self.assertIn("enable -q --now minecraft2-check.timer minecraft2-backup.timer\n", calls)
@@ -6038,7 +6154,7 @@ if mode == "paper":
         with open(f"{units}/zomboid2.service.d/classypanel-memory.conf") as f:
             self.assertIn("MemoryMax=5G\n", f.read())
         with open(f"{units}/classypanel.service.d/zomboid2.conf") as f:
-            self.assertIn("LoadCredential=zomboid2-rcon:/opt/zomboid2/rcon.pass\n", f.read())
+            self.assertIn("LoadCredential=zomboid2-rcon:/run/classypanel-passwords/zomboid2-rcon\n", f.read())
         self.assertFalse(os.path.exists(f"{root}/var/lib/classypanel/unfinished-zomboid2"))
         with open(f"{root}/calls") as f:
             calls = f.read()

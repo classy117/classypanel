@@ -61,6 +61,7 @@ PAPER_JAR = re.compile(r"paper-([0-9][0-9A-Za-z.-]*?)-([0-9]{1,6})\.jar")
 # Full releases only, unless the installed file is already a test version.
 ALLOWED = {"release": {"release"}, "beta": {"release", "beta"}, "alpha": {"release", "beta", "alpha"}}
 MAX_SIZE = 1_000_000_000
+MOST_FILES = 1000  # mods, plugins and datapacks at once. Big modpacks have 400
 JAVAS = (8, 11, 17, 21, 25)  # the ones that are kept up to date
 VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
 PROJECT = re.compile(r"[A-Za-z0-9_-]{2,64}")
@@ -154,7 +155,7 @@ def remember(known, key, value):
 
 def which(hashes):
     """The projects that these files are from."""
-    hashes = [h for h in hashes if isinstance(h, str) and HASH.fullmatch(h)][:400]
+    hashes = [h for h in hashes if isinstance(h, str) and HASH.fullmatch(h)][:MOST_FILES]
     unknown = [h for h in hashes if h not in projects]
     if unknown:
         found = api("version_files", {"hashes": unknown, "algorithm": "sha512"})
@@ -345,8 +346,8 @@ def inside(project, number=None, hashes=(), game=None, loader=None, after=(), br
     parts = [d for d in api(f"version/{quote(pack['exact'], safe='')}").get("dependencies") or [] if d.get("dependency_type") == "embedded"][:2000]
     about = {p["id"]: p for p in several("projects", [d["project_id"] for d in parts if d.get("project_id")])}
     files = {v["project_id"]: v for v in several("versions", [d["version_id"] for d in parts if d.get("version_id")])}
-    hashes = [h for h in hashes if isinstance(h, str) and HASH.fullmatch(h)][:400]
-    after = [h for h in after if isinstance(h, str) and HASH.fullmatch(h)][:400]
+    hashes = [h for h in hashes if isinstance(h, str) and HASH.fullmatch(h)][:MOST_FILES]
+    after = [h for h in after if isinstance(h, str) and HASH.fullmatch(h)][:MOST_FILES]
     known = api("version_files", {"hashes": sorted({*hashes, *after}), "algorithm": "sha512"}) if hashes or after else {}
     mine = {known[h]["project_id"]: known[h] for h in after if h in known} | {known[h]["project_id"]: known[h] for h in hashes if h in known}
     more = {p["id"]: p for p in several("projects", mine)} if mine else {}
@@ -574,18 +575,26 @@ def paper(game=None):
 def check(files, game, upgrade=False, loader="fabric"):
     """files: a list of {"hash", "kind"}. Returns what is known about each hash. With "upgrade", a file
     that isn't marked for this Minecraft version is replaced by one that is, even by an older one."""
-    if not re.fullmatch(r"[0-9A-Za-z._-]{1,40}", str(game)) or len(files) > 200:
+    if not re.fullmatch(r"[0-9A-Za-z._-]{1,40}", str(game)) or len(files) > MOST_FILES:
         raise Problem("bad request")
     kinds = {f["hash"]: f["kind"] for f in files if re.fullmatch(r"[0-9a-f]{128}", f["hash"]) and f["kind"] in LOADERS}
     if not kinds:
         return {}
     known = api("version_files", {"hashes": list(kinds), "algorithm": "sha512"})
     have = {v["project_id"] for v in known.values()}
+    last = {}  # the newest version of each for this Minecraft, of any kind. Nearly all are on that one already, and then there's nothing more to ask
+    for kind in set(kinds.values()):
+        if mine := [mark for mark in known if kinds.get(mark) == kind]:
+            last.update(api("version_files/update", {"hashes": mine, "algorithm": "sha512", "loaders": loaders_for(kind, loader), "game_versions": [game]}) or {})
 
     def look(mark):
+        if mark not in last:
+            return []
+        if last[mark].get("id") == known[mark]["id"]:
+            return [known[mark]]
         query = urlencode({"loaders": json.dumps(loaders_for(kinds[mark], loader)), "game_versions": json.dumps([game])})
         return api(f"project/{quote(known[mark]['project_id'], safe='')}/version?{query}")
-    with ThreadPoolExecutor(6) as pool:  # one question for each file, a few at a time
+    with ThreadPoolExecutor(6) as pool:  # one question for each that's left, a few at a time
         here = [mark for mark in kinds if mark in known]
         listed = dict(zip(here, pool.map(look, here)))
     result, wanted = {}, set()

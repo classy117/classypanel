@@ -512,7 +512,7 @@ def look(path, whose=None):
     info = os.stat(path)
     whose = whose or loader()
     key = (path, info.st_mtime_ns, info.st_size, whose)
-    if key not in seen:
+    if (found := seen.get(key)) is None:
         if len(seen) > 1000:
             seen.clear()
         with open(path, "rb") as f:
@@ -527,8 +527,8 @@ def look(path, whose=None):
                 shown["game"] = plugin["api"] + "+"  # Paper's plugins name the oldest Minecraft they work on
         if not mod and compat.changes_terrain(path):
             shown["adds"] = ["terrain"]
-        seen[key] = (shown, mod)
-    return seen[key]
+        seen[key] = found = (shown, mod)
+    return found
 
 
 def describe(path):
@@ -1478,8 +1478,8 @@ def set_pack(wanted):
     modpacks.unpack(pack_file("pack.mrpack"), files)
     unused, setup = set(wanted.get("spare") or []), {"version": pack["game"], "mode": pack["mode"], "loader": pack["loader"]}
     mods = {entry.name: entry.path for entry in os.scandir(os.path.join(files, "mods")) if entry.name.endswith(KINDS["mods"]) and entry.is_file()} if unused and os.path.isdir(os.path.join(files, "mods")) else {}
-    for name in not_needed(mods, {name: True for name, path in mods.items() if look(path, start.loader(setup))[0]["sha512"] in unused}, setup):
-        os.remove(mods[name])
+    for file in not_needed(mods, {file: True for file, path in mods.items() if look(path, start.loader(setup))[0]["sha512"] in unused}, setup):
+        os.remove(mods[file])
     ours = modpacks.belongs(setup_now())
     folders = [f for f in sorted(os.listdir(files)) if f not in modpacks.FOLDERS]
     if clash := next((f for f in folders if f not in ours and os.path.lexists(os.path.join(SERVER, f))), None):

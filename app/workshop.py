@@ -208,7 +208,7 @@ def look(text, have):
             thread.join()
         for i in asks:
             found[i]["needs"] = needs.get(i, [])
-        todo = [i for i in dict.fromkeys(n for i in asks for n in needs.get(i, [])) if i not in found and i not in have]
+        todo = [i for i in dict.fromkeys(n for i in asks for n in needs.get(i, [])) if i not in found and i not in have][:MOST]  # each is a question to Steam
         if not todo or len(found) > MOST:
             break
     items = [one for one in found.values() if one.pop("mod")]

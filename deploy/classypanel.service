@@ -1,13 +1,16 @@
 [Unit]
 Description=classypanel, the private game server panel
-After=network.target
+Wants=classypanel-passwords.service
+After=network.target classypanel-passwords.service
 
 [Service]
 User=classypanel
 # Lets the panel read logs. It has no other special group.
 SupplementaryGroups=systemd-journal
-# systemd hands over the console password, so the panel needs no access to @BASE@.
-LoadCredential=minecraft-rcon:@BASE@/tools/rcon.pass
+# systemd hands over the console password, so the panel needs no access to @BASE@. passwords.py put it there.
+LoadCredential=minecraft-rcon:/run/classypanel-passwords/minecraft-rcon
+# For when that isn't there. Without this the panel wouldn't start at all, and now only that console doesn't work.
+SetCredential=minecraft-rcon:none
 ExecStart=/usr/bin/python3 -I /opt/classypanel/panel.py
 # Remembers who is signed in, in /var/lib/classypanel-sessions
 StateDirectory=classypanel-sessions

@@ -640,7 +640,7 @@ def logs(kind, since=0, most=30):
     return [path for _, path in sorted(found)[-most:]]
 
 
-@functools.lru_cache(maxsize=8)
+@functools.lru_cache(maxsize=64)  # two kinds, and up to 30 of each
 def parsed(path, changed, size):
     """[when, text] for every line at the end of a log. The page asks every two seconds, so a log that didn't change isn't read again."""
     found = []
@@ -835,11 +835,11 @@ def inside(item, game):
     for folder in (fresh_folder(item), os.path.join(CONTENT, item)):
         with contextlib.suppress(OSError):
             key = (folder, os.stat(os.path.join(folder, "mods")).st_mtime_ns, game)
-            if key not in read_before:
+            if (found := read_before.get(key)) is None:
                 if len(read_before) > 500:
                     read_before.clear()
-                read_before[key] = workshop.read_item(folder, game)
-            return read_before[key]
+                read_before[key] = found = workshop.read_item(folder, game)
+            return found
     return None
 
 

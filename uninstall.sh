@@ -32,7 +32,7 @@ if crontab -u "$MC_USER" -l 2>/dev/null | grep -q '^# moved to minecraft-backup.
   crontab -u "$MC_USER" -l | sed 's/^# moved to minecraft-backup.timer by classypanel: //' | crontab -u "$MC_USER" -
 fi
 systemctl disable --now minecraft-backup.timer minecraft-check.timer classypanel.service classypanel-download.socket classypanel-files.socket classypanel-updates.socket classypanel-router.socket minecraft-backup-list.path minecraft-backup-list.service || true
-rm -f /etc/systemd/system/{classypanel.service,classypanel-download.socket,classypanel-download@.service,classypanel-files.service,classypanel-files.socket,classypanel-updates.service,classypanel-updates.socket,classypanel-router.service,classypanel-router.socket,minecraft-backup.service,minecraft-backup.timer,minecraft-check.service,minecraft-check.timer,minecraft-test.service,minecraft-doorman.service,minecraft-test-files.service,minecraft-restore@.service,minecraft-delete@.service,minecraft-backup-list.service,minecraft-backup-list.path,classypanel-build.service,classypanel-build@.service,classypanel-build-zomboid.service,classypanel-build-zomboid@.service,classypanel-backup-times.service,classypanel-memory.service,classypanel-trash@.service,classypanel-java@.service,classypanel-copies.service,classypanel-self-update.service,classypanel-lists@.service,classypanel-door.socket,classypanel-door.service,classypanel-door-switch.service}
+rm -f /etc/systemd/system/{classypanel.service,classypanel-passwords.service,classypanel-download.socket,classypanel-download@.service,classypanel-files.service,classypanel-files.socket,classypanel-updates.service,classypanel-updates.socket,classypanel-router.service,classypanel-router.socket,minecraft-backup.service,minecraft-backup.timer,minecraft-check.service,minecraft-check.timer,minecraft-test.service,minecraft-doorman.service,minecraft-test-files.service,minecraft-restore@.service,minecraft-delete@.service,minecraft-backup-list.service,minecraft-backup-list.path,classypanel-build.service,classypanel-build@.service,classypanel-build-zomboid.service,classypanel-build-zomboid@.service,classypanel-backup-times.service,classypanel-memory.service,classypanel-trash@.service,classypanel-java@.service,classypanel-copies.service,classypanel-self-update.service,classypanel-lists@.service,classypanel-door.socket,classypanel-door.service,classypanel-door-switch.service}
 rm -f /etc/systemd/system/minecraft-backup.timer.d/classypanel-times.conf  # backup times chosen on the panel
 rmdir --ignore-fail-on-non-empty /etc/systemd/system/minecraft-backup.timer.d 2>/dev/null || true
 rm -f "/etc/systemd/system/$MC_UNIT.d/"{classypanel-doorman,classypanel-save,classypanel-mods,classypanel-start,classypanel-room}.conf
@@ -52,7 +52,7 @@ if command -v tailscale >/dev/null && grep -q '"tailnet_hosts"' /etc/classypanel
   port=$(python3 -I -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("port", 8090)))' /etc/classypanel/servers.json)
   tailscale serve --https=443 "http://127.0.0.1:$port" off || true
 fi
-rm -rf /opt/classypanel /etc/classypanel /var/lib/classypanel /var/lib/classypanel-sessions /var/lib/classypanel-lists
+rm -rf /run/classypanel-passwords /opt/classypanel /etc/classypanel /var/lib/classypanel /var/lib/classypanel-sessions /var/lib/classypanel-lists
 if [ -e /etc/ssh/sshd_config.d/classypanel.conf ]; then
   rm -f /etc/ssh/sshd_config.d/classypanel.conf /etc/ssh/classypanel-backup-key
   systemctl reload ssh

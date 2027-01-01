@@ -24,7 +24,7 @@ if [ "$check$id" = yesnewest ]; then
 fi
 [[ $id =~ ^[0-9]{4}(-[0-9]{2}){4}$ ]] || { echo "ERROR: not a backup name: $id"; exit 1; }
 name="server-$id.tar.gz"
-world=$(cat "$BASE/name")
+world=$(as_zomboid cat "$BASE/name")
 stamp=$(date +%F-%H-%M-%S)
 new="$BASE/.restore-$stamp"
 aside="$BASE/data-before-restore-$stamp"
@@ -74,7 +74,7 @@ if systemctl is-active --quiet "$UNIT"; then
   was_running=yes
   # Anyone playing gets a 30 second countdown across their screen first, like on Minecraft.
   export MCRCON_HOST=127.0.0.1 MCRCON_PORT=${PZ_RCON_PORT:-27015} MCRCON_PASS
-  MCRCON_PASS=$(cat "$BASE/rcon.pass")
+  MCRCON_PASS=$(as_zomboid cat "$BASE/rcon.pass")
   say() { timeout 10 python3 -I "$RCON" "servermsg \"$1\"" >/dev/null 2>&1 || true; }
   here=$(timeout 10 python3 -I "$RCON" players 2>/dev/null || true)
   if [[ $here =~ \(([0-9]+)\) ]] && [ "${BASH_REMATCH[1]}" -gt 0 ]; then

@@ -127,6 +127,10 @@ route, so the tunnel checks that login too. The panel itself refuses any address
 and any address not listed there at all. Sign-ins
 last 30 days and are stored as fingerprints in `/var/lib/classypanel-sessions`.
 
+Each game's console password is in the game's own folder. `classypanel-passwords.service` runs right before the panel starts, reads each
+one as that game's user, and keeps a copy in `/run/classypanel-passwords`, which only root can open. systemd hands the panel that copy. So
+nothing in a game's folder, like a mod, can make root read another file.
+
 After five wrong passwords or codes there's a wait, from 30 seconds up to 15 minutes. Each device an account has signed in
 on before (`known.json`) has a count of its own, and everyone else shares one that is forgotten after an hour without a
 wrong try. So strangers can't keep you out on your own devices. On a new device you may have to wait, or pair it.
@@ -546,7 +550,7 @@ rechecked weekly, and before they move up. Put a copy you want to keep forever i
 1. Give it a systemd service, and backup and restore jobs like the ones in `deploy/`, with its folder, user and ports as
    settings in `servers.json` (see above), never written into the files.
 2. Fill in its entry in `servers.json`, using the Minecraft one as the example.
-3. Add its unit names to `50-classypanel.rules`, and its RCON password as a `LoadCredential`.
+3. Add its unit names to `50-classypanel.rules`, and its RCON password as a `LoadCredential` from `/run/classypanel-passwords`, where `app/passwords.py` puts it.
 
 What is different about each game lives in `app/games.py`: how to ask who's online, how to tell players something,
 which console command would stop it without a warning, and which parts of the panel it can use. Set `players` in its

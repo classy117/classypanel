@@ -101,7 +101,7 @@ for f in rcon.pass admin.pass; do
 done
 if [ -n "$memory" ]; then echo "${memory}g" | put "$HOME_DIR/heap"; elif [ ! -s "$HOME_DIR/heap" ]; then echo 4g | put "$HOME_DIR/heap"; fi
 [ -s "$HOME_DIR/name" ] || echo "$NAME" | put "$HOME_DIR/name"
-NAME=$(cat "$HOME_DIR/name")  # a world keeps the name it was made with
+NAME=$(as_zomboid cat "$HOME_DIR/name")  # a world keeps the name it was made with
 
 echo "Downloading Zomboid from Steam. The first time takes a few minutes."
 # Steam's downloader often stops the first time it runs, with "Missing configuration". Trying again helps, and it goes on where it was.
@@ -124,7 +124,7 @@ DefaultPort=$PZ_GAME_PORT
 UDPPort=$((PZ_GAME_PORT + 1))
 UPnP=false
 RCONPort=$RCON_PORT
-RCONPassword=$(cat "$HOME_DIR/rcon.pass")
+RCONPassword=$(as_zomboid cat "$HOME_DIR/rcon.pass")
 INI
 fi
 if [ "$id" != zomboid ]; then PZ_GAME_PORT=$(as_zomboid sed -n 's/^DefaultPort=\([0-9]\+\).*/\1/p' "$ini" | tail -n 1); PZ_GAME_PORT=${PZ_GAME_PORT:-16261}; fi  # what it has is what counts

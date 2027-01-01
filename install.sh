@@ -147,8 +147,8 @@ python3 -I deploy/render.py --env /etc/classypanel/servers.json deploy/servers.j
 install -m 644 "$out/minecraft.env" /opt/classypanel/minecraft.env
 if [ "$fresh" = yes ]; then
   # Only the panel itself, without Minecraft's console password, which doesn't exist yet.
-  sed -i '/^LoadCredential=minecraft-rcon:/d' "$out/classypanel.service"
-  install -m 644 "$out/classypanel.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" "$out/classypanel-router.service" "$out/classypanel-router.socket" \
+  sed -i '/^\(Load\|Set\)Credential=minecraft-rcon:/d' "$out/classypanel.service"
+  install -m 644 "$out/classypanel.service" "$out/classypanel-passwords.service" "$out/classypanel-updates.service" "$out/classypanel-updates.socket" "$out/classypanel-router.service" "$out/classypanel-router.socket" \
     "$out/classypanel-build.service" "$out/classypanel-build-zomboid.service" "$out/classypanel-build-zomboid@.service" "$out/classypanel-backup-times.service" "$out/classypanel-self-update.service" "$out/classypanel-lists@.service" \
     "$out/classypanel-door.socket" "$out/classypanel-door.service" "$out/classypanel-door-switch.service" "$out/classypanel-memory.service" "$out/classypanel-java@.service" "$out/classypanel-trash@.service" /etc/systemd/system/
 else

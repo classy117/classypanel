@@ -4898,15 +4898,20 @@ def load_state(name):
         return {}
 
 
+saving = threading.Lock()  # one at a time, or two would write in the same new file
+
+
 def save_state(name, value):
     """Keep something for after a restart. On a full disk that doesn't work, but everything else should: that's when you need the panel."""
     path = os.path.join(os.path.dirname(SESSION_FILE), name)
-    try:
-        with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump(value, f)
-        os.replace(path + ".new", path)
-    except OSError as error:
-        print(f"couldn't save {name}: {error}", file=sys.stderr, flush=True)
+    with saving:
+        text = json.dumps(value)  # all of it at once, because something else may add to it meanwhile
+        try:
+            with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                f.write(text)
+            os.replace(path + ".new", path)
+        except OSError as error:
+            print(f"couldn't save {name}: {error}", file=sys.stderr, flush=True)
 
 
 def load_sessions():

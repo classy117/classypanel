@@ -855,7 +855,6 @@ async fn remove(app: AppHandle, url: String) {
             now.kept.last = None;
         }
         now.pages.remove(&is);
-        now.downloads.remove(&is);
         keep(&app, &now.kept);
         (now.showing == is || now.opening.as_ref().is_some_and(|panel| panel.url == url), now.kept.stays())
     };
@@ -863,6 +862,7 @@ async fn remove(app: AppHandle, url: String) {
     if let Some(page) = app.get_webview(&is) {
         let _ = page.close();
     }
+    downloads::forget(&app, &is);
     if let (Some(bar), Ok(to)) = (app.get_webview("bar"), Url::parse(&url)) {
         for cookie in bar.cookies_for_url(to).unwrap_or_default() {
             let _ = bar.delete_cookie(cookie);

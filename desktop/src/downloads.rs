@@ -150,6 +150,19 @@ fn count(app: &AppHandle, page: &str, more: bool) {
     }
 }
 
+/// Its pc is off the list, so its downloads are over, and the title bar stops talking about them.
+pub fn forget(app: &AppHandle, page: &str) {
+    let none = {
+        let state = app.state::<App>();
+        let mut now = state.0.lock().unwrap();
+        now.downloads.remove(page).is_some() && now.downloads.is_empty()
+    };
+    if none {
+        STOP.store(false, Ordering::Relaxed);
+        loading(app, String::new());
+    }
+}
+
 pub fn going(app: &AppHandle) -> bool {
     !app.state::<App>().0.lock().unwrap().downloads.is_empty()
 }

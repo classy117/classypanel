@@ -707,8 +707,12 @@ function folds(more, rest) {
 // A list that can get long is a window of its own (.scrolls): style.css says how high, and the rest of it scrolls. It fades where there's more.
 // A list that's only a little too long is there whole, because a few pixels aren't worth scrolling.
 function fadeEnds(list) {
-  if (!mouse.matches) return;  // on a phone there's no fade, so it has nothing to do while you scroll
   const { scrollTop: at, scrollHeight: all, clientHeight: see } = list;
+  if (!mouse.matches) {  // on a phone the fades are there or not, so nearly every step of a scroll changes nothing
+    list.classList.toggle('above', at > 4);
+    list.classList.toggle('below', all - see - at > 4);
+    return;
+  }
   list.style.setProperty('--before', Math.max(0, Math.min(28, at)) + 'px');
   list.style.setProperty('--after', Math.max(0, Math.min(44, all - see - at)) + 'px');
 }
@@ -3229,19 +3233,20 @@ document.addEventListener('touchstart', (event) => {
 // shows as a stutter when something else is still gliding.
 // The windows that scroll listen too, but only shortly after the page has moved: an iPhone then gives the next swipe to the page again, also when
 // it starts in a list. So that swipe is taken from its first move, because later is too late, and it scrolls the list here.
+// Only that one: what's scrolled here moves at 60 frames a second, and what the phone scrolls by itself at 120.
 const WINDOWS = '.scrolls:not(.whole),#log,#foundLines,#chat,#chatHits,#logs';
 let catching = [], caught = 0;
 const letGo = () => {
-  if (swipe) { caught = setTimeout(letGo, 500); return; }  // not in the middle of a swipe
+  if (swipe && !swipe.over) { caught = setTimeout(letGo, 500); return; }  // not in the middle of a swipe
   for (const box of catching) box.removeEventListener('touchmove', dragOver);
   catching = [];
 };
 document.addEventListener('scroll', ({ target }) => {
   if (target !== document || mouse.matches) return;
   if (!catching.length) for (const box of catching = [...document.querySelectorAll(WINDOWS)]) box.addEventListener('touchmove', dragOver, { passive: false });
-  clearTimeout(caught);
-  caught = setTimeout(letGo, 3000);
+  letGoSoon();
 }, { passive: true });
+const letGoSoon = () => { clearTimeout(caught); caught = setTimeout(letGo, 1000); };
 function dragOver(event) {
   if (!swipe || event.touches.length !== 1 || event.seen) return;
   event.seen = true;  // a switch in a list is heard twice
@@ -3266,6 +3271,7 @@ function overSwitch(box) { box.addEventListener('touchmove', dragOver, { passive
 for (const box of document.querySelectorAll(SWITCHES)) overSwitch(box);
 const scrolled = () => swipe && swipe.moved;
 document.addEventListener('touchend', (event) => {
+  if (catching.length && !(swipe && swipe.ours)) letGoSoon();  // a finger that stopped the page and lay still for a while
   if (!swipe) return;
   const up = event.changedTouches[0];  // android doesn't tell about the first bit of a swipe, so it's also looked at here
   if (across(up.clientY - swipe.y, up.clientX - swipe.x)) swipe.moved = true;
@@ -3277,6 +3283,7 @@ document.addEventListener('touchend', (event) => {
     return;
   }
   document.documentElement.classList.remove('swiping');
+  if (swipe.ours && swipe.list) { clearTimeout(caught); caught = setTimeout(letGo); }
   const { marks, box } = swipe, first = marks[0], last = marks[marks.length - 1];
   if (swipe.ours && first && last[0] - first[0] > 0 && !calm.matches) {
     let speed = (first[1] - last[1]) / (last[0] - first[0]) * 16.7, before = performance.now();  // pixels a frame
@@ -3290,6 +3297,7 @@ document.addEventListener('touchend', (event) => {
     glide = requestAnimationFrame(step);
   }
   const done = swipe;
+  done.over = true;
   setTimeout(() => { if (swipe === done) swipe = null; }, 400);  // the click that may still come. the next swipe may have begun by then, and that one goes on
 }, { capture: true });
 document.addEventListener('touchcancel', () => { document.documentElement.classList.remove('swiping'); swipe = null; }, { capture: true });

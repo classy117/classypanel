@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2.17.3: Smooth on an iPhone (2026-12-31)
+- Improved: on an iPhone with a 120 hz screen, scrolling in the lists, the console, the chat and the history is as smooth as the rest of the phone.
+- Fixed: in the app on an iPhone, the page bounces at its top and bottom again.
+- Improved: on a phone, the bars at the top and bottom are real glass again, and a list fades at its ends where there's more.
+
 ## 2.17.2: Tightened up (2026-12-31)
 - Security: a harmful mod on your server could make the panel read files that only the computer itself may read. Now it can't. Nobody could do this from outside, or as a helper.
 - Fixed: looking for updates now works with more than 200 mods, plugins and datapacks, and it's faster, because the panel asks Modrinth far fewer questions.

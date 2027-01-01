@@ -926,6 +926,7 @@ async function morePcs($) {
       let kept = true; for (const y of [145, 130, 110]) { const event = { type: 'touchmove', target: line, cancelable: true, timeStamp: 300, touches: [{ clientX: 50, clientY: y }], preventDefault() { kept = false; } }; for (const work of list.heard.touchmove || []) work(event); }
       const at = list.scrollTop; hear(document, 'touchend', line, { touches: [], changedTouches: [{ clientX: 50, clientY: 110 }] }); cancelAnimationFrame(glide); return [kept, at]; };
     clearTimeout(caught); swipe = null; letGo(); assert.deepEqual(swiped(), [true, 100]); hear(document, 'scroll', document); assert.deepEqual(swiped(), mouse.matches ? [true, 100] : [false, 140]);
+    await new Promise((done) => setTimeout(done, 30)); assert.deepEqual([catching.length, swiped()], [0, [true, 100]], 'only the first one, because the phone scrolls smoother by itself');
     clearTimeout(caught); swipe = null; letGo(); assert.deepEqual([catching.length, swiped()], [0, [true, 100]]); line.remove(); list.scrollTop = was; }
 
   // A new server has no last day: nothing to press for two hours, then graphs that are full with what there is.

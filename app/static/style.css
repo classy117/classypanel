@@ -741,20 +741,11 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 .drop b{font:600 28px/1.25 var(--head);letter-spacing:-.02em}
 .drop span{max-width:420px;color:var(--soft)}
 /* for who asks their device for less see-through or more contrast */
-/* on a phone, what you touch is what scrolls. at the end of a box a swipe stops there and doesn't go on with the page, and the page itself doesn't
-   bounce in the app: while it bounces, an iPhone gives the next swipe to the page, also when it starts in a box */
+/* on a phone, what you touch is what scrolls. at the end of a box a swipe stops there and doesn't go on with the page. the page itself bounces
+   at its ends like everywhere on an iPhone. it then gives the next swipe to the page, also one in a box, and app.js sees to that */
 @media not ((hover:hover) and (pointer:fine)){
 :is(#log,#foundLines,#chat,#chatHits,#logs),.scrolls:not(.whole){overscroll-behavior-y:contain}
 .scrolls.whole{overflow:visible}
-@media(display-mode:standalone){html{overscroll-behavior-y:none}}
-}
-/* on a phone, what lies over moving content only looks like glass. real glass would blur everything under it again with every step of a scroll.
-   the menus keep theirs, because nothing moves while they're open */
-@media not ((hover:hover) and (pointer:fine)){
-:is(header,.views).glass,.jump{-webkit-backdrop-filter:none;backdrop-filter:none}
-header.glass{background:rgb(13 13 13/.985)}
-.views.glass{background:linear-gradient(to bottom,rgb(38 38 37/.98),rgb(23 23 22/.985))}
-.jump{background:linear-gradient(to bottom,rgb(52 52 50/.94),rgb(30 30 29/.95))}
 }
 @media(prefers-reduced-transparency:reduce){:is(.views,header,.menu,#toast,dialog).glass,.jump{background:#1c1c1b!important;-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media(prefers-contrast:more){:is(.views,header,.menu,#toast,dialog).glass{background:#141414!important;border-color:rgb(255 255 255/.6)}.views button{color:#fff}.btn,.pill,.dots,.round,.switch-box,.slider{box-shadow:inset 0 0 0 1px rgb(255 255 255/.6)}}
@@ -900,7 +891,16 @@ footer>:not(#whoami){white-space:nowrap}
 /* a list that can get long: a window of about seven rows, and the rest scrolls. it fades where there's more (app.js), and it ends halfway a
    row, because a list that ends right after one looks complete. a row is 66px */
 .scrolls{--room:clamp(230px,56svh,560px);max-height:var(--room);margin-top:-1px;overflow:hidden auto}
-@media(hover:hover) and (pointer:fine){.scrolls{-webkit-mask:linear-gradient(transparent,#000 var(--before,0px),#000 calc(100% - var(--after,0px)),transparent);mask:linear-gradient(transparent,#000 var(--before,0px),#000 calc(100% - var(--after,0px)),transparent)}}  /* not on a phone: a mask over what scrolls doubles or triples the drawing, and half a row says enough */
+@media(hover:hover) and (pointer:fine){.scrolls{-webkit-mask:linear-gradient(transparent,#000 var(--before,0px),#000 calc(100% - var(--after,0px)),transparent);mask:linear-gradient(transparent,#000 var(--before,0px),#000 calc(100% - var(--after,0px)),transparent)}}  /* not on a phone: a mask over what scrolls doubles or triples the drawing */
+/* there, the fade lies on top of the rows and stays put, in the color of what's under the list */
+@media not ((hover:hover) and (pointer:fine)){
+.scrolls{--under:20 20 20}
+dialog .scrolls{--under:27 27 26}
+.scrolls:not(.whole)::before,.scrolls:not(.whole)::after{content:"";display:block;position:sticky;z-index:1;height:var(--fade);opacity:0;pointer-events:none;transition:opacity .2s}
+.scrolls:not(.whole)::before{--fade:28px;top:0;margin-bottom:-28px;background:linear-gradient(rgb(var(--under)),rgb(var(--under)/0))}
+.scrolls:not(.whole)::after{--fade:44px;bottom:0;margin-top:-44px;background:linear-gradient(rgb(var(--under)/0),rgb(var(--under)/.94))}
+.scrolls.above::before,.scrolls.below::after{opacity:1}
+}
 .scrolls.whole{max-height:none!important}
 .scrolls:focus-visible{outline-offset:-2px;-webkit-mask:none;mask:none}
 .scrolls>:first-child{margin-top:0}

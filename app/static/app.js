@@ -1391,7 +1391,7 @@ const shelfIds = () => [...$('serverList').children].map((line) => [...shelfRows
 function take(line, event, box, put, draw) {
   const list = line.parentNode, lines = [...list.children], from = lines.indexOf(line), high = line.offsetHeight, places = lines.map((one) => [one.offsetTop, one.offsetHeight]);
   const least = places[0][0] - places[from][0], last = places[lines.length - 1], most = last[0] + last[1] - places[from][0] - high, startY = event.clientY, startScroll = box.scrollTop;
-  let y = startY, to = from, frame = 0, before = performance.now();
+  let y = startY, to = from, frame = 0, rest = 0, before = performance.now();
   const follow = () => {
     const by = Math.max(least, Math.min(most, y - startY + box.scrollTop - startScroll)), top = places[from][0] + by;
     line.style.transform = 'translateY(' + by + 'px)';
@@ -1405,7 +1405,8 @@ function take(line, event, box, put, draw) {
   };
   const near = (now) => {  // a long list scrolls along at its ends
     const area = box.getBoundingClientRect(), over = Math.max(0, y - area.bottom + 48) - Math.max(0, area.top + 48 - y), was = box.scrollTop;
-    if (over && held.moved) { box.scrollTop += Math.round(Math.sign(over) * Math.max(1, Math.min(48, Math.abs(over)) * Math.min(50, now - before) / 80)); if (box.scrollTop !== was) follow(); }
+    rest = over && held.moved ? rest + Math.sign(over) * Math.max(5, Math.min(48, Math.abs(over))) * Math.min(50, now - before) / 80 : 0;  // the part of a pixel that's left waits for the next frame, so a fast screen doesn't change the speed
+    if (Math.trunc(rest)) { box.scrollTop += Math.trunc(rest); rest -= Math.trunc(rest); if (box.scrollTop !== was) follow(); }
     before = now;
     frame = requestAnimationFrame(near);
   };
@@ -2987,7 +2988,7 @@ function glassBar(bar, choose) {
     if (!event.isPrimary || event.button) return;
     clearTimeout(later);
     later = 0;
-    held = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, frame: 0, time: Date.now() };
+    held = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, frame: 0, time: Date.now(), late: event.pointerType === 'mouse' ? 0 : 28 };
     bar.setPointerCapture(event.pointerId);
     bar.classList.add('held');
     under(pressed(event.clientX));
@@ -3020,10 +3021,11 @@ function glassBar(bar, choose) {
   // Touches don't come in step with the screen: some frames get two, others none, and that looks like stuttering. So each frame shows
   // where the finger was a moment ago, worked out from the touches before and after it. Phones do the same for their own lists.
   // Measured on an iPhone, a touch is 12 to 16 ms old when it gets here, so with less than about 20 the one after it is often missing.
+  // A mouse comes in step with the screen, so that one is followed right away.
   const glide = (now) => {
     if (!held || !held.moved) return;
     held.frame = requestAnimationFrame(glide);
-    const when = now - 28, touches = held.touches;
+    const when = now - held.late, touches = held.touches;
     let i = touches.length - 1;
     while (i > 0 && touches[i].time > when) i--;
     const a = touches[i], b = touches[i + 1];
@@ -3286,12 +3288,15 @@ document.addEventListener('touchend', (event) => {
   if (swipe.ours && swipe.list) { clearTimeout(caught); caught = setTimeout(letGo); }
   const { marks, box } = swipe, first = marks[0], last = marks[marks.length - 1];
   if (swipe.ours && first && last[0] - first[0] > 0 && !calm.matches) {
-    let speed = (first[1] - last[1]) / (last[0] - first[0]) * 16.7, before = performance.now();  // pixels a frame
+    // By time and not by frame, so it's the same glide at 60 and at 360 frames a second. What's less than a pixel isn't lost.
+    let speed = (first[1] - last[1]) / (last[0] - first[0]), before = performance.now(), at = box.scrollTop;  // pixels a millisecond
     const step = (now) => {
-      speed *= Math.pow(.967, Math.max(0, now - before) / 16.7);
+      const passed = Math.max(0, Math.min(50, now - before));
       before = now;
-      if (Math.abs(speed) < .4) return;
-      box.scrollBy(0, speed);
+      speed *= Math.pow(.998, passed);  // like an iPhone's own
+      if (Math.abs(speed) < .024) return;
+      at += speed * passed;
+      box.scrollTop = at;
       glide = requestAnimationFrame(step);
     };
     glide = requestAnimationFrame(step);
@@ -3553,7 +3558,9 @@ if ('popover' in document.documentElement) {
       const { at, all, see } = sizes(box, across), edge = area(box), inset = box === page ? 3 : Math.min(12, see / 10), long = (across ? edge.width : edge.height) - 2 * inset, size = Math.max(32, long * see / all);
       room = long - size;
       const from = inset + room * Math.max(0, Math.min(1, at / (all - see)));
-      Object.assign(bar.style, across ? { left: edge.left + from + 'px', top: edge.bottom - 14 + 'px', width: size + 'px', height: '14px' } : { left: edge.right - 14 + 'px', top: edge.top + from + 'px', width: '14px', height: size + 'px' });
+      const spot = across ? [edge.left + from, edge.bottom - 14] : [edge.right - 14, edge.top + from], shape = [across ? size : 14, across ? 14 : size].join();
+      if (bar.shape !== shape) { bar.shape = shape; Object.assign(bar.style, { width: (across ? size : 14) + 'px', height: (across ? 14 : size) + 'px' }); }
+      bar.style.translate = spot[0] + 'px ' + spot[1] + 'px';  // moving it asks for no new layout
     };
     const show = (one, wait) => {
       const home = one.closest('dialog') || document.body;  // under an open window nothing can be pressed

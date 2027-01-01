@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2.17.4: As many frames as your screen can show (2026-12-31)
+- Improved: with a mouse, the highlight in the menus follows your mouse right away when you slide it. It was a little behind.
+- Improved: the thin scroll bars ask less of the browser, so there's more room for screens that show hundreds of frames a second.
+- Fixed: on a fast screen, a swipe that started on a switch glided on too far, and a list you drag something in scrolled along at the wrong speed.
+
 ## 2.17.3: Smooth on an iPhone (2026-12-31)
 - Improved: on an iPhone with a 120 hz screen, scrolling in the lists, the console, the chat and the history is as smooth as the rest of the phone.
 - Fixed: in the app on an iPhone, the page bounces at its top and bottom again.

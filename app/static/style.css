@@ -12,7 +12,7 @@ html:has(dialog[open]){overflow:hidden}
 /* with a mouse, the page's own scroll bars (app.js): a thin line on top of what scrolls, there while you scroll and gone right after */
 html.bars,html.bars *{scrollbar-width:none}
 html.bars ::-webkit-scrollbar{display:none}
-.bar{position:fixed;inset:auto;overflow:visible;margin:0;padding:0;border:0;background:none;opacity:0;transition:opacity .25s}
+.bar{position:fixed;inset:0 auto auto 0;overflow:visible;margin:0;padding:0;border:0;background:none;opacity:0;transition:opacity .25s}
 .bar.on{opacity:1;transition-duration:.08s}
 .bar::before{content:"";position:absolute;inset:0 3px 0 auto;width:4px;border-radius:4px;background:rgb(255 255 255/.34);transition:width .12s,background-color .12s}
 .bar.across::before{inset:auto 0 3px;width:auto;height:4px}

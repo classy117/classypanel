@@ -43,7 +43,7 @@ function row(url) {
 function take(url, event) {
   const list = $('list'), { line } = rows.get(url), lines = [...list.children], from = lines.indexOf(line), high = line.offsetHeight, places = lines.map((one) => [one.offsetTop, one.offsetHeight]);
   const least = places[0][0] - places[from][0], last = places[lines.length - 1], most = last[0] + last[1] - places[from][0] - high, startY = event.clientY, startScroll = list.scrollTop;
-  let y = startY, to = from, frame = 0, before = performance.now();
+  let y = startY, to = from, frame = 0, rest = 0, before = performance.now();
   const follow = () => {
     const by = Math.max(least, Math.min(most, y - startY + list.scrollTop - startScroll)), top = places[from][0] + by;
     line.style.transform = 'translateY(' + by + 'px)';
@@ -57,7 +57,8 @@ function take(url, event) {
   };
   const near = (time) => {  // a long list scrolls along at its ends
     const area = list.getBoundingClientRect(), over = Math.max(0, y - area.bottom + 36) - Math.max(0, area.top + 36 - y), was = list.scrollTop;
-    if (over) { list.scrollTop += Math.round(Math.sign(over) * Math.max(1, Math.min(48, Math.abs(over)) * Math.min(50, time - before) / 80)); if (list.scrollTop !== was) follow(); }
+    rest = over ? rest + Math.sign(over) * Math.max(5, Math.min(48, Math.abs(over))) * Math.min(50, time - before) / 80 : 0;  // the part of a pixel that's left waits for the next frame, so a fast screen doesn't change the speed
+    if (Math.trunc(rest)) { list.scrollTop += Math.trunc(rest); rest -= Math.trunc(rest); if (list.scrollTop !== was) follow(); }
     before = time;
     frame = requestAnimationFrame(near);
   };

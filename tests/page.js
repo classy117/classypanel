@@ -919,7 +919,14 @@ async function morePcs($) {
     hear(document, 'scroll', document); assert.deepEqual([press(row), press(menu)], [false, true], 'it only stops the page'); await new Promise((done) => setTimeout(done, 100)); assert.equal(press(row), true);
     // an iphone's switch goes over by itself, without a click, and goes back before anything hears of it
     press(box, 12); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [false, false, false]);
-    press(box); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [true, true, true]); box.remove(); }
+    press(box); box.checked = true; assert.deepEqual([hear(window, 'input', box), hear(window, 'change', box), box.checked], [true, true, true]); box.remove();
+    // on a phone, a swipe on a list right after the page moved is the list's: the page would take it otherwise. beside it, and later, the phone does it
+    const list = $('log'), line = document.createElement('p'), was = list.scrollTop; list.append(line);
+    const swiped = () => { list.scrollTop = 100; hear(document, 'touchstart', line, { timeStamp: 1, touches: [{ clientX: 50, clientY: 150 }] });
+      let kept = true; for (const y of [145, 130, 110]) { const event = { type: 'touchmove', target: line, cancelable: true, timeStamp: 300, touches: [{ clientX: 50, clientY: y }], preventDefault() { kept = false; } }; for (const work of list.heard.touchmove || []) work(event); }
+      const at = list.scrollTop; hear(document, 'touchend', line, { touches: [], changedTouches: [{ clientX: 50, clientY: 110 }] }); cancelAnimationFrame(glide); return [kept, at]; };
+    clearTimeout(caught); swipe = null; letGo(); assert.deepEqual(swiped(), [true, 100]); hear(document, 'scroll', document); assert.deepEqual(swiped(), mouse.matches ? [true, 100] : [false, 140]);
+    clearTimeout(caught); swipe = null; letGo(); assert.deepEqual([catching.length, swiped()], [0, [true, 100]]); line.remove(); list.scrollTop = was; }
 
   // A new server has no last day: nothing to press for two hours, then graphs that are full with what there is.
   const past = (minutes, load = () => .2, know = () => 3 * G) => Array.from({ length: minutes / 5 + 1 }, (_, i) => { const ago = minutes - i * 5, p = [Date.now() / 1000 - ago * 60, know(ago), know(ago) === null ? null : 1]; if (load(ago) !== undefined) p.push(load(ago)); return p; });

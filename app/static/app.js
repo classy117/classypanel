@@ -337,7 +337,7 @@ function addLines(lines, kind, older) {
     row.append(time, text);
     log.append(row);
   }
-  while (log.childElementCount > 2000) log.firstElementChild.remove();
+  while (log.childElementCount > (atEnd ? 2000 : 6000)) log.firstElementChild.remove();  // not while you're reading further up: the lines would move away under your finger
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
@@ -3220,20 +3220,39 @@ window.addEventListener('click', (event) => {  // on the window, so it's before 
 }, true);
 document.addEventListener('touchstart', (event) => {
   cancelAnimationFrame(glide);
-  const box = event.touches.length === 1 && event.target.closest && event.target.closest(SWITCHES + ',.tap');
-  swipe = box ? { y: event.touches[0].clientY, x: event.touches[0].clientX, box: roller(), top: roller().scrollTop, past: stopping && rolled.what === document, moved: false, ours: false, marks: [] } : null;
+  const one = event.touches.length === 1 && event.target.closest, box = one && event.target.closest(SWITCHES + ',.tap');
+  const list = one && !box && catching.length ? event.target.closest(WINDOWS) : null;
+  swipe = box || list ? { at: event.timeStamp, y: event.touches[0].clientY, x: event.touches[0].clientX, box: roller(), top: roller().scrollTop, list, past: stopping && rolled.what === document, moved: false, ours: false, held: false, marks: [] } : null;
 }, { passive: true, capture: true });
 // Only the switches themselves listen to the finger. If the whole page did, the phone would ask here first with every scroll it begins, and that
 // shows as a stutter when something else is still gliding.
+// The windows that scroll listen too, but only shortly after the page has moved: an iPhone then gives the next swipe to the page again, also when
+// it starts in a list. So that swipe is taken from its first move, because later is too late, and it scrolls the list here.
+const WINDOWS = '.scrolls:not(.whole),#log,#foundLines,#chat,#chatHits,#logs';
+let catching = [], caught = 0;
+const letGo = () => {
+  if (swipe) { caught = setTimeout(letGo, 500); return; }  // not in the middle of a swipe
+  for (const box of catching) box.removeEventListener('touchmove', dragOver);
+  catching = [];
+};
+document.addEventListener('scroll', ({ target }) => {
+  if (target !== document || mouse.matches) return;
+  if (!catching.length) for (const box of catching = [...document.querySelectorAll(WINDOWS)]) box.addEventListener('touchmove', dragOver, { passive: false });
+  clearTimeout(caught);
+  caught = setTimeout(letGo, 3000);
+}, { passive: true });
 function dragOver(event) {
-  if (!swipe || event.touches.length !== 1) return;
+  if (!swipe || event.touches.length !== 1 || event.seen) return;
+  event.seen = true;  // a switch in a list is heard twice
   const y = event.touches[0].clientY, dy = y - swipe.y, dx = event.touches[0].clientX - swipe.x;
+  if (!swipe.moved && swipe.past && event.timeStamp - swipe.at > 180) swipe.past = false;  // it stopped the page and stayed there, so now it's about the list
+  if (swipe.list && !swipe.moved && !swipe.past && event.cancelable && Math.abs(dy) >= Math.abs(dx)) { event.preventDefault(); swipe.held = true; }
   if (Math.abs(dy) > 4 && Math.abs(dy) > Math.abs(dx)) document.documentElement.classList.add('swiping');  // the pressed look goes as soon as the finger moves
   if (!swipe.moved && across(dy, dx)) {  // a thumb goes in a curve
     swipe.moved = true;
-    swipe.ours = event.cancelable;  // not when the page already scrolls by itself
-    const list = event.target.closest('.scrolls'), left = list && !swipe.past ? (dy < 0 ? list.scrollHeight - list.clientHeight - list.scrollTop : list.scrollTop) : 0;
-    if (left > 1) { swipe.box = list; swipe.top = list.scrollTop; }  // a list goes first, and at its end the page does. a finger that stops a gliding page stays with the page
+    swipe.ours = event.cancelable && !(swipe.list && swipe.past);  // not when the page already scrolls by itself
+    const list = swipe.list || event.target.closest(WINDOWS);
+    if (list && !swipe.past) { swipe.box = list; swipe.top = list.scrollTop; }  // in a list it moves the list and never the page, like the phone does next to the switch. a finger that flicks a gliding page on stays with the page
     document.documentElement.classList.add('swiping');
   }
   if (!swipe.ours) return;
@@ -3249,13 +3268,19 @@ document.addEventListener('touchend', (event) => {
   if (!swipe) return;
   const up = event.changedTouches[0];  // android doesn't tell about the first bit of a swipe, so it's also looked at here
   if (across(up.clientY - swipe.y, up.clientX - swipe.x)) swipe.moved = true;
-  if (!swipe.moved) { document.documentElement.classList.remove('swiping'); swipe = null; return; }
+  if (!swipe.moved) {
+    const tap = swipe.held && !stopping && event.cancelable && event.type === 'touchend';
+    document.documentElement.classList.remove('swiping');
+    swipe = null;
+    if (tap) { event.preventDefault(); event.target.click(); }  // a tap that trembled a little: its moves were taken, so the phone may not press it any more
+    return;
+  }
   document.documentElement.classList.remove('swiping');
   const { marks, box } = swipe, first = marks[0], last = marks[marks.length - 1];
   if (swipe.ours && first && last[0] - first[0] > 0 && !calm.matches) {
     let speed = (first[1] - last[1]) / (last[0] - first[0]) * 16.7, before = performance.now();  // pixels a frame
     const step = (now) => {
-      speed *= Math.pow(.95, Math.max(0, now - before) / 16.7);
+      speed *= Math.pow(.967, Math.max(0, now - before) / 16.7);
       before = now;
       if (Math.abs(speed) < .4) return;
       box.scrollBy(0, speed);
@@ -3266,7 +3291,7 @@ document.addEventListener('touchend', (event) => {
   const done = swipe;
   setTimeout(() => { if (swipe === done) swipe = null; }, 400);  // the click that may still come. the next swipe may have begun by then, and that one goes on
 }, { capture: true });
-document.addEventListener('touchcancel', () => { document.documentElement.classList.remove('swiping'); }, { capture: true });
+document.addEventListener('touchcancel', () => { document.documentElement.classList.remove('swiping'); swipe = null; }, { capture: true });
 document.addEventListener('click', (event) => {
   if (!scrolled() || !event.target.closest || !event.target.closest(SWITCHES + ',.tap')) return;
   event.preventDefault();  // the switch stays as it was

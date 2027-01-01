@@ -1,5 +1,10 @@
 # Patch notes
 
+## 2.17.1: Lists that catch your finger (2026-12-31)
+- Fixed: on an iPhone, a swipe on a list right after you stopped the page moved the page again. Now it moves the list, and so do the console, the chat and the history.
+- Improved: on a phone, a swipe that reaches the end of a list stops there, and the page doesn't move along. Swipe next to the list to move the page.
+- Fixed: in a console with a lot in it, the lines no longer move away while you read further up.
+
 ## 2.17.0: Calmer, roomier, and lists that scroll (2026-12-31)
 - Changed: long lists scroll by themselves, and "show more" is gone: mods, datapacks, plugins, Zomboid mods, what's in a modpack, a player's visits and backups. New mods and ones with an update stay on top.
 - Changed: when the next backup is and when the last one was copied is at the end of the list of backups.

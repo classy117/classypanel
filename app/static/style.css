@@ -741,6 +741,13 @@ html:has(.room.big) #offline{position:fixed;left:10px;right:10px;bottom:calc(86p
 .drop b{font:600 28px/1.25 var(--head);letter-spacing:-.02em}
 .drop span{max-width:420px;color:var(--soft)}
 /* for who asks their device for less see-through or more contrast */
+/* on a phone, what you touch is what scrolls. at the end of a box a swipe stops there and doesn't go on with the page, and the page itself doesn't
+   bounce in the app: while it bounces, an iPhone gives the next swipe to the page, also when it starts in a box */
+@media not ((hover:hover) and (pointer:fine)){
+:is(#log,#foundLines,#chat,#chatHits,#logs),.scrolls:not(.whole){overscroll-behavior-y:contain}
+.scrolls.whole{overflow:visible}
+@media(display-mode:standalone){html{overscroll-behavior-y:none}}
+}
 /* on a phone, what lies over moving content only looks like glass. real glass would blur everything under it again with every step of a scroll.
    the menus keep theirs, because nothing moves while they're open */
 @media not ((hover:hover) and (pointer:fine)){
